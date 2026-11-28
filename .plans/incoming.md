@@ -2,6 +2,10 @@
 
 Draft protocol for existing, locally present nodes after first sync. This model covers an ordered feed of content changes and the handoff to the Org file or reconciliation. The sibling server records per-owner sequences and revisions. Its [progress ledger](../../techo/.plans/progress.md) still lists the feed endpoint as unplanned. Page tokens, snapshot semantics for initial download, and the server's eventual wire contract are open.
 
+The [production integration plan](production-worker-and-feed.md#mixed-feed-handling)
+extends the work boundary to graph/lifecycle events. In particular, a content
+base revision cannot acknowledge equal-revision link notifications.
+
 ## Receiving a page
 
 Poll from the durable cursor for this server and account. Accept a page only if its starting cursor matches the current cursor and it represents the next ordered segment. In one SQLite transaction record each changed node and its required revision, then advance the cursor to the end of that segment. A crash before commit allows the page to replay. A crash after commit leaves every obligation recoverable. A stale page is a no-op. A failed fetch keeps the inbox entry for retry.

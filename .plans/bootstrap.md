@@ -2,6 +2,10 @@
 
 A fresh installation needs the body of every active node for offline use. Techo already lists active nodes in ID order and returns their full content on individual reads. The server's [progress ledger](../../techo/.plans/progress.md) lists the change-feed endpoint as unplanned. This design proposes a server contract for discussion.
 
+The [production integration plan](production-worker-and-feed.md) records the
+current server source pin, mixed-feed obligations and integration milestones.
+This bootstrap cannot claim a live handoff until the server contract gate is met.
+
 ## Cutover protocol
 
 ```mermaid

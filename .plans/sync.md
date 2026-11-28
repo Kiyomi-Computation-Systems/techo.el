@@ -22,6 +22,9 @@ pass](org-tag-boundary.md) checks direct tag properties, guarded buffer writes,
 and local-save/promotion crash recovery. The [incoming-write pass](incoming-write-verification.md)
 checks actual file/SQLite acknowledgment boundaries and a live HTTP target.
 Full body serialization and resolution application remain pending.
+The [production worker and feed integration plan](production-worker-and-feed.md)
+sets the implementation sequence, durable ownership boundaries and server
+contract gates after those probes.
 Bulk tag rename/removal can advance a node's revision without creating a
 historical snapshot, so recovery must read the current node.
 
