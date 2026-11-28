@@ -217,8 +217,10 @@ incoming/bootstrap extensions and pure reconciliation interface below. The
 mutation evidence is separate from the original baseline. The [boundary
 pass](org-tag-boundary.md) adds direct property parsing, guarded buffer writes,
 actual save/promotion crash probes and measured normalization compatibility.
-Next is a real incoming file-write/base-ack crash probe and a complete node
-projection; full Unicode candidate normalization remains disabled.
+The [incoming-write pass](incoming-write-verification.md) now checks the real
+file-write/base-ack crash boundaries and a live HTTP case. Next is the complete
+node projection and guarded reconciliation application; full Unicode candidate
+normalization remains disabled.
 
 1. The functional-core model interfaces and per-name merge are checked. The
    direct-property parser is prototyped; production implementation remains pending.
@@ -237,8 +239,8 @@ projection; full Unicode candidate normalization remains disabled.
    have no historical snapshot, a metadata write racing a local save, and a
    restart on each side
    of the modeled file/SQLite acknowledgment. Actual local-save recovery and
-   promotion probes now carry tags. Remote incoming write/ack persistence
-   remains to be tested with real files and SQLite.
+   promotion probes now carry tags. Remote incoming write/ack persistence is
+   checked in the combined probe, with its projection and concurrency limits.
 5. After node tag support, model bulk commands: lost step replies,
    duplicate/late requests, restart, growing `left`, account changes and
    completion before local refresh.
@@ -253,7 +255,7 @@ projection; full Unicode candidate normalization remains disabled.
 - Read the current server [tag contract](../../techo/docs/api.md#tags) and
   [pure rules](../../techo/src/techo/tags.sls); recheck its branch and revision.
 - Follow the accepted decisions above and the evidence in org-tag-boundary.md.
-  Resume with remote incoming persistence and the complete node projection;
+  Resume with the complete node projection and reconciliation application;
   do not enable the Unicode normalization candidate as an authority.
 - Preserve the existing untracked planning files; do not reset or replace them.
 - Run original model checks as a baseline, then report new bounds separately.

@@ -112,9 +112,10 @@ isolation and the restricted proof domain. Syntax/import errors do not count.
 
 ## Next
 
-- Probe remote prepared writes across the file-save/base-ack boundary with
-  real SQLite and modified buffers. They currently have model evidence and
-  a guarded buffer writer, not a combined crash probe.
+- The [incoming-write pass](incoming-write-verification.md) now checks remote
+  prepared writes across the file-save/base-ack boundary, including modified
+  buffers and a real HTTP tag-only revision. Its remaining limits are recorded
+  separately from this boundary pass.
 - Design the complete Org body serializer and node projection. The Note
   save probe has a minimal fixture reader; the prototype index is not a
   dispatcher and does not implement per-node invalid-input isolation.

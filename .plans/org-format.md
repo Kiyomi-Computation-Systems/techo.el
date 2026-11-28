@@ -44,8 +44,9 @@ agreed tags; malformed values block that node's upload without losing the
 local save. Keep this metadata separate from prose when comparing edits.
 The [accepted tag design](tags.md) specifies the remaining rules and checks.
 The [node models](tag-verification.md) and [Org boundary prototypes](org-tag-boundary.md)
-have bounded verification. Full production body serialization and remote
-incoming write/ack persistence remain pending.
+have bounded verification. The [incoming-write probe](incoming-write-verification.md)
+checks actual file/SQLite persistence boundaries. Full production body
+serialization and guarded resolution application remain pending.
 
 ## Projects and Journals
 

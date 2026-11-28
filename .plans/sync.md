@@ -19,8 +19,9 @@ The [offline Note creation machine](note-create.md) establishes the first agreed
 The [first tag model pass](tag-verification.md) extends creation, upload,
 incoming sync and bootstrap, and checks pure reconciliation. The [boundary
 pass](org-tag-boundary.md) checks direct tag properties, guarded buffer writes,
-and local-save/promotion crash recovery. Full body serialization and real
-remote incoming write/ack persistence remain pending.
+and local-save/promotion crash recovery. The [incoming-write pass](incoming-write-verification.md)
+checks actual file/SQLite acknowledgment boundaries and a live HTTP target.
+Full body serialization and resolution application remain pending.
 Bulk tag rename/removal can advance a node's revision without creating a
 historical snapshot, so recovery must read the current node.
 

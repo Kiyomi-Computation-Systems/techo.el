@@ -36,3 +36,11 @@ Run `python3 .plans/check-incoming.py` from the repo root with Python 3.10 or la
 The tag-aware checker explored **37,863 states and 160,853 transitions** through depth ten. Every consumed notification stayed covered by durable inbox work, an applied base, or a reconciliation handoff. Once further faults and edits stopped and the current draft was saved, all explored states drained under the modeled scheduler. Targets and bases hold full prose/tag content independently of snapshot numbers. Named traces cover tag-only writes, bases pinned until acknowledgment, complete review inputs and restarts. See the [verification and mutation record](tag-verification.md); the earlier bounds remain in the [baseline](tags.md#baseline-run).
 
 The model represents content with tokens. It assumes atomic SQLite transactions, whole-file replacement, and a serialized final file check and write. Org serialization, buffer reload, concurrent external filesystem writers, and actual power-loss durability require integration tests. The [bootstrap machine](bootstrap.md) covers initial discovery and passes its consumed cursor to incremental sync.
+
+The [combined file/SQLite probe](incoming-write-verification.md) now checks
+six SIGKILL boundaries, dirty/shared files, identity changes, newer pending
+work and stale acknowledgments. It also applies a current node fetched from
+a real Techo server after a tag-only revision with no historical snapshot.
+An unmodified cached buffer that disagrees with disk goes to the reconciliation
+handoff conservatively; automatic reload is not implemented. The record states
+the prototype's projection, concurrency and physical-write limits.
