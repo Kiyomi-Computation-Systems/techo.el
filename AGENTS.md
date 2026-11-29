@@ -4,6 +4,7 @@
 
 * This is an Emacs client for https://github.com/Kiyomi-Computation-Systems/techo/
 * This is the reference implementation for Techo clients.
+* This client interacts with Org mode.
 
 ### Architecture & portability
 
