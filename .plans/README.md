@@ -1,0 +1,159 @@
+# Plans and verification map
+
+Start here when picking up Techo.el in a new session. This directory contains
+designs, executable models and prototypes. The production Emacs package and
+sync worker are still to be built. Follow [AGENTS.md](../AGENTS.md) for project
+rules; each design and verification record states its own scope and status.
+
+## Where to start
+
+1. Read [Org format](org-format.md), [sync behavior](sync.md) and the
+   [accepted tag decisions](tags.md) before changing node handling.
+2. Read the [production worker and feed plan](production-worker-and-feed.md).
+   **M1, the production foundation, is the next documented step:** package
+   skeleton, scoped SQLite store, worker ownership/session lifecycle and an
+   injectable transport. Later milestones cover Note sync, reconciliation,
+   remaining kinds, feed ingestion and bootstrap.
+3. Read the verification record for the boundary you will change, then run its
+   existing checks. Preserve the models and crash probes when introducing ERT
+   tests against production modules.
+
+The production plan separates work possible now from work requiring Techo's
+public feed contract. The sibling server's ledger still assigns the feed to
+slice 8 as checked on 2026-11-29. Recheck its source/API before integration;
+the recorded HTTP result below pins an older, specific server commit.
+
+`progress.md` and `traps.md`, named in AGENTS.md, have not been created yet.
+Use the production plan's milestones and resume checklist for the current
+handoff. This index describes existing files; update it when adding new ones.
+
+## Design documents
+
+| File | What it covers |
+|---|---|
+| [org-format.md](org-format.md) | Managed files/headings, IDs, references, parents, tags and node kinds |
+| [sync.md](sync.md) | Offline saves, merge rules, missing-local records, trash and shared-file deferral |
+| [tags.md](tags.md) | Accepted tag representation/merge decisions and proposed durable bulk operations |
+| [note-create.md](note-create.md) | Frozen offline creation, occupied IDs and lost-response recovery |
+| [note-upload.md](note-upload.md) | Existing Note uploads, newer saves, conditional retries and callback ownership |
+| [incoming.md](incoming.md) | Content-feed obligations, prepared writes, dirty buffers and acknowledgment |
+| [bootstrap.md](bootstrap.md) | Initial list scan, two-cursor catch-up and live-feed handoff |
+| [task-promotion.md](task-promotion.md) | Extracting a TODO across two files, reservations and crash recovery |
+| [production-worker-and-feed.md](production-worker-and-feed.md) | Production module/storage boundaries, mixed-feed requirements, M1–M5 and exit checks |
+
+## Models, prototypes and tests
+
+`check-*` files are runnable verification entry points. Other files below
+supply prototype behavior, helpers or observations; they are not production
+modules. All commands in this index run from the **repository root**.
+
+| Files | Role |
+|---|---|
+| [check-note-create.py](check-note-create.py), [check-note-upload.py](check-note-upload.py) | Bounded creation/upload state exploration and named recovery traces |
+| [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Bounded incoming/cutover exploration; feed and file effects are modeled |
+| [tag_model.py](tag_model.py), [check-tag-nodes.py](check-tag-nodes.py) | Symbolic tag fixtures, pure merge decisions and named protocol specifications |
+| [check-tag-mutations.py](check-tag-mutations.py) | Mutates the Python models in scratch copies and checks named failures/restored passes |
+| [org-tags.el](org-tags.el), [check-org-tags.el](check-org-tags.el) | Direct tag-property parser, guarded buffer writer and ERT specifications |
+| [tag-normalize.el](tag-normalize.el) | Restricted ASCII preview, known canonical words and an untrusted Unicode candidate |
+| [check-org-tag-mutations.py](check-org-tag-mutations.py) | Scratch mutation replay for the Org tag boundary and its persistence guards |
+| [probe-tag-format.el](probe-tag-format.el) | Exploratory printout of native Org tags versus direct JSON tag properties |
+| [check-tag-normalization.py](check-tag-normalization.py), [tag-oracle.sps](tag-oracle.sps) | Compare Emacs normalization with Techo's actual Chez tag library |
+| [probe-save-recovery.el](probe-save-recovery.el) | SIGKILL after local saves/around SQLite commits, followed by reopened-database rescans |
+| [probe-task-promotion.el](probe-task-promotion.el), [probe-promotion-hooks.el](probe-promotion-hooks.el) | Two-file promotion recovery, sibling edits and save-hook reservation checks |
+| [incoming-write.el](incoming-write.el), [check-incoming-writes.el](check-incoming-writes.el) | Incoming apply/ack/recovery prototype and ERT, including actual child-process crashes |
+| [check-incoming-write-mutations.py](check-incoming-write-mutations.py) | Scratch mutation replay for incoming file/SQLite guards |
+| [check-incoming-http.py](check-incoming-http.py) | Disposable real-server tag-only change, current-node GET and file-save crash recovery |
+
+## Verification records and limits
+
+These are recorded results, not a promise that a new environment passes them.
+Read their bounds before extending a claim.
+
+| Record | Evidence |
+|---|---|
+| [tag-verification.md](tag-verification.md) | 59 named tag specifications and four bounded model explorations |
+| [tag-model-mutations.md](tag-model-mutations.md) | 70 model mutants, 75 named failure/restored-pass pairs |
+| [org-tag-boundary.md](org-tag-boundary.md) | 37 ERT specifications, local-save/promotion probes and normalization findings |
+| [org-tag-mutations.md](org-tag-mutations.md) | 39 Org boundary mutants and named failure/restored-pass pairs |
+| [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |
+| [incoming-write-verification.md](incoming-write-verification.md) | 27 ERT specifications, six incoming crash checkpoints and the live HTTP case |
+| [incoming-write-mutations.md](incoming-write-mutations.md) | 29 incoming mutants, 30 named failure/restored-pass pairs |
+| [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
+
+Important boundaries to carry into implementation:
+
+- The symbolic tag model is not a Unicode normalizer. The full Emacs Unicode
+  candidate disagrees with Techo; use only the documented proof domain and
+  authoritative server responses.
+- The HTTP probe injects the fetched observation after feed ingestion. It does
+  **not** test a public feed endpoint or bootstrap over HTTP.
+- Process crashes around successful saves do not establish power-loss safety
+  or safety inside a physical file replacement. General body projection,
+  guarded resolution and production worker coordination remain milestone work.
+
+## Replaying checks
+
+Local checks require Python 3.10+ and Emacs with Org and native SQLite support.
+The recorded Emacs baseline is 30.2. Crash probes kill disposable child Emacs
+processes and use temporary files/databases. No Makefile or `scripts/guix-env`
+exists yet; follow AGENTS.md's Guix workflow when that scaffolding is available.
+
+Start with named protocol tests and the combined Org/incoming ERT suite:
+
+```sh
+python3 -B .plans/check-tag-nodes.py -v
+emacs -Q --batch -l .plans/check-org-tags.el -l .plans/check-incoming-writes.el -f ert-run-tests-batch-and-exit
+```
+
+Run the bounded state explorations when changing protocol transitions:
+
+```sh
+python3 -B .plans/check-note-create.py
+python3 -B .plans/check-note-upload.py
+python3 -B .plans/check-incoming.py
+python3 -B .plans/check-bootstrap.py
+```
+
+Run the affected local-save/promotion probes when changing file boundaries:
+
+```sh
+emacs -Q --batch -l .plans/probe-save-recovery.el -f techo-probe-save-recovery
+emacs -Q --batch -l .plans/probe-task-promotion.el -f techo-probe-task-promotion
+emacs -Q --batch -l .plans/probe-promotion-hooks.el -f techo-probe-promotion-hooks
+```
+
+Replay mutations for the guards changed. The runners use scratch copies,
+reject syntax/import errors as evidence and require restored passes:
+
+```sh
+python3 -B .plans/check-tag-mutations.py
+python3 -B .plans/check-org-tag-mutations.py
+python3 -B .plans/check-incoming-write-mutations.py
+```
+
+Server-dependent probes require a sibling `../techo` checkout (or pass
+`--server PATH`), Chez Scheme and the server's existing dependencies. The HTTP case also
+needs `make libdirs`, Git and loopback socket access. These probes do not fetch
+or build missing server dependencies. See the linked verification records for
+library setup and exact scope.
+
+```sh
+python3 -B .plans/check-tag-normalization.py
+python3 -B .plans/check-incoming-http.py --revision 2f0075a4b77ed54deb292384b9704f883aa99d6e
+```
+
+The normalization probe reads the selected checkout's current library and
+prints hashes; it does not pin a Git revision. The HTTP probe snapshots the
+requested commit; omitting `--revision` selects HEAD. Use `--report PATH` to
+save a new comparison, HTTP result or mutation record. Compare source/runtime
+and corpus information before replacing the checked-in evidence.
+
+## Session handoff
+
+- Inspect Git status and preserve unrelated edits before starting work.
+- Pick a milestone/boundary and read its design, evidence and open limits.
+- For behavior changes, observe the intended test fail, implement, and run the
+  affected checks. Test production entry points as they are introduced.
+- Record what changed, checks and bounds, relevant source/runtime versions,
+  remaining dependencies and the next concrete action in the owning plan or
+  verification record. Update this map when files or replay commands change.

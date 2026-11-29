@@ -23,6 +23,7 @@
 
 * Paths below are relative to the repository root.
 * Plans live in `.plans/`
+* Start with `.plans/README.md` for the plan/test map and session handoff.
 * Traps this repo has hit live in `.plans/traps.md`, each reproduced before
   it is recorded.
 * The ledger is `.plans/progress.md`: where the project stands, the next
