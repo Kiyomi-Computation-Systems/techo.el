@@ -8,7 +8,8 @@ rules; each design and verification record states its own scope and status.
 ## Where to start
 
 1. Read [Org format](org-format.md), [sync behavior](sync.md) and the
-   [accepted tag decisions](tags.md) before changing node handling.
+   [accepted tag decisions](tags.md) before changing node handling. For feed
+   or bootstrap work, also read [Techo's corrected contract](feed-contract.md).
 2. Read the [production worker and feed plan](production-worker-and-feed.md).
    **M1, the production foundation, is the next documented step:** package
    skeleton, scoped SQLite store, worker ownership/session lifecycle and an
@@ -18,10 +19,10 @@ rules; each design and verification record states its own scope and status.
    existing checks. Preserve the models and crash probes when introducing ERT
    tests against production modules.
 
-The production plan separates work possible now from work requiring Techo's
-public feed contract. The sibling server's ledger still assigns the feed to
-slice 8 as checked on 2026-11-29. Recheck its source/API before integration;
-the recorded HTTP result below pins an older, specific server commit.
+Techo decided the slice-8 feed contract on 2026-11-29 and reports its server
+implementation in progress. The [correction record](feed-contract.md) pins the
+source and distinguishes it from the original proposal. A built-server HTTP
+gate is still required; the recorded HTTP result below predates feed support.
 
 `progress.md` and `traps.md`, named in AGENTS.md, have not been created yet.
 Use the production plan's milestones and resume checklist for the current
@@ -37,7 +38,8 @@ handoff. This index describes existing files; update it when adding new ones.
 | [note-create.md](note-create.md) | Frozen offline creation, occupied IDs and lost-response recovery |
 | [note-upload.md](note-upload.md) | Existing Note uploads, newer saves, conditional retries and callback ownership |
 | [incoming.md](incoming.md) | Content-feed obligations, prepared writes, dirty buffers and acknowledgment |
-| [bootstrap.md](bootstrap.md) | Initial list scan, two-cursor catch-up and live-feed handoff |
+| [bootstrap.md](bootstrap.md) | Replay or scan-plus-replay, page-sequence catch-up and live-feed handoff |
+| [feed-contract.md](feed-contract.md) | Decided wire contract, corrections to our proposal, focused checks and the v1 rollback limit |
 | [task-promotion.md](task-promotion.md) | Extracting a TODO across two files, reservations and crash recovery |
 | [production-worker-and-feed.md](production-worker-and-feed.md) | Production module/storage boundaries, mixed-feed requirements, M1–M5 and exit checks |
 
@@ -50,7 +52,9 @@ modules. All commands in this index run from the **repository root**.
 | Files | Role |
 |---|---|
 | [check-note-create.py](check-note-create.py), [check-note-upload.py](check-note-upload.py) | Bounded creation/upload state exploration and named recovery traces |
-| [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Bounded incoming/cutover exploration; feed and file effects are modeled |
+| [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Earlier bounded content-apply/two-cursor models; not the corrected slice-8 wire contract |
+| [feed_model.py](feed_model.py), [check-feed-contract.py](check-feed-contract.py) | Pure observation-cache model and named cases for corrected page/head/body/graph/reset decisions |
+| [check-feed-mutations.py](check-feed-mutations.py) | Scratch mutation replay for the corrected feed model |
 | [tag_model.py](tag_model.py), [check-tag-nodes.py](check-tag-nodes.py) | Symbolic tag fixtures, pure merge decisions and named protocol specifications |
 | [check-tag-mutations.py](check-tag-mutations.py) | Mutates the Python models in scratch copies and checks named failures/restored passes |
 | [org-tags.el](org-tags.el), [check-org-tags.el](check-org-tags.el) | Direct tag-property parser, guarded buffer writer and ERT specifications |
@@ -79,6 +83,7 @@ Read their bounds before extending a claim.
 | [incoming-write-verification.md](incoming-write-verification.md) | 27 ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 29 incoming mutants, 30 named failure/restored-pass pairs |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
+| [feed-contract.md](feed-contract.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 24 named corrected-contract cases; 22 mutants, 24 failure/restored-pass pairs; explicit model bounds |
 
 Important boundaries to carry into implementation:
 
@@ -87,6 +92,10 @@ Important boundaries to carry into implementation:
   authoritative server responses.
 - The HTTP probe injects the fetched observation after feed ingestion. It does
   **not** test a public feed endpoint or bootstrap over HTTP.
+- The old bootstrap exploration covers the original two-cursor proposal; the
+  new feed suite covers named cases, not an exhaustive bootstrap or real wire
+  integration. Techo v1 leaves some restores undetectable; a valid cursor is
+  not proof of complete rollback detection.
 - Process crashes around successful saves do not establish power-loss safety
   or safety inside a physical file replacement. General body projection,
   guarded resolution and production worker coordination remain milestone work.
@@ -102,6 +111,7 @@ Start with named protocol tests and the combined Org/incoming ERT suite:
 
 ```sh
 python3 -B .plans/check-tag-nodes.py -v
+python3 -B .plans/check-feed-contract.py -v
 emacs -Q --batch -l .plans/check-org-tags.el -l .plans/check-incoming-writes.el -f ert-run-tests-batch-and-exit
 ```
 
@@ -129,6 +139,7 @@ reject syntax/import errors as evidence and require restored passes:
 python3 -B .plans/check-tag-mutations.py
 python3 -B .plans/check-org-tag-mutations.py
 python3 -B .plans/check-incoming-write-mutations.py
+python3 -B .plans/check-feed-mutations.py
 ```
 
 Server-dependent probes require a sibling `../techo` checkout (or pass

@@ -1,4 +1,4 @@
-"""Fresh-install discovery and change-feed cutover. Python 3.10+."""
+"""Historical two-cursor/content-only proposal; see feed-contract.md. Python 3.10+."""
 from collections import deque
 from dataclasses import dataclass, replace
 

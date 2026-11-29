@@ -8,7 +8,10 @@ Saving writes the Org file locally. A background sync processes changes per node
 
 A fresh installation downloads every active node in the account, including its full content, so the entire active notebook is available offline. Before creating local files or headings, match existing managed nodes by ID within the [configured directory and capture files](org-format.md#local-files). If a destination filename is already occupied by unrelated content, choose an unused filename and preserve the existing file. On a returning installation, routine pulls respect the missing-local records described below.
 
-The [bootstrap machine](bootstrap.md) covers concurrent server writes during the initial scan, restart, and handoff to the incremental feed. Its high-water cursor contract is a proposal for the server.
+The [bootstrap plan](bootstrap.md) covers replay or scan-plus-replay, concurrent
+writes and handoff to the incremental feed. Techo has decided the
+[slice-8 wire contract](feed-contract.md); the original two-cursor model remains
+historical evidence rather than a complete model of that contract.
 
 ## Verification requirement
 

@@ -1,4 +1,4 @@
-"""Bounded model of incremental content changes. Python 3.10+."""
+"""Bounded content-apply model, not the slice-8 wire adapter. Python 3.10+."""
 from collections import deque
 from dataclasses import dataclass, replace
 from tag_model import Content

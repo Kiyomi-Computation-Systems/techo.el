@@ -1,58 +1,83 @@
 # First download and change-feed handoff
 
-A fresh installation needs the body of every active node for offline use. Techo already lists active nodes in ID order and returns their full content on individual reads. The server's [progress ledger](../../techo/.plans/progress.md) lists the change-feed endpoint as unplanned. This design proposes a server contract for discussion.
+Updated 2026-11-29 for [Techo's decided slice-8 contract](feed-contract.md).
+A fresh installation needs every active node's full content offline. The
+contract supports replay from the beginning and scan-plus-replay; a separately
+sampled final cursor is optional. Production integration is M4/M5 in the
+[worker plan](production-worker-and-feed.md).
 
-The [production integration plan](production-worker-and-feed.md) records the
-current server source pin, mixed-feed obligations and integration milestones.
-This bootstrap cannot claim a live handoff until the server contract gate is met.
+## Choose a discovery path
 
-## Cutover protocol
+**Replay:** start `GET /v1/changes` without `after`. Persist each page's
+obligations, resume cursor and consumed sequence atomically. Current heads can
+be newer than their events. Use snapshot/body provenance to avoid redundant
+body GETs. Ordered edge payloads reconstruct the graph; legacy null link
+payloads and first non-create observations still require outgoing-links reads.
+This is the simple starting strategy; large histories cost bytes.
+
+**Scan then replay:** read `/v1/changes/latest` **before** the first active-node
+list page and durably store its cursor/sequence. Walk the flat list in ID order,
+committing each page's obligations and continuation together. Replay from that
+starting cursor after the scan. Read outgoing links for scanned nodes; listing
+alone does not supply the graph. Select this path for large accounts after
+measuring its per-node links cost against replay; no cutoff is settled.
+
+An empty scan still proceeds to replay. Match existing files by UUID within
+the configured scope. Preserve occupied paths, unrelated text, unsaved buffers
+and missing-local records. A differing local node without a common base goes
+to review, as [sync.md](sync.md) requires.
+
+## Cutover and availability
 
 ```mermaid
 stateDiagram-v2
-    direction TB
-    [*] --> Start
-    Start --> Listing: Persist starting feed cursor
-    Listing --> Listing: Commit IDs and page position
-    Listing --> Catchup: Listing ends, persist target cursor
-    Catchup --> Catchup: Commit ordered change page
-    Catchup --> Live: Target cursor covered
-    Live --> Live: Consume subsequent changes
+    [*] --> Replay: From account origin
+    [*] --> Listing: Persist starting cursor and sequence
+    Listing --> Listing: Commit IDs and list continuation
+    Listing --> Replay: Replay from starting cursor
+    Replay --> Replay: Commit ordered page and obligations
+    Replay --> Live: Empty page or last seq reaches page latest.seq
+    Live --> Live: Poll from durable resume cursor
 ```
 
-1. Read a committed feed cursor for this account **before** requesting the first list page. Persist it in SQLite with the installation identity. Resume this checkpoint after restart.
-2. Walk the flat active-node list using the server's continuation. For each page, store the node IDs and required revisions together with the next list position in one transaction. Merge requirements by maximum node revision. Fetch full current nodes, including tags; a required revision can have no content snapshot of its own. An empty account still proceeds to catch-up.
-3. After the last page, read and persist a second committed cursor as the catch-up target. Replay from the **starting** cursor, recording all obligations and advancing the consumed cursor atomically for each ordered page. A page that includes changes past the target can be consumed whole. Cursor coverage must be unambiguous in the feed contract.
-4. Once replay covers the target, hand that same durable cursor to [incremental incoming sync](incoming.md). Fetching bodies can run during listing and replay. A body read ahead of the feed can satisfy that node's content obligation. Only feed consumption advances the account cursor.
-5. Track **offline availability** separately from **live feed tracking**. Keep a durable list of outstanding bodies, deferred file writes and conflicts. Report the initial offline copy complete when every active node covered by the initial download has current full content available locally, or later observations account for its removal. If local edits require review, preserve both versions and report the pending review. Newer changes continue through ordinary sync.
+No final `/latest` call is required. End catch-up on an empty page or a last
+item sequence at least the **same page's** `latest.seq`. The resume cursor is
+always a string, never a null end marker. Fewer items than the requested limit
+is not a completion condition. Only page consumption advances the cursor.
 
-For existing managed files, match by UUID within the configured scope. A differing local file with no common base goes to review. Preserve unrelated files, shared headings and unsaved buffers as specified in [sync.md](sync.md). A restart of an established installation resumes its saved cursor and missing-local decisions.
+Report feed catch-up separately from active-body availability and graph
+completeness. A newer body can satisfy an older body requirement but cannot
+advance the cursor. Deferred writes, unsupported projections and reviews stay
+durable; a Note-only slice cannot report the full notebook ready.
 
-## Why the first cursor matters
+## Races and rebuilding
 
-Suppose the client has already listed through ID 50. Another device creates ID 20, then the client finishes the list. The remaining pages start after 50, so the list misses 20. Recording only the final cursor also skips its create event. With the starting cursor already on disk, the replay delivers ID 20. The same argument covers a node becoming active behind the list position.
+The starting cursor remains essential **when scanning**: a new low ID or a
+reactivated node behind the list position is found by replay. Sampling only
+after the scan would miss it. Pure replay needs no list cursor.
 
-A concurrent purge creates a second race. The list can include a node whose body GET later returns 404. Keep its obligation and continue consuming the feed. A confirmed purge tombstone can settle it. A bare 404 or a transient read failure cannot silently count as a downloaded body. Lifecycle and graph notifications require their own handling when integrating with the content-only incoming machine.
+An event's `node: null` is terminal remote-cache evidence even on an earlier
+event of a now-purged node. Drop its cached node/body/incident edges, ignore its
+link payload and preserve local edits. A listed ID whose GET returns 404 keeps
+an obligation until the feed or explicit reconciliation explains it.
 
-## Proposed server contract
+On `410 cursor_expired`, rebuild remote state in a new cache epoch and set
+unsent operations/old merge inputs aside for reconciliation. Preserve Org
+files, identities and missing-local decisions. The
+[contract notes](feed-contract.md#bootstrap-and-rollback) distinguish this
+recovery from the **undetectable restore window left open in v1**.
 
-- A read returns a committed per-account high-water cursor. The feed supports ordered, gap-free replay after that cursor and a way to tell when a later high-water cursor is covered. These guarantees can share an endpoint.
-- Node writes and their feed records commit together. The feed exposes activations, updates, moves, removals and purge tombstones. The list and GET must observe at least the writes committed at the starting cursor.
-- Replay must remain available across a supported bootstrap, including restart, or the server must signal an expired cursor. On expiry, repeat discovery from a new starting cursor, preserving local edits, existing identities, and missing-local markers. An unavailable feed leaves the client able to stage a list download, with the cutover still pending.
-- If the server instead offers complete replay from the account's origin, replaying the whole history is a viable alternative for a fresh installation. The two-cursor proposal bounds replay to activity during the scan and avoids requiring a transaction spanning list pages.
+## Verification
 
-## Executable verification
+Run `python3 -B .plans/check-feed-contract.py` for the corrected page completion,
+current heads, body provenance, graph/purge and signaled-reset cases; see
+[the contract's bounds](feed-contract.md#client-verification). These are named
+cases, not a complete bootstrap exploration or HTTP test.
 
-Run `python3 .plans/check-bootstrap.py`. The [model](check-bootstrap.py) separates receipt of a response from its durable commit. A server write can occur between those steps, and a restart can discard the staged response. List and feed pages contain one item. A body fetch can observe a newer node revision than the feed has consumed.
-
-Named traces exercise creation behind a committed list position, a page lost before checkpointing, a new write after the catch-up target, and a listed node purged before its body can be read. Bounded exploration reached **4,759 states and 9,740 transitions** through depth 16. From each reached state, once writes and failures stopped, a drain recovered all active bodies and removed stale active copies. Moving the initial cursor to the end of listing produced a missed-node counterexample.
-
-The tag extension keeps those bounds and transition counts, with a tag-only
-change at revision 2 whose newest snapshot remains 1. Full current-node
-downloads carry the new tags. Named tag checks cover the staged response's
-restart boundary and keep fetch progress separate from the feed cursor. The
-[verification record](tag-verification.md) includes their mutations. These are
-model checks; the server's feed contract and real file/SQLite writes remain
-integration work.
-
-Scope is four ordered IDs, an abstract integer cursor, one fixed sequence of server writes including archive, reactivation and purge, and one serialized checkpoint writer. The checker verifies discovery and cutover under these assumptions. It abstracts local file writes as atomic copies. Production HTTP paging, expired cursors, merges with pre-existing Org content and actual SQLite/filesystem durability need separate integration coverage.
+The unchanged `python3 -B .plans/check-bootstrap.py` is historical bounded
+evidence for our original two-cursor/content-only protocol: **4,759 states and
+9,740 transitions**, depth 16, four ordered IDs, one-item pages, staged replies
+and nine fixed writes. It covers low-ID insertion, restart, tag-only current
+reads and purge-before-body. Its integer cursor, second fence and historical
+event heads do **not** model the decided opaque-cursor/current-head contract.
+Keep that distinction when reusing the [earlier tag record](tag-verification.md).

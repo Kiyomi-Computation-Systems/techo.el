@@ -35,8 +35,10 @@ protocol evidence, not an end-to-end client test.
   staged target is discarded before commit on restart. A body fetch advances
   neither the durable feed cursor nor the required revision's snapshot number.
 
-The snapshot number is model-only diagnostic metadata, not a proposed API
-field or something the client needs the server to return.
+At the time of this model pass, snapshot was diagnostic metadata only. Techo's
+later [decided feed contract](feed-contract.md) supplies `node.snapshot` for body
+freshness. These earlier checkers do not model that wire shape or the corrected
+page/graph rules; their original bounds/results remain unchanged.
 
 The `Work Space` and `WORK` transformations are explicit fixtures. Other names
 are symbolic canonical atoms, not arbitrary Unicode accepted by an algorithm.
@@ -95,7 +97,8 @@ four feed notifications, three nodes, two files and one unsaved buffer, and
 adds local tag saves. Bootstrap retains its nine ordered server changes,
 one staged response and one-item pages; one change is now a tag-only revision.
 Its unchanged state count reflects the same transition shape, not an
-unchanged content model. Incoming/bootstrap feed contracts remain proposals.
+unchanged content model. The feed was a proposal at this pass; Techo has since
+[decided it](feed-contract.md), with separate focused client checks.
 
 The [following boundary pass](org-tag-boundary.md) tests real property parsing,
 buffer guards, local-save recovery and promotion. It also finds that full

@@ -130,6 +130,7 @@ refinement and outbound save-hook coordination still need their own checks.
 
 Next: define the complete node/Org projection, connect the reconciliation
 handoff to guarded resolution, and integrate the durable worker with those
-boundaries. Feed ingestion remains conditional on Techo's eventual contract.
+boundaries. Techo has since [decided the feed contract](feed-contract.md);
+ingestion still needs a built-server HTTP gate and the corrected client checks.
 The [production integration plan](production-worker-and-feed.md) separates the
 work available now from the feed-dependent milestones and their exit checks.

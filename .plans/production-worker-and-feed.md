@@ -7,6 +7,10 @@ that a production worker exists. Existing product decisions in
 remain the requirements. Module boundaries, storage names and scheduling
 choices below are proposed implementation decisions.
 
+Amended 2026-11-29 for [Techo's decided slice-8 contract](feed-contract.md).
+That correction supersedes the original target-cursor requirement,
+revision-only body fetching and refresh-only handling of link events.
+
 ## Current evidence and dependency gate
 
 The client starts from commit `1ae9bbb58c346bb6d626bc27715f2d6137b6c56b`.
@@ -22,11 +26,11 @@ Its [API](../../techo/docs/api.md),
 [store](../../techo/src/techo/node-store.sls) and
 [migration schema](../../techo/src/techo/migrations.sls) provide current-node
 reads, conditional writes, flat paged lists and transactional change rows.
-There is **no public change-feed route** at this commit. The
-[ledger](../../techo/.plans/progress.md) assigns that contract to slice 8 and
-points to [server issue #21](https://github.com/Kiyomi-Computation-Systems/techo/issues/21).
-Its search status prose lags the checkout's implemented search commits;
-route/source inspection, rather than that prose alone, establishes this gate.
+There is **no public change-feed route at that historical commit**. Slice 8
+has since decided the wire contract and is being built. The
+[correction record](feed-contract.md) pins the reviewed server plan and issue
+comment. A completed slice-8 HTTP run remains the implementation gate; the old
+checkout/ledger is no longer evidence that the contract itself is undecided.
 
 | Boundary | Available now | Work before production use |
 |---|---|---|
@@ -34,13 +38,13 @@ route/source inspection, rather than that prose alone, establishes this gate.
 | Initial discovery | Active flat list, ID order, `items`/`next`, without bodies | Durable list checkpoint and current-node obligations; preserve occupied paths |
 | Content writes | Conditional PUT, complete success JSON | Frozen requests, late-callback fencing, reconciliation and incoming/outgoing exclusion |
 | Revision history | Some revisions have no snapshot | Recovery always reads the current node |
-| Changes | Internal per-owner sequence and change rows | Public high-water, replay, coverage, retention/expiry and tombstone contract |
-| Links | Separate paged API; writes do not change node revisions | Independent graph refresh and purge handling |
+| Changes | Decided opaque cursor/sequence/current-head contract; server build in progress | Verify real routes, atomic page ingestion and rollback behavior |
+| Links | Decided ordered edge payloads; revisions unchanged | Apply deltas independently; refresh legacy/null payloads and first non-create discoveries |
 | Org application | Guarded controlled images, real save and SQLite recovery | General projection, save-hook coordination, file failures and resolution application |
 
 M1–M3 below can proceed with an injected transport and the current HTTP API.
-M4's real feed adapter and M5's complete cutover require the server contract.
-A list download without that contract is a staging operation, never a claim
+M4's real feed adapter and M5's complete cutover require the built server routes.
+A list download without verified replay is a staging operation, never a claim
 that incremental tracking is established.
 
 ## Ownership and module contracts
@@ -110,11 +114,12 @@ The table names below define responsibilities, not final SQL DDL.
 
 | Durable record | Required contents |
 |---|---|
-| Scope/checkpoint | Server/account identity, schema version, session serial, consumed opaque feed cursor, bootstrap phase/start/list position/fence, ingest ordinal |
+| Scope/checkpoint | Server/account identity, schema version, session serial/cache epoch, opaque feed cursor and consumed seq, bootstrap mode/start/list position, optional progress target |
 | Node base | Full accepted server JSON and revision, canonical tags, supported projection and schema version, lifecycle state |
+| Observation/body cache | Current bodyless head with snapshot; body text and supplying GET revision; source provenance when assembling a full target |
 | Local node | ID/location, latest saved generation and typed value, raw field presence, observed file identity, missing-local marker |
 | Outgoing attempt | Operation identity, frozen request bytes and field presence, precondition, submitted generation, raw/canonical correspondence and recovery state |
-| Feed receipt/work | Accepted event identity or local ingest ordinal, raw validated event, node ID, content requirement, graph requirement, lifecycle/purge/unsupported obligations |
+| Feed receipt/work | Accepted seq/raw event, node ID, current-head/body requirement, ordered edge delta or refresh obligation, lifecycle/purge/unsupported-projection work |
 | Apply intent | Token, pinned base, full remote target, before/after projection, file reservation and origin |
 | Resolution | Frozen base/local/remote inputs, reason, reviewed revision, user result and generation guard |
 | Retry/status | Work-specific retry deadline/attempt count, deferral or protocol error; no credentials |
@@ -152,34 +157,29 @@ props, membership or lifecycle state.
 
 ## Mixed feed handling
 
-The content-only model's `max(required revision)` is safe only for content
-obligations. Techo's current store records a link/unlink on its source without
-bumping that node's revision or naming the target in the change row. Several
-events can therefore share a revision. Purging a node removes its links in
-both directions without writing events for the other endpoints.
-
-Do not discard feed rows because their revision is at or below a cached base.
-Use a local monotone ingest ordinal (independent of the wire cursor) to fence
-graph refresh work. Store cursors opaquely; their lexical/numeric ordering is
-not a client assumption. The adapter must provide the server-defined test of
-catch-up fence coverage.
+The content-only model's `max(required revision)` cannot settle graph work.
+Slice 8 supplies current `node` heads and ordered edge payloads; link changes
+still share revisions. Use `node.revision` for metadata freshness, body
+snapshot versus supplying GET revision for body freshness, and event `seq`
+for edge order/checkpoint coverage. Never compare or parse cursor text.
+Catch-up uses each page's last sequence and `latest.seq`, not a required
+separately sampled final cursor. See [the corrected contract](feed-contract.md).
 
 | Event meaning | Durable obligation and completion |
 |---|---|
-| Create/content/restore/tags/Task change | Current-node GET, then project or reconcile full JSON; coalesce content requirements by maximum revision |
-| Move | Current-node GET and parent/index refresh, including derived collection views; no dependence on a historical snapshot |
-| Archive/trash/reactivation | Lifecycle reconciliation as well as current-node refresh; preserve local edits and missing-local decisions |
-| Link/unlink | Refresh the source's complete outgoing edge set through all pages, updating cached backlinks from that set; equal content revisions do not settle this work |
-| Purge tombstone | Record terminal identity, invalidate all cached incident edges and affected derived views, retain local edits/copies for resolution; never infer this from an ordinary 404 |
-| Unknown event | Preserve raw event plus an explicit unsupported obligation and visible status; do not silently declare convergence |
+| Create/content/restore/tags/Task change | Accept current head; fetch a missing/stale body only; project or reconcile the complete target with provenance |
+| Move | Apply newer head/parent/index metadata and refresh derived collections; reuse proven-fresh body |
+| Archive/trash/reactivation | Lifecycle reconciliation with newer metadata; preserve local edits and missing-local decisions |
+| Link/unlink | Apply non-null payloads in seq order regardless of held revisions; legacy null payloads require outgoing-links refresh |
+| Any item with null node | Record epoch-scoped terminal identity, clear remote node/body/incident edges, ignore link payload, retain local edits/copies; ordinary 404 alone is insufficient |
+| Unknown operation | Treat supplied current node as changed data; unknown kind/representation remains an unsupported projection obligation |
 
-A graph refresh starts with a captured work ordinal. Commit the refreshed set
-only after all pages succeed; clear only requirements covered by that ordinal.
-An event accepted during the refresh remains pending and triggers another
-read. Partial/failed pagination keeps the previous complete cache. Tests must
-cover edges changing between pages; convergence requires a repeat after the
-later events, not an assumed snapshot. The adapter contract must say which
-node(s) a graph event invalidates if slice 8 chooses a different representation.
+A node first met through a non-create event requires an outgoing-links read,
+even when its metadata is current. Scan-seeded nodes need their initial links
+too. Capture a source work/sequence fence for each complete paged refresh;
+do not let it overwrite deltas accepted during the read. Retry or replay newer
+work, preserving the previous complete cache on partial failure. Test edges
+changing between pages; no graph snapshot is assumed.
 
 Graph refresh initially changes the derived index. The existing native Org
 `id:` links remain prose: inventing text from remote edges would be destructive.
@@ -188,11 +188,10 @@ body links must be specified and tested before automatic edge publication or
 remote-driven prose changes. Until then, retain graph work/cache explicitly
 and advertise that limitation.
 
-An unknown kind or unsupported content type retains full remote JSON and an
-unsupported projection obligation. A valid but unhandled event can be
-checkpointed only when that durable obligation is committed with it; neither
-offline completeness nor convergence can count it as applied. An undecodable
-page stays at its previous cursor and reports a protocol error.
+An unknown kind or unsupported content type retains full remote data and a
+projection obligation committed with the cursor; it cannot count as applied.
+A new operation with a supported current node uses ordinary invalidation.
+An undecodable page stays at its previous cursor and reports a protocol error.
 
 ## Org projection and file ownership
 
@@ -270,37 +269,25 @@ backpressure; never advance the cursor while dropping obligations.
 
 ## Server feed acceptance contract
 
-Before writing a production wire adapter, record the implemented route and
-schema from a pinned server commit. Resolve these against slice 8, rather than
-inventing an endpoint or treating internal SQL rows as its API:
+The [decided contract](feed-contract.md) specifies the two routes, opaque
+48-digit cursor, page `latest.seq`, current head/snapshot, ordered/legacy edge
+payloads, null-node semantics and `410 cursor_expired`. Verify those through a
+pinned built server before enabling the adapter. Include empty accounts,
+exact-limit/empty pages, same-revision edges, first non-create discovery,
+unknown operations, authentication and malformed/non-JSON error responses.
+Record response-byte and responsiveness measurements separately.
 
-- Read an account's committed high-water cursor, including an empty account.
-- Replay strictly after a saved cursor in bounded ordered pages; specify page
-  continuation versus checkpoint, empty-page behavior and fence coverage.
-- Commit mutations and notifications together, and define read visibility:
-  list/GET must not lag the starting cursor without an explicit retry contract.
-- Include content, tags, Task commands, moves, lifecycle, links and purge
-  tombstones; document same-node/same-revision events and graph invalidation.
-- Distinguish expiry from transient failure and ordinary empty replay. Define
-  cursor scope/validity, retention during a restartable bootstrap, and what a
-  restore/reset of the server database does to previously issued cursors.
-- Document page limits, response byte bounds and authentication/error behavior.
-  Safe body handling is also needed when an error response is not valid JSON.
+On 410, rebuild the remote cache in a new epoch using the
+[corrected bootstrap](bootstrap.md). Preserve local generations, missing-local
+records and old merge/request inputs in quarantine; do not resend stale
+conditional attempts automatically. Active-only listing is not a full remote
+inventory. V1 retains every feed row, so full replay is available and legacy
+edge payloads can fall back to links reads.
 
-No numeric cursor arithmetic, fabricated sequence gaps or `404 means no feed
-changes` fallback belongs in the adapter. On expiry, restart discovery from a
-new initial cursor, preserving local generations, frozen operations, bases,
-resolution inputs and missing-local records. Use the
-[two-cursor bootstrap](bootstrap.md); do not replace it with a final-cursor-only
-scan.
-
-Expiry recovery also needs a rule for known nodes absent from the active list:
-they may be archived, trashed or purged. Refresh known identities/lifecycle and
-rebuild graph cache under the new discovery epoch. A bare 404 stays unresolved
-unless the server's resync contract supplies terminal identity evidence; keep
-the local copy and do not report that obligation settled. Specify this with
-slice 8's retention/reset behavior, including any inventory or tombstone
-mechanism needed after old events are no longer replayable.
+The server documents an undetectable rollback window between a page's checked
+high-water and later body/application observations. Do not promise complete
+rollback detection from cursor/revision monotonicity. Old callbacks must still
+be fenced on a *detected* reset; stronger server lineage remains future work.
 
 ## Implementation milestones and exit checks
 
@@ -309,8 +296,8 @@ mechanism needed after old events are no longer replayable.
 | M1 — production foundation | Package skeleton; scope/owner/session lifecycle; migrated store; injected transport; one saved Note value and durable work record | Two-process ownership rejection; account/scope isolation; restart, migration rollback and index-rebuild preservation; no `.plans/` runtime imports |
 | M2 — existing Note round trip | Complete Note projection, save observation, frozen conditional upload, current-node recovery and incoming guarded application | A sent/B saved/A acknowledged; timeout plus late commit; tag-only current revision with no snapshot; no echo upload from incoming save; stale callbacks; disk/SQLite kill matrix against production code |
 | M3 — reconciliation and remaining node kinds | Pure merge connected to durable handoff and guarded resolution; per-kind projections; reservations shared with promotion; lifecycle handling | Independent fields merge; competing prose uses review; >50 tags preserved for review; newer local/remote edit guards; Task/Contact siblings survive; missing files/save errors isolated; unknown props retained |
-| M4 — durable mixed-feed adapter | Real contract pinned; atomic ingestion; content/graph/lifecycle/unknown obligations; expiry recovery | Lost/duplicate/stale pages; before/after-commit SIGKILL; equal-revision link rows; newer work during apply/graph refresh; purge clears incident cache without losing local edits; no cursor movement on node ACK |
-| M5 — bootstrap and production readiness | Resumable two-cursor discovery/catch-up/live handoff; complete active notebook availability and operational status | Create/reactivate behind scan position; purge before GET; body read ahead of feed; empty account; expiry/restart; occupied destinations; configured shared files; responsiveness measurements and documented durability limits |
+| M4 — durable mixed-feed adapter | Built contract pinned; atomic ingestion; current-head/body provenance; ordered edges, fallback refresh and lifecycle/projection work; signaled reset recovery | Lost/duplicate/stale pages; before/after-commit SIGKILL; equal-revision edges; legacy null links; first non-create discovery; purge clears incident cache while local edits survive; no cursor movement on node ACK |
+| M5 — bootstrap and production readiness | Replay or measured scan-plus-replay; page-seq catch-up/live handoff; active notebook availability and graph status | Create/reactivate behind scan; purge before GET; body read ahead; exact-limit/empty pages; 410/restart quarantine; occupied destinations; shared files; responsiveness and documented rollback/durability limits |
 
 M1 is the next implementation step and has no feed dependency. Keep M2's
 existing-Note scope explicit; creation retains its
@@ -329,7 +316,7 @@ Extend the disposable HTTP harness rather than using a personal account:
 snapshot committed server code, temporary database/account, loopback port,
 credential-free result record and reliable process cleanup. Before slice 8,
 inject pages only at the normalized feed boundary and label them synthetic.
-After slice 8, require the same cases through real HTTP paging and record both
+Once slice 8 is built, require the same cases through real HTTP paging and record both
 client/server revisions. Continue actual child-process SIGKILL checks across
 SQLite/file boundaries. Interrupted physical writes and power loss are separate
 claims requiring a chosen native-save/replacement policy and additional tests.
@@ -342,7 +329,7 @@ claims requiring a chosen native-save/replacement policy and additional tests.
   invalidation; keep all fixtures outside production modules.
 - [ ] Record the supported Emacs/SQLite baseline and exact dependency-free
   batch test command in the package once the skeleton exists.
-- [ ] Pin the current server API source for each HTTP run; recheck feed routes
-  when slice 8 lands, then fill in the wire-contract gate above.
+- [ ] Read [the corrected feed contract](feed-contract.md); pin a built server
+  for HTTP runs and verify the implementation gate above when slice 8 lands.
 - [ ] Track M2–M5 evidence and limitations here; do not mark a gated milestone
   complete on synthetic transport results alone.

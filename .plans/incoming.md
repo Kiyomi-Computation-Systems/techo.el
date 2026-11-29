@@ -1,6 +1,9 @@
 # Incremental incoming content changes
 
-Draft protocol for existing, locally present nodes after first sync. This model covers an ordered feed of content changes and the handoff to the Org file or reconciliation. The sibling server records per-owner sequences and revisions. Its [progress ledger](../../techo/.plans/progress.md) still lists the feed endpoint as unplanned. Page tokens, snapshot semantics for initial download, and the server's eventual wire contract are open.
+Draft application protocol for existing, locally present nodes after first
+sync. Its content-only model predates Techo's now-decided
+[slice-8 feed contract](feed-contract.md). Keep its file/SQLite guards; use the
+new contract for wire cursors, current heads, graph work and body freshness.
 
 The [production integration plan](production-worker-and-feed.md#mixed-feed-handling)
 extends the work boundary to graph/lifecycle events. In particular, a content
@@ -10,7 +13,20 @@ base revision cannot acknowledge equal-revision link notifications.
 
 Poll from the durable cursor for this server and account. Accept a page only if its starting cursor matches the current cursor and it represents the next ordered segment. In one SQLite transaction record each changed node and its required revision, then advance the cursor to the end of that segment. A crash before commit allows the page to replay. A crash after commit leaves every obligation recoverable. A stale page is a no-op. A failed fetch keeps the inbox entry for retry.
 
-For content, including tags, the inbox can retain the highest required revision per node. Fetch the current node with its tags; its revision can be newer than its latest content snapshot. A bulk tag change creates no snapshot at that revision. Applying the full current node satisfies older content notifications for that node only. The account cursor advances exclusively by consuming feed pages. Lifecycle events, purge tombstones, locally missing nodes, and graph edges need their own handling before applying this rule to a mixed feed.
+For content, retain the highest observed `node.revision` and complete bodyless
+head, not the item's historical revision. Fetch the current node only when its
+body is missing or `node.snapshot` exceeds the revision of the answer supplying
+the cached body. Otherwise combine proven-fresh body content with the newer
+metadata, retaining provenance. Tag-only changes still require local metadata
+application even when no body GET is needed. The application prototype below
+always receives a full target; this observation-cache optimization is pending.
+
+Keep edge deltas ordered independently of content revisions. Null legacy link
+payloads and first non-create observations require outgoing-links reads. A
+null node removes its remote cache and incident edges without applying its
+link payload; retain local content for resolution. Unknown operations mean
+changed current data. Only page ingestion advances the account cursor. See
+[feed-contract.md](feed-contract.md) for the new checks and restore limit.
 
 ## Applying an inbox entry
 
