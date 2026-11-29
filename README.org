@@ -1,7 +1,14 @@
-* 手帳 Techō.el
+* 📝 手帳 Techō.el
 
-Emacs client for [[https://github.com/Kiyomi-Computation-Systems/techo][Techō]], a personal online notebook.
+Emacs client for [[https://github.com/Kiyomi-Computation-Systems/techo][Techō]], a personal online notebook. Techō.el interacts with [[https://orgmode.org/][Org]] documents to
+sync text and metadata to a Techō instance running on a remote server. Techō.el maintains a
+local database of its own for offline work and sync management.
 
 #+begin_quote
 ✨ *AI Disclosure:* LLMs are used extensively in the planning and development of this project.
 #+end_quote
+
+** License
+
+© [[https://kiyomicomputation.systems/][Kiyomi Computation Systems LLC]]. Licensed under BSD-3-Clause — see
+[[file:LICENSE][LICENSE]].
