@@ -32,6 +32,22 @@ Assign the parent from inside the note using title completion. One possible spel
 
 With this spelling, the property supplies the parent ID. Body links supply references. Moving the file between local directories preserves its parent. The exact property representation and the server protocol for reference edges remain open.
 
+## Tags
+
+A node stores its server tags in a direct `TECHO_TAGS` property containing a
+JSON array of strings: in the file-level drawer or the managed heading's own
+drawer. Native Org tags and inherited tags do not supply this value. Native
+syntax cannot represent names such as `home-life` or `c++` losslessly.
+
+`[]` clears the set. A missing property on an existing node preserves its
+agreed tags; malformed values block that node's upload without losing the
+local save. Keep this metadata separate from prose when comparing edits.
+The [accepted tag design](tags.md) specifies the remaining rules and checks.
+The [node models](tag-verification.md) and [Org boundary prototypes](org-tag-boundary.md)
+have bounded verification. The [incoming-write probe](incoming-write-verification.md)
+checks actual file/SQLite persistence boundaries. Full production body
+serialization and guarded resolution application remain pending.
+
 ## Projects and Journals
 
 Each Project or Journal has its own Org file. Start with a title and a brief description, then add items from the collection view. The title and description are editable. The member list is derived from the local index using each item's parent ID, so filing an item from its own buffer updates the same list.

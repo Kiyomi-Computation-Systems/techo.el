@@ -8,10 +8,11 @@
 (defconst techo-promo-id "019ae000-0000-7000-8000-000000000002")
 (defconst techo-promo-link (format "[[id:%s][Send proofs]]" techo-promo-id))
 (defconst techo-promo-prefix
-  (concat ":PROPERTIES:\n:ID: " techo-probe-id "\n:TECHO_KIND: note\n:END:\n"
-          "#+title: Meeting\n\n* Work\nOpening remarks.\n"))
+  (concat ":PROPERTIES:\n:ID: " techo-probe-id "\n:TECHO_KIND: note\n"
+          ":TECHO_TAGS: [\"note-only\"]\n:END:\n"
+          "#+title: Meeting\n\n* Work :ancestor:\n:PROPERTIES:\n:TECHO_TAGS: [\"ancestor-only\"]\n:END:\nOpening remarks.\n"))
 (defconst techo-promo-subtree
-  "** TODO Send proofs :press:\nDEADLINE: <2026-12-01 Tue>\n:PROPERTIES:\n:CLIENT: Maya\n:END:\nUse crème stock.\n*** Samples\n- [ ] Blue sheet\n")
+  "** TODO Send proofs :press:\nDEADLINE: <2026-12-01 Tue>\n:PROPERTIES:\n:CLIENT: Maya\n:TECHO_TAGS: [\"press-work\",\"日本\"]\n:END:\nUse crème stock.\n*** Samples\n- [ ] Blue sheet\n")
 (defconst techo-promo-tail "** TODO Send proofs\nDifferent job, same title.\n")
 (defconst techo-promo-todos "#+title: TODOs\n* TODO Pay printer\nKeep this local.\n")
 (defconst techo-promo-intent-schema
@@ -138,6 +139,8 @@
                          "Heading or tags changed")
       (techo-probe-check (equal (org-entry-get nil "ID") techo-promo-id) "Wrong target ID")
       (techo-probe-check (equal (org-entry-get nil "TECHO_KIND") "task") "Wrong kind")
+      (techo-probe-check (equal (techo-org-tags-read) '(:status present :tags ["press-work" "日本"]))
+                         "Promoted direct Techo tags changed")
       ;; Remove just the two new properties and compare the entire extracted subtree.
       (org-entry-delete nil "ID")
       (org-entry-delete nil "TECHO_KIND")
@@ -227,11 +230,41 @@
       (when db (sqlite-close db))
       (delete-directory dir t))))
 
+(defun techo-promo-absent-tags-case ()
+  "A promoted TODO does not borrow the Note's, ancestor's or capture file's tags."
+  (let* ((dir (make-temp-file "techo-promotion-tag-absence-" t))
+         (techo-promo-subtree (string-replace ":TECHO_TAGS: [\"press-work\",\"日本\"]\n" "" techo-promo-subtree))
+         db)
+    (unwind-protect
+        (progn
+          (techo-promo-save (expand-file-name "meeting.org" dir)
+                            (concat techo-promo-prefix techo-promo-subtree techo-promo-tail))
+          (techo-promo-save (expand-file-name "todos.org" dir)
+                            (concat ":PROPERTIES:\n:TECHO_TAGS: [\"capture-only\"]\n:END:\n"
+                                    techo-promo-todos))
+          (setq db (techo-probe-open dir))
+          (sqlite-execute db techo-promo-intent-schema)
+          (sqlite-execute db "CREATE TABLE pending(id TEXT PRIMARY KEY, op TEXT)")
+          (techo-promo-prepare db dir nil)
+          (techo-probe-check (eq (techo-promo-apply db dir) 'complete) "Missing-tag promotion failed")
+          (with-temp-buffer
+            (insert-file-contents (expand-file-name "todos.org" dir)) (org-mode)
+            (goto-char (point-min))
+            (re-search-forward (concat "^[ \t]*:ID:[ \t]+" (regexp-quote techo-promo-id) "[ \t]*$"))
+            (org-back-to-heading t)
+            (techo-probe-check
+             (equal (list (techo-org-tags-read) (org-get-tags nil t)) '((:status absent) ("press")))
+             "Promoted Task borrowed inherited or file tags"))
+          (princ "PASS promotion / absent direct Techo tags\n"))
+      (when db (sqlite-close db))
+      (delete-directory dir t))))
+
 (defun techo-probe-task-promotion ()
   (dolist (cut '(before-intent-commit intent-committed before-task-write task-saved link-saved before-final-commit final-committed))
     (techo-promo-case cut))
   (dolist (variant '(second-crash edit-source edit-target remove-target duplicate-target edit-sibling))
     (techo-promo-case 'task-saved variant))
-  (techo-promo-case 'intent-committed 'edit-sibling))
+  (techo-promo-case 'intent-committed 'edit-sibling)
+  (techo-promo-absent-tags-case))
 
 ;;; probe-task-promotion.el ends here

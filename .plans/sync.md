@@ -16,6 +16,18 @@ Model sync state transitions as explicit, verifiable state machines during proto
 
 The [offline Note creation machine](note-create.md) establishes the first agreed server revision. The [existing Note upload machine](note-upload.md) handles subsequent content edits. Each has a transition diagram, an executable model and bounded verification results.
 
+The [first tag model pass](tag-verification.md) extends creation, upload,
+incoming sync and bootstrap, and checks pure reconciliation. The [boundary
+pass](org-tag-boundary.md) checks direct tag properties, guarded buffer writes,
+and local-save/promotion crash recovery. The [incoming-write pass](incoming-write-verification.md)
+checks actual file/SQLite acknowledgment boundaries and a live HTTP target.
+Full body serialization and resolution application remain pending.
+The [production worker and feed integration plan](production-worker-and-feed.md)
+sets the implementation sequence, durable ownership boundaries and server
+contract gates after those probes.
+Bulk tag rename/removal can advance a node's revision without creating a
+historical snapshot, so recovery must read the current node.
+
 ## Incoming changes
 
 The [incremental incoming content machine](incoming.md) models cursor advancement, shared-file deferral and recovery across the SQLite and Org file writes.
@@ -43,7 +55,7 @@ If a remote trash meets local edits, preserve the edits and offer two resolution
 
 ### Save recovery probe
 
-The [batch Emacs probe](probe-save-recovery.el) saves a real Org Note, kills its disposable writer process with SIGKILL, and reopens the SQLite database. It runs two fixtures at three interruption points. One fixture captures a new Note offline. The other starts with server revision 7 and a frozen upload of draft A, then saves draft B under the same UUID.
+The [batch Emacs probe](probe-save-recovery.el) saves a real Org Note, kills its disposable writer process with SIGKILL, and reopens the SQLite database. It runs eight fixtures at three interruption points, including new capture, existing uploads, tag-only saves, omitted-to-empty transitions and normalization acknowledgments. The original body-only fixtures established the baseline below; the [tag extension](org-tag-boundary.md#actual-file-and-sqlite-probes) adds field-presence and tag durability checks.
 
 | Interruption | Local row on reopening SQLite | After rescanning the Org file |
 |---|---|---|
@@ -53,13 +65,25 @@ The [batch Emacs probe](probe-save-recovery.el) saves a real Org Note, kills its
 
 All six cases passed on Emacs 30.2 with SQLite 3.54.1 in WAL mode. Each case rescanned twice. The existing Note kept revision 7, its base content and the original frozen upload. The new Note kept its ID and had an empty server base. An unrelated Org file carrying an ID stayed outside the index.
 
-Run `emacs -Q --batch -l .plans/probe-save-recovery.el -f techo-probe-save-recovery` from the repo root. The fixture uses whole-file Notes, a minimal body reader and three provisional tables. This checks process termination after a successful save. The [Task promotion probe](task-promotion.md) covers recovery between two file saves. Power loss and interruption during file replacement remain open.
+The extended run passes all 24 cases. SQL NULL and `[]` remain distinct;
+a tag-only save advances the local generation. The original base, frozen
+request and applicable normalization correspondence survive reopening and
+two rescans. A superseded correspondence is retired. The table still describes
+the file/SQLite boundaries; some tag fixtures keep the body unchanged.
+
+Run `emacs -Q --batch -l .plans/probe-save-recovery.el -f techo-probe-save-recovery` from the repo root. The fixture uses whole-file Notes, a minimal body reader and four provisional tables. This checks process termination after a successful save. The [Task promotion probe](task-promotion.md) covers recovery between two file saves. Power loss and interruption during file replacement remain open.
 
 ## Reconciling a stale write
 
 On a stale write (HTTP 412), fetch the current node and compare it with the saved base and the local node. If a prior request succeeded but its response was lost, recognize an already-applied change before offering a merge. Other nodes can continue syncing.
 
 Compare each field against the common base. Keep a change made on only one side and accept a value both sides reached independently. Sync compatible changes automatically. For example, keep a remote Project move alongside a local prose edit.
+
+Merge tags by canonical name: remove a base tag removed by either side and
+keep additions from either side. Never truncate a result over 50 tags; hand
+it to review. Two concurrent renames of one name to different names keep
+both additions. A remote tag change and an independent local prose edit
+combine. See the [tag design](tags.md#reconciliation) for the exact rule.
 
 When both sides changed the prose to different values, flag the node for review. The user opens a three-way Ediff session on request and approves the result before it syncs, even when the text edits touch different lines. Present competing changes to a structured field, such as project membership or Task status, as field choices. A resolution updates only the affected node in its Org file. Check for newer local edits, including unsaved buffer changes, before applying it.
 

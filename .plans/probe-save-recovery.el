@@ -5,6 +5,7 @@
 (require 'sqlite)
 
 (defconst techo-probe-source (or load-file-name buffer-file-name))
+(load (expand-file-name "org-tags.el" (file-name-directory techo-probe-source)) nil t)
 (defconst techo-probe-id "019ae000-0000-7000-8000-000000000001")
 
 (defun techo-probe-check (condition format-string &rest args)
@@ -17,9 +18,10 @@
 
 (defun techo-probe-init (db)
   (sqlite-select db "PRAGMA journal_mode=WAL")
-  (dolist (sql '("CREATE TABLE local (id TEXT PRIMARY KEY, generation INTEGER, body TEXT)"
-                 "CREATE TABLE base (id TEXT PRIMARY KEY, revision INTEGER, body TEXT)"
-                 "CREATE TABLE attempt (id TEXT PRIMARY KEY, expected INTEGER, generation INTEGER, body TEXT)"))
+  (dolist (sql '("CREATE TABLE local (id TEXT PRIMARY KEY, generation INTEGER, body TEXT, tags TEXT)"
+                 "CREATE TABLE base (id TEXT PRIMARY KEY, revision INTEGER, body TEXT, tags TEXT)"
+                 "CREATE TABLE attempt (id TEXT PRIMARY KEY, expected INTEGER, generation INTEGER, body TEXT, tags TEXT)"
+                 "CREATE TABLE correspondence (id TEXT PRIMARY KEY, raw_tags TEXT, accepted_tags TEXT)"))
     (sqlite-execute db sql)))
 
 (defun techo-probe-read-note (file)
@@ -29,26 +31,35 @@
     (org-mode)
     (goto-char (point-min))
     (when (equal "note" (org-entry-get nil "TECHO_KIND"))
-      (let ((id (org-entry-get nil "ID")))
+      (let* ((id (org-entry-get nil "ID"))
+             (field (techo-org-tags-read))
+             (tags (pcase (plist-get field :status)
+                     ('absent nil)
+                     ('present (techo-org-tags-encode (plist-get field :tags)))
+                     (_ (error "Invalid fixture tags")))))
         (re-search-forward "^#\\+title:.*\n\n")
-        (list id (buffer-substring-no-properties (point) (point-max)))))))
+        (list id (buffer-substring-no-properties (point) (point-max)) tags)))))
 
 (defun techo-probe-scan (db dir)
   (dolist (file (directory-files dir t "\\.org\\'"))
     (when-let* ((row (techo-probe-read-note file)))
       (sqlite-execute db
-                      "INSERT INTO local VALUES (?,1,?)
+                      "INSERT INTO local VALUES (?,1,?,?)
                        ON CONFLICT(id) DO UPDATE SET
-                         body=excluded.body, generation=local.generation+1
-                       WHERE local.body <> excluded.body"
-                      row))))
+                         body=excluded.body, tags=excluded.tags, generation=local.generation+1
+                       WHERE local.body <> excluded.body OR local.tags IS NOT excluded.tags"
+                      row)
+      (sqlite-execute db "DELETE FROM correspondence WHERE id=? AND raw_tags IS NOT ?"
+                      (list (car row) (nth 2 row))))))
 
-(defun techo-probe-write (dir body)
+(defun techo-probe-write (dir body &optional tags)
   (let ((buffer (find-file-noselect (expand-file-name "note.org" dir))))
     (with-current-buffer buffer
       (erase-buffer)
       (insert ":PROPERTIES:\n:ID: " techo-probe-id
-              "\n:TECHO_KIND: note\n:END:\n#+title: Study\n\n" body)
+              "\n:TECHO_KIND: note\n"
+              (if tags (concat ":TECHO_TAGS: " (techo-org-tags-encode tags) "\n") "")
+              ":END:\n#+title: Study\n\n" body)
       (save-buffer))
     (kill-buffer buffer)))
 
@@ -77,12 +88,18 @@
     (techo-probe-init db)
     (with-temp-file (expand-file-name "unmanaged.org" dir)
       (insert ":PROPERTIES:\n:ID: 019ae000-0000-7000-8000-000000000099\n:END:\n#+title: Private\n\nlocal only\n"))
-    (when (eq fixture 'existing)
-      (techo-probe-write dir "draft A\n")
+    (when (memq fixture '(existing normalized tags-only omit-clear superseded))
+      (techo-probe-write dir "draft A\n" (unless (eq fixture 'omit-clear) ["Work Space"]))
       (techo-probe-scan db dir)
-      (sqlite-execute db "INSERT INTO base VALUES (?,7,'original')" (list techo-probe-id))
-      (sqlite-execute db "INSERT INTO attempt SELECT id,7,generation,body FROM local"))
-    (techo-probe-write dir "draft B\n")
+      (sqlite-execute db "INSERT INTO base VALUES (?,7,'original',?)"
+                      (list techo-probe-id (if (memq fixture '(normalized superseded)) "[\"work-space\"]" "[\"work\"]")))
+      (sqlite-execute db "INSERT INTO attempt SELECT id,7,generation,body,tags FROM local")
+      (when (memq fixture '(normalized superseded))
+        (sqlite-execute db "INSERT INTO correspondence VALUES (?, ?, ?)"
+                        (list techo-probe-id "[\"Work Space\"]" "[\"work-space\"]"))))
+    (techo-probe-write dir (if (memq fixture '(tags-only omit-clear)) "draft A\n" "draft B\n")
+                       (pcase fixture ('absent nil) ((or 'empty 'omit-clear) []) ('normalized ["Work Space"])
+                         (_ ["office" "日本"])))
     (techo-probe-cut dir cut 'after-save)
     (with-sqlite-transaction db
       (techo-probe-scan db dir)
@@ -91,10 +108,14 @@
 
 (defun techo-probe-case (fixture cut)
   (let* ((dir (make-temp-file "techo-save-recovery-" t))
-         (existing (eq fixture 'existing))
-         (expected (list (list techo-probe-id (if existing 2 1) "draft B\n")))
-         (previous (when existing (list (list techo-probe-id 1 "draft A\n"))))
-         (select-local "SELECT id,generation,body FROM local")
+         (existing (memq fixture '(existing normalized tags-only omit-clear superseded)))
+         (body (if (memq fixture '(tags-only omit-clear)) "draft A\n" "draft B\n"))
+         (initial-tags (unless (eq fixture 'omit-clear) "[\"Work Space\"]"))
+         (tags (pcase fixture ('absent nil) ((or 'empty 'omit-clear) "[]") ('normalized "[\"Work Space\"]")
+                 (_ "[\"office\",\"日本\"]")))
+         (expected (list (list techo-probe-id (if existing 2 1) body tags)))
+         (previous (when existing (list (list techo-probe-id 1 "draft A\n" initial-tags))))
+         (select-local "SELECT id,generation,body,tags FROM local")
          db)
     (unwind-protect
         (progn
@@ -110,20 +131,25 @@
             (techo-probe-check (equal (sqlite-select db select-local) expected)
                                "Recovery or repeat scan failed: %s %s" fixture cut)
             (techo-probe-check
-             (equal (sqlite-select db "SELECT id,revision,body FROM base")
-                    (when existing (list (list techo-probe-id 7 "original"))))
+             (equal (sqlite-select db "SELECT id,revision,body,tags FROM base")
+                    (when existing (list (list techo-probe-id 7 "original"
+                                              (if (memq fixture '(normalized superseded)) "[\"work-space\"]" "[\"work\"]")))))
              "Base changed: %s %s" fixture cut)
             (techo-probe-check
-             (equal (sqlite-select db "SELECT id,expected,generation,body FROM attempt")
-                    (when existing (list (list techo-probe-id 7 1 "draft A\n"))))
-             "Frozen attempt changed: %s %s" fixture cut))
+             (equal (sqlite-select db "SELECT id,expected,generation,body,tags FROM attempt")
+                    (when existing (list (list techo-probe-id 7 1 "draft A\n" initial-tags))))
+             "Frozen attempt changed: %s %s" fixture cut)
+            (techo-probe-check
+             (equal (sqlite-select db "SELECT raw_tags,accepted_tags FROM correspondence")
+                    (when (eq fixture 'normalized) '(("[\"Work Space\"]" "[\"work-space\"]"))))
+             "Normalization correspondence changed: %s %s" fixture cut))
           (princ (format "PASS %s / %s\n" fixture cut)))
       (when db (sqlite-close db))
       (delete-directory dir t))))
 
 (defun techo-probe-save-recovery ()
   (unless (sqlite-available-p) (error "This Emacs needs built-in SQLite"))
-  (dolist (fixture '(capture existing))
+  (dolist (fixture '(capture existing normalized absent empty tags-only omit-clear superseded))
     (dolist (cut '(after-save before-commit after-commit))
       (techo-probe-case fixture cut))))
 

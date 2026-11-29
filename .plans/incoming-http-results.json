@@ -1,0 +1,14 @@
+{
+  "server_revision": "2f0075a4b77ed54deb292384b9704f883aa99d6e",
+  "source": "temporary git archive snapshot",
+  "base_revision": 1,
+  "target_revision": 2,
+  "tags": [
+    "office"
+  ],
+  "historical_target_status": 404,
+  "body_unchanged": true,
+  "file_saved_crash_recovered": true,
+  "full_wire_base_retained": true,
+  "feed": "not exercised; current-node GET supplies the observation"
+}

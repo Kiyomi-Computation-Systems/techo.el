@@ -1,6 +1,6 @@
 # One Note upload
 
-Discussion draft. This machine covers content edits to an existing Note. Its starting point is a local file and a server node that agree at revision 7. Creation, moves, trashed nodes and the merge UI have their own transitions.
+This machine covers prose and tag edits to an existing Note. Its starting point is a local file and a server node that agree at revision 7 with tag `work`. Creation, moves, trashed nodes and the merge UI have their own transitions.
 
 ## State diagram
 
@@ -31,6 +31,14 @@ The diamond compares the latest local save with the agreed base. Reconciling han
 
 SQLite holds the agreed base (content and server revision), the latest saved local version, and at most one outstanding upload attempt per node. Each attempt records its identity, the exact content sent, its local generation and its expected server revision. Record the attempt before sending the conditional PUT. Each PUT, replay and recovery GET gets a distinct request token. The client acts only on a callback for its current request. Tokens must remain distinct from any still-deliverable callback across recovery.
 
+Tags belong to each content value. Freeze the raw tag set, field presence and
+expected canonical set with the attempt. Omitted means preserve; an explicit
+empty set clears. A matching success uses the returned canonical tags and
+retains the raw/accepted correspondence until superseded or written to the
+file. Saving the same raw spelling retains that acknowledgment. A recovery
+GET needs provable tag equality as well as matching prose. The model's finite
+normalization fixtures are not a production Unicode normalizer.
+
 | State and event | Effect | Next state |
 |---|---|---|
 | Clean or pending, save | Record the latest saved version. Compare it with the base. | Pending if different, otherwise clean |
@@ -57,6 +65,6 @@ Ignore callbacks for retired attempts. A save during an outstanding attempt can 
 
 Run `python3 .plans/check-note-upload.py` from the repository root with Python 3.10 or later. The [executable model](check-note-upload.py) separates the pure client transitions from a server that applies conditional writes and can commit before the client receives a response.
 
-All five named traces pass. Breadth-first exploration through ten events reached 19,333 distinct model states and checked 59,604 transitions. The scheduler can reorder or drop requests and responses, initiate recovery, and interleave local saves with one peer write. After each transition, the checker verifies local-save preservation, base revision monotonicity, frozen attempt identity, and the handling of stale callbacks. From every reached state it also stops new edits and faults, then checks that FIFO delivery and retries lead to clean or reconciliation within 32 steps.
+All five original traces pass alongside the [named tag specifications](check-tag-nodes.py). Breadth-first exploration through ten events reached **141,840 states and 493,209 transitions**. The scheduler can reorder or drop requests and responses, initiate recovery, and interleave body and tag saves with one peer body or tag write. After each transition, the checker verifies local-save preservation, base revision monotonicity, frozen attempt identity, tag agreement and stale callbacks. From every reached state it also stops new edits and faults, then checks that FIFO delivery and retries lead to clean or reconciliation within 32 steps. The earlier text-only bounds remain in the [tag design baseline](tags.md#baseline-run).
 
-The bounds are one existing Note, its text field, three local text values, up to one peer write, and two messages on the wire. The five named traces include a duplicated acknowledgment and a late-commit sequence longer than the breadth-first bound. Timeout and restart have the same observable recovery transition in this model. File and SQLite durability are assumptions for later integration tests. Incoming change discovery and the reconciliation workflow are outside this machine. Clean means the latest save agrees with the last observed base.
+The bounds are one existing Note, three local text values, two tag-edit events, up to one peer write and two messages on the wire. The five original traces include a duplicated acknowledgment and a late-commit sequence longer than the breadth-first bound. Named tag cases cover omitted/empty sets, normalization, newer edits after lost replies and guarded canonical writes. Timeout and restart have the same observable recovery transition in this model. File and SQLite durability remain assumptions. Incoming discovery and crash-safe application of reconciliation are outside this machine; the pure merge decision has separate checks. Clean means semantic agreement with the last observed base, including acknowledged canonical tags. See the [verification and mutation record](tag-verification.md).

@@ -8,16 +8,21 @@ class Head:
     revision: int
     state: str
     body: str = ""
+    tags: tuple = ()
+    snapshot: int | None = None
 
 
 # Ordered IDs stand in for UUIDs. ID 0 is created behind the first page.
 ABSENT = Head(0, "absent")
 HISTORY = (
-    (1, Head(1, "active", "one")), (3, Head(1, "active", "three")),
-    (0, Head(1, "active", "late low ID")), (1, Head(2, "active", "edited")),
-    (3, Head(2, "trashed", "three")), (3, Head(3, "purged")),
-    (2, Head(1, "active", "two")), (2, Head(2, "archived", "two")),
-    (2, Head(3, "active", "two again")),
+    (1, Head(1, "active", "one", ("work",), 1)),
+    (3, Head(1, "active", "three", ("work",), 1)),
+    (0, Head(1, "active", "late low ID", ("work",), 1)),
+    (1, Head(2, "active", "one", ("office",), 1)),
+    (3, Head(2, "trashed", "three", ("work",), 1)), (3, Head(3, "purged")),
+    (2, Head(1, "active", "two", ("work",), 1)),
+    (2, Head(2, "archived", "two", ("work",), 1)),
+    (2, Head(3, "active", "two", ("work",), 1)),
 )
 EMPTY = (ABSENT,) * 4
 

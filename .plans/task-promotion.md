@@ -29,6 +29,12 @@ Run `emacs -Q --batch -l .plans/probe-task-promotion.el -f techo-probe-task-prom
 
 The normal path was recovered twice in each fixture. The checks require exactly one extracted Task, one link resolvable by Org ID lookup, one queued create and one queued update. They check the TODO state, tags, deadline, custom property, Unicode body and nested checklist, including relative heading levels after extraction. A second TODO with the same title stays in the source and an unrelated TODO stays in the capture file.
 
+The tagged fixture also preserves direct `TECHO_TAGS`, including Unicode,
+through every interruption. A separate missing-property case confirms that
+the Task does not borrow the Note's, ancestor's or capture file's Techo tags.
+Native heading tags remain separate. See the [boundary verification and
+mutations](org-tag-boundary.md) for the exact scope.
+
 The probe uses one existing, synced Note, a fixed UUIDv7 fixture, a top-level capture target, and serialized file access. Org realigns the heading tags during insertion. The capture-side check is per Task. The source still uses the whole Note for comparison because the unpromoted TODO may lack a stable heading ID and a second TODO can share its title.
 
 ## Interaction with sync-on-save

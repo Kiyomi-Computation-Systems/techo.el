@@ -2,6 +2,10 @@
 
 A fresh installation needs the body of every active node for offline use. Techo already lists active nodes in ID order and returns their full content on individual reads. The server's [progress ledger](../../techo/.plans/progress.md) lists the change-feed endpoint as unplanned. This design proposes a server contract for discussion.
 
+The [production integration plan](production-worker-and-feed.md) records the
+current server source pin, mixed-feed obligations and integration milestones.
+This bootstrap cannot claim a live handoff until the server contract gate is met.
+
 ## Cutover protocol
 
 ```mermaid
@@ -17,7 +21,7 @@ stateDiagram-v2
 ```
 
 1. Read a committed feed cursor for this account **before** requesting the first list page. Persist it in SQLite with the installation identity. Resume this checkpoint after restart.
-2. Walk the flat active-node list using the server's continuation. For each page, store the node IDs and required revisions together with the next list position in one transaction. Merge requirements by maximum node revision. An empty account still proceeds to catch-up.
+2. Walk the flat active-node list using the server's continuation. For each page, store the node IDs and required revisions together with the next list position in one transaction. Merge requirements by maximum node revision. Fetch full current nodes, including tags; a required revision can have no content snapshot of its own. An empty account still proceeds to catch-up.
 3. After the last page, read and persist a second committed cursor as the catch-up target. Replay from the **starting** cursor, recording all obligations and advancing the consumed cursor atomically for each ordered page. A page that includes changes past the target can be consumed whole. Cursor coverage must be unambiguous in the feed contract.
 4. Once replay covers the target, hand that same durable cursor to [incremental incoming sync](incoming.md). Fetching bodies can run during listing and replay. A body read ahead of the feed can satisfy that node's content obligation. Only feed consumption advances the account cursor.
 5. Track **offline availability** separately from **live feed tracking**. Keep a durable list of outstanding bodies, deferred file writes and conflicts. Report the initial offline copy complete when every active node covered by the initial download has current full content available locally, or later observations account for its removal. If local edits require review, preserve both versions and report the pending review. Newer changes continue through ordinary sync.
@@ -42,5 +46,13 @@ A concurrent purge creates a second race. The list can include a node whose body
 Run `python3 .plans/check-bootstrap.py`. The [model](check-bootstrap.py) separates receipt of a response from its durable commit. A server write can occur between those steps, and a restart can discard the staged response. List and feed pages contain one item. A body fetch can observe a newer node revision than the feed has consumed.
 
 Named traces exercise creation behind a committed list position, a page lost before checkpointing, a new write after the catch-up target, and a listed node purged before its body can be read. Bounded exploration reached **4,759 states and 9,740 transitions** through depth 16. From each reached state, once writes and failures stopped, a drain recovered all active bodies and removed stale active copies. Moving the initial cursor to the end of listing produced a missed-node counterexample.
+
+The tag extension keeps those bounds and transition counts, with a tag-only
+change at revision 2 whose newest snapshot remains 1. Full current-node
+downloads carry the new tags. Named tag checks cover the staged response's
+restart boundary and keep fetch progress separate from the feed cursor. The
+[verification record](tag-verification.md) includes their mutations. These are
+model checks; the server's feed contract and real file/SQLite writes remain
+integration work.
 
 Scope is four ordered IDs, an abstract integer cursor, one fixed sequence of server writes including archive, reactivation and purge, and one serialized checkpoint writer. The checker verifies discovery and cutover under these assumptions. It abstracts local file writes as atomic copies. Production HTTP paging, expired cursors, merges with pre-existing Org content and actual SQLite/filesystem durability need separate integration coverage.

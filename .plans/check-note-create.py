@@ -4,6 +4,7 @@ from collections import deque
 from dataclasses import dataclass, replace
 from pathlib import Path
 from runpy import run_path
+from tag_model import preview, server_tags
 
 
 NOTE_ID = "019ae000-0000-7000-8000-000000000001"
@@ -18,6 +19,7 @@ class Payload:
     kind: str = "note"
     content_type: str = "text/org"
     props: tuple = ()  # Canonical members for semantic comparison.
+    tags: tuple | None = ()
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,7 @@ class Client:
     detail: str | Node | None = None
     serial: int = 0
     live: int | None = None
+    tag_ack: tuple | None = None
 
     def issue(self):
         token = self.serial + 1
@@ -63,8 +66,14 @@ class Client:
         if msg.kind in ("404", "invalid_parent"):
             return replace(c, phase="review", detail=msg.kind)
         node = msg.data
-        if node.state == "active" and node.payload == c.frozen:
-            return replace(c, phase="established", base=node, frozen=None)
+        tags = preview(c.frozen.tags or ())
+        observed = replace(c.frozen, tags=node.payload.tags)
+        agrees = (node.payload == observed and (msg.kind == "201" or tags == node.payload.tags))
+        if node.state == "active" and agrees:
+            ack = ((c.frozen.tags, node.payload.tags)
+                   if c.local.tags == c.frozen.tags and c.frozen.tags is not None
+                   and c.frozen.tags != node.payload.tags else None)
+            return replace(c, phase="established", base=node, frozen=None, tag_ack=ack)
         return replace(c, phase="review", detail=node)
 
 
@@ -84,7 +93,7 @@ class Server:
             return self, replace(msg, kind="412", data=None)
         if msg.data.parent and not self.parent_valid:
             return self, replace(msg, kind="invalid_parent", data=None)
-        node = Node(msg.data)
+        node = Node(replace(msg.data, tags=server_tags(msg.data.tags)))
         return replace(self, node=node), replace(msg, kind="201", data=node)
 
 
@@ -108,6 +117,9 @@ def enabled(w):
         for body in ("A", "B"):
             if body != c.local.body:
                 yield "save " + body, replace(w, client=replace(c, local=replace(c.local, body=body)))
+        for label, tags in (("tags home", ("Work Space",)), ("tags office", ("office",))):
+            if c.local.tags != tags:
+                yield label, replace(w, client=replace(c, local=replace(c.local, tags=tags)))
     yield "disconnect" if w.online else "connect", replace(w, online=not w.online)
     if c.local and c.local.parent and not w.parent_known:
         yield "parent ready", replace(w, parent_known=True)
@@ -123,6 +135,8 @@ def enabled(w):
         head = w.server.node
         node = replace(head, revision=head.revision + 1, payload=replace(head.payload, body="peer"))
         yield "peer edit", replace(w, server=replace(w.server, node=node), peer_edited=True)
+        node = replace(head, revision=head.revision + 1, payload=replace(head.payload, tags=("office",)))
+        yield "peer tags", replace(w, server=replace(w.server, node=node), peer_edited=True)
     for i, msg in enumerate(w.wire):
         rest = w.wire[:i] + w.wire[i + 1:]
         yield f"drop {msg.token}", replace(w, wire=rest)
@@ -141,6 +155,9 @@ def check(w, event, v):
         assert not c.uid and d.local and not d.base and d.phase == "queued"
     elif event.startswith("save "):
         assert d.local == replace(c.local, body=event[5:])
+    elif event.startswith("tags "):
+        tags = {"tags home": ("Work Space",), "tags office": ("office",)}[event]
+        assert d.local == replace(c.local, tags=tags), "create: saved tags survive"
     else:
         assert d.local == c.local
     if c.frozen and d.phase != "established":
@@ -163,7 +180,9 @@ def check(w, event, v):
             assert c.phase == "checking" and d.phase == "review"
         if d.phase == "established" and c.phase != d.phase:
             assert msg.kind in ("201", "read") and msg.data == d.base
-            assert d.base.payload == c.frozen and d.base.state == "active"
+            assert d.base.payload == replace(c.frozen, tags=d.base.payload.tags) and d.base.state == "active"
+            if msg.kind == "read":
+                assert d.base.payload.tags == preview(c.frozen.tags or ()), "create: recovery agrees on tags"
     assert (d.base is not None) == (d.phase == "established")
     if d.phase == "review":
         assert d.detail and d.frozen and d.local and d.live is None
@@ -184,16 +203,22 @@ def trace(*events, server=Server()):
     return w
 
 
-def check_upload_handoff(c):
-    """Feed the established base and latest save to the existing upload machine."""
+def upload_handoff(c):
+    """Carry the observed canonical base, raw local tags and acknowledgment."""
     upload = run_path(str(Path(__file__).with_name("check-note-upload.py")))
-    base = upload["Version"](c.base.revision, c.base.payload.body)
-    client = upload["Client"](local=c.local.body, generation=2, base=base)
-    world = upload["World"](client=client, history=(base,))
-    assert client.state == "pending"
+    base = upload["Version"](c.base.revision, c.base.payload.body, c.base.payload.tags)
+    client = upload["Client"](local=c.local.body, tags=c.local.tags, generation=2,
+                              base=base, tag_ack=c.tag_ack)
+    return upload["World"](client=client, history=(base,))
+
+
+def check_upload_handoff(c):
+    upload = run_path(str(Path(__file__).with_name("check-note-upload.py")))
+    world = upload_handoff(c)
+    assert world.client.state == "pending"
     for event in ("dispatch", "serve 1", "deliver 1"):
         world = upload["step"](world, event)
-    assert world.client.state == "clean" and world.history[-1] == (2, "B")
+    assert world.client.state == "clean" and world.history[-1] == (2, "B", c.base.payload.tags)
 
 
 def scenarios():

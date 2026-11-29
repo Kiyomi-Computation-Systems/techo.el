@@ -1,0 +1,106 @@
+# Node tags: first model pass
+
+Status: creation, upload, incoming, bootstrap and pure reconciliation are extended.
+Production Emacs serialization and sync are not implemented. This is bounded
+protocol evidence, not an end-to-end client test.
+
+## Interfaces and scope
+
+- [tag_model.py](tag_model.py) supplies a finite client normalization preview,
+  a separate server fixture oracle, effective local tags and a pure three-way
+  reconciliation result. Inputs to the merge are symbolic canonical tag names.
+- `None` means an omitted property or an unknown base field, according to its
+  position. `()` is known-empty. A replace with an omitted field preserves
+  server tags; a create with one defaults to empty.
+- Create payloads, upload attempts and bases carry tags. An upload attempt
+  freezes its raw tag field, its presence and its expected canonical set.
+- A matching success adopts the returned node. The durable model state keeps
+  the submitted/accepted correspondence until its raw value is superseded or
+  its canonical property write completes. Saving that same raw value retains
+  the correspondence. A canonical write checks generation and raw value.
+- A recovery read must agree on tags too. `Server Future` is a deliberate
+  fixture with no provable client equivalence: success can acknowledge it,
+  but an unattributed recovery read cannot establish agreement automatically.
+- Reconciliation returns `Content` or a `Review` reason. It uses an existing
+  normalization correspondence when supplied. Both concurrent renames are
+  retained as additions; a union over 50 needs review. Competing prose is
+  handed to review. The caller still owns the remote revision and Org write.
+- Incoming stores full-node targets and agreed bases, including canonical
+  tags, independently of snapshot numbers. A tag-only change needs a property
+  write. Local tag saves are divergence even when prose is unchanged. A review
+  retains the full remote node; writing the file leaves the base pinned until
+  acknowledgment, including across a modeled restart.
+- Bootstrap downloads tags with current nodes. Its concurrent tag-change
+  fixture advances revision 1 to 2 while the latest snapshot remains 1. A
+  staged target is discarded before commit on restart. A body fetch advances
+  neither the durable feed cursor nor the required revision's snapshot number.
+
+The snapshot number is model-only diagnostic metadata, not a proposed API
+field or something the client needs the server to return.
+
+The `Work Space` and `WORK` transformations are explicit fixtures. Other names
+are symbolic canonical atoms, not arbitrary Unicode accepted by an algorithm.
+This model does not establish Emacs/Chez Unicode compatibility or validate
+the server's character rules. The server source checked is `8db1085`.
+
+## Checks run
+
+From the repository root, using Python 3.10 or later (run here on Python 3.15.2):
+
+```sh
+python3 -B .plans/check-tag-nodes.py -v
+python3 -B .plans/check-tag-mutations.py
+python3 -B .plans/check-note-create.py
+python3 -B .plans/check-note-upload.py
+python3 -B .plans/check-incoming.py
+python3 -B .plans/check-bootstrap.py
+```
+
+| Check | Result |
+|---|---|
+| Named tag specifications | 59 tests passed, including all eight membership truth-table rows |
+| Mutation check | 70 mutants caught; 75 named mutant/test failures followed by restored passes |
+| Create exploration | Depth 12: 68,888 states, 301,601 transitions; FIFO recovery passed |
+| Upload exploration | Depth 10: 141,840 states, 493,209 transitions; recovery passed |
+| Incoming exploration | Depth 10: 37,863 states, 160,853 transitions; recovery passed |
+| Bootstrap exploration | Depth 16: 4,759 states, 9,740 transitions; offline-copy drain passed |
+
+The first four tag tests failed before the behavioral changes: a tag-only
+edit looked clean, prose-only recovery ignored divergent tags, an omitted
+field lost server tags, and a create stored its raw normalization fixture.
+Later failing-first tests exposed an acknowledgment lost on a same-value
+save, a correspondence omitted from reconciliation, redundant correspondences
+for already canonical tags, and a premature incoming acknowledgment based on
+prose equality alone.
+
+The mutation pass also exposed a weak omission fixture: a remote rename
+already removed the base tag, so incorrectly treating the local omission as
+empty changed nothing. The corrected fixture keeps that base tag remotely;
+the omission-as-empty mutant now fails its named assertion. The full replayable
+record is [tag-model-mutations.md](tag-model-mutations.md). The mutation runner
+requires every named test to have a listed mutant, rejects syntax/import
+errors as evidence, and checks the targeted test after restoring each source.
+
+## Bounds and remaining work
+
+Create/upload exploration retains the original message bound of two, one peer
+write and finite local content values. It adds two tag-edit events and a peer tag change.
+The exhaustive graph uses the known `Work Space` fixture; unknown equivalence,
+omitted fields, guarded canonical writes, cap boundaries, restoration as an
+observed remote tag change and create/upload handoff have named traces.
+The local generation and immutable client state are abstract durable records;
+restart does not reopen SQLite. Server history in the upload model records
+observed versions, not retrievable historical snapshots. Incoming retains its
+four feed notifications, three nodes, two files and one unsaved buffer, and
+adds local tag saves. Bootstrap retains its nine ordered server changes,
+one staged response and one-item pages; one change is now a tag-only revision.
+Its unchanged state count reflects the same transition shape, not an
+unchanged content model. Incoming/bootstrap feed contracts remain proposals.
+
+The [following boundary pass](org-tag-boundary.md) tests real property parsing,
+buffer guards, local-save recovery and promotion. It also finds that full
+Unicode normalization parity does not hold on the measured runtimes. These
+model bounds remain unchanged. Account scoping, invalid HTTP requests and
+wire serialization remain outside the models. Reconciliation is checked as a
+pure handoff, not as a crash-safe remote file application. Bulk commands follow
+ordinary node tag support.

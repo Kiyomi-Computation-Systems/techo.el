@@ -1,0 +1,135 @@
+# Incoming writes: file and SQLite probe
+
+Status: the combined incoming-write prototype is checked with real Emacs
+buffers, Org files and SQLite WAL transactions. A separate live HTTP case
+uses Techo's actual server and a disposable account/database. This is not a
+production sync worker or a complete Org body serializer.
+
+## Protocol exercised
+
+[incoming-write.el](incoming-write.el) keeps the agreed base, required incoming
+revision and frozen write intent in SQLite. An intent includes its old base
+revision/image, the target revision/image, canonical tags and complete remote
+JSON. A monotonically allocated token belongs to a live apply permission.
+Restart retains the intent, but never recreates permission to write blindly.
+
+The live apply path rechecks the entire file's modified-buffer state, the
+buffer against disk, unique direct identity and the expected node image.
+It replaces that node alone and calls native `save-buffer`. Only a subsequent
+disk read confirming the full target permits acknowledgment. The SQLite
+transaction then advances the base, retires the matching intent and removes
+only incoming work whose required revision is covered. It never advances the
+feed cursor. A base revision compare-and-swap also prevents a late acknowledgment
+from rolling a newer base backward.
+
+Recovery acknowledges an already saved full target without another file save.
+An uncertain intent goes to a durable reconciliation handoff, retaining the
+base, target, raw remote JSON and observed local image. Modified buffers defer
+both application and recovery. An unmodified cached buffer that disagrees with
+disk is conservatively handed off too; the probe does not implement automatic
+buffer refresh. Handoff records stay frozen until explicit resolution.
+
+## Crash matrix
+
+Each disposable Emacs writer kills itself with SIGKILL at its named checkpoint.
+The coordinator closes SQLite before launching the writer, then opens a
+fresh connection after SIGKILL, recovers and repeats recovery twice. No
+other client connection remains alive during the writer's crash.
+There are no sleep-based race preconditions.
+
+| Checkpoint | Disk | SQLite before recovery | Recovery |
+|---|---|---|---|
+| Before intent commit | Old node | Base 7; incoming 8; no intent | Queued, ready for another fetch/prepare |
+| After intent commit | Old node | Base 7; intent/incoming 8 | Preserve inputs for reconciliation |
+| After buffer edit, before save | Old node | Base 7; intent/incoming 8 | Preserve inputs for reconciliation |
+| After file save | Target node | Base 7; intent/incoming 8 | Confirm disk, commit base 8 and retire covered work |
+| Inside acknowledgment, before commit | Target node | Transaction rolls back to base 7 with intent/incoming 8 | Confirm disk and finish acknowledgment |
+| After acknowledgment commit | Target node | Base 8; intent and covered incoming work gone | Settled; repeat recovery changes nothing |
+
+The observations check full node images, canonical tag columns, remote JSON,
+the pending/review rows, unchanged cursor and the absence of recovery saves.
+They distinguish a tag-only change despite unchanged prose.
+
+## Other cases
+
+The fixture has two separately versioned Tasks in `tasks.org` and a Note in a
+different file. Named cases establish that:
+
+- an unsaved sibling defers the shared file while the Note continues;
+- a saved sibling edit survives replacement of the target Task;
+- saved local divergence preserves all reconciliation inputs;
+- missing/duplicate IDs and detected external file changes preserve files;
+- a newer notification survives acknowledgment of an older target;
+- a retired token cannot apply or remove a newer intent;
+- older or inconsistent targets cannot establish an intent;
+- disk content is rechecked before acknowledgment, including tag metadata;
+- stale cached sibling content cannot silently become an acknowledged view.
+
+## Live HTTP case
+
+[check-incoming-http.py](check-incoming-http.py) snapshots committed Techo source
+with `git archive` into a temporary directory. It reads existing dependency
+trees from the sibling checkout and never builds, fetches or edits that checkout.
+The server listens on a dynamically selected loopback port and is stopped and
+reaped before temporary data is removed.
+
+The checked snapshot is `2f0075a4b77ed54deb292384b9704f883aa99d6e`.
+The test migrates a new database, creates a temporary account, logs in and
+creates one Note tagged `work`. A real rename changes it to `office` at
+revision 2, leaving its title, body, content type, props, parent, state and
+creation time unchanged. `GET /v1/nodes/{id}/revisions/2` returns 404.
+
+The current-node GET supplies the complete incoming target. A separate Emacs
+process applies it and is killed after saving the file. Recovery establishes
+base 2, preserving the complete fetched JSON and the new tags. A further
+recovery is settled. The durable result is [incoming-http-results.json](incoming-http-results.json).
+No change-feed endpoint is assumed: the fetched observation is injected at
+the post-ingestion inbox boundary.
+
+## Results and replay
+
+- **27 ERT specifications pass**, including six actual process-crash checkpoints.
+- **29 scratch mutants are caught**, with 30 named assertion failures followed
+  by restored passes. See [incoming-write-mutations.md](incoming-write-mutations.md).
+- The live HTTP tag-only revision/file-save-crash case passes.
+
+```sh
+emacs -Q --batch -l .plans/check-incoming-writes.el -f ert-run-tests-batch-and-exit
+python3 -B .plans/check-incoming-write-mutations.py
+python3 -B .plans/check-incoming-http.py --revision 2f0075a4b77ed54deb292384b9704f883aa99d6e
+```
+
+The live probe requires the sibling's dependencies already present and its
+`make libdirs` target. `--server PATH` selects the checkout; `--revision` pins
+the source snapshot, defaulting to HEAD resolved once. Loopback socket access
+is required. On the checked Mac it uses Homebrew's SQLite and libsodium,
+unless their library environment variables are already set.
+
+The first three specifications failed before the apply/recovery behavior
+existed. Two additional failing-first tests exposed acknowledgment of stale
+cached buffers and stale sibling content; both are now held by the mutation
+replay. Syntax/import errors are rejected as mutation evidence. Scratch
+copies include the child scripts, so a crash mutation exercises the changed
+code in both processes.
+
+## Bounds and next work
+
+The synthetic target images are controlled fixtures, including one tag-only
+revision 8 whose body is unchanged. The live projection covers one Org Note;
+it is not a general serializer for all node kinds. The `review` table is a
+durable handoff: automatic merge decisions and resolution application are not
+connected to it yet.
+
+SQLite operations and the final check/write sequence have one local owner.
+The tests detect scheduled external changes before application or acknowledgment;
+they do not establish a filesystem-wide compare-and-swap against arbitrary
+concurrent writers. They kill before or after successful `save-buffer`, not
+inside its physical write. Power-loss durability, interrupted file replacement,
+missing files, I/O-error isolation, multiple scopes/workers, point/visibility
+refinement and outbound save-hook coordination still need their own checks.
+
+Next: define the complete node/Org projection, connect the reconciliation
+handoff to guarded resolution, and integrate the durable worker with those
+boundaries. Feed ingestion remains conditional on Techo's eventual contract.
+The [production integration plan](production-worker-and-feed.md) separates the
+work available now from the feed-dependent milestones and their exit checks.
