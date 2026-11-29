@@ -17,17 +17,18 @@
 
 ### Dependencies
 
-* sqlite3
+* Emacs built with native SQLite support (`sqlite-available-p` must return non-nil)
 
 ### Layout, process & libraries
 
-* Plans live in `/.plans`
-* Traps this repo has hit live in `/.plans/traps.md`, each reproduced before
+* Paths below are relative to the repository root.
+* Plans live in `.plans/`
+* Traps this repo has hit live in `.plans/traps.md`, each reproduced before
   it is recorded.
-* The ledger is `/.plans/progress.md`: where the project stands, the next
+* The ledger is `.plans/progress.md`: where the project stands, the next
   slice, and a close-out for each merged slice.
 * Add entries to `CHANGELOG.md` for each release
-* `/docs` is for user facing documentation only.
+* `docs/` is for user facing documentation only.
 * Documentation should be very concise, focused, to the point, ELI5 style.
 * `Makefile` should have a `help` command which lists all of its commands
 
@@ -48,7 +49,9 @@
 ### Testing & mutation discipline
 
 * Use TDD / test-driven development
-* Use ERT https://www.gnu.org/software/emacs/manual/html_mono/ert.html for tests.
+* Use ERT https://www.gnu.org/software/emacs/manual/html_mono/ert.html for Emacs Lisp tests.
+* Retain the existing bounded Python protocol models and process-crash probes
+  alongside ERT tests.
 * We can experiment with https://github.com/Wilfred/propcheck if we need them.
 * A test that passes whether the code is right or wrong is worse than no test.
 * A test is not finished when it passes. It is finished when you have watched
