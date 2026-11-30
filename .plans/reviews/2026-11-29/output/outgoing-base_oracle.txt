@@ -1,0 +1,11 @@
+model peer values: 67,300 states, 1,825 reconcile entries, 157 with a wrong merge
+   history (Version(revision=7, text='original', tags=('work',)), Version(revision=8, text='A', tags=('work',)), Version(revision=9, text='peer', tags=('work',))) 
+   attempt ('A', ('work',)) machine merge Review(reason='prose') true-base merge Content(text='peer', tags=('work',))
+   history (Version(revision=7, text='original', tags=('work',)), Version(revision=8, text='B', tags=('work',)), Version(revision=9, text='A', tags=('work',))) 
+   attempt ('B', ('work',)) machine merge Review(reason='prose') true-base merge Content(text='A', tags=('work',))
+plus peer revert: 82,564 states, 2,487 reconcile entries, 267 with a wrong merge
+   history (Version(revision=7, text='original', tags=('work',)), Version(revision=8, text='A', tags=('work',)), Version(revision=9, text='peer', tags=('work',))) 
+   attempt ('A', ('work',)) machine merge Review(reason='prose') true-base merge Content(text='peer', tags=('work',))
+   history (Version(revision=7, text='original', tags=('work',)), Version(revision=8, text='A', tags=('work',)), Version(revision=9, text='original', tags=('work',))) 
+   attempt ('A', ('work',)) machine merge Content(text='A', tags=('work',)) true-base merge Content(text='original', tags=('work',))
+exit 0

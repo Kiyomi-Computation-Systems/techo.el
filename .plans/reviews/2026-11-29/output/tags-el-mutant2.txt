@@ -1,0 +1,30 @@
+PASS promotion / absent direct Techo tags
+PASS task-saved
+baseline: 29 tests, 0 unexpected
+PASS promotion / absent direct Techo tags
+PASS task-saved
+preview-64-to-65                       SURVIVED (0 unexpected of 29)
+PASS promotion / absent direct Techo tags
+PASS task-saved
+preview-raw-256-to-300                 SURVIVED (0 unexpected of 29)
+PASS promotion / absent direct Techo tags
+PASS task-saved
+preview-accepts-DEL                    SURVIVED (0 unexpected of 29)
+PASS promotion / absent direct Techo tags
+PASS task-saved
+reader-case-sensitive                  SURVIVED (0 unexpected of 29)
+PASS promotion / absent direct Techo tags
+PASS task-saved
+reader-heading-broken-drawer-absent    SURVIVED (0 unexpected of 29)
+PASS promotion / absent direct Techo tags
+PASS task-saved
+reader-ignores-planning-lines          SURVIVED (0 unexpected of 29)
+original reader on lowercase key                  (:status present :tags ["a"])
+original reader on heading drawer without :END:   (:status invalid)
+reader-case-sensitive                on lowercase key                  (:status absent)
+reader-case-sensitive                on heading drawer without :END:   (:status invalid)
+reader-heading-broken-drawer-absent  on lowercase key                  (:status present :tags ["a"])
+reader-heading-broken-drawer-absent  on heading drawer without :END:   (:status absent)
+mutant preview of 65 x: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+preview of 65 x: invalid
+exit 0

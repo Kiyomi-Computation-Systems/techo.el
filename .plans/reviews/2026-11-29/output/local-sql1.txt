@@ -1,0 +1,4 @@
+S1-throw (:rows ((0)))
+S1-nested (:result 1 :rows ((1)))
+S1-expansion (:macro (let ((g12 db) (g13 (lambda nil body)) g14 g15) (if (sqlite-available-p) (unwind-protect (progn (sqlite-transaction g12) (setq g14 (funcall g13)) (setq g15 (sqlite-commit g12)) g14) (or g15 (sqlite-rollback g12))) (funcall g13))))
+exit 0

@@ -1,0 +1,17 @@
+SURVIVED cap-on-input-union
+    ('check-tag-nodes.py', 0, 'OK')
+    ('check-note-upload.py', 0, 'Recovery reached clean or reconciliation from every explored state.')
+    ('check-note-create.py', 0, 'Depth 12: 68,888 states, 301,601 transitions; FIFO recovery passed.')
+SURVIVED server-sorts-descending
+    ('check-tag-nodes.py', 0, 'OK')
+    ('check-note-upload.py', 0, 'Recovery reached clean or reconciliation from every explored state.')
+    ('check-note-create.py', 0, 'Depth 12: 68,888 states, 301,601 transitions; FIFO recovery passed.')
+SURVIVED unverified-passes-raw-when-remote-unchanged
+    ('check-tag-nodes.py', 0, 'OK')
+    ('check-note-upload.py', 0, 'Recovery reached clean or reconciliation from every explored state.')
+    ('check-note-create.py', 0, 'Depth 12: 68,888 states, 301,601 transitions; FIFO recovery passed.')
+KILLED   prose-review-loses-to-tag-review
+    ('check-tag-nodes.py', 1, 'FAILED (failures=1)')
+    ('check-note-upload.py', 0, 'Recovery reached clean or reconciliation from every explored state.')
+    ('check-note-create.py', 0, 'Depth 12: 68,888 states, 301,601 transitions; FIFO recovery passed.')
+exit 0

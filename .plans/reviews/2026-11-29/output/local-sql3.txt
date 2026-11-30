@@ -1,0 +1,3 @@
+S1-nested-then-error (:signal "outer step fails after nested commit" :rows-that-should-be-rolled-back ((1) (2) (3)))
+S1-begin-inside-tx (:value nil)
+exit 0

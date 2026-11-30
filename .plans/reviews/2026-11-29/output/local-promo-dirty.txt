@@ -1,0 +1,2 @@
+P3-dirty-capture-buffer apply=complete unsaved-edit-on-disk=nil buffer-still-live=nil
+exit 0

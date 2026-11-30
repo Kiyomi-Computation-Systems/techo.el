@@ -10,8 +10,12 @@ close-out under **Close-outs**, newest first.
   models, prototypes and their verification records, all under `.plans/`.
   The [plan map](README.md) indexes them and states their bounds.
 - **The change-feed contract is decided** (2026-11-29) and recorded in
-  [feed-contract.md](feed-contract.md). Techo's server implementation is in
-  progress; no client HTTP run against it exists yet.
+  [feed-contract.md](feed-contract.md). Techo merged slice 8 the same day
+  (`main` at `eec26de`); no client HTTP run against it exists yet.
+- **The plans were reviewed adversarially** (2026-11-29):
+  [reviews/2026-11-29](reviews/2026-11-29/README.md). Four blockers, two of
+  them reproduced protocol defects that lose data. The plan documents have
+  not been corrected yet.
 - **The build scaffolding is merged**, squashed from
   [PR #2](https://github.com/Kiyomi-Computation-Systems/techo.el/pull/2) on
   2026-11-29: a Makefile, and a pinned Guix container sharing Techo's Guix
@@ -20,6 +24,10 @@ close-out under **Close-outs**, newest first.
 
 ## Next
 
+- **Act on the review before M1.** Decide the missing design (body contract,
+  Task status, delete/archive, IDs, authentication, the operation queue),
+  fix the stale merge base and the missing Refused state, and run a thin
+  slice against the real server. M1 below is held until then.
 - **M1, the production foundation**, from the
   [production plan](production-worker-and-feed.md): package skeleton, scoped
   SQLite store, worker ownership/session lifecycle, an injectable transport,
@@ -32,7 +40,9 @@ close-out under **Close-outs**, newest first.
 - [sync.md](sync.md) records the save-recovery probe on SQLite 3.54.1. The
   container's Emacs links 3.39.3, and the probes pass there. The earlier
   record was not produced in this environment.
-- M4's feed adapter and M5's cutover wait on a built slice-8 server.
+- M4's feed adapter and M5's cutover wait on a client HTTP run against the
+  built slice-8 server.
+- The stale statements the review lists are still in the plan documents.
 
 ## Close-outs
 

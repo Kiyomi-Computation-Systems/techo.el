@@ -1,0 +1,6 @@
+K1-lockfile-scan (:files (".#note.org" "note.org") :scan (file-missing "Opening input file" "No such file or directory" "/tmp/scan-lock-QvUqj7/.#note.org"))
+K2-conflict-copy (:generations-after-3-unchanged-scans (2 4 6) :indexed-body "Phone text
+")
+K3-alias (:dirty-p nil :get-file-buffer nil :prepare intent-created)
+K4-deferral-across-restart (:apply deferred :disk-node-is-before-image t :recover review :reason "uncertain-write" :newer-target stale)
+exit 0

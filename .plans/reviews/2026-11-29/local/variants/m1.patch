@@ -1,0 +1,11 @@
+--- incoming-write.el
++++ incoming-write.el
+@@ -112,7 +112,7 @@
+     (cond ((not (techo-in-target-valid-p target)) 'invalid)
+           ((techo-in-dirty-p (car base)) 'deferred)
+           ((or (not needed) (< (techo-in-target-revision target) needed)
+-               (<= (techo-in-target-revision target) (nth 1 base))
++               nil
+                (techo-in-intent db id)) 'stale)
+           (t
+            (let (token)

@@ -1,0 +1,21 @@
+SURVIVED snapshot-ge-on-page
+SURVIVED snapshot-ge-on-body
+SURVIVED older-body-overwrites-newer
+SURVIVED purged-reappear-allowed
+SURVIVED cursor-shape-unchecked
+SURVIVED seq-above-latest-accepted
+SURVIVED empty-page-cursor-change-accepted
+SURVIVED purge-keeps-body-need
+SURVIVED purge-keeps-links-need
+SURVIVED refresh-reintroduces-purged-target
+SURVIVED refresh-revives-purged-source
+SURVIVED refresh-wrong-source-accepted
+SURVIVED rebuild-keeps-purged
+SURVIVED rebuild-keeps-obligations
+SURVIVED caught-up-off-by-two
+SURVIVED stale-need-not-cleared
+SURVIVED snapshot-identity-unchecked
+SURVIVED first-meeting-includes-create
+killed null-node-drops-only-out-edges: ['FAIL: test_null_node_on_old_link_drops_all_incident_edges (__main__.FeedContractTests.test_null_node_on_old_link_drops_all_incident_edges)']
+killed purge-target-edge-kept-in-page: ['FAIL: test_known_purged_target_is_not_reintroduced_by_old_link (__main__.FeedContractTests.test_known_purged_target_is_not_reintroduced_by_old_link)']
+exit 0

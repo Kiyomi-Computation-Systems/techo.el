@@ -1,0 +1,13 @@
+T1 GET metadata is never folded into heads: composite of old head + newer body
+  heads (Head(id='a', revision=5, snapshot=5, tags=('t5',)),) bodies (Body(id='a', answer_revision=6, text='body@6'),) body_needed set()
+T2 links refresh starves while pages keep arriving (conservative fence)
+  refresh requested at seq 1, answered after page to seq 2: accepted=False, links_needed={'a'}
+  refresh requested at seq 2, answered after page to seq 3: accepted=False, links_needed={'a'}
+  refresh requested at seq 3, answered after page to seq 4: accepted=False, links_needed={'a'}
+T3 undetected restore + revision reuse: stale body and stale head kept silently
+  heads (Head(id='a', revision=8, snapshot=8, tags=()),) bodies (Body(id='a', answer_revision=8, text="client's own edit @8"),) body_needed set()
+T4 after 410 rebuild, an old-epoch body callback is accepted into the new epoch
+  new-epoch bodies (Body(id='b', answer_revision=9, text='late old-epoch body of a node purged in old epoch'),) epoch 1
+T5 purged node: obligations retired only by code no test checks
+  body_needed set() links_needed set()
+exit 0

@@ -1,0 +1,3 @@
+Five named scenarios passed.
+Depth 10: 141,840 distinct states, 493,209 transitions; all checks passed.
+Recovery reached clean or reconciliation from every explored state.

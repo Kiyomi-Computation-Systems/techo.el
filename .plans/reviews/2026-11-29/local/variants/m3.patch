@@ -1,0 +1,11 @@
+--- incoming-write.el
++++ incoming-write.el
+@@ -34,7 +34,7 @@
+   (with-temp-buffer
+     (insert-file-contents file) (org-mode) (goto-char (point-min))
+     (let ((positions (techo-org-tags-positions id)))
+-      (if (/= (length positions) 1)
++      (if (null positions)
+           (list :status 'identity :image (buffer-string))
+         (goto-char (car positions))
+         (list :status 'found :image (techo-org-tags-node-text))))))

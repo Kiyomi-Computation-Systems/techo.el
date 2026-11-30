@@ -1,0 +1,2 @@
+K5-after-SIGKILL-at-buffer-written lock="user@host.107:1795357174" scan-pattern-matches=(".#tasks.org" "note.org" "tasks.org")
+exit 0
