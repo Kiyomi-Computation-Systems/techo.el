@@ -30,10 +30,17 @@ def server_tags(raw, previous=()):
     return tuple(sorted({oracle.get(name, name) for name in raw}))
 
 
+def same_raw(a, b):
+    """Raw tag lists are sets: reordering or repeating a name is not an edit."""
+    if a is None or b is None:
+        return a is b
+    return set(a) == set(b)
+
+
 def effective_tags(raw, base, correspondence=None):
     if raw is None:
         return base
-    if correspondence is not None and raw == correspondence[0]:
+    if correspondence is not None and same_raw(raw, correspondence[0]):
         return correspondence[1]
     return preview(raw)
 

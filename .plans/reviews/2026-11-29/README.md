@@ -24,8 +24,11 @@ Rerun everything from the repository root:
 scripts/guix-env sh .plans/reviews/2026-11-29/run-all.sh
 ```
 
-It rebuilds the working copies under `work/` (untracked), runs 36 scripts in
-about three minutes and rewrites `output/`. Server paths below are relative
+It rebuilds the working copies under `work/` (untracked), runs 32 scripts in
+about three minutes and rewrites `output/`. The four `outgoing/` scripts are
+not rerun: they load the create and upload models as reviewed (commit
+`c7bfbc8`), which M0 slice 0c replaced. Their outputs are kept, and their
+traces are named cases in `check-tag-nodes.py` (`OutgoingTests`). Server paths below are relative
 to the sibling `../techo` checkout.
 
 ## Blockers

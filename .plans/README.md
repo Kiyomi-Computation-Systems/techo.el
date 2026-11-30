@@ -42,8 +42,8 @@ This index describes existing files; update it when adding new ones.
 | [org-format.md](org-format.md) | Managed files/headings, IDs, references, parents, tags and node kinds |
 | [sync.md](sync.md) | Offline saves, merge rules, missing-local records, trash and shared-file deferral |
 | [tags.md](tags.md) | Accepted tag representation/merge decisions and proposed durable bulk operations |
-| [note-create.md](note-create.md) | Frozen offline creation, occupied IDs and lost-response recovery |
-| [note-upload.md](note-upload.md) | Existing Note uploads, newer saves, conditional retries and callback ownership |
+| [note-create.md](note-create.md) | Frozen offline creation, occupied IDs, refusals, and lost-response recovery from revision 1 |
+| [note-upload.md](note-upload.md) | Existing Note uploads: refusals, the attempt budget, the true merge base from `/revisions`, lifecycle hand-off |
 | [incoming.md](incoming.md) | Content-feed obligations, prepared writes, dirty buffers and acknowledgment |
 | [bootstrap.md](bootstrap.md) | Replay or scan-plus-replay, page-sequence catch-up and live-feed handoff |
 | [feed-contract.md](feed-contract.md) | Decided wire contract, corrections to our proposal, focused checks and the v1 rollback limit |
@@ -95,7 +95,7 @@ modules. All commands in this index run from the **repository root**.
 | Files | Role |
 |---|---|
 | [reviews/2026-11-29/README.md](reviews/2026-11-29/README.md) | Consolidated findings against the built server, each marked reproduced, checked or reported |
-| [reviews/2026-11-29/run-all.sh](reviews/2026-11-29/run-all.sh) | Reruns the 36 review scripts in the container and rewrites `output/` |
+| [reviews/2026-11-29/run-all.sh](reviews/2026-11-29/run-all.sh) | Reruns 32 of the 36 review scripts in the container (the four outgoing ones ran against the models slice 0c replaced) and rewrites `output/` |
 
 ## Verification records and limits
 
@@ -104,8 +104,8 @@ Read their bounds before extending a claim.
 
 | Record | Evidence |
 |---|---|
-| [tag-verification.md](tag-verification.md) | 64 named tag specifications and four bounded model explorations |
-| [tag-model-mutations.md](tag-model-mutations.md) | 86 mutants: 83 killed, 3 survived (two wait for 0c, one is equivalent) |
+| [tag-verification.md](tag-verification.md) | 124 named tag specifications and four bounded model explorations |
+| [tag-model-mutations.md](tag-model-mutations.md) | 155 mutants: 154 killed, 1 survived (it is equivalent) |
 | [org-tag-boundary.md](org-tag-boundary.md) | 56 ERT specifications, local-save/promotion probes and normalization findings |
 | [org-tag-mutations.md](org-tag-mutations.md) | 77 mutants: 77 killed, 0 survived |
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |

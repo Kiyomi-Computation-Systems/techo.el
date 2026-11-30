@@ -26,8 +26,16 @@ close-out under **Close-outs**, newest first.
   Org boundary and tag suites. Of the second set, written after the first
   set's specs existed, 19 of 25 still survived, so a third would likely
   find more: the suites are stronger, not finished. Listed survivors: 18
-  in the feed model for slice 0h, 2 in the outgoing models for slice 0c,
-  and 1 equivalent. The designs are unchanged.
+  in the feed model for slice 0h and 1 equivalent.
+- **The outgoing protocol has a second version** (M0 slice 0c, 2026-11-30),
+  design and model only: [note-create.md](note-create.md) and
+  [note-upload.md](note-upload.md). It adds a Refused state, a request
+  budget, the true merge base read from `/revisions/{e+1}` only when a send
+  is unresolved, lifecycle and parent in the version, title as a merged
+  field, and an apply step. An oracle built on which request made each
+  server revision agrees with every recovery decision at the bounds. Two
+  read-only reviews each found data-losing defects in the round before
+  them; no review has seen the third round.
 - **The build scaffolding is merged**, squashed from
   [PR #2](https://github.com/Kiyomi-Computation-Systems/techo.el/pull/2) on
   2026-11-29: a Makefile, and a pinned Guix container sharing Techo's Guix
@@ -37,9 +45,9 @@ close-out under **Close-outs**, newest first.
 ## Next
 
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
-  review gap, ten owner decisions and four asks of the server. Slices 0a
-  and 0b are done; 0c, the outgoing protocol, is next and needs no owner
-  decision.
+  review gap, ten owner decisions and four asks of the server. Slices 0a,
+  0b and 0c are done; 0d, the operation queue, is next. It shares owner
+  decision 8 with 0e.
 - **Act on the review before M1.** Decide the missing design (body contract,
   Task status, delete/archive, IDs, authentication, the operation queue),
   fix the stale merge base and the missing Refused state, and run a thin
@@ -70,6 +78,47 @@ close-out under **Close-outs**, newest first.
   Slice 0i owns it.
 
 ## Close-outs
+
+### M0 slice 0c: outgoing protocol, second version (2026-11-30)
+
+- **Delivers:** the create and upload designs and models rewritten; 60
+  more named specs in `check-tag-nodes.py` (64 to 124); the
+  two survivors listed for this slice killed and new mutants of both
+  models added ([record](tag-model-mutations.md): 155 mutants: 154
+  killed, 1 survived, the equivalent one); two traps.
+- **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
+- **Checked:** `make check-all` in the container. The review's stale-base,
+  refusal and oracle scripts were rerun against the old models first and
+  matched their recorded output. Server facts were read at the pin,
+  the vendored `circuit` worker included. One run at deeper bounds than
+  the routine ones (three peer actions to depth 6, two to depth 7, one
+  with every fault to depth 7; 13 minutes) found nothing.
+- **Reviewed twice, read-only.** The first review found a peer's tag
+  change deleted when tags are omitted, the stale base returning after a
+  merge or hand-off, title unmodelled, and an oracle that shared the
+  machine's rule. The second found Review keeping the stale base, a write
+  refused with 412 taken as landed, and a create base the server never
+  held. Each also ran eight fresh mutants; three, then five, survived.
+  All were fixed or adopted. The third round is unreviewed.
+- **Changed from the plan:**
+  - A 404 from `/revisions/{e+1}` does not mean "our write did not land":
+    it is also a purge. A second head read settles it.
+  - The revision is read only when a send is unresolved (lost reply,
+    timeout, restart, 500, 504). A definite refusal keeps the old base.
+  - Added: title as a merged field, an apply step out of Merging, 401
+    (stall), faults on reads, an explicit retry out of Refused. The budget
+    counts every request, 4 per attempt between resumes.
+  - `refusals.py`, `stale_base.py` and `base_oracle.py` do not run against
+    the new models. Their traces are named specs, and `run-all.sh` reruns
+    32 of the review's 36 scripts.
+- **Not done:** props and a peer's content-type change (0e);
+  authentication after a 401 (0f); tags the client cannot prove still
+  review when the remote changed (T1, 0g); re-keying after a 404 (0h);
+  what the queue does with a hand-off (0d). An archived head hands off.
+  A create's identity past revision 1 rests on a copy, which shows no
+  parent. Routine depths were cut to 6, 5 and 4 (upload) and 8 (create)
+  to keep the models near two minutes each; the full tag mutation run
+  takes about seven minutes.
 
 ### M0 slice 0b: honest mutation runners, PR #5 (2026-11-30)
 

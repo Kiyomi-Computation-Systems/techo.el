@@ -77,9 +77,10 @@ eval_file() {  # LOADS... -- FILE: evaluates FILE's one form after loading LOADS
   emacs -Q --batch $args --eval "$(cat "$2")"
 }
 
-for s in stale_base refusals mutants base_oracle; do
-  run "outgoing-$s" "$work/outgoing" "$PYTHON" -B "$s.py"
-done
+# The four outgoing scripts are not rerun. They load the create and upload
+# models as reviewed (commit c7bfbc8); M0 slice 0c replaced those models,
+# and the scripts' traces are now named cases in check-tag-nodes.py
+# (OutgoingTests). output/outgoing-*.txt is what they printed then.
 for s in mutate traces mutant_traces; do
   run "incoming-$s" "$work/incoming" "$PYTHON" -B "$s.py"
 done
