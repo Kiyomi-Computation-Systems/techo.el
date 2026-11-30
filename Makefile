@@ -1,0 +1,100 @@
+# Techo.el: checks for the Emacs client.
+#
+# On a Guix host, run every target through the pinned container, e.g.
+# `scripts/guix-env make test`, except the ones marked (host).
+
+# scripts/guix-env-enter exports both inside the container.
+EMACS ?= emacs
+PYTHON ?= python3
+
+BATCH = $(EMACS) -Q --batch
+PLANS = .plans
+
+# The make target to name in a missing-tool hint (scripts/require-tools):
+# what the user typed, $(MAKECMDGOALS), or, when that is empty, the
+# recipe's own target, $@.
+GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
+
+# One physical line: check-help reads it with awk, and fails if it ends in
+# a backslash.
+.PHONY: help check-help check-guix check-guix-inside test check-models check-probes check-mutations check-all
+
+.DEFAULT_GOAL := help
+
+# The name column is as wide as the longest target's name.
+help: ## Show this help message
+	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z0-9_.-]+:.*?## / \
+	  { n++; name[n] = $$1; text[n] = $$2; if (length($$1) > width) width = length($$1) } \
+	  END { format = "  \033[36m%-" width "s\033[0m %s\n"; \
+	        for (i = 1; i <= n; i++) printf format, name[i], text[i] }' $(MAKEFILE_LIST)
+
+# Reads what `make help` prints, colour codes stripped, so it checks the
+# listing itself. Both directions: every .PHONY target is listed, and every
+# listed target is in .PHONY. A listed target left out of .PHONY silently
+# stops running once a file of its name exists.
+check-help: ## Fail unless `make help` lists exactly the .PHONY targets
+	@status=0; \
+	if grep -qE '^\.PHONY:.*\\$$' Makefile; then \
+	  echo "check-help: the .PHONY line ends in a backslash; keep it on one line" >&2; \
+	  status=1; \
+	fi; \
+	help=$$($(MAKE) --no-print-directory help) || { \
+	  echo "check-help: make help failed" >&2; \
+	  exit 1; \
+	}; \
+	esc=$$(printf '\033'); \
+	listed=$$(printf '%s\n' "$$help" | sed "s/$$esc\[[0-9;]*m//g" | awk '{ print $$1 }'); \
+	phony=$$(awk '/^\.PHONY:/ { $$1 = ""; print }' Makefile); \
+	for t in $$phony; do \
+	  printf '%s\n' $$listed | grep -qxF "$$t" || { \
+	    echo "check-help: make help does not list .PHONY target '$$t'; give it a '## ' description on its target line" >&2; \
+	    status=1; \
+	  }; \
+	done; \
+	for t in $$listed; do \
+	  printf '%s\n' $$phony | grep -qxF "$$t" || { \
+	    echo "check-help: make help lists '$$t', which is not in .PHONY" >&2; \
+	    status=1; \
+	  }; \
+	done; \
+	exit $$status
+
+check-guix: ## (host) Test scripts/guix-env on the host, then the toolchain inside the container
+	@scripts/require-tools "$(GOAL)" guix
+	@sh tests/guix-env-launcher.sh
+	@scripts/guix-env make check-guix-inside
+
+check-guix-inside: ## (inside the container) Assert the pinned toolchain, isolation and loopback-only network
+	@EMACS='$(EMACS)' PYTHON='$(PYTHON)' sh scripts/guix-env-selftest
+
+# The checks below are the plan-stage models and prototypes under .plans/;
+# .plans/README.md says what each one covers. Production ERT suites join
+# `test` as their modules are introduced.
+
+test: ## Run the named protocol cases and the Org/incoming ERT suites
+	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
+	$(PYTHON) -B $(PLANS)/check-tag-nodes.py
+	$(PYTHON) -B $(PLANS)/check-feed-contract.py
+	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -f ert-run-tests-batch-and-exit
+
+check-models: ## Run the bounded protocol state explorations
+	@scripts/require-tools "$(GOAL)" $(PYTHON)
+	$(PYTHON) -B $(PLANS)/check-note-create.py
+	$(PYTHON) -B $(PLANS)/check-note-upload.py
+	$(PYTHON) -B $(PLANS)/check-incoming.py
+	$(PYTHON) -B $(PLANS)/check-bootstrap.py
+
+check-probes: ## Run the local-save and promotion crash probes, which kill child Emacs processes
+	@scripts/require-tools "$(GOAL)" $(EMACS)
+	$(BATCH) -l $(PLANS)/probe-save-recovery.el -f techo-probe-save-recovery
+	$(BATCH) -l $(PLANS)/probe-task-promotion.el -f techo-probe-task-promotion
+	$(BATCH) -l $(PLANS)/probe-promotion-hooks.el -f techo-probe-promotion-hooks
+
+check-mutations: ## Replay the mutation runs in scratch copies
+	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
+	$(PYTHON) -B $(PLANS)/check-tag-mutations.py
+	$(PYTHON) -B $(PLANS)/check-org-tag-mutations.py
+	$(PYTHON) -B $(PLANS)/check-incoming-write-mutations.py
+	$(PYTHON) -B $(PLANS)/check-feed-mutations.py
+
+check-all: check-help test check-models check-probes check-mutations ## Run every check that needs no server

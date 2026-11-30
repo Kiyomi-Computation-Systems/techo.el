@@ -1,0 +1,155 @@
+#!/bin/sh
+# Runs INSIDE the pinned container, as `make check-guix-inside`. Not a
+# launcher: `make check-guix` runs tests/guix-env-launcher.sh on the host,
+# then this through scripts/guix-env. Asserts what the environment exists
+# for. Each failure names its assertion.
+set -u
+
+if [ -z "${GUIX_ENVIRONMENT:-}" ]; then
+  echo "check-guix: FAILED not-in-environment: this is the self-test, not the launcher; use make check-guix" >&2
+  exit 2
+fi
+
+fail=0
+ok()  { echo "check-guix: ok $*"; }
+bad() { echo "check-guix: FAILED $*" >&2; fail=1; }
+
+# Assertion 1: nothing of the host's HOME is visible. The container's HOME
+# holds at most the directories leading down to the repository, which it
+# shares; anything else (a dotfile, a key, a host tool's config, an init
+# file Emacs would load) means the isolation this environment exists for
+# is gone.
+home_ok=1
+for e in "$HOME"/* "$HOME"/.[!.]* "$HOME"/..?*; do
+  [ -e "$e" ] || continue
+  case "$PWD/" in
+    "$e"/*) ;;
+    *) bad "isolated-home: $e is visible inside the container"; home_ok=0 ;;
+  esac
+done
+[ "$home_ok" -eq 1 ] && ok "isolated-home ($HOME holds only the path to $PWD)"
+
+# Assertion 2: however a login shell finds a tool, it runs the pinned
+# binary. Both forms, since rc files branch on $-. Compared by resolved
+# path: a host or guix-home copy that is a different store item is not the
+# pinned one. The mutation runners start `emacs` by bare name, so this is
+# what they get.
+for mode in -lc -lic; do
+  for tool in emacs python3 make; do
+    p=$(bash "$mode" "command -v $tool" 2>/dev/null | tail -n 1)
+    want=$(readlink -f "$GUIX_ENVIRONMENT/bin/$tool")
+    got=
+    [ -n "$p" ] && got=$(readlink -f "$p")
+    if [ -n "$got" ] && [ "$got" = "$want" ]; then
+      ok "tool-path[$mode] ($tool: $p)"
+    else
+      bad "tool-path[$mode]: $tool resolves to '${got:-nothing}' (via '${p:-nothing}'), expected $want"
+    fi
+  done
+done
+
+# Assertion 3: the Makefile's $(EMACS) and $(PYTHON) are the profile's.
+emacs=${EMACS:-}
+python=${PYTHON:-}
+case "$emacs" in
+  "$GUIX_ENVIRONMENT"/*) ok "emacs-variable ($emacs)" ;;
+  *) bad "emacs-variable: EMACS is '${emacs:-unset}', expected under $GUIX_ENVIRONMENT" ;;
+esac
+case "$python" in
+  "$GUIX_ENVIRONMENT"/*) ok "python-variable ($python)" ;;
+  *) bad "python-variable: PYTHON is '${python:-unset}', expected under $GUIX_ENVIRONMENT" ;;
+esac
+
+# emacs_eval FORM: prints what FORM evaluates to, with princ, from a batch
+# Emacs that loads no init file. Empty when Emacs fails.
+emacs_eval() {
+  "$emacs" -Q --batch --eval "(princ $1)" 2>/dev/null
+}
+
+# Assertion 4: Emacs is the recorded baseline, 30.2. A bump of the pin
+# that moves it is a decision to record, not a side effect.
+version=$(emacs_eval emacs-version)
+if [ "$version" = 30.2 ]; then
+  ok "emacs-version ($version)"
+else
+  bad "emacs-version: '${emacs:-unset}' says '$version', expected 30.2"
+fi
+
+# Assertion 5: native SQLite, which AGENTS.md requires, and it works: a
+# database on disk, written, closed, reopened and read back.
+got=$(emacs_eval '(sqlite-available-p)')
+if [ "$got" = t ]; then
+  ok "sqlite-available ($(emacs_eval '(sqlite-version)'))"
+else
+  bad "sqlite-available: (sqlite-available-p) printed '$got', expected t"
+fi
+got=$(emacs_eval '(let ((file (make-temp-file "techo-selftest-" nil ".db")))
+  (unwind-protect
+      (progn
+        (let ((db (sqlite-open file)))
+          (sqlite-execute db "create table t (v text)")
+          (sqlite-execute db "insert into t values (?)" (list "手帳"))
+          (sqlite-close db))
+        (let ((db (sqlite-open file)))
+          (prog1 (caar (sqlite-select db "select v from t"))
+            (sqlite-close db))))
+    (delete-file file)))')
+if [ "$got" = "手帳" ]; then
+  ok "sqlite-round-trip"
+else
+  bad "sqlite-round-trip: read back '$got', expected 手帳"
+fi
+
+# Assertion 6: Org and ERT are the ones this Emacs ships, loaded from its
+# own store item: nothing else in the profile or HOME can shadow them.
+for lib in org ert; do
+  got=$(emacs_eval "(progn (require '$lib) (file-truename (locate-library \"$lib\")))")
+  case "$got" in
+    "$(dirname "$(dirname "$(readlink -f "$emacs")")")"/share/emacs/*)
+      ok "bundled-$lib ($got)" ;;
+    *) bad "bundled-$lib: loads from '${got:-nothing}', expected under this Emacs's own share/emacs" ;;
+  esac
+done
+ok "org-version ($(emacs_eval "(progn (require 'org) (org-version))"))"
+
+# Assertion 7: Python is at or above the models' floor, 3.10.
+if "$python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
+  ok "python-floor ($("$python" -c 'import platform; print(platform.python_version())') >= 3.10)"
+else
+  bad "python-floor: '${python:-unset}' is missing or below 3.10"
+fi
+
+# Assertion 8: the network is loopback only. A closed loopback port refuses
+# the connection, so loopback is up, and an outside address (TEST-NET-1,
+# RFC 5737) is unreachable at once, not merely silent. bash's /dev/tcp
+# makes the connections; nothing listens on either port.
+inside=$(bash -c 'exec 3<>/dev/tcp/127.0.0.1/9' 2>&1)
+outside=$(bash -c 'exec 3<>/dev/tcp/192.0.2.1/9' 2>&1)
+case "$inside|$outside" in
+  *"Connection refused"*"|"*"Network is unreachable"*)
+    ok "loopback-only (127.0.0.1 refused; 192.0.2.1 unreachable)" ;;
+  *) bad "loopback-only: 127.0.0.1 said '$inside'; 192.0.2.1 said '$outside'" ;;
+esac
+
+# Assertion 9: there is no git in here. In a git worktree, .git names a
+# directory outside the one directory this container shares, so git here
+# would read nothing, and whatever needed it would fail in every worktree.
+if p=$(command -v git); then
+  bad "no-git: git is at $p; anything that needs git runs on the host"
+else
+  ok "no-git"
+fi
+
+# Assertion 10: the Makefile's own checks pass in here too: check-help, and
+# test, which runs the named protocol cases and the ERT suites.
+if ! make --no-print-directory check-help; then
+  bad "check-help"
+fi
+if ! make --no-print-directory test; then
+  bad "test"
+fi
+
+if [ "$fail" -eq 0 ]; then
+  echo "check-guix: ALL CHECKS PASSED"
+fi
+exit "$fail"

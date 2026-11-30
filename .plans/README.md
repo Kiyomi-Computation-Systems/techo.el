@@ -24,9 +24,10 @@ implementation in progress. The [correction record](feed-contract.md) pins the
 source and distinguishes it from the original proposal. A built-server HTTP
 gate is still required; the recorded HTTP result below predates feed support.
 
-`progress.md` and `traps.md`, named in AGENTS.md, have not been created yet.
-Use the production plan's milestones and resume checklist for the current
-handoff. This index describes existing files; update it when adding new ones.
+[progress.md](progress.md) is the ledger: where the project stands and the
+next slice. [traps.md](traps.md) records reproduced traps. Use the production
+plan's milestones and resume checklist for the detail of the current handoff.
+This index describes existing files; update it when adding new ones.
 
 ## Design documents
 
@@ -68,6 +69,16 @@ modules. All commands in this index run from the **repository root**.
 | [check-incoming-write-mutations.py](check-incoming-write-mutations.py) | Scratch mutation replay for incoming file/SQLite guards |
 | [check-incoming-http.py](check-incoming-http.py) | Disposable real-server tag-only change, current-node GET and file-save crash recovery |
 
+## Build and container scaffolding
+
+| Files | Role |
+|---|---|
+| [Makefile](../Makefile) | `help` plus the check targets above; `check-help` holds the listing to `.PHONY` |
+| [channels.scm](../channels.scm), [manifest.scm](../manifest.scm) | Guix revision (shared with Techo) and the container's packages |
+| [scripts/guix-env](../scripts/guix-env), [scripts/guix-env-enter](../scripts/guix-env-enter) | Host launcher and in-container entry exporting `EMACS`/`PYTHON` |
+| [scripts/guix-env-selftest](../scripts/guix-env-selftest), [tests/guix-env-launcher.sh](../tests/guix-env-launcher.sh) | In-container toolchain/isolation assertions and host-side launcher tests |
+| [scripts/require-tools](../scripts/require-tools) | Names a missing tool and the command to run instead |
+
 ## Verification records and limits
 
 These are recorded results, not a promise that a new environment passes them.
@@ -104,8 +115,23 @@ Important boundaries to carry into implementation:
 
 Local checks require Python 3.10+ and Emacs with Org and native SQLite support.
 The recorded Emacs baseline is 30.2. Crash probes kill disposable child Emacs
-processes and use temporary files/databases. No Makefile or `scripts/guix-env`
-exists yet; follow AGENTS.md's Guix workflow when that scaffolding is available.
+processes and use temporary files/databases.
+
+On a Guix host, run them in the pinned container (Emacs 30.2 with its bundled
+Org 9.7.11 and SQLite 3.39.3, Python 3.12, loopback-only network, no git).
+`make help` lists the targets; `make check-guix`, run on the host, tests the
+launcher and then the toolchain inside the container:
+
+```sh
+scripts/guix-env make test             # named protocol cases and ERT suites
+scripts/guix-env make check-models     # bounded state explorations
+scripts/guix-env make check-probes     # local-save/promotion crash probes
+scripts/guix-env make check-mutations  # mutation replays
+scripts/guix-env make check-all        # all of the above
+```
+
+The container shares only this directory, so the server-dependent probes at
+the end of this section run on the host. The targets run the commands below.
 
 Start with named protocol tests and the combined Org/incoming ERT suite:
 

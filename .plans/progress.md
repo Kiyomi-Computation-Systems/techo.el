@@ -1,0 +1,37 @@
+# Progress ledger
+
+Where Techo.el stands. Read it with the [plan map](README.md) before starting
+slice work. When a slice merges, update **Now** and **Next**, and add a
+close-out under **Close-outs**, newest first.
+
+## Now
+
+- **No production code exists.** The repository holds designs, executable
+  models, prototypes and their verification records, all under `.plans/`.
+  The [plan map](README.md) indexes them and states their bounds.
+- **The change-feed contract is decided** (2026-11-29) and recorded in
+  [feed-contract.md](feed-contract.md). Techo's server implementation is in
+  progress; no client HTTP run against it exists yet.
+- **The build scaffolding is in review** (2026-11-29, not yet merged): a Makefile, and a pinned Guix container sharing Techo's Guix
+  revision. `make check-guix` passes; the container gives Emacs 30.2, its
+  bundled Org 9.7.11 and SQLite 3.39.3, and Python 3.12.
+
+## Next
+
+- **M1, the production foundation**, from the
+  [production plan](production-worker-and-feed.md): package skeleton, scoped
+  SQLite store, worker ownership/session lifecycle, an injectable transport,
+  one saved Note value and a durable work record. It has no feed dependency.
+  The store refuses SQLite older than 3.39.3, the floor decided 2026-11-29.
+- **CI** is not set up. It waits until there is production code to check.
+
+## Open
+
+- [sync.md](sync.md) records the save-recovery probe on SQLite 3.54.1. The
+  container's Emacs links 3.39.3, and the probes pass there. The earlier
+  record was not produced in this environment.
+- M4's feed adapter and M5's cutover wait on a built slice-8 server.
+
+## Close-outs
+
+None yet.
