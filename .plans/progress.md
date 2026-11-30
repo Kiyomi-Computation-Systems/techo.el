@@ -57,6 +57,32 @@ close-out under **Close-outs**, newest first.
 
 ## Close-outs
 
+### M0 slice 0a: repair the records, PR #4 (2026-11-30)
+
+- **Merged:** the records corrected against the server pin `eec26de`, the
+  container's versions and the models' printed counts; `server_pin.py`;
+  both server probes pinned and rerun; `scripts/server-env`;
+  `make check-records` and `make check-server`; two traps.
+- **Checked:** `make check-all` in the container and `make check-server`
+  on the host. `check-records` was watched failing on every stale
+  statement before the documents were fixed. The review's 36 scripts
+  still exit 0.
+- **Not done:** no design changed. The generated mutation logs still
+  count mutants of the two historical models (slice 0b). The first
+  normalization corpus, built from Unicode 17, is not reproducible in the
+  container. `make check-guix` was not rerun.
+
+### Adversarial review and the M0 proposal, PR #3 (2026-11-30)
+
+- **Merged:** [the review](reviews/2026-11-29/README.md) with its
+  scripts and captured output, and [m0.md](m0.md): twelve slices, ten
+  owner decisions, four asks of the server.
+- **Checked:** `run-all.sh` reruns the review's 36 scripts in the
+  container; all exit 0. Every finding marked Reproduced was rerun from
+  the committed layout.
+- **Not done:** M0 is proposed, not accepted. The ten owner decisions are
+  unanswered.
+
 ### Build scaffolding, PR #2 (2026-11-29)
 
 - **Merged:** the pinned Guix container, the Makefile, `CHANGELOG.md`, this
