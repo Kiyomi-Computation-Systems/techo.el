@@ -1,11 +1,8 @@
-"""Break incoming persistence decisions in scratch copies, then restore them."""
+"""Mutants of the incoming-write prototype, each against its whole ERT suite."""
 
-import argparse
 from pathlib import Path
-import re
-import shutil
-import subprocess
-import tempfile
+
+from mutation_runner import Check, Mutant, Suite, main
 
 ROOT = Path(__file__).resolve().parent
 FILES = ('incoming-write.el', 'check-incoming-writes.el', 'org-tags.el', 'probe-save-recovery.el')
@@ -88,62 +85,82 @@ m('ack-advances-feed-cursor', "(setq result 'applied)",
   'newer-notification-survives-old-ack')
 
 
-def run(directory, test=None):
-    selector = 't' if test is None else "'techo-in-" + test
-    return subprocess.run(['emacs', '-Q', '--batch', '-l', str(directory / 'check-incoming-writes.el'),
-                           '--eval', f'(ert-run-tests-batch-and-exit {selector})'],
-                          capture_output=True, text=True, timeout=40)
+# The 2026-11-29 review's mutants, written without reading the tests. A name in
+# SURVIVORS is one the suite does not catch yet, with the slice that will.
+REVIEW = (
+    ('prepare-allows-older-or-equal-target',
+     'incoming-write.el',
+     '(<= (techo-in-target-revision target) (nth 1 base))',
+     'nil'),
+    ('recover-skips-stale-cache-check',
+     'incoming-write.el',
+     '((techo-in-cache-stale-p file)\n           (techo-in-review db id row (techo-in-observe file id) "file-changed"))\n          (t\n           (let ((seen (techo-in-observe file id)))\n             (if (and',
+     '(t\n           (let ((seen (techo-in-observe file id)))\n             (if (and'),
+    ('observe-accepts-duplicate-ids',
+     'incoming-write.el',
+     '(if (/= (length positions) 1)',
+     '(if (null positions)'),
+    ('apply-buffer-drops-modified-check',
+     'incoming-write.el',
+     "(cond ((buffer-modified-p) 'deferred)",
+     "(cond (nil 'deferred)"),
+    ('valid-drops-payload-revision',
+     'incoming-write.el',
+     "(equal (alist-get 'revision payload) (techo-in-target-revision target))",
+     't'),
+    ('valid-drops-payload-tags',
+     'incoming-write.el',
+     "(equal (techo-org-tags-encode (alist-get 'tags payload)) (techo-in-target-tags target))",
+     't'),
+    ('apply-no-widen',
+     'incoming-write.el',
+     '(save-restriction\n               (widen)',
+     '(save-restriction\n               nil'),
+    ('ack-drops-review-check',
+     'incoming-write.el',
+     "(/= token (car row))) 'stale)\n          ((techo-in-reviewed-p db id) 'review)",
+     "(/= token (car row))) 'stale)"),
+    ('prepare-allows-second-intent',
+     'incoming-write.el',
+     '(<= (techo-in-target-revision target) (nth 1 base))\n               (techo-in-intent db id))',
+     '(<= (techo-in-target-revision target) (nth 1 base)))'),
+    ('no-atomic-change-group',
+     'incoming-write.el',
+     '(atomic-change-group\n        (delete-region start end) (goto-char start) (insert (nth 4 row)))',
+     '(progn\n        (delete-region start end) (goto-char start) (insert (nth 4 row)))'),
+    ('cache-stale-no-widen',
+     'incoming-write.el',
+     '(save-restriction (widen) (buffer-string))',
+     '(buffer-string)'),
+)
+SURVIVORS = {
+    'prepare-allows-older-or-equal-target': 'slice 0b: needs a spec',
+    'recover-skips-stale-cache-check': 'slice 0b: needs a spec',
+    'observe-accepts-duplicate-ids': 'slice 0b: needs a spec',
+    'apply-buffer-drops-modified-check': 'slice 0b: needs a spec',
+    'valid-drops-payload-revision': 'slice 0b: needs a spec',
+    'valid-drops-payload-tags': 'slice 0b: needs a spec',
+    'apply-no-widen': 'slice 0b: needs a spec',
+    'ack-drops-review-check': 'slice 0b: needs a spec',
+    'prepare-allows-second-intent': 'slice 0b: needs a spec',
+    'no-atomic-change-group': 'slice 0b: needs a spec',
+    'cache-stale-no-widen': 'slice 0b: needs a spec',
+}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--report', type=Path)
-    args = parser.parse_args()
-    text = (ROOT / 'check-incoming-writes.el').read_text()
-    tests = set(re.findall(r'\((?:ert-deftest|techo-in-crash-spec) techo-in-([^\s()]+)', text))
-    covered = {test for *_, names in MUTATIONS for test in names}
-    if tests != covered:
-        raise SystemExit(f'Coverage differs: missing={tests-covered}, stale={covered-tests}')
-    for name, old, _, _ in MUTATIONS:
-        if SOURCE.count(old) != 1:
-            raise SystemExit(f'{name}: expected one mutation site, found {SOURCE.count(old)}')
-    baseline = run(ROOT)
-    if baseline.returncode:
-        raise SystemExit('Baseline failed:\n' + baseline.stdout + baseline.stderr)
-    rows = []
-    with tempfile.TemporaryDirectory(prefix='techo-incoming-mutations-') as temp:
-        directory = Path(temp)
-        for file in FILES:
-            shutil.copy2(ROOT / file, directory / file)
-        target = directory / 'incoming-write.el'
-        for name, old, new, names in MUTATIONS:
-            target.write_text(SOURCE.replace(old, new, 1))
-            for test in names:
-                result = run(directory, test)
-                output = result.stdout + result.stderr
-                if (result.returncode != 1 or 'ert-test-failed' not in output
-                        or f'FAILED  techo-in-{test}' not in output
-                        or 'Invalid read syntax' in output or 'Cannot open load file' in output):
-                    raise SystemExit(f'{name}: not the predicted assertion failure:\n{output}')
-                rows.append((name, test))
-            target.write_text(SOURCE)
-            for test in names:
-                restored = run(directory, test)
-                if restored.returncode:
-                    raise SystemExit(f'{name}: restored test failed:\n{restored.stdout}{restored.stderr}')
-            print(f'PASS {name}: named failure, restored pass', flush=True)
-    if args.report:
-        lines = ['# Incoming-write mutation evidence', '',
-                 f'{len(MUTATIONS)} mutants; {len(rows)} named failure/restored-pass pairs; {len(tests)} ERT tests.', '',
-                 'All mutations ran in disposable copies outside the repository.',
-                 'The named ERT assertion failed, then passed after restoration.',
-                 'Syntax/import errors do not count. Crash rows use real SIGKILL',
-                 'checkpoints, files and SQLite WAL transactions.', '',
-                 '| Mutation | Failing test, then restored pass |', '|---|---|']
-        lines += [f'| `{name}` | `techo-in-{test}` |' for name, test in rows]
-        args.report.write_text('\n'.join(lines) + '\n')
-    print(f'{len(MUTATIONS)} mutants caught; {len(rows)} named failures and restored passes.')
-
+SUITE = Suite(
+    title='Incoming-write mutation evidence',
+    intro=('Mutants of [incoming-write.el](incoming-write.el) against the whole ERT suite in\n'
+           '[check-incoming-writes.el](check-incoming-writes.el). Crash specs use real SIGKILL\n'
+           'checkpoints, files and SQLite WAL transactions.'),
+    files=FILES,
+    checks=(Check('check-incoming-writes.el', 'ert',
+                  ('emacs', '-Q', '--batch', '-l', '{dir}/check-incoming-writes.el',
+                   '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-in-'),),
+    mutants=tuple(Mutant(name, 'incoming-write.el', old, new, tests) for name, old, new, tests in MUTATIONS)
+    + tuple(Mutant(*row) for row in REVIEW),
+    expected_survivors=SURVIVORS,
+)
 
 if __name__ == '__main__':
-    main()
+    main(SUITE)

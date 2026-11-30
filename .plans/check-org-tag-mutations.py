@@ -1,11 +1,8 @@
-"""Replay Org boundary and persistence defects outside the repository."""
+"""Mutants of the Org tag boundary, each against its whole ERT suite."""
 
-import argparse
-import re
 from pathlib import Path
-import shutil
-import subprocess
-import tempfile
+
+from mutation_runner import Check, Mutant, Suite, main
 
 ROOT = Path(__file__).resolve().parent
 FILES = ('org-tags.el', 'tag-normalize.el', 'check-org-tags.el',
@@ -130,61 +127,56 @@ mutant('promotion-borrows-source-tags', 'probe-task-promotion.el',
        'promotion-does-not-inherit-server-tags')
 
 
-def run(directory, test=None):
-    selector = "t" if test is None else "'techo-tags-" + test
-    return subprocess.run(['emacs', '-Q', '--batch', '-l', str(directory / 'check-org-tags.el'),
-                           '--eval', f'(ert-run-tests-batch-and-exit {selector})'],
-                          text=True, capture_output=True, timeout=40)
+# The 2026-11-29 review's mutants, written without reading the tests. A name in
+# SURVIVORS is one the suite does not catch yet, with the slice that will.
+REVIEW = (
+    ('preview-64-to-65',
+     'tag-normalize.el',
+     '(if (<= 1 (length tag) 64) tag',
+     '(if (<= 1 (length tag) 65) tag'),
+    ('preview-raw-256-to-300',
+     'tag-normalize.el',
+     '(if (or (> (length raw) 256) (cl-some',
+     '(if (or (> (length raw) 300) (cl-some'),
+    ('preview-accepts-DEL',
+     'tag-normalize.el',
+     '(or (< c 32) (= c 127))',
+     '(< c 32)'),
+    ('reader-case-sensitive',
+     'org-tags.el',
+     '(case-fold-search t)',
+     '(case-fold-search nil)'),
+    ('reader-heading-broken-drawer-absent',
+     'org-tags.el',
+     '(org-back-to-heading t) (forward-line 1)',
+     '(org-back-to-heading t)'),
+    ('reader-ignores-planning-lines',
+     'org-tags.el',
+     '(while (looking-at-p org-planning-line-re) (forward-line 1))',
+     'nil'),
+)
+SURVIVORS = {
+    'preview-64-to-65': 'slice 0b: needs a spec',
+    'preview-raw-256-to-300': 'slice 0b: needs a spec',
+    'preview-accepts-DEL': 'slice 0b: needs a spec',
+    'reader-case-sensitive': 'slice 0b: needs a spec',
+    'reader-heading-broken-drawer-absent': 'slice 0b: needs a spec',
+    'reader-ignores-planning-lines': 'slice 0b: needs a spec',
+}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--report', type=Path)
-    args = parser.parse_args()
-    tests = set(re.findall(r'\(ert-deftest techo-tags-([^\s()]+)', (ROOT / 'check-org-tags.el').read_text()))
-    covered = {test for *_, names in MUTATIONS for test in names}
-    if tests != covered:
-        raise SystemExit(f'Mutation coverage differs: missing={tests-covered}, stale={covered-tests}')
-    baseline = run(ROOT)
-    if baseline.returncode:
-        raise SystemExit('Baseline failed:\n' + baseline.stdout + baseline.stderr)
-    rows = []
-    with tempfile.TemporaryDirectory(prefix='techo-org-tag-mutations-') as temp:
-        directory = Path(temp)
-        for name in FILES:
-            shutil.copy2(ROOT / name, directory / name)
-        for name, file, old, new, names in MUTATIONS:
-            target = directory / file
-            original = target.read_text()
-            if original.count(old) != 1:
-                raise SystemExit(f'{name}: expected one mutation site, found {original.count(old)}')
-            target.write_text(original.replace(old, new, 1))
-            for test in names:
-                result = run(directory, test)
-                output = result.stdout + result.stderr
-                if result.returncode != 1 or 'ert-test-failed' not in output or f'FAILED  techo-tags-{test}' not in output:
-                    raise SystemExit(f'{name}: not the predicted assertion failure:\n{output}')
-                if 'Invalid read syntax' in output or 'Cannot open load file' in output:
-                    raise SystemExit(f'{name}: syntax/import error is not evidence:\n{output}')
-                rows.append((name, file, test))
-            target.write_text(original)
-            for test in names:
-                restored = run(directory, test)
-                if restored.returncode:
-                    raise SystemExit(f'{name}: restored test failed:\n{restored.stdout}{restored.stderr}')
-            print(f'PASS {name}: named failure, restored pass', flush=True)
-    if args.report:
-        lines = ['# Org tag boundary mutation evidence', '',
-                 f'{len(MUTATIONS)} mutants; {len(rows)} named failure/restored-pass pairs; {len(tests)} ERT tests.', '',
-                 'Each mutation ran outside the repository. Syntax and import failures',
-                 'were rejected. Every targeted ERT assertion failed by name, then passed',
-                 'with the source restored. Persistence cases use actual disposable Emacs',
-                 'children, SIGKILL, files and SQLite WAL transactions.', '',
-                 '| Mutation | Source | Named test |', '|---|---|---|']
-        lines += [f'| `{name}` | `{file}` | `techo-tags-{test}` |' for name, file, test in rows]
-        args.report.write_text('\n'.join(lines) + '\n')
-    print(f'{len(MUTATIONS)} mutants caught; {len(rows)} named failures and restored passes.')
-
+SUITE = Suite(
+    title='Org tag boundary mutation evidence',
+    intro=('Mutants of the Org tag reader, writer, preview and the two probes against the\n'
+           'whole ERT suite in [check-org-tags.el](check-org-tags.el). Persistence specs use\n'
+           'real disposable Emacs children, SIGKILL, files and SQLite WAL transactions.'),
+    files=FILES,
+    checks=(Check('check-org-tags.el', 'ert',
+                  ('emacs', '-Q', '--batch', '-l', '{dir}/check-org-tags.el',
+                   '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-tags-'),),
+    mutants=tuple(Mutant(*row) for row in MUTATIONS) + tuple(Mutant(*row) for row in REVIEW),
+    expected_survivors=SURVIVORS,
+)
 
 if __name__ == '__main__':
-    main()
+    main(SUITE)

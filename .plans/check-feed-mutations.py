@@ -1,10 +1,8 @@
 """Replay slice-8 model mutations in scratch copies; optional --report PATH."""
-import argparse
 from pathlib import Path
-import shutil
-import subprocess
 import sys
-import tempfile
+
+from mutation_runner import Check, Mutant, Suite, main
 
 HERE = Path(__file__).resolve().parent
 MUTATIONS = (
@@ -60,45 +58,123 @@ MUTATIONS = (
 )
 
 
-def run(directory, name):
-    return subprocess.run([sys.executable, "-B", str(directory / "check-feed-contract.py"),
-                           "FeedContractTests.test_" + name], capture_output=True, text=True)
+# The 2026-11-29 review's mutants, written without reading the tests. A name in
+# SURVIVORS is one the suite does not catch yet, with the slice that will.
+REVIEW = (
+    ('snapshot-ge-on-page',
+     'feed_model.py',
+     'if body is None or head.snapshot > body.answer_revision:',
+     'if body is None or head.snapshot >= body.answer_revision:'),
+    ('snapshot-ge-on-body',
+     'feed_model.py',
+     'if body.id in heads and heads[body.id].snapshot > body.answer_revision:',
+     'if body.id in heads and heads[body.id].snapshot >= body.answer_revision:'),
+    ('older-body-overwrites-newer',
+     'feed_model.py',
+     'if body.id in bodies and bodies[body.id].answer_revision > body.answer_revision:\n        return client',
+     'if False:\n        return client'),
+    ('purged-reappear-allowed',
+     'feed_model.py',
+     'if item.id in purged:\n            raise ValueError("purged identity reappeared without rebuild")',
+     'if False:\n            raise ValueError("purged identity reappeared without rebuild")'),
+    ('cursor-shape-unchecked',
+     'feed_model.py',
+     'if (not isinstance(page.cursor, str) or len(page.cursor) != 48',
+     'if (False and not isinstance(page.cursor, str) or False and len(page.cursor) != 48'),
+    ('seq-above-latest-accepted',
+     'feed_model.py',
+     'if seq > page.latest_seq or (not sequences and seq != page.latest_seq):',
+     'if False:'),
+    ('empty-page-cursor-change-accepted',
+     'feed_model.py',
+     'if not sequences and client.cursor is not None and page.cursor != after:',
+     'if False:'),
+    ('purge-keeps-body-need',
+     'feed_model.py',
+     'body_needed.discard(item.id)\n            links_needed.discard(item.id)',
+     'links_needed.discard(item.id)'),
+    ('purge-keeps-links-need',
+     'feed_model.py',
+     'links_needed.discard(item.id)\n            purged.add(item.id)',
+     'purged.add(item.id)'),
+    ('refresh-reintroduces-purged-target',
+     'feed_model.py',
+     'current.update(edge for edge in edges if edge[2] not in client.purged)',
+     'current.update(edges)'),
+    ('refresh-revives-purged-source',
+     'feed_model.py',
+     'if requested_seq != client.seq or source in client.purged:',
+     'if requested_seq != client.seq:'),
+    ('refresh-wrong-source-accepted',
+     'feed_model.py',
+     'if any(edge[0] != source for edge in edges):',
+     'if False:'),
+    ('rebuild-keeps-purged',
+     'feed_model.py',
+     'return Client(local=client.local, quarantine=client.quarantine + (recovery,),',
+     'return Client(local=client.local, purged=client.purged, quarantine=client.quarantine + (recovery,),'),
+    ('rebuild-keeps-obligations',
+     'feed_model.py',
+     'return Client(local=client.local, quarantine=client.quarantine + (recovery,),',
+     'return Client(local=client.local, body_needed=client.body_needed, links_needed=client.links_needed, quarantine=client.quarantine + (recovery,),'),
+    ('caught-up-off-by-two',
+     'feed_model.py',
+     'caught_up=not page.items or seq >= page.latest_seq',
+     'caught_up=not page.items or seq + 2 >= page.latest_seq'),
+    ('stale-need-not-cleared',
+     'feed_model.py',
+     '        else:\n            body_needed.discard(item.id)\n',
+     '        else:\n            pass\n'),
+    ('snapshot-identity-unchecked',
+     'feed_model.py',
+     'if item.node.id != item.id or not 0 < item.node.snapshot <= item.node.revision:',
+     'if False:'),
+    ('first-meeting-includes-create',
+     'feed_model.py',
+     'if item.id not in heads and item.op != "create":',
+     'if item.id not in heads:'),
+    ('null-node-drops-only-out-edges',
+     'feed_model.py',
+     'edges = {edge for edge in edges if item.id not in (edge[0], edge[2])}',
+     'edges = {edge for edge in edges if item.id != edge[0]}'),
+    ('purge-target-edge-kept-in-page',
+     'feed_model.py',
+     'if item.op == "link" and target not in purged:',
+     'if item.op == "link":'),
+)
+SURVIVORS = {
+    'snapshot-ge-on-page': 'slice 0h: needs the corrected feed model',
+    'snapshot-ge-on-body': 'slice 0h: needs the corrected feed model',
+    'older-body-overwrites-newer': 'slice 0h: needs the corrected feed model',
+    'purged-reappear-allowed': 'slice 0h: needs the corrected feed model',
+    'cursor-shape-unchecked': 'slice 0h: needs the corrected feed model',
+    'seq-above-latest-accepted': 'slice 0h: needs the corrected feed model',
+    'empty-page-cursor-change-accepted': 'slice 0h: needs the corrected feed model',
+    'purge-keeps-body-need': 'slice 0h: needs the corrected feed model',
+    'purge-keeps-links-need': 'slice 0h: needs the corrected feed model',
+    'refresh-reintroduces-purged-target': 'slice 0h: needs the corrected feed model',
+    'refresh-revives-purged-source': 'slice 0h: needs the corrected feed model',
+    'refresh-wrong-source-accepted': 'slice 0h: needs the corrected feed model',
+    'rebuild-keeps-purged': 'slice 0h: needs the corrected feed model',
+    'rebuild-keeps-obligations': 'slice 0h: needs the corrected feed model',
+    'caught-up-off-by-two': 'slice 0h: needs the corrected feed model',
+    'stale-need-not-cleared': 'slice 0h: needs the corrected feed model',
+    'snapshot-identity-unchecked': 'slice 0h: needs the corrected feed model',
+    'first-meeting-includes-create': 'slice 0h: needs the corrected feed model',
+}
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--report", type=Path)
-    args = parser.parse_args()
-    source = (HERE / "feed_model.py").read_text()
-    rows = []
-    with tempfile.TemporaryDirectory(prefix="techo-feed-mutations-") as temp:
-        directory = Path(temp)
-        shutil.copy2(HERE / "check-feed-contract.py", directory)
-        target = directory / "feed_model.py"
-        for label, old, new, tests in MUTATIONS:
-            if source.count(old) != 1:
-                raise SystemExit(f"Mutation anchor is not unique: {label}")
-            for test in tests:
-                target.write_text(source.replace(old, new, 1))
-                broken = run(directory, test)
-                output = broken.stdout + broken.stderr
-                if (broken.returncode != 1 or "FAIL: test_" + test not in output
-                        or "AssertionError" not in output or "ERROR:" in output):
-                    raise SystemExit(f"No intended assertion failure: {label}/{test}\n{output}")
-                target.write_text(source)
-                restored = run(directory, test)
-                if restored.returncode:
-                    raise SystemExit(f"Restore failed: {label}/{test}\n{restored.stderr}")
-                rows.append(f"| `{label}` | `test_{test}` |")
-                print(f"PASS {label} / {test}: failed by assertion, restored pass")
-    report = (f"# Feed contract mutation evidence\n\n{len(MUTATIONS)} mutants; "
-              f"{len(rows)} named failure/restored-pass pairs. Scratch copies only; "
-              "syntax/import errors are rejected.\n\n| Mutation | Named test |\n|---|---|\n"
-              + "\n".join(rows) + "\n")
-    if args.report:
-        args.report.write_text(report)
-    print(f"{len(MUTATIONS)} mutants caught; {len(rows)} named failure/restored-pass pairs.")
+SUITE = Suite(
+    title='Feed contract mutation evidence',
+    intro=('Mutants of [feed_model.py](feed_model.py) against the whole named suite in\n'
+           '[check-feed-contract.py](check-feed-contract.py).'),
+    files=('check-feed-contract.py', 'feed_model.py'),
+    checks=(Check('check-feed-contract.py', 'unittest',
+                  (sys.executable, '-B', '{dir}/check-feed-contract.py'), prefix='test_'),),
+    mutants=tuple(Mutant(name, 'feed_model.py', old, new, tests) for name, old, new, tests in MUTATIONS)
+    + tuple(Mutant(*row) for row in REVIEW),
+    expected_survivors=SURVIVORS,
+)
 
-
-if __name__ == "__main__":
-    main()
+if __name__ == '__main__':
+    main(SUITE)
