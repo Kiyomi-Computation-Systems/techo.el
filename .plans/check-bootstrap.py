@@ -135,10 +135,13 @@ def step(s, action):
     raise AssertionError(f"Unavailable {action} in {s}")
 
 
+RECOVERY_BOUND = 48
+
+
 def settle(s, known):
     path = set()
     while s not in known:
-        assert s not in path and len(path) < 48
+        assert s not in path and len(path) < RECOVERY_BOUND
         path.add(s)
         choices = dict(edges(s))
         if "commit" in choices:
@@ -230,5 +233,9 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so assertions are enabled.")
     cases()
-    n, steps = explore(16)
-    print(f"Depth 16: {n:,} states; {steps:,} transitions. Named traces and offline-copy drain passed.")
+    depth = 16
+    n, steps = explore(depth)
+    print("Historical model: the superseded two-cursor design, not the decided feed contract.")
+    print(f"Depth {depth}: {n:,} states; {steps:,} transitions. Named traces and offline-copy drain passed.")
+    print(f"Bounds: {len(EMPTY)} ordered IDs, {len(HISTORY)} fixed writes; "
+          f"drain settles in fewer than {RECOVERY_BOUND} steps.")

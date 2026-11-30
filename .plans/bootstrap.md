@@ -1,5 +1,7 @@
 # First download and change-feed handoff
 
+Status: **proposed**.
+
 Updated 2026-11-29 for [Techo's decided slice-8 contract](feed-contract.md).
 A fresh installation needs every active node's full content offline. The
 contract supports replay from the beginning and scan-plus-replay; a separately
@@ -59,7 +61,9 @@ after the scan would miss it. Pure replay needs no list cursor.
 An event's `node: null` is terminal remote-cache evidence even on an earlier
 event of a now-purged node. Drop its cached node/body/incident edges, ignore its
 link payload and preserve local edits. A listed ID whose GET returns 404 keeps
-an obligation until the feed or explicit reconciliation explains it.
+an obligation until the feed or explicit reconciliation explains it. The
+server says otherwise: `docs/api.md:1028` at the pin reads that 404 as purged.
+[M0](m0.md) slice 0h decides which rule the client follows.
 
 On `410 cursor_expired`, rebuild remote state in a new cache epoch and set
 unsent operations/old merge inputs aside for reconciliation. Preserve Org

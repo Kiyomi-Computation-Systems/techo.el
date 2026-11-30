@@ -1,5 +1,8 @@
 # Task promotion across two Org files
 
+Status: **proposed**. The [review](reviews/2026-11-29/README.md) reproduced a
+defect when both files are one file (B4); [M0](m0.md) slice 0i covers it.
+
 Promotion moves the selected TODO subtree from a Note into the configured capture file and leaves a standard Org ID link at its original position. The two file saves and the SQLite commit can complete separately.
 
 ## Recovery protocol tested

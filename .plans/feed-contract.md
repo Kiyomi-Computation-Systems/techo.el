@@ -2,10 +2,15 @@
 
 Updated 2026-11-29 from [Techo's corrected comment](https://github.com/Kiyomi-Computation-Systems/techo/issues/21#issuecomment-7262730335)
 (updated 21:15:25 UTC) and the [slice 8 plan](https://github.com/Kiyomi-Computation-Systems/techo/blob/5649072919d574ed7b21eea53bfae8a5a97ac156/.plans/2026-11-29-slice-8-change-feed.md)
-at `5649072919d574ed7b21eea53bfae8a5a97ac156`. Its final decisions/review
-supersede its earlier examples: **48** hex digits, and page `latest` contains
-**seq only**. The contract is decided; server implementation is in progress,
-not a completed client HTTP gate.
+at `5649072919d574ed7b21eea53bfae8a5a97ac156` (historical: that commit is on
+no branch now; the merged plan is in the server checkout at the pin). Its
+final decisions/review supersede its earlier examples: **48** hex digits, and
+page `latest` contains **seq only**.
+
+Status: **accepted**. Techo decided this contract and merged its implementation
+as slice 8 on 2026-11-29; the server pin is `eec26de`
+([server_pin.py](server_pin.py)). No client run against the real feed exists
+yet: that is [M0](m0.md) slice 0k.
 
 These corrections replace our proposed wire requirements. They retain the
 [Org safety and merge rules](sync.md) and
@@ -56,6 +61,10 @@ the remote-cache epoch; an ordinary GET 404 is not. Preserve local Org content,
 unsent edits and resolution inputs. Graph changes update derived backlinks;
 they grant no permission to rewrite Org prose links. Observing remote state
 does not automatically establish an agreed local merge base.
+The server's own rule differs on the GET 404: `docs/api.md:1028` at the pin
+says a `404` when you read a node or its links means the same as `node: null`.
+The sentence above is the client's earlier, stricter rule. [M0](m0.md) slice 0h
+decides which one the client follows.
 
 ## Body freshness
 

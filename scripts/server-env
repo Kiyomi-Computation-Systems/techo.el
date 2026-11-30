@@ -1,0 +1,54 @@
+#!/bin/sh
+# (host) scripts/server-env CMD [ARG...]
+#
+# Runs CMD on the host with both pinned toolchains first on PATH: this
+# repository's (Emacs, Python) and the sibling Techo checkout's (Chez and
+# the libraries its bindings load). For the probes that start a real Techo
+# server. They need git and two directories, so they cannot run inside
+# either container; this gives them the containers' binaries instead.
+#
+#   TECHO_SERVER  the Techo checkout; default ../techo
+#
+# Techo's own dependencies must already be built there (`make deps`).
+set -eu
+
+die() { printf 'server-env: %s\n' "$*" >&2; exit 2; }
+
+[ "$#" -gt 0 ] || die "usage: scripts/server-env CMD [ARG...]"
+[ -z "${GUIX_ENVIRONMENT:-}" ] || die "run this on the host, not inside a container"
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+server=${TECHO_SERVER:-$here/../techo}
+[ -x "$server/scripts/guix-env" ] || die "no Techo checkout at $server; set TECHO_SERVER"
+
+# profile DIR: prints the pinned profile of the repository at DIR.
+profile() {
+  (cd "$1" && scripts/guix-env sh -c 'printf "%s\n" "$GUIX_ENVIRONMENT"') | tail -n 1
+}
+
+ours=$(profile "$here")
+theirs=$(profile "$server")
+for p in "$ours" "$theirs"; do
+  case "$p" in
+    /gnu/store/*) [ -d "$p/bin" ] || die "profile $p has no bin" ;;
+    *) die "could not read a pinned profile; got '$p'" ;;
+  esac
+done
+
+export EMACS="$ours/bin/emacs"
+export PYTHON="$ours/bin/python3"
+export CHEZ_SQLITE3_LIBRARY="$theirs/lib/libsqlite3.so.0"
+export CHEZ_CURL_LIBCURL="$theirs/lib/libcurl.so.4"
+export CHEZ_SODIUM_LIBRARY="$theirs/lib/libsodium.so.26"
+export TECHO_SERVER="$server"
+# Only the three tools the probes look up by name, not the whole profiles:
+# git and everything else stay the host's.
+tools=$(mktemp -d)
+trap 'rm -rf "$tools"' EXIT INT TERM
+ln -s "$ours/bin/emacs" "$tools/emacs"
+ln -s "$ours/bin/python3" "$tools/python3"
+# Chez finds its boot files beside the real binary, so run it through a
+# wrapper, not a symlink.
+printf '#!/bin/sh\nexec "%s/bin/scheme" "$@"\n' "$theirs" > "$tools/scheme"
+chmod +x "$tools/scheme"
+PATH="$tools:$PATH" "$@"

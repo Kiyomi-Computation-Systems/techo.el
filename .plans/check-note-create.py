@@ -264,11 +264,14 @@ def scenarios():
     assert w.client.detail == "invalid_parent" and w.server.node is None
 
 
+RECOVERY_BOUND = 32
+
+
 def settle(w, known):
     """Restore connectivity and parent availability, then drain FIFO without new edits."""
     path = set()
     while w not in known:
-        assert w not in path and len(path) < 32, "Recovery failed to terminate"
+        assert w not in path and len(path) < RECOVERY_BOUND, "Recovery failed to terminate"
         path.add(w)
         c = w.client
         if not w.online:
@@ -316,13 +319,16 @@ def explore(depth):
     known = set()
     for w in paths:
         settle(w, known)
-    return len(paths), transitions
+    return len(paths), transitions, len(seeds)
 
 
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so assertions are enabled.")
     scenarios()
-    states, transitions = explore(12)
+    depth = 12
+    states, transitions, configurations = explore(depth)
     print("Offline capture, replay, conflict, identity and parent scenarios passed.")
-    print(f"Depth 12: {states:,} states, {transitions:,} transitions; FIFO recovery passed.")
+    print(f"Depth {depth}: {states:,} states, {transitions:,} transitions; FIFO recovery passed.")
+    print(f"Bounds: {configurations} initial server configurations; "
+          f"recovery settles in fewer than {RECOVERY_BOUND} steps from every state.")

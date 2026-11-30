@@ -73,7 +73,9 @@ trees from the sibling checkout and never builds, fetches or edits that checkout
 The server listens on a dynamically selected loopback port and is stopped and
 reaped before temporary data is removed.
 
-The checked snapshot is `2f0075a4b77ed54deb292384b9704f883aa99d6e`.
+The checked snapshot is the server pin, `eec26de42322f66f034e8baa22b5eda38985f424`,
+rerun on 2026-11-30. The first run was at `2f0075a` (historical: on no branch
+now).
 The test migrates a new database, creates a temporary account, logs in and
 creates one Note tagged `work`. A real rename changes it to `office` at
 revision 2, leaving its title, body, content type, props, parent, state and
@@ -96,14 +98,16 @@ the post-ingestion inbox boundary.
 ```sh
 emacs -Q --batch -l .plans/check-incoming-writes.el -f ert-run-tests-batch-and-exit
 python3 -B .plans/check-incoming-write-mutations.py
-python3 -B .plans/check-incoming-http.py --revision 2f0075a4b77ed54deb292384b9704f883aa99d6e
+scripts/server-env python3 -B .plans/check-incoming-http.py
 ```
 
 The live probe requires the sibling's dependencies already present and its
 `make libdirs` target. `--server PATH` selects the checkout; `--revision` pins
-the source snapshot, defaulting to HEAD resolved once. Loopback socket access
+the source snapshot, defaulting to the pin in [server_pin.py](server_pin.py). Loopback socket access
 is required. On the checked Mac it uses Homebrew's SQLite and libsodium,
-unless their library environment variables are already set.
+unless their library environment variables are already set. On a Guix host,
+`scripts/server-env` supplies this repository's pinned Emacs and the server's
+pinned Chez and libraries.
 
 The first three specifications failed before the apply/recovery behavior
 existed. Two additional failing-first tests exposed acknowledgment of stale

@@ -1,5 +1,7 @@
 # Offline Note creation
 
+Status: **proposed**.
+
 One locally authored Note, from its first successful Org save to its first agreed server revision. On capture, generate a UUIDv7 once and save it in the Org file. Index the Note immediately for offline lookup, completion and collection membership. Queue creation under that ID, scoped to the configured server and account. A rescan after a crash between the file save and the SQLite transaction must recover the saved ID.
 
 ## State diagram

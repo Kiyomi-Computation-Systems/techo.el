@@ -179,10 +179,13 @@ def cases():
     assert s.cursor == 4 and s.inbox == (0, 2, 2)
 
 
+RECOVERY_BOUND = 32
+
+
 def drain(s, settled):
     path = set()
     while s not in settled:
-        assert s not in path and len(path) < 32, "recovery failed to settle"
+        assert s not in path and len(path) < RECOVERY_BOUND, "recovery failed to settle"
         path.add(s)
         if s.draft != -1:
             event = "save"
@@ -229,5 +232,9 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so assertions are enabled.")
     cases()
-    states, transitions = explore(10)
-    print(f"Depth 10: {states:,} states, {transitions:,} transitions. Cases and recovery passed.")
+    depth = 10
+    states, transitions = explore(depth)
+    print("Historical model: the superseded content-apply design, not the decided feed contract.")
+    print(f"Depth {depth}: {states:,} states, {transitions:,} transitions. Cases and recovery passed.")
+    print(f"Bounds: {len(FILES)} nodes, {len(FEED)} feed items; "
+          f"drain settles in fewer than {RECOVERY_BOUND} steps.")

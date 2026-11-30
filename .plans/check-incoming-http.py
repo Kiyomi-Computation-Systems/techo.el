@@ -17,6 +17,8 @@ import time
 import urllib.error
 import urllib.request
 
+from server_pin import SERVER_PIN
+
 HERE = Path(__file__).resolve().parent
 NODE_ID = '019ae000-0000-7000-8000-000000000003'
 
@@ -55,7 +57,7 @@ def listening(process):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--server', type=Path, default=HERE.parent.parent / 'techo')
-    parser.add_argument('--revision', default='HEAD')
+    parser.add_argument('--revision', default=SERVER_PIN)
     parser.add_argument('--report', type=Path)
     args = parser.parse_args()
     server = args.server.resolve()

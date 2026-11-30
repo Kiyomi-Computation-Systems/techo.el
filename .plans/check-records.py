@@ -1,0 +1,185 @@
+"""Fail when a plan record contradicts what is true today. Python 3.10+.
+
+Each rule names one way the records went stale before the 2026-11-29
+review. Run from anywhere; needs no server. `--no-models` skips the rule
+that reruns the four state explorations (about 30 seconds).
+"""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+from server_pin import SERVER_PIN
+
+HERE = Path(__file__).resolve().parent
+
+# The review and the M0 proposal quote stale statements in order to list
+# them; neither is a record of the design.
+QUOTING = {'m0.md'}
+
+# Server commits that were on a branch once and are on none now.
+DANGLING = ('2f0075a', '8db1085', '0ed7dde', '5649072')
+
+DESIGNS = ('sync.md', 'org-format.md', 'tags.md', 'note-create.md', 'note-upload.md',
+           'incoming.md', 'bootstrap.md', 'task-promotion.md', 'feed-contract.md',
+           'production-worker-and-feed.md', 'm0.md')
+STATUS = re.compile(r'^Status: \*\*(\w+)\*\*', re.M)
+STATUS_WORDS = {'accepted', 'proposed', 'open', 'historical'}
+
+MODELS = ('check-note-create.py', 'check-note-upload.py', 'check-incoming.py', 'check-bootstrap.py')
+FIGURE = re.compile(r'\b(\d[\d,]*) (?:distinct )?(?:states|transitions)\b')
+
+failures = []
+
+
+def bad(rule, where, text):
+    failures.append(f'{rule}: {where}: {text}')
+
+
+def units(path):
+    """Yield (line, text) for each paragraph, with a table row as its own unit."""
+    start, lines = 0, []
+    for number, line in enumerate(path.read_text().splitlines() + [''], 1):
+        if line.startswith('|'):
+            if lines:
+                yield start, ' '.join(lines)
+                lines = []
+            yield number, line
+        elif line.strip():
+            if not lines:
+                start = number
+            lines.append(line.strip())
+        elif lines:
+            yield start, ' '.join(lines)
+            lines = []
+
+
+def records():
+    return [p for p in sorted(HERE.glob('*.md')) if p.name not in QUOTING]
+
+
+def rule_slice_8_merged():
+    """Slice 8 is merged; no record may still wait for it."""
+    stale = re.compile(r'in progress|is being built|when slice 8 lands|once slice 8 is built'
+                       r'|before slice 8,|no public change-feed route', re.I)
+    for path in records():
+        for line, text in units(path):
+            if stale.search(text) and 'slice' in text.lower() + path.name:
+                bad('slice-8-merged', f'{path.name}:{line}', stale.search(text).group(0))
+
+
+def rule_server_pin():
+    """A commit on no branch is named only as history; results carry the pin."""
+    for path in records():
+        for line, text in units(path):
+            for commit in DANGLING:
+                if commit in text and 'historical' not in text.lower():
+                    bad('server-pin', f'{path.name}:{line}',
+                        f'{commit} is on no branch; call it historical or use {SERVER_PIN[:7]}')
+    for name in ('incoming-http-results.json', 'tag-normalization-results.json'):
+        got = json.loads((HERE / name).read_text()).get('server_revision')
+        if got != SERVER_PIN:
+            bad('server-pin', name, f'server_revision is {got}, the pin is {SERVER_PIN}')
+
+
+def rule_versions():
+    """A version measured elsewhere is quoted beside the container's."""
+    for path in records():
+        for line, text in units(path):
+            for elsewhere, here in (('3.54.1', '3.39.3'), ('3.15.2', '3.12'), ('17.0.0', '15.0.0')):
+                if elsewhere in text and here not in text:
+                    bad('versions', f'{path.name}:{line}',
+                        f'{elsewhere} was not measured in the container; give {here} beside it')
+
+
+def rule_status_words():
+    """Each design document carries one status word, early."""
+    for name in DESIGNS:
+        text = (HERE / name).read_text()
+        head = '\n'.join(text.splitlines()[:12])
+        words = STATUS.findall(head)
+        if len(words) != 1:
+            bad('status-word', name, f'{len(words)} "Status: **word**" lines in the first 12, expected 1')
+        for word in STATUS.findall(text):
+            if word not in STATUS_WORDS:
+                bad('status-word', name, f'"{word}" is not one of {sorted(STATUS_WORDS)}')
+    for name, stale in (('org-format.md', 'Working proposal'), ('incoming.md', 'Draft application'),
+                        ('incoming.md', 'this draft')):
+        if stale in (HERE / name).read_text():
+            bad('status-word', name, f'still says "{stale}"')
+
+
+def rule_historical_models():
+    """The superseded incoming and bootstrap models are cited as history."""
+    for path in records():
+        # A generated mutation log names the file a mutant edited; that is
+        # not a claim about the design.
+        if path.name.endswith('-mutations.md'):
+            continue
+        for line, text in units(path):
+            if re.search(r'check-(incoming|bootstrap)\.py', text) and 'historical' not in text.lower():
+                bad('historical-models', f'{path.name}:{line}', 'cites a superseded model as current')
+    tags = (HERE / 'tags.md').read_text()
+    baseline = tags[tags.index('## Baseline run'):]
+    if 'historical' not in baseline.lower():
+        bad('historical-models', 'tags.md', 'the "Baseline run" counts no longer reproduce; mark them historical')
+
+
+def rule_not_found_means_purged():
+    """The server says a 404 on a node read means purged (docs/api.md)."""
+    for name in ('feed-contract.md', 'bootstrap.md', 'production-worker-and-feed.md'):
+        for line, text in units(HERE / name):
+            if re.search(r'GET (returns )?404|ordinary 404', text) and 'api.md' not in text:
+                bad('404-means-purged', f'{name}:{line}',
+                    'states the client rule without the server rule it contradicts')
+
+
+def rule_tag_changes_need_no_fetch():
+    """The feed carries current tags; a tag change alone forces no node read."""
+    for line, text in units(HERE / 'tags.md'):
+        if re.search(r'always fetch', text, re.I):
+            bad('tag-fetch', f'tags.md:{line}', '"Always fetch" predates the feed contract')
+
+
+def rule_figures(run_models):
+    """Every state or transition count a record quotes is printed by a model."""
+    if not run_models:
+        return
+    printed = set()
+    for model in MODELS:
+        out = subprocess.run([sys.executable, '-B', str(HERE / model)], check=True,
+                             capture_output=True, text=True).stdout
+        printed.update(FIGURE.findall(out))
+    for path in records():
+        for line, text in units(path):
+            if 'historical' in text.lower() and 'baseline' in text.lower():
+                continue
+            for figure in FIGURE.findall(text):
+                if figure not in printed:
+                    bad('figures', f'{path.name}:{line}', f'{figure} is printed by no model')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--no-models', action='store_true')
+    args = parser.parse_args()
+    rule_slice_8_merged()
+    rule_server_pin()
+    rule_versions()
+    rule_status_words()
+    rule_historical_models()
+    rule_not_found_means_purged()
+    rule_tag_changes_need_no_fetch()
+    rule_figures(not args.no_models)
+    for failure in failures:
+        print(f'check-records: FAILED {failure}', file=sys.stderr)
+    if failures:
+        raise SystemExit(1)
+    print('check-records: no record contradicts the pin, the container or the models.')
+
+
+if __name__ == '__main__':
+    main()

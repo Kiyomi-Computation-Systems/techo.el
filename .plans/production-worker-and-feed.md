@@ -1,5 +1,8 @@
 # Production worker and feed integration
 
+Status: **proposed**. M1–M5 below are held until [M0](m0.md) closes and
+re-cuts them.
+
 Prepared 2026-11-28. This is the implementation sequence after the
 [incoming-write verification](incoming-write-verification.md), not a claim
 that a production worker exists. Existing product decisions in
@@ -19,18 +22,19 @@ Its code is still probes under `.plans/`: 27 incoming-write ERT specifications,
 write/recovery case. These establish bounded behavior; they do not establish
 general serialization, feed ingestion or editor responsiveness.
 
-The sibling Techo checkout was inspected at
-`2f0075a4b77ed54deb292384b9704f883aa99d6e`, on `slice-7b-search`.
+The sibling Techo checkout was first inspected at
+`2f0075a4b77ed54deb292384b9704f883aa99d6e`, on `slice-7b-search` (historical:
+that commit is on no branch now). The server pin is `eec26de`, `main` after
+slice 8 ([server_pin.py](server_pin.py)).
 Its [API](../../techo/docs/api.md),
 [routes](../../techo/src/techo/node-routes.sls),
 [store](../../techo/src/techo/node-store.sls) and
 [migration schema](../../techo/src/techo/migrations.sls) provide current-node
 reads, conditional writes, flat paged lists and transactional change rows.
-There is **no public change-feed route at that historical commit**. Slice 8
-has since decided the wire contract and is being built. The
-[correction record](feed-contract.md) pins the reviewed server plan and issue
-comment. A completed slice-8 HTTP run remains the implementation gate; the old
-checkout/ledger is no longer evidence that the contract itself is undecided.
+Slice 8 added `GET /v1/changes` and is merged at the pin. The
+[contract record](feed-contract.md) holds what the client relies on. A client
+HTTP run against the real feed remains the implementation gate; none exists
+yet.
 
 | Boundary | Available now | Work before production use |
 |---|---|---|
@@ -38,8 +42,8 @@ checkout/ledger is no longer evidence that the contract itself is undecided.
 | Initial discovery | Active flat list, ID order, `items`/`next`, without bodies | Durable list checkpoint and current-node obligations; preserve occupied paths |
 | Content writes | Conditional PUT, complete success JSON | Frozen requests, late-callback fencing, reconciliation and incoming/outgoing exclusion |
 | Revision history | Some revisions have no snapshot | Recovery always reads the current node |
-| Changes | Decided opaque cursor/sequence/current-head contract; server build in progress | Verify real routes, atomic page ingestion and rollback behavior |
-| Links | Decided ordered edge payloads; revisions unchanged | Apply deltas independently; refresh legacy/null payloads and first non-create discoveries |
+| Changes | Opaque cursor/sequence/current-head feed, merged in slice 8 | Verify real routes, atomic page ingestion and rollback behavior |
+| Links | Ordered edge payloads in the feed; revisions unchanged | Apply deltas independently; refresh legacy/null payloads and first non-create discoveries |
 | Org application | Guarded controlled images, real save and SQLite recovery | General projection, save-hook coordination, file failures and resolution application |
 
 M1–M3 below can proceed with an injected transport and the current HTTP API.
@@ -181,7 +185,7 @@ separately sampled final cursor. See [the corrected contract](feed-contract.md).
 | Move | Apply newer head/parent/index metadata and refresh derived collections; reuse proven-fresh body |
 | Archive/trash/reactivation | Lifecycle reconciliation with newer metadata; preserve local edits and missing-local decisions |
 | Link/unlink | Apply non-null payloads in seq order regardless of held revisions; legacy null payloads require outgoing-links refresh |
-| Any item with null node | Record epoch-scoped terminal identity, clear remote node/body/incident edges, ignore link payload, retain local edits/copies; ordinary 404 alone is insufficient |
+| Any item with null node | Record epoch-scoped terminal identity, clear remote node/body/incident edges, ignore link payload, retain local edits/copies; ordinary 404 alone is insufficient (the server's `docs/api.md:1028` says a 404 means purged; M0 slice 0h decides) |
 | Unknown operation | Treat supplied current node as changed data; unknown kind/representation remains an unsupported projection obligation |
 
 A node first met through a non-create event requires an outgoing-links read,
@@ -324,9 +328,9 @@ new worker.
 
 Extend the disposable HTTP harness rather than using a personal account:
 snapshot committed server code, temporary database/account, loopback port,
-credential-free result record and reliable process cleanup. Before slice 8,
-inject pages only at the normalized feed boundary and label them synthetic.
-Once slice 8 is built, require the same cases through real HTTP paging and record both
+credential-free result record and reliable process cleanup. Pages injected
+at the normalized feed boundary are labelled synthetic. Slice 8 is merged, so
+require the same cases through real HTTP paging at the pin and record both
 client/server revisions. Continue actual child-process SIGKILL checks across
 SQLite/file boundaries. Interrupted physical writes and power loss are separate
 claims requiring a chosen native-save/replacement policy and additional tests.
@@ -340,7 +344,8 @@ claims requiring a chosen native-save/replacement policy and additional tests.
 - [ ] Record the supported Emacs baseline, the SQLite 3.39.3 floor and the
   batch test command (`scripts/guix-env make test`) in the package once the
   skeleton exists.
-- [ ] Read [the corrected feed contract](feed-contract.md); pin a built server
-  for HTTP runs and verify the implementation gate above when slice 8 lands.
+- [ ] Read [the feed contract](feed-contract.md); run HTTP checks at the
+  server pin ([server_pin.py](server_pin.py)) and verify the implementation
+  gate above.
 - [ ] Track M2–M5 evidence and limitations here; do not mark a gated milestone
   complete on synthetic transport results alone.
