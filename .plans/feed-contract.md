@@ -116,8 +116,9 @@ does not close this window.
 [check-feed-contract.py](check-feed-contract.py) passes **24 named cases**.
 The first run against no-op transitions failed 23 by assertion. The remaining
 late-body-after-purge guard is held by a caught mutation.
-[check-feed-mutations.py](check-feed-mutations.py) caught **22 mutants**, with
-**24 named failure/restored-pass pairs**; see the exact
+[check-feed-mutations.py](check-feed-mutations.py) reports **42 mutants: 24 killed, 18 survived**.
+The 18 survivors are the review's, written without reading the tests; they
+need the corrected model and wait for [M0](m0.md) slice 0h. See the
 [mutation record](feed-contract-mutations.md). Syntax/import errors do not count.
 
 ```sh

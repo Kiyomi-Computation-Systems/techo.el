@@ -109,11 +109,13 @@ The normalization probe expects a sibling `../techo` with its pinned
 checkout. It does not fetch dependencies. Its Unicode corpus follows the
 generator's tables, so compare the recorded corpus hash when changing Python.
 
-**37 ERT specifications pass.** The scratch mutation replay caught **39
-mutants**, with each named test failing by assertion and passing again after
-restoration. See [org-tag-mutations.md](org-tag-mutations.md). The checks include
+**56 ERT specifications pass.** The mutation run reports **77 mutants: 77 killed, 0 survived**. Two
+blind sets are among them, each written without reading the tests: of the
+first, all 6 survived; of the second, written after the first set's specs,
+12 of 13 did. A third set would likely find more. Each mutant runs against the whole suite ([mutation_runner.py](mutation_runner.py)); a syntax or load error is not evidence.
+See [org-tag-mutations.md](org-tag-mutations.md). The checks include
 the real crash fixtures, JSON escaping, Unicode byte/text boundaries, node
-isolation and the restricted proof domain. Syntax/import errors do not count.
+isolation and the restricted proof domain.
 
 ## Next
 

@@ -17,8 +17,8 @@ revision-only body fetching and refresh-only handling of link events.
 ## Current evidence and dependency gate
 
 The client starts from commit `1ae9bbb58c346bb6d626bc27715f2d6137b6c56b`.
-Its code is still probes under `.plans/`: 27 incoming-write ERT specifications,
-29 caught mutants, six process-crash checkpoints and a live tag-only HTTP
+Its code is still probes under `.plans/`: 44 incoming-write ERT specifications,
+its [mutation record](incoming-write-mutations.md) (65 mutants: 65 killed, 0 survived), six process-crash checkpoints and a live tag-only HTTP
 write/recovery case. These establish bounded behavior; they do not establish
 general serialization, feed ingestion or editor responsiveness.
 

@@ -61,3 +61,51 @@ rule that avoids it.
 - **Rule:** run server probes with `make check-server`, which uses
   `scripts/server-env`: the server's pinned Chez and libraries, and this
   repository's pinned Emacs and Python.
+
+## ERT's progress line puts a counter where the test name is expected
+
+- **Expected:** a batch ERT failure prints `FAILED  name`, so a script can
+  read failing test names from lines that start with `FAILED`.
+- **Happened:** Emacs 30 prints each failure twice: a progress line,
+  `FAILED  25/43  name`, and a summary line, `FAILED  name`. The first
+  mutation runner read `25/43` as a test name, so every kill listed a
+  counter and the failing names were counted twice.
+- **See it again:** fail any spec and run the suite with
+  `ert-run-tests-batch-and-exit`; both lines appear. Reproduced 2026-11-30.
+  `check-mutation-runner.py` holds the two shapes as a fixture.
+- **Rule:** read names with the counter optional, and once each. The
+  summary is not the last line either: probe children print after it, so
+  find it with `^Ran`, not `tail -1`.
+
+## A guard by file name misses a buffer that visits through a symlink
+
+- **Expected:** `get-file-buffer FILE` finds the buffer editing FILE, so a
+  modified buffer defers an incoming write.
+- **Happened:** it matches the visited name only. With an unsaved edit in
+  a buffer opened through a symlink to `tasks.org`, `techo-in-prepare`
+  returns a plan and creates an intent; through the real name it returns
+  `deferred`. Recovery and acknowledgment have the same blind spot. Apply
+  is safe, because `find-file-noselect` finds the buffer by truename.
+- **See it again:** in the incoming fixture, notify revision 8, symlink
+  `alias.org` to `tasks.org`, insert text in a buffer visiting the alias,
+  and call `techo-in-prepare`. Reproduced 2026-11-30.
+- **Rule:** find a file's buffer by truename (`find-buffer-visiting`).
+  The prototype is not fixed yet: gap L14, [M0](m0.md) slice 0i.
+
+## In batch mode, an edit after an external write is an error, not a test result
+
+- **Expected:** a spec that writes a file behind a visiting buffer and
+  then runs the code under test sees that code's own answer.
+- **Happened:** once the file's modification time changes, the buffer's
+  first edit asks "changed on disk; really edit?", and batch Emacs turns
+  the question into `(error "Cannot resolve conflict in batch mode")`. A
+  mutant that skipped the prototype's own content check was "killed" by
+  that error alone. Interactively the user is asked, and "yes" overwrites
+  the external change.
+- **See it again:** visit a file, write new text to it from outside the
+  buffer, then `(insert "x")` in the buffer, all with `--batch`.
+  Reproduced 2026-11-30.
+- **Rule:** a kill by an error is not evidence; the mutation runner
+  refuses it. To test a content check, make the difference one Emacs
+  cannot see by time: edit the buffer and clear its modified flag, or
+  write the same size and restore the time (`techo-in-write-unseen`).

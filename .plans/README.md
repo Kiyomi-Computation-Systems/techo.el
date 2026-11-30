@@ -76,6 +76,7 @@ modules. All commands in this index run from the **repository root**.
 | [check-incoming-write-mutations.py](check-incoming-write-mutations.py) | Scratch mutation replay for incoming file/SQLite guards |
 | [check-incoming-http.py](check-incoming-http.py) | One tag-only revision applied from a real, temporary Techo server at the pin |
 | [server_pin.py](server_pin.py) | The Techo commit the plans and both server probes are checked against |
+| [mutation_runner.py](mutation_runner.py), [check-mutation-runner.py](check-mutation-runner.py), [check-runner-mutations.py](check-runner-mutations.py) | The one mutation runner, its toy-suite tests and its own mutants |
 | [check-records.py](check-records.py) | Fails when a record contradicts the pin, the container's versions or the models' printed counts |
 | [check-incoming-http.py](check-incoming-http.py) | Disposable real-server tag-only change, current-node GET and file-save crash recovery |
 
@@ -103,15 +104,15 @@ Read their bounds before extending a claim.
 
 | Record | Evidence |
 |---|---|
-| [tag-verification.md](tag-verification.md) | 59 named tag specifications and four bounded model explorations |
-| [tag-model-mutations.md](tag-model-mutations.md) | 70 model mutants, 75 named failure/restored-pass pairs |
-| [org-tag-boundary.md](org-tag-boundary.md) | 37 ERT specifications, local-save/promotion probes and normalization findings |
-| [org-tag-mutations.md](org-tag-mutations.md) | 39 Org boundary mutants and named failure/restored-pass pairs |
+| [tag-verification.md](tag-verification.md) | 64 named tag specifications and four bounded model explorations |
+| [tag-model-mutations.md](tag-model-mutations.md) | 86 mutants: 83 killed, 3 survived (two wait for 0c, one is equivalent) |
+| [org-tag-boundary.md](org-tag-boundary.md) | 56 ERT specifications, local-save/promotion probes and normalization findings |
+| [org-tag-mutations.md](org-tag-mutations.md) | 77 mutants: 77 killed, 0 survived |
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |
-| [incoming-write-verification.md](incoming-write-verification.md) | 27 ERT specifications, six incoming crash checkpoints and the live HTTP case |
-| [incoming-write-mutations.md](incoming-write-mutations.md) | 29 incoming mutants, 30 named failure/restored-pass pairs |
+| [incoming-write-verification.md](incoming-write-verification.md) | 44 ERT specifications, six incoming crash checkpoints and the live HTTP case |
+| [incoming-write-mutations.md](incoming-write-mutations.md) | 65 mutants: 65 killed, 0 survived |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
-| [feed-contract.md](feed-contract.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 24 named corrected-contract cases; 22 mutants, 24 failure/restored-pass pairs; explicit model bounds |
+| [feed-contract.md](feed-contract.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 24 named cases; 42 mutants: 24 killed, 18 survived (the survivors wait for 0h); explicit model bounds |
 
 Important boundaries to carry into implementation:
 
@@ -143,7 +144,7 @@ launcher and then the toolchain inside the container:
 scripts/guix-env make test             # named protocol cases and ERT suites
 scripts/guix-env make check-models     # bounded state explorations
 scripts/guix-env make check-probes     # local-save/promotion crash probes
-scripts/guix-env make check-mutations  # mutation replays
+scripts/guix-env make check-mutations  # every mutant against its whole suite
 scripts/guix-env make check-records    # the records against pin, versions and counts
 scripts/guix-env make check-all        # all of the above
 make check-server                      # (host) both probes against a real Techo server
@@ -178,10 +179,13 @@ emacs -Q --batch -l .plans/probe-task-promotion.el -f techo-probe-task-promotion
 emacs -Q --batch -l .plans/probe-promotion-hooks.el -f techo-probe-promotion-hooks
 ```
 
-Replay mutations for the guards changed. The runners use scratch copies,
-reject syntax/import errors as evidence and require restored passes:
+Run the mutants for the guards changed. Every mutant runs against its whole
+suite in its own scratch copy. A survivor fails the run unless the suite lists
+it with the slice that will kill it, or the proof that it is equivalent.
+`make mutation-records` rewrites the records.
 
 ```sh
+python3 -B .plans/check-runner-mutations.py
 python3 -B .plans/check-tag-mutations.py
 python3 -B .plans/check-org-tag-mutations.py
 python3 -B .plans/check-incoming-write-mutations.py

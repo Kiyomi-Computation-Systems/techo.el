@@ -61,8 +61,8 @@ python3 -B .plans/check-bootstrap.py
 
 | Check | Result |
 |---|---|
-| Named tag specifications | 59 tests passed, including all eight membership truth-table rows |
-| Mutation check | 70 mutants caught; 75 named mutant/test failures followed by restored passes |
+| Named tag specifications | 64 named tag specifications pass, including all eight membership truth-table rows |
+| Mutation check, [recorded](tag-model-mutations.md) | 86 mutants: 83 killed, 3 survived. Two survivors wait for slice 0c; one is equivalent (the merge is symmetric in local and remote) |
 | Create exploration | Depth 12: 68,888 states, 301,601 transitions; FIFO recovery passed |
 | Upload exploration | Depth 10: 141,840 states, 493,209 transitions; recovery passed |
 | Incoming exploration (historical model) | Depth 10: 37,863 states, 160,853 transitions; recovery passed |
@@ -80,9 +80,11 @@ The mutation pass also exposed a weak omission fixture: a remote rename
 already removed the base tag, so incorrectly treating the local omission as
 empty changed nothing. The corrected fixture keeps that base tag remotely;
 the omission-as-empty mutant now fails its named assertion. The full replayable
-record is [tag-model-mutations.md](tag-model-mutations.md). The mutation runner
-requires every named test to have a listed mutant, rejects syntax/import
-errors as evidence, and checks the targeted test after restoring each source.
+record is [tag-model-mutations.md](tag-model-mutations.md). The
+[mutation runner](mutation_runner.py) runs each mutant against the named
+specifications and then the four explorations, and rejects syntax/import
+errors as evidence. Logic mutants of the merge replaced eight that
+special-cased one truth-table row each.
 
 ## Bounds and remaining work
 

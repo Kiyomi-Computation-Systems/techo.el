@@ -1,5 +1,6 @@
 """Mutants of the incoming-write prototype, each against its whole ERT suite."""
 
+import os
 from pathlib import Path
 
 from mutation_runner import Check, Mutant, Suite, main
@@ -86,7 +87,8 @@ m('ack-advances-feed-cursor', "(setq result 'applied)",
 
 
 # The 2026-11-29 review's mutants, written without reading the tests. A name in
-# SURVIVORS is one the suite does not catch yet, with the slice that will.
+# SURVIVORS is one the suite does not catch: either the slice that will, or
+# the proof that no input can tell it from the original.
 REVIEW = (
     ('prepare-allows-older-or-equal-target',
      'incoming-write.el',
@@ -133,19 +135,120 @@ REVIEW = (
      '(save-restriction (widen) (buffer-string))',
      '(buffer-string)'),
 )
-SURVIVORS = {
-    'prepare-allows-older-or-equal-target': 'slice 0b: needs a spec',
-    'recover-skips-stale-cache-check': 'slice 0b: needs a spec',
-    'observe-accepts-duplicate-ids': 'slice 0b: needs a spec',
-    'apply-buffer-drops-modified-check': 'slice 0b: needs a spec',
-    'valid-drops-payload-revision': 'slice 0b: needs a spec',
-    'valid-drops-payload-tags': 'slice 0b: needs a spec',
-    'apply-no-widen': 'slice 0b: needs a spec',
-    'ack-drops-review-check': 'slice 0b: needs a spec',
-    'prepare-allows-second-intent': 'slice 0b: needs a spec',
-    'no-atomic-change-group': 'slice 0b: needs a spec',
-    'cache-stale-no-widen': 'slice 0b: needs a spec',
-}
+SURVIVORS = {}
+
+
+# A second blind set, from the 2026-11-30 review of slice 0b: written after the
+# first set's specs existed, without reading them.
+SECOND = (
+    ('valid-drops-payload-id',
+     'incoming-write.el',
+     "(equal (alist-get 'id payload) (techo-in-target-id target))",
+     't'),
+    ('valid-drops-whole-node-image',
+     'incoming-write.el',
+     '(progn (goto-char (car positions))\n                      (equal (buffer-string) (techo-org-tags-node-text)))',
+     '(progn (goto-char (car positions)) t)'),
+    ('ack-drops-dirty-check',
+     'incoming-write.el',
+     '((techo-in-dirty-p file) \'deferred)\n          ((techo-in-cache-stale-p file)\n           (techo-in-review db id row (techo-in-observe file id) "file-changed"))\n          (t\n           (let ((seen (techo-in-observe file id)))\n             (if (not',
+     '((techo-in-cache-stale-p file)\n           (techo-in-review db id row (techo-in-observe file id) "file-changed"))\n          (t\n           (let ((seen (techo-in-observe file id)))\n             (if (not'),
+    ('prepare-without-notification',
+     'incoming-write.el',
+     '(or (not needed) (< (techo-in-target-revision target) needed)',
+     '(or (and needed (< (techo-in-target-revision target) needed))'),
+    ('review-stores-base-as-target-revision',
+     'incoming-write.el',
+     '(list id (nth 1 row) (nth 3 row) (nth 2 row) (nth 4 row)',
+     '(list id (nth 1 row) (nth 3 row) (nth 1 row) (nth 4 row)'),
+    ('apply-skips-file-equality',
+     'incoming-write.el',
+     '((not (equal (buffer-string) (techo-in-file-text file)))\n           (techo-in-review db id row seen "file-changed"))',
+     '((not t) nil)'),
+    # Near neighbours of the same six rules, each the only mutant some case of
+    # the new specs kills: without that case it would survive.
+    ('valid-payload-id-prefix',
+     'incoming-write.el',
+     "(equal (alist-get 'id payload) (techo-in-target-id target))",
+     "(string-prefix-p (alist-get 'id payload) (techo-in-target-id target))"),
+    ('valid-payload-id-optional',
+     'incoming-write.el',
+     "(equal (alist-get 'id payload) (techo-in-target-id target))",
+     "(member (alist-get 'id payload) (list nil (techo-in-target-id target)))"),
+    ('valid-payload-id-null-optional',
+     'incoming-write.el',
+     "(equal (alist-get 'id payload) (techo-in-target-id target))",
+     "(member (alist-get 'id payload) (list :null (techo-in-target-id target)))"),
+    ('valid-node-image-prefix',
+     'incoming-write.el',
+     '(equal (buffer-string) (techo-org-tags-node-text))',
+     '(string-prefix-p (techo-org-tags-node-text) (buffer-string))'),
+    ('valid-node-image-ends-file-starts-heading',
+     'incoming-write.el',
+     '(equal (buffer-string) (techo-org-tags-node-text))',
+     '(and (= (save-excursion (org-end-of-subtree t t)) (point-max))\n'
+     '                           (save-excursion (goto-char (point-min)) (org-at-heading-p)))'),
+    ('valid-node-image-one-top-heading',
+     'incoming-write.el',
+     '(equal (buffer-string) (techo-org-tags-node-text))',
+     '(= 1 (length (org-map-entries t "LEVEL=1")))'),
+    ('valid-node-image-requires-heading',
+     'incoming-write.el',
+     '(equal (buffer-string) (techo-org-tags-node-text))',
+     '(and (org-at-heading-p) (equal (buffer-string) (techo-org-tags-node-text)))'),
+    ('ack-dirty-after-cache-check',
+     'incoming-write.el',
+     '((techo-in-dirty-p file) \'deferred)\n          ((techo-in-cache-stale-p file)\n           (techo-in-review db id row (techo-in-observe file id) "file-changed"))\n          (t\n           (let ((seen (techo-in-observe file id)))\n             (if (not',
+     '((techo-in-cache-stale-p file)\n           (techo-in-review db id row (techo-in-observe file id) "file-changed"))\n          ((techo-in-dirty-p file) \'deferred)\n          (t\n           (let ((seen (techo-in-observe file id)))\n             (if (not'),
+    ('ack-defers-only-changed-text',
+     'incoming-write.el',
+     '((techo-in-dirty-p file) \'deferred)\n          ((techo-in-cache-stale-p file)\n           (techo-in-review db id row (techo-in-observe file id) "file-changed"))\n          (t\n           (let ((seen (techo-in-observe file id)))\n             (if (not',
+     '((and (techo-in-dirty-p file) (techo-in-cache-stale-p file)) \'deferred)\n          ((techo-in-cache-stale-p file)\n           (techo-in-review db id row (techo-in-observe file id) "file-changed"))\n          (t\n           (let ((seen (techo-in-observe file id)))\n             (if (not'),
+    ('prepare-reads-any-notification',
+     'incoming-write.el',
+     '"SELECT required FROM inbox WHERE id=?" (list id)',
+     '"SELECT required FROM inbox WHERE ? IS NOT NULL" (list id)'),
+    ('prepare-needs-exact-notification',
+     'incoming-write.el',
+     '(< (techo-in-target-revision target) needed)',
+     '(/= (techo-in-target-revision target) needed)'),
+    # Signals on a nil notification; the spec returns the signal as data.
+    ('prepare-notification-unguarded',
+     'incoming-write.el',
+     '(or (not needed) (< (techo-in-target-revision target) needed)',
+     '(or (< (techo-in-target-revision target) needed)'),
+    ('review-identity-named-local',
+     'incoming-write.el',
+     '"identity"',
+     '"local-diverged"'),
+    ('review-local-named-uncertain',
+     'incoming-write.el',
+     '"local-diverged"',
+     '"uncertain-write"'),
+    ('review-disk-named-uncertain',
+     'incoming-write.el',
+     '"disk-diverged"',
+     '"uncertain-write"'),
+    ('review-ack-file-change-named-disk',
+     'incoming-write.el',
+     '"file-changed"))\n          (t\n           (let ((seen (techo-in-observe file id)))\n             (if (not',
+     '"disk-diverged"))\n          (t\n           (let ((seen (techo-in-observe file id)))\n             (if (not'),
+    ('apply-trusts-modtime',
+     'incoming-write.el',
+     '(not (equal (buffer-string) (techo-in-file-text file)))',
+     '(not (verify-visited-file-modtime))'),
+    ('apply-compares-node-only',
+     'incoming-write.el',
+     '(not (equal (buffer-string) (techo-in-file-text file)))',
+     '(and (= (length positions) 1)\n'
+     '                (not (equal (plist-get seen :image)\n'
+     '                            (save-excursion (goto-char (car positions)) (techo-org-tags-node-text)))))'),
+    ('cache-stale-trusts-modtime',
+     'incoming-write.el',
+     '(not (equal (with-current-buffer buffer\n                       (save-restriction (widen) (buffer-string)))\n'
+     '                     (techo-in-file-text file)))',
+     '(not (verify-visited-file-modtime buffer))'),
+)
 
 
 SUITE = Suite(
@@ -155,10 +258,10 @@ SUITE = Suite(
            'checkpoints, files and SQLite WAL transactions.'),
     files=FILES,
     checks=(Check('check-incoming-writes.el', 'ert',
-                  ('emacs', '-Q', '--batch', '-l', '{dir}/check-incoming-writes.el',
+                  (os.environ.get('EMACS', 'emacs'), '-Q', '--batch', '-l', '{dir}/check-incoming-writes.el',
                    '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-in-'),),
     mutants=tuple(Mutant(name, 'incoming-write.el', old, new, tests) for name, old, new, tests in MUTATIONS)
-    + tuple(Mutant(*row) for row in REVIEW),
+    + tuple(Mutant(*row) for row in REVIEW + SECOND),
     expected_survivors=SURVIVORS,
 )
 

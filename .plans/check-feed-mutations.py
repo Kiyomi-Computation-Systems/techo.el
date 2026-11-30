@@ -59,7 +59,8 @@ MUTATIONS = (
 
 
 # The 2026-11-29 review's mutants, written without reading the tests. A name in
-# SURVIVORS is one the suite does not catch yet, with the slice that will.
+# SURVIVORS is one the suite does not catch: either the slice that will, or
+# the proof that no input can tell it from the original.
 REVIEW = (
     ('snapshot-ge-on-page',
      'feed_model.py',

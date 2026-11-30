@@ -5,8 +5,13 @@ whole suite, not against a test chosen to catch it. A mutant is:
 
   killed    a check fails with the same number of tests run as the baseline
   survived  every check passes
-  invalid   a check does not load or run (syntax, import, a different test
-            count): that is no evidence, and the run stops
+  invalid   a check does not load or run (syntax, import, a timeout, a
+            different test count): that is no evidence, and the run stops
+
+A kill by an error alone, with no assertion failing, fails the run unless
+the suite lists the mutant in `error_kills`: an error is often the test
+harness, not the behaviour. A full run also fails when a named test is
+failed by no mutant: nothing has shown that test can fail.
 
 A suite lists the survivors it expects, each with the slice that will kill
 it. The run fails on a survivor that is not listed, and on a listed one
@@ -59,6 +64,7 @@ class Suite:
     mutants: tuple
     expected_survivors: dict = field(default_factory=dict)
     root: Path = ROOT
+    error_kills: frozenset = frozenset()
 
 
 @dataclass(frozen=True)
@@ -66,21 +72,29 @@ class Result:
     verdict: str         # pass, fail, invalid
     ran: int | None = None
     failed: tuple = ()   # test names, without prefix
-    how: str = ''        # assertion, error, timeout
+    how: str = ''        # assertion, error
     output: str = ''
+    passed: tuple = ()   # test names, when the check names them
 
 
-def run_check(check, directory):
+def run_check(check, directory, verbose=False):
+    """Run CHECK in DIRECTORY. VERBOSE makes unittest name the tests that pass."""
     argv = [part.replace('{dir}', str(directory)) for part in check.argv]
+    if verbose and check.kind == 'unittest':
+        argv.append('-v')
     try:
         done = subprocess.run(argv, cwd=directory, capture_output=True, text=True,
                               timeout=check.timeout, stdin=subprocess.DEVNULL,
                               env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
     except subprocess.TimeoutExpired:
-        return Result('fail', how='timeout', failed=('(timeout)',))
-    output = done.stdout + done.stderr
-    if check.kind == 'script':
-        if done.returncode == 0:
+        return Result('invalid', output=f'timed out after {check.timeout} seconds')
+    return read_output(check.kind, check.prefix, done.returncode, done.stdout + done.stderr)
+
+
+def read_output(kind, prefix, returncode, output):
+    """Judge one finished check from its exit code and what it printed."""
+    if kind == 'script':
+        if returncode == 0:
             return Result('pass', output=output)
         if 'AssertionError' in output:
             return Result('fail', how='assertion', failed=('(assertion)',), output=output)
@@ -89,17 +103,20 @@ def run_check(check, directory):
     if not ran:
         return Result('invalid', output=output)
     count = int(ran.group(1))
-    if check.kind == 'ert':
-        names = re.findall(r'^\s+FAILED\s+(\S+)', output, re.M)
+    if kind == 'ert':
+        # A progress line reads `FAILED  2/3  name`; the summary, `FAILED  name`.
+        names = list(dict.fromkeys(re.findall(r'^\s+FAILED\s+(?:\d+/\d+\s+)?(\S+)', output, re.M)))
         conditions = dict(re.findall(r'^Test (\S+) condition:\n\s+\((\S+)', output, re.M))
         asserted = any(conditions.get(name) == 'ert-test-failed' for name in names)
+        passed = re.findall(r'^\s+passed\s+\d+/\d+\s+(\S+)', output, re.M)
     else:
+        passed = re.findall(r'^(\w+) \(.*\) \.\.\. ok$', output, re.M)
         found = re.findall(r'^(FAIL|ERROR): (\w+)', output, re.M)
         names = list(dict.fromkeys(name for _, name in found))
         asserted = any(kind == 'FAIL' for kind, _ in found)
-    names = tuple(name.removeprefix(check.prefix) for name in names)
-    if done.returncode == 0:
-        return Result('pass', count, output=output)
+    names = tuple(name.removeprefix(prefix) for name in names)
+    if returncode == 0:
+        return Result('pass', count, passed=tuple(name.removeprefix(prefix) for name in passed), output=output)
     if not names:
         return Result('invalid', count, output=output)
     return Result('fail', count, names, 'assertion' if asserted else 'error', output)
@@ -147,18 +164,25 @@ def main(suite, argv=None):
             raise SystemExit(f'{mutant.name}: expected one mutation site in {mutant.file}, found {sites}')
         if mutant.old == mutant.new:
             raise SystemExit(f'{mutant.name}: the replacement changes nothing')
+    for name in args.only or ():
+        if name not in names:
+            raise SystemExit(f'{name}: no such mutant')
     mutants = [m for m in suite.mutants if not args.only or m.name in args.only]
 
     with tempfile.TemporaryDirectory(prefix='techo-mutations-') as scratch:
         pristine = Path(scratch) / '.baseline'
         pristine.mkdir()
         copy_suite(suite, pristine)
-        baseline = {}
+        baseline, named = {}, {}
         for check in suite.checks:
-            result = run_check(check, pristine)
+            result = run_check(check, pristine, verbose=True)
             if result.verdict != 'pass':
                 raise SystemExit(f'Baseline {check.name} did not pass:\n{result.output}')
             baseline[check.name] = result.ran
+            if result.ran is not None:
+                if len(result.passed) != result.ran:
+                    raise SystemExit(f'Baseline {check.name}: ran {result.ran} tests but named {len(result.passed)}')
+                named[check.name] = result.passed
         with ThreadPoolExecutor(args.jobs) as pool:
             outcomes = list(pool.map(lambda m: judge(suite, m, baseline, scratch), mutants))
 
@@ -177,6 +201,9 @@ def main(suite, argv=None):
                                 f'{check} failed {list(result.failed)}')
             if expected:
                 problems.append(f'{mutant.name}: listed as an expected survivor, but {check} kills it')
+            if result.how != 'assertion' and mutant.name not in suite.error_kills:
+                problems.append(f'{mutant.name}: killed only by an error, not an assertion: '
+                                f'{check}: {list(result.failed)}')
             shown = ', '.join(f'`{t}`' for t in result.failed[:3])
             more = f' and {len(result.failed) - 3} more' if len(result.failed) > 3 else ''
             how = '' if result.how == 'assertion' else f' ({result.how})'
@@ -189,11 +216,17 @@ def main(suite, argv=None):
             rows.append((mutant, 'survived', reason))
             print(f'SURVIVED {mutant.name}: {reason}', flush=True)
 
+    if not args.only:
+        for check, tests in named.items():
+            for test in tests:
+                if (check, test) not in killers:
+                    problems.append(f'{check}: no mutant fails {test}')
+
     killed = sum(verdict.startswith('killed') for _, verdict, _ in rows)
     weak = sum(verdict.startswith('killed (') for _, verdict, _ in rows)
     survived = len(rows) - killed
     summary = (f'{len(rows)} mutants: {killed} killed, {survived} survived'
-               + (f'; {weak} killed only by an error or a timeout, not an assertion' if weak else '') + '.')
+               + (f'; {weak} killed only by an error, not an assertion' if weak else '') + '.')
     if args.report and not args.only:
         lines = [f'# {suite.title}', '', suite.intro, '', summary, '',
                  'Every mutant ran in its own scratch copy against the whole suite, and',
