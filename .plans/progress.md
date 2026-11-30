@@ -79,7 +79,7 @@ close-out under **Close-outs**, newest first.
 
 ## Close-outs
 
-### M0 slice 0c: outgoing protocol, second version (2026-11-30)
+### M0 slice 0c: outgoing protocol, second version, PR #6 (2026-11-30)
 
 - **Delivers:** the create and upload designs and models rewritten; 60
   more named specs in `check-tag-nodes.py` (64 to 124); the
