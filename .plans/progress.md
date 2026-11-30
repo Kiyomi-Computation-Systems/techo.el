@@ -24,6 +24,8 @@ close-out under **Close-outs**, newest first.
 
 ## Next
 
+- **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
+  review gap, ten owner decisions and four asks of the server.
 - **Act on the review before M1.** Decide the missing design (body contract,
   Task status, delete/archive, IDs, authentication, the operation queue),
   fix the stale merge base and the missing Refused state, and run a thin

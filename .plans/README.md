@@ -47,6 +47,7 @@ This index describes existing files; update it when adding new ones.
 | [bootstrap.md](bootstrap.md) | Replay or scan-plus-replay, page-sequence catch-up and live-feed handoff |
 | [feed-contract.md](feed-contract.md) | Decided wire contract, corrections to our proposal, focused checks and the v1 rollback limit |
 | [task-promotion.md](task-promotion.md) | Extracting a TODO across two files, reservations and crash recovery |
+| [m0.md](m0.md) | Proposed M0: twelve slices that answer the review before M1, owner decisions and server asks |
 | [production-worker-and-feed.md](production-worker-and-feed.md) | Production module/storage boundaries, mixed-feed requirements, M1–M5 and exit checks |
 
 ## Models, prototypes and tests
