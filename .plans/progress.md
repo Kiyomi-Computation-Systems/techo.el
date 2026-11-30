@@ -48,7 +48,8 @@ close-out under **Close-outs**, newest first.
 ## Next
 
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
-  review gap, ten owner decisions and five asks of the server. Slices 0a,
+  review gap, ten owner decisions and five asks of the server. Decision 8
+  (link edges) is made, and 0d stays in M0; the other decisions are open. Slices 0a,
   0b and 0c are done; 0d, the operation queue, is next. It shares owner
   decision 8 with 0e.
 - **Act on the review before M1.** Decide the missing design (body contract,
