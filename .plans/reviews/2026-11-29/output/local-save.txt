@@ -1,0 +1,8 @@
+
+tasks.org changed on disk; really edit the buffer? (y, n, r or C-h) 
+E1-no-final-newline (:valid t :result review :base-rev 7 :reason "disk-diverged" :disk-ends-nl t :disk-equals-target nil :disk-equals-target+nl t :next-prepare stale)
+E2-coding (:result applied :bfcs utf-8-unix :buffer-modified nil :buffer-has-target t :disk-has-target t :intent 0 :recover settled :sibling-prepare invalid)
+E3-readonly (:result (signal (buffer-read-only #<buffer tasks.org>)) :buffer-read-only t :buffer-modified nil :intent 1 :recover review)
+E4-reentrancy (:timer-ran-inside-save t :result (signal (error "Cannot resolve conflict in batch mode")) :phone-edit-survives t :base-rev 7)
+E5-lockfile (:lock-during-save "user@host.117:1795357174")
+exit 0

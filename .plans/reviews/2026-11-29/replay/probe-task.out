@@ -1,0 +1,15 @@
+PASS before-intent-commit
+PASS intent-committed
+PASS before-task-write
+PASS task-saved
+PASS link-saved
+PASS before-final-commit
+PASS final-committed
+PASS task-saved / second-crash
+PASS task-saved / edit-source
+PASS task-saved / edit-target
+PASS task-saved / remove-target
+PASS task-saved / duplicate-target
+PASS task-saved / edit-sibling
+PASS intent-committed / edit-sibling
+PASS promotion / absent direct Techo tags

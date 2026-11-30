@@ -1,0 +1,52 @@
+T1 nospace techo-read              (:status invalid)
+T1 nospace org-entry-get ID        nil
+T2 lowercase techo-read            (:status present :tags ["a"])
+T3 lone surrogate decode           (:status invalid)
+T3b surrogate pair decode          (:status present :tags ["😀"])
+T4 deep nesting                    (:status invalid)
+T5 put "" -> text                  "* Task
+:PROPERTIES:
+:ID: t
+:TECHO_TAGS:
+:END:
+"
+T5 put "" -> read                  (:status invalid)
+T6 delete -> read                  (:status absent)
+T7 auto-fill text                  "* Task
+:PROPERTIES:
+:ID: t
+:TECHO_TAGS: [\"alpha\",\"beta\",\"gamma\",\"delta\",\"epsilon\",\"zeta\",\"eta\",\"theta\", ]
+:END:
+"
+T7 auto-fill read                  (:status invalid)
+T8 M-q read                        (:status present :tags ["alpha" "beta" "gamma" "delta" "epsilon" "zeta" "eta"])
+T9 comment+drawer read             (:status present :tags ["old"])
+T9 write                           written
+T9 text                            "# -*- mode: org -*-
+:PROPERTIES:
+:ID: f
+:TECHO_TAGS: [\"new\"]
+:END:
+#+title: N
+"
+T9b comment+broken read            (:status absent)
+T10 title-first read               (:status absent)
+T10 title-first ID                 nil
+T11 put file-level                 ":PROPERTIES:
+:ID: f
+:TECHO_TAGS: [\"x\"]
+:END:
+#+title: N
+"
+T12 two planning read              (:status invalid)
+T12 two planning ID                nil
+T13 inherit=t org-entry-get        "[\"file\"]"
+T13 techo read                     (:status absent)
+T14 trailing text                  (:status invalid)
+T15 org-style value                (:status invalid)
+T16 preview heart+FE0F             unverified
+T16 preview ZWJ family             unverified
+T16 known check FE0F               unverified
+T17 emoji--init                    ok
+T17 red heart name                 nil
+exit 0

@@ -1,0 +1,15 @@
+baseline: 27 tests, 0 unexpected
+preview-64-to-65                       SURVIVED (0 unexpected of 27)
+preview-raw-256-to-300                 SURVIVED (0 unexpected of 27)
+preview-accepts-DEL                    SURVIVED (0 unexpected of 27)
+reader-case-sensitive                  SURVIVED (0 unexpected of 27)
+reader-heading-broken-drawer-absent    SURVIVED (0 unexpected of 27)
+reader-ignores-planning-lines          SURVIVED (0 unexpected of 27)
+original reader on lowercase key                  (:status present :tags ["a"])
+original reader on heading drawer without :END:   (:status invalid)
+reader-case-sensitive                on lowercase key                  (:status absent)
+reader-case-sensitive                on heading drawer without :END:   (:status invalid)
+reader-heading-broken-drawer-absent  on lowercase key                  (:status present :tags ["a"])
+reader-heading-broken-drawer-absent  on heading drawer without :END:   (:status absent)
+preview of 65 x: invalid
+exit 0

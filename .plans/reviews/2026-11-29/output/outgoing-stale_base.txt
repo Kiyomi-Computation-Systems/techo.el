@@ -1,0 +1,15 @@
+--- prose revert after lost reply
+server history: (Version(revision=7, text='original', tags=('work',)), Version(revision=8, text='A', tags=('work',)), Version(revision=9, text='original', tags=('work',)))
+client phase: reconciling | base: Version(revision=7, text='original', tags=('work',)) | attempt: ('A', ('work',))
+local: ('A', ('work',)) | remote observed: Version(revision=9, text='original', tags=('work',))
+merge with machine's base (rev 7): Content(text='A', tags=('work',))
+merge with true base (rev 8):     Content(text='original', tags=('work',))
+peer's change survives? False
+--- tag re-add after lost reply
+server history: (Version(revision=7, text='original', tags=('work',)), Version(revision=8, text='original', tags=()), Version(revision=9, text='original', tags=('work',)))
+client phase: reconciling | base: Version(revision=7, text='original', tags=('work',)) | attempt: ('original', ())
+local: ('original', ()) | remote observed: Version(revision=9, text='original', tags=('work',))
+merge with machine's base (rev 7): Content(text='original', tags=())
+merge with true base (rev 8):     Content(text='original', tags=('work',))
+peer's change survives? False
+exit 0

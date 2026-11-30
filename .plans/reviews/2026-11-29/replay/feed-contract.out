@@ -1,0 +1,29 @@
+test_body_arriving_after_purge_cannot_restore_remote_cache (__main__.FeedContractTests.test_body_arriving_after_purge_cannot_restore_remote_cache) ... ok
+test_body_response_rechecks_latest_snapshot (__main__.FeedContractTests.test_body_response_rechecks_latest_snapshot) ... ok
+test_changed_head_uses_node_revision_not_event_revision (__main__.FeedContractTests.test_changed_head_uses_node_revision_not_event_revision) ... ok
+test_cursor_is_not_compared_lexically (__main__.FeedContractTests.test_cursor_is_not_compared_lexically) ... ok
+test_empty_account_finishes_with_string_cursor (__main__.FeedContractTests.test_empty_account_finishes_with_string_cursor) ... ok
+test_empty_poll_keeps_the_resume_cursor (__main__.FeedContractTests.test_empty_poll_keeps_the_resume_cursor) ... ok
+test_equal_revision_edges_apply_in_sequence_order (__main__.FeedContractTests.test_equal_revision_edges_apply_in_sequence_order) ... ok
+test_first_noncreate_observation_requires_out_links (__main__.FeedContractTests.test_first_noncreate_observation_requires_out_links) ... ok
+test_full_page_can_finish_without_a_target_cursor (__main__.FeedContractTests.test_full_page_can_finish_without_a_target_cursor) ... ok
+test_known_purged_target_is_not_reintroduced_by_old_link (__main__.FeedContractTests.test_known_purged_target_is_not_reintroduced_by_old_link) ... ok
+test_legacy_null_link_requires_out_links (__main__.FeedContractTests.test_legacy_null_link_requires_out_links) ... ok
+test_links_refresh_cannot_overwrite_a_later_page (__main__.FeedContractTests.test_links_refresh_cannot_overwrite_a_later_page) ... ok
+test_links_refresh_replaces_only_its_source (__main__.FeedContractTests.test_links_refresh_replaces_only_its_source) ... ok
+test_new_snapshot_needs_body_even_when_event_is_old (__main__.FeedContractTests.test_new_snapshot_needs_body_even_when_event_is_old) ... ok
+test_null_node_on_old_link_drops_all_incident_edges (__main__.FeedContractTests.test_null_node_on_old_link_drops_all_incident_edges) ... ok
+test_older_head_does_not_replace_a_newer_observation (__main__.FeedContractTests.test_older_head_does_not_replace_a_newer_observation) ... ok
+test_receipt_before_checkpoint_can_be_lost_then_replayed (__main__.FeedContractTests.test_receipt_before_checkpoint_can_be_lost_then_replayed) ... ok
+test_sequence_gap_rejects_whole_page (__main__.FeedContractTests.test_sequence_gap_rejects_whole_page) ... ok
+test_short_page_is_not_caught_up_before_latest_seq (__main__.FeedContractTests.test_short_page_is_not_caught_up_before_latest_seq) ... ok
+test_signaled_restore_rebuild_quarantines_unsent_work (__main__.FeedContractTests.test_signaled_restore_rebuild_quarantines_unsent_work) ... ok
+test_stale_page_after_commit_is_a_noop (__main__.FeedContractTests.test_stale_page_after_commit_is_a_noop) ... ok
+test_tag_only_head_reuses_body_fetched_at_later_revision (__main__.FeedContractTests.test_tag_only_head_reuses_body_fetched_at_later_revision) ... ok
+test_unknown_operation_refreshes_known_node_data (__main__.FeedContractTests.test_unknown_operation_refreshes_known_node_data) ... ok
+test_unlink_is_not_skipped_by_held_revision (__main__.FeedContractTests.test_unlink_is_not_skipped_by_held_revision) ... ok
+
+----------------------------------------------------------------------
+Ran 24 tests in 0.001s
+
+OK

@@ -1,0 +1,3 @@
+
+(:fsync-inhibit t :sqlite "3.39.3" :org "9.7.11" :lockfiles t :backup t :rfn t :coding utf-8-unix :locale utf-8-unix :id-track t :id-file "~/.emacs.d/.org-id-locations" :ued "~/.emacs.d/" :element-cache t :fold overlays :lang "en_US.UTF-8")
+exit 0

@@ -1,0 +1,2 @@
+I1 inode-before=48 after-1st-save=48 after-2nd=48 backup=nil hardlink-sees-edit=t
+exit 0

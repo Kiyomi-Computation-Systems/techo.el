@@ -1,0 +1,56 @@
+--- probe-task-promotion.el
++++ probe-task-promotion.el
+@@ -43,7 +43,7 @@
+ 
+ (defun techo-promo-prepare (db dir cut)
+   (let* ((before (techo-promo-text (expand-file-name "meeting.org" dir)))
+-         (todos (techo-promo-text (expand-file-name "todos.org" dir)))
++         (todos (techo-promo-text (expand-file-name "meeting.org" dir)))
+          source-after target-after subtree)
+     (with-temp-buffer
+       (insert before) (org-mode) (goto-char (point-min))
+@@ -81,7 +81,7 @@
+     (when row
+       (pcase-let* ((`(,id ,source-id ,src0 ,src1 ,entry ,started) row)
+                    (src (expand-file-name "meeting.org" dir))
+-                   (dst (expand-file-name "todos.org" dir))
++                   (dst (expand-file-name "meeting.org" dir))
+                    (from (techo-promo-state (techo-promo-text src) src0 src1))
+                    (current (techo-promo-text dst))
+                    (matches (techo-promo-entries current id))
+@@ -123,7 +123,7 @@
+                           dir cut))
+ 
+ (defun techo-promo-verify (db dir &optional todos-prefix)
+-  (let ((file (expand-file-name "todos.org" dir)))
++  (let ((file (expand-file-name "meeting.org" dir)))
+     (setq todos-prefix (or todos-prefix techo-promo-todos))
+     (techo-probe-check (equal (techo-promo-text (expand-file-name "meeting.org" dir))
+                               (concat techo-promo-prefix techo-promo-link "\n" techo-promo-tail))
+@@ -170,7 +170,7 @@
+ (defun techo-promo-case (cut &optional variant)
+   (let* ((dir (make-temp-file "techo-promotion-" t))
+          (src (expand-file-name "meeting.org" dir))
+-         (dst (expand-file-name "todos.org" dir))
++         (dst (expand-file-name "meeting.org" dir))
+          (original (concat techo-promo-prefix techo-promo-subtree techo-promo-tail))
+          db todos-prefix)
+     (unwind-protect
+@@ -239,7 +239,7 @@
+         (progn
+           (techo-promo-save (expand-file-name "meeting.org" dir)
+                             (concat techo-promo-prefix techo-promo-subtree techo-promo-tail))
+-          (techo-promo-save (expand-file-name "todos.org" dir)
++          (techo-promo-save (expand-file-name "meeting.org" dir)
+                             (concat ":PROPERTIES:\n:TECHO_TAGS: [\"capture-only\"]\n:END:\n"
+                                     techo-promo-todos))
+           (setq db (techo-probe-open dir))
+@@ -248,7 +248,7 @@
+           (techo-promo-prepare db dir nil)
+           (techo-probe-check (eq (techo-promo-apply db dir) 'complete) "Missing-tag promotion failed")
+           (with-temp-buffer
+-            (insert-file-contents (expand-file-name "todos.org" dir)) (org-mode)
++            (insert-file-contents (expand-file-name "meeting.org" dir)) (org-mode)
+             (goto-char (point-min))
+             (re-search-forward (concat "^[ \t]*:ID:[ \t]+" (regexp-quote techo-promo-id) "[ \t]*$"))
+             (org-back-to-heading t)

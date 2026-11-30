@@ -1,0 +1,7 @@
+M1 >= : GET #1 answered rev 1 for snapshot 1 -> body_needed={'a'}
+M1 >= : GET #2 answered rev 1 for snapshot 1 -> body_needed={'a'}
+M1 >= : GET #3 answered rev 1 for snapshot 1 -> body_needed={'a'}
+M2 rebuild-keeps-purged: replay after 410 raises ValueError('purged identity reappeared without rebuild') -> cursor never advances
+M3 purge-keeps-body-need: body_needed after purge and a body callback = {'a'}
+M4 off-by-two: seq 1 latest 3 caught_up = True
+exit 0

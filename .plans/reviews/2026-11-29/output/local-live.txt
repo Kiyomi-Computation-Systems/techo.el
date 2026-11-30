@@ -1,0 +1,10 @@
+
+Warning (org-element): org-element--cache: Got empty parent while parsing. Please report it to Org mode mailing list (M-x org-submit-bug-report).
+ Backtrace:
+nil
+L1-rescan (:notes 2000 :seconds 0.9075944423675537 :org-mode-hook-runs 2000)
+L2-live-note (:apply applied :point-before 132 :point-after 1 :undo-entries 5 :after-undo-modified t :after-undo-has-old-tags t)
+L3-folding (:body-hidden-before 2 :body-hidden-after nil)
+L4-element-cache (:before 1 :after-hidden-insert 2)
+L5-autosave (:apply applied :autosave-newer-before t :autosave-exists t :autosave-newer-after nil)
+exit 0

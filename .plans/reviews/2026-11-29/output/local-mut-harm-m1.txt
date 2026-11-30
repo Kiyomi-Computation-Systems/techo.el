@@ -1,0 +1,3 @@
+m1 H1-older-target (:result applied :base-rev 6 :file-has-old-prose t)
+m1 H2-duplicate-on-recovery (:recover review :base-rev 7 :reviews 1)
+exit 0

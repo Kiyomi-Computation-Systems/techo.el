@@ -1,0 +1,14 @@
+create 400 delivered -> model has no transition: AttributeError 'NoneType' object has no attribute 'payload'
+create retry 1: sends tags ('❤️',); local is ('heart',)
+create retry 2: sends tags ('❤️',); local is ('heart',)
+create retry 3: sends tags ('❤️',); local is ('heart',)
+upload 409 delivered -> model has no transition: AttributeError 'NoneType' object has no attribute 'text'
+upload 404 delivered -> model has no transition: AttributeError 'NoneType' object has no attribute 'text'
+upload 400 delivered -> model has no transition: AttributeError 'NoneType' object has no attribute 'text'
+after recovery: clean base Version(revision=9, text='A', tags=('work',))
+next upload: PUT If-Match 9 -> Techo answers 409 wrong_state
+loop 1: GET rev 9 == expected -> phase=waiting, replays PUT If-Match 9 -> 409 wrong_state again
+loop 2: GET rev 9 == expected -> phase=waiting, replays PUT If-Match 9 -> 409 wrong_state again
+loop 3: GET rev 9 == expected -> phase=waiting, replays PUT If-Match 9 -> 409 wrong_state again
+loop 4: GET rev 9 == expected -> phase=waiting, replays PUT If-Match 9 -> 409 wrong_state again
+exit 0

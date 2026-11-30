@@ -1,0 +1,35 @@
+;;; -*- lexical-binding: t; -*-
+(load (expand-file-name "incoming-write.el" default-directory) nil t)
+(defun x-report (name &rest kv) (princ (format "%s %S\n" name kv)))
+(defun x-bytes (file) (with-temp-buffer (set-buffer-multibyte nil) (insert-file-contents-literally file) (buffer-string)))
+;; E2b: latin-1 file; what coding is detected on visit, and what does save do?
+(techo-in-with-fixture
+  (techo-in-notify db techo-in-first 8)
+  (let* ((file (expand-file-name "tasks.org" dir))
+         (text (concat "#+title: Tâches\n" techo-in-first-image techo-in-second-image)))
+    (let ((coding-system-for-write 'iso-latin-1-unix)) (with-temp-file file (insert text)))
+    (let* ((before-bytes (substring (x-bytes file) 0 16))
+           (visit (with-current-buffer (find-file-noselect file) buffer-file-coding-system))
+           (plan (techo-in-prepare db (techo-in-fixture-target)))
+           (prompted nil)
+           (result (cl-letf* ((orig (symbol-function 'select-safe-coding-system-interactively))
+                              ((symbol-function 'select-safe-coding-system-interactively)
+                               (lambda (&rest a) (setq prompted t) (apply orig a))))
+                     (condition-case err (techo-in-apply db plan) (error (list 'signal err))))))
+      (x-report "E2b-coding" :visit-coding visit :prompt-would-show prompted :result result
+                :before (string-to-list before-bytes) :after (string-to-list (substring (x-bytes file) 0 16))
+                :after-coding (buffer-local-value 'buffer-file-coding-system (get-file-buffer file))))))
+;; E4b: same as E4, inspect the buffer left behind.
+(techo-in-with-fixture
+  (techo-in-notify db techo-in-first 8)
+  (let* ((file (expand-file-name "tasks.org" dir))
+         (before-save-hook (list (lambda () (accept-process-output nil 0.05))))
+         (plan (techo-in-prepare db (techo-in-fixture-target))))
+    (run-at-time 0 nil (lambda () (techo-in-put-file file (string-replace "Sibling prose." "Synced from phone." (techo-in-file-text file)))))
+    (let ((result (condition-case err (techo-in-apply db plan) (error (list 'signal err))))
+          (buf (get-file-buffer file)))
+      (x-report "E4b" :result result :buffer-modified (buffer-modified-p buf)
+                :buffer-has-remote-tags (with-current-buffer buf (and (string-search "日本" (buffer-string)) t))
+                :next-recover (techo-in-recover db techo-in-first)
+                :sibling-blocked (progn (techo-in-notify db techo-in-second 8)
+                                        (techo-in-dirty-p file))))))

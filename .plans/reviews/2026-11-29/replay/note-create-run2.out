@@ -1,0 +1,2 @@
+Offline capture, replay, conflict, identity and parent scenarios passed.
+Depth 12: 68,888 states, 301,601 transitions; FIFO recovery passed.

@@ -7,6 +7,11 @@ rules; each design and verification record states its own scope and status.
 
 ## Where to start
 
+**Read the [adversarial review of 2026-11-29](reviews/2026-11-29/README.md)
+first.** It found four blockers, reproduced protocol defects and mutation
+records that overstate what the suites catch. It recommends closing design
+gaps before M1; the steps below predate it.
+
 1. Read [Org format](org-format.md), [sync behavior](sync.md) and the
    [accepted tag decisions](tags.md) before changing node handling. For feed
    or bootstrap work, also read [Techo's corrected contract](feed-contract.md).
@@ -42,6 +47,7 @@ This index describes existing files; update it when adding new ones.
 | [bootstrap.md](bootstrap.md) | Replay or scan-plus-replay, page-sequence catch-up and live-feed handoff |
 | [feed-contract.md](feed-contract.md) | Decided wire contract, corrections to our proposal, focused checks and the v1 rollback limit |
 | [task-promotion.md](task-promotion.md) | Extracting a TODO across two files, reservations and crash recovery |
+| [m0.md](m0.md) | Proposed M0: twelve slices that answer the review before M1, owner decisions and server asks |
 | [production-worker-and-feed.md](production-worker-and-feed.md) | Production module/storage boundaries, mixed-feed requirements, M1–M5 and exit checks |
 
 ## Models, prototypes and tests
@@ -78,6 +84,13 @@ modules. All commands in this index run from the **repository root**.
 | [scripts/guix-env](../scripts/guix-env), [scripts/guix-env-enter](../scripts/guix-env-enter) | Host launcher and in-container entry exporting `EMACS`/`PYTHON` |
 | [scripts/guix-env-selftest](../scripts/guix-env-selftest), [tests/guix-env-launcher.sh](../tests/guix-env-launcher.sh) | In-container toolchain/isolation assertions and host-side launcher tests |
 | [scripts/require-tools](../scripts/require-tools) | Names a missing tool and the command to run instead |
+
+## Reviews
+
+| Files | Role |
+|---|---|
+| [reviews/2026-11-29/README.md](reviews/2026-11-29/README.md) | Consolidated findings against the built server, each marked reproduced, checked or reported |
+| [reviews/2026-11-29/run-all.sh](reviews/2026-11-29/run-all.sh) | Reruns the 36 review scripts in the container and rewrites `output/` |
 
 ## Verification records and limits
 

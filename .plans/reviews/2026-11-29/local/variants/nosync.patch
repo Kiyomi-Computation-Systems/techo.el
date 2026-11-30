@@ -1,0 +1,11 @@
+--- probe-save-recovery.el
++++ probe-save-recovery.el
+@@ -13,7 +13,7 @@
+ 
+ (defun techo-probe-open (dir)
+   (let ((db (sqlite-open (expand-file-name "index.db" dir))))
+-    (sqlite-execute db "PRAGMA synchronous=FULL")
++    (sqlite-execute db "PRAGMA synchronous=OFF")
+     db))
+ 
+ (defun techo-probe-init (db)

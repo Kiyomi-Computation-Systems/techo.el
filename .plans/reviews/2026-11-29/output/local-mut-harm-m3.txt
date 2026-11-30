@@ -1,0 +1,3 @@
+m3 H1-older-target (:result stale :base-rev 7 :file-has-old-prose nil)
+m3 H2-duplicate-on-recovery (:recover applied :base-rev 8 :reviews 0)
+exit 0

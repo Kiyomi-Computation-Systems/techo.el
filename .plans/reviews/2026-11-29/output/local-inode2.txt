@@ -1,0 +1,2 @@
+I2 backup-enabled=t inode-before=65 after-1st-save=71 after-2nd=71 backup=t hardlink-sees-edit=nil
+exit 0

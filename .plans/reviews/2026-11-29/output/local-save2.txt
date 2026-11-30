@@ -1,0 +1,5 @@
+
+tasks.org changed on disk; really edit the buffer? (y, n, r or C-h) 
+E2b-coding (:visit-coding iso-latin-1-unix :prompt-would-show nil :result applied :before (35 43 116 105 116 108 101 58 32 84 226 99 104 101 115 10) :after (35 43 116 105 116 108 101 58 32 84 195 162 99 104 101 115) :after-coding utf-8-unix)
+E4b (:result (signal (error "Cannot resolve conflict in batch mode")) :buffer-modified t :buffer-has-remote-tags t :next-recover deferred :sibling-blocked t)
+exit 0

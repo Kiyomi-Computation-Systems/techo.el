@@ -1,0 +1,13 @@
+create-false-review-after-newer-save: SURVIVED
+    check-note-create.py: exit 0 ['Depth 12: 68,888 states, 301,601 transitions; FIFO recovery passed.']
+    check-note-upload.py: exit 0 ['Recovery reached clean or reconciliation from every explored state.']
+    check-tag-nodes.py: exit 0 ['OK']
+upload-false-reconcile-past-next-revision: SURVIVED
+    check-note-create.py: exit 0 ['Depth 12: 68,888 states, 301,601 transitions; FIFO recovery passed.']
+    check-note-upload.py: exit 0 ['Recovery reached clean or reconciliation from every explored state.']
+    check-tag-nodes.py: exit 0 ['OK']
+upload-false-reconcile-with-newer-save: killed
+    check-note-create.py: exit 0 ['Depth 12: 68,888 states, 301,601 transitions; FIFO recovery passed.']
+    check-note-upload.py: exit 1 ["AssertionError: Unavailable event dispatch in World(client=Client(local='B', tags=('work',), generation=2, base=Version(revision=7, text='original', tags=('work',)), attempt=Attempt(generation=1, text='A', expected=7, tags=('work',), canonical=('work',)), phase='reconciling', token=2, conflict=Version(revision=8, text='A', tags=('work',)), tag_ack=None), history=(Version(revision=7, text='original', tags=('work',)), Version(revision=8, text='A', tags=('work',))), wire=(), peer_wrote=False)"]
+    check-tag-nodes.py: exit 1 ['FAILED (failures=1)']
+exit 0

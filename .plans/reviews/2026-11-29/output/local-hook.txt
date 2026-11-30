@@ -1,0 +1,2 @@
+H3-hook-under-lock (:save (sqlite-locked-error "database is locked") :file-written t :user-hook-ran nil)
+exit 0

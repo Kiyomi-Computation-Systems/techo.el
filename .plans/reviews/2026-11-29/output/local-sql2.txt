@@ -1,0 +1,9 @@
+./exp-sql2.sh: line 5:   142 Killed                  emacs -Q --batch --eval "(require (quote sqlite))" --eval "(let ((db (sqlite-open \"$T/index.db\"))) (with-sqlite-transaction db (sqlite-execute db \"UPDATE base SET revision=8\")) (signal-process (emacs-pid) 9))"
+8192 index.db
+32768 index.db-shm
+4152 index.db-wal
+S2 full-set=((8)) main-file-only=((7))
+S3 second-owner=(sqlite-error ("database is locked" "database is locked" 5 5)) after 0.00s
+S3 after-SIGKILL=((149) (2))
+S3b concurrent-write=(sqlite-locked-error "database is locked") after 0.000s
+exit 0

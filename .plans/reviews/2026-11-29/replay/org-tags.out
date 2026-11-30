@@ -1,0 +1,61 @@
+Running 37 tests (2026-11-30 00:53:33+0000, selector `t')
+   passed   1/37  techo-tags-continuation-invalid (0.094067 sec)
+
+   passed   2/37  techo-tags-crash-absent-is-not-empty (0.211787 sec)
+
+   passed   3/37  techo-tags-crash-base-pinned (0.199689 sec)
+
+   passed   4/37  techo-tags-crash-frozen-tags-preserved (0.200072 sec)
+
+   passed   5/37  techo-tags-crash-normalization-ack-preserved (0.202198 sec)
+
+   passed   6/37  techo-tags-crash-omitted-to-empty (0.209531 sec)
+
+   passed   7/37  techo-tags-crash-superseded-ack-retired (0.193627 sec)
+
+   passed   8/37  techo-tags-crash-tag-only-save (0.202004 sec)
+
+   passed   9/37  techo-tags-crash-transaction-rolls-back (0.194565 sec)
+   passed  10/37  techo-tags-direct-property-only (0.000280 sec)
+   passed  11/37  techo-tags-duplicate-property-invalid (0.000227 sec)
+   passed  12/37  techo-tags-empty-is-present (0.000207 sec)
+   passed  13/37  techo-tags-fifty-one-raw-members-refused (0.000024 sec)
+   passed  14/37  techo-tags-fifty-raw-members-accepted (0.000045 sec)
+   passed  15/37  techo-tags-invalid-json-shapes (0.000027 sec)
+   passed  16/37  techo-tags-json-escaping-round-trip (0.000026 sec)
+   passed  17/37  techo-tags-known-words-and-new-ascii-provable (0.000043 sec)
+   passed  18/37  techo-tags-native-labels-are-not-node-tags (0.000217 sec)
+
+   passed  19/37  techo-tags-promotion-does-not-inherit-server-tags (0.019688 sec)
+
+   passed  20/37  techo-tags-promotion-keeps-direct-server-tags (0.213722 sec)
+   passed  21/37  techo-tags-raw-length-cap (0.000037 sec)
+   passed  22/37  techo-tags-raw-limit-accepted-before-folding (0.000029 sec)
+   passed  23/37  techo-tags-safe-ascii-independent-of-buffer-case-table (0.000458 sec)
+   passed  24/37  techo-tags-safe-ascii-preview (0.000037 sec)
+   passed  25/37  techo-tags-safe-ascii-refuses-control (0.000022 sec)
+   passed  26/37  techo-tags-safe-unicode-preview-unverified (0.000026 sec)
+   passed  27/37  techo-tags-unicode-file-read-is-pure (0.000273 sec)
+   passed  28/37  techo-tags-unproved-word-not-trusted-by-known-data (0.000022 sec)
+   passed  29/37  techo-tags-unterminated-drawer-invalid (0.000221 sec)
+   passed  30/37  techo-tags-write-defers-modified-buffer (0.000256 sec)
+   passed  31/37  techo-tags-write-file-property (0.005002 sec)
+   passed  32/37  techo-tags-write-preserves-siblings-and-prose (0.000939 sec)
+   passed  33/37  techo-tags-write-refuses-duplicate-id (0.000605 sec)
+   passed  34/37  techo-tags-write-refuses-invalid-property (0.000514 sec)
+   passed  35/37  techo-tags-write-refuses-missing-id (0.000482 sec)
+   passed  36/37  techo-tags-write-refuses-stale-node (0.000520 sec)
+   passed  37/37  techo-tags-write-rejects-invalid-array-without-edit (0.000526 sec)
+
+Ran 37 tests, 37 results as expected, 0 unexpected (2026-11-30 00:53:35+0000, 1.953160 sec)
+
+PASS absent / after-commit
+PASS existing / after-save
+PASS existing / after-commit
+PASS normalized / after-commit
+PASS omit-clear / after-save
+PASS superseded / after-save
+PASS tags-only / after-save
+PASS existing / before-commit
+PASS promotion / absent direct Techo tags
+PASS task-saved
