@@ -1,0 +1,30 @@
+#!/bin/sh
+# Runs INSIDE the container, as the first command scripts/guix-env starts.
+# Exports what the Makefile takes from the profile, then runs the command:
+#
+#   EMACS   the profile's emacs, the pinned build with native SQLite
+#   PYTHON  the profile's python3, which runs the protocol models and the
+#           mutation runners under .plans/
+#
+# The mutation runners start `emacs` by bare name; PATH inside the
+# container holds only the profile, so that is the same binary.
+set -eu
+
+die() { printf 'guix-env-enter: %s\n' "$*" >&2; exit 2; }
+
+if [ -z "${GUIX_ENVIRONMENT:-}" ]; then
+  die "not inside a Guix environment; use scripts/guix-env"
+fi
+
+# need FILE: dies unless FILE is a regular file, or a symlink to one.
+need() {
+  [ -f "$1" ] || die "no $1 in the profile; is its package in manifest.scm?"
+}
+
+need "$GUIX_ENVIRONMENT/bin/emacs"
+need "$GUIX_ENVIRONMENT/bin/python3"
+
+export EMACS="$GUIX_ENVIRONMENT/bin/emacs"
+export PYTHON="$GUIX_ENVIRONMENT/bin/python3"
+
+exec "$@"

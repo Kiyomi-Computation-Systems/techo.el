@@ -65,7 +65,17 @@ before either worker can apply changes.
 
 Start with local regular files and Emacs with native SQLite; Emacs 30.2 is
 the verified baseline, not yet a promised minimum. Check capabilities on
-startup. Remote file handlers and multiple simultaneous file owners require
+startup.
+
+**SQLite floor, decided 2026-11-29: 3.39.3**, the version the pinned
+container's Emacs 30.2 links. Emacs links `libsqlite3` at build time and has
+no runtime choice, so a user gets whatever their Emacs was built with; the
+client targets that, not the newest release. The store's startup check reads
+`(sqlite-version)` and refuses anything older, naming both versions. The
+schema and queries use nothing added after 3.39 (JSONB, 3.45, is out). The
+container stays on the stock build: a newer SQLite means rebuilding Emacs,
+and would let later features in untested against the floor. Evidence on a
+newer SQLite, if wanted, is a second manifest run beside the default. Remote file handlers and multiple simultaneous file owners require
 separate support. Resolve path aliases when checking shared-file ownership.
 
 | Proposed module | Responsibility and boundary |
@@ -293,7 +303,7 @@ be fenced on a *detected* reset; stronger server lineage remains future work.
 
 | Step | Deliverable | Exit evidence |
 |---|---|---|
-| M1 — production foundation | Package skeleton; scope/owner/session lifecycle; migrated store; injected transport; one saved Note value and durable work record | Two-process ownership rejection; account/scope isolation; restart, migration rollback and index-rebuild preservation; no `.plans/` runtime imports |
+| M1 — production foundation | Package skeleton; scope/owner/session lifecycle; migrated store with the SQLite 3.39.3 floor check; injected transport; one saved Note value and durable work record | Two-process ownership rejection; account/scope isolation; restart, migration rollback and index-rebuild preservation; an older reported SQLite refused before the database opens; no `.plans/` runtime imports |
 | M2 — existing Note round trip | Complete Note projection, save observation, frozen conditional upload, current-node recovery and incoming guarded application | A sent/B saved/A acknowledged; timeout plus late commit; tag-only current revision with no snapshot; no echo upload from incoming save; stale callbacks; disk/SQLite kill matrix against production code |
 | M3 — reconciliation and remaining node kinds | Pure merge connected to durable handoff and guarded resolution; per-kind projections; reservations shared with promotion; lifecycle handling | Independent fields merge; competing prose uses review; >50 tags preserved for review; newer local/remote edit guards; Task/Contact siblings survive; missing files/save errors isolated; unknown props retained |
 | M4 — durable mixed-feed adapter | Built contract pinned; atomic ingestion; current-head/body provenance; ordered edges, fallback refresh and lifecycle/projection work; signaled reset recovery | Lost/duplicate/stale pages; before/after-commit SIGKILL; equal-revision edges; legacy null links; first non-create discovery; purge clears incident cache while local edits survive; no cursor movement on node ACK |
@@ -327,8 +337,9 @@ claims requiring a chosen native-save/replacement policy and additional tests.
   client and sibling server status without discarding unrelated work.
 - [ ] Begin M1 with schema/interface tests, database ownership and session
   invalidation; keep all fixtures outside production modules.
-- [ ] Record the supported Emacs/SQLite baseline and exact dependency-free
-  batch test command in the package once the skeleton exists.
+- [ ] Record the supported Emacs baseline, the SQLite 3.39.3 floor and the
+  batch test command (`scripts/guix-env make test`) in the package once the
+  skeleton exists.
 - [ ] Read [the corrected feed contract](feed-contract.md); pin a built server
   for HTTP runs and verify the implementation gate above when slice 8 lands.
 - [ ] Track M2–M5 evidence and limitations here; do not mark a gated milestone

@@ -43,10 +43,10 @@
 * Edit, commit and push on the host. The container has no git identity,
   agents or tokens, and no network but loopback.
 * Verify it with `make check-guix`, run on the host.
-* Anything that needs the network or git runs on the host: fetches, pushes,
-  downloads, `make check-pins`, `make site-deps`, and
-  `make submodules`, which a fresh clone needs once before `make deps`.
-  The container has no git.
+* Anything that needs the network or git runs on the host: fetches and
+  pushes. The container has no git.
+* The container shares only this directory. Probes that need the sibling
+  `../techo` server checkout run on the host.
 
 ### Testing & mutation discipline
 
