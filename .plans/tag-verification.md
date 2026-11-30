@@ -43,17 +43,18 @@ page/graph rules; their original bounds/results remain unchanged.
 The `Work Space` and `WORK` transformations are explicit fixtures. Other names
 are symbolic canonical atoms, not arbitrary Unicode accepted by an algorithm.
 This model does not establish Emacs/Chez Unicode compatibility or validate
-the server's character rules. The server source checked is `8db1085`.
+the server's character rules. The server source checked is `8db1085` (historical: on no branch now).
 
 ## Checks run
 
-From the repository root, using Python 3.10 or later (run here on Python 3.15.2):
+From the repository root, using Python 3.10 or later (first run on Python 3.15.2 on a macOS machine; rerun in the pinned container on Python 3.12.12 with the same counts):
 
 ```sh
 python3 -B .plans/check-tag-nodes.py -v
 python3 -B .plans/check-tag-mutations.py
 python3 -B .plans/check-note-create.py
 python3 -B .plans/check-note-upload.py
+# historical models of the superseded design:
 python3 -B .plans/check-incoming.py
 python3 -B .plans/check-bootstrap.py
 ```
@@ -64,8 +65,8 @@ python3 -B .plans/check-bootstrap.py
 | Mutation check | 70 mutants caught; 75 named mutant/test failures followed by restored passes |
 | Create exploration | Depth 12: 68,888 states, 301,601 transitions; FIFO recovery passed |
 | Upload exploration | Depth 10: 141,840 states, 493,209 transitions; recovery passed |
-| Incoming exploration | Depth 10: 37,863 states, 160,853 transitions; recovery passed |
-| Bootstrap exploration | Depth 16: 4,759 states, 9,740 transitions; offline-copy drain passed |
+| Incoming exploration (historical model) | Depth 10: 37,863 states, 160,853 transitions; recovery passed |
+| Bootstrap exploration (historical model) | Depth 16: 4,759 states, 9,740 transitions; offline-copy drain passed |
 
 The first four tag tests failed before the behavioral changes: a tag-only
 edit looked clean, prose-only recovery ignored divergent tags, an omitted

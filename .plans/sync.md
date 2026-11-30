@@ -1,5 +1,9 @@
 # Local storage and sync
 
+Status: **accepted**. The owner agreed the workflow below. A section headed
+"Proposed" is a proposal, and the [review](reviews/2026-11-29/README.md) lists
+what this document leaves undecided.
+
 ## Agreed workflow
 
 Saving writes the Org file locally. A background sync processes changes per node, including individual Task or Contact headings in shared files. Saved edits remain available offline and across Emacs restarts. Users can reconcile a conflict in Emacs and sync the resolved node.
@@ -66,7 +70,7 @@ The [batch Emacs probe](probe-save-recovery.el) saves a real Org Note, kills its
 | After the index update, before transaction commit | Previous row, or absent for a new capture | B indexed under the saved UUID |
 | Immediately after commit | B already indexed | Same generation of B |
 
-All six cases passed on Emacs 30.2 with SQLite 3.54.1 in WAL mode. Each case rescanned twice. The existing Note kept revision 7, its base content and the original frozen upload. The new Note kept its ID and had an empty server base. An unrelated Org file carrying an ID stayed outside the index.
+All six cases passed on Emacs 30.2 with SQLite 3.54.1 in WAL mode, on the macOS machine where they were first run; in this repository's pinned container (Emacs 30.2, SQLite 3.39.3) `make check-probes` passes all 24 current cases. Each case rescanned twice. The existing Note kept revision 7, its base content and the original frozen upload. The new Note kept its ID and had an empty server base. An unrelated Org file carrying an ID stayed outside the index.
 
 The extended run passes all 24 cases. SQL NULL and `[]` remain distinct;
 a tag-only save advances the local generation. The original base, frozen

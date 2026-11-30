@@ -1,6 +1,6 @@
 # Tags in the Emacs client
 
-Status: design accepted by the owner on 2026-11-28. The server contract is
+Status: **accepted** by the owner on 2026-11-28. The server contract is
 implemented; the production client remains unimplemented. Creation, upload,
 incoming, bootstrap and pure reconciliation now cover tags within the
 [recorded model bounds](tag-verification.md). The [Org boundary and persistence
@@ -8,7 +8,9 @@ probes](org-tag-boundary.md) are checked; full Unicode normalization parity
 does not hold on the measured runtimes. Earlier results retain their original,
 narrower bounds. The production client is still pending.
 
-Server snapshot read: `8db1085` on `slice-7a-tags`, with a clean working tree.
+Server snapshot read: `8db1085` on `slice-7a-tags`, with a clean working tree
+(historical: that commit is on no branch now). The normalization probe was
+rerun at the server pin, `eec26de`, on 2026-11-30.
 
 Read with [Org format](org-format.md), [sync](sync.md),
 [creation](note-create.md), [upload](note-upload.md),
@@ -156,7 +158,7 @@ new 412 starts reconciliation again and preserves the accepted local result.
 |---|---|
 | Create | Add tags to the frozen payload and established base. Model normalization of a successful response. Compare tags during occupied-ID recovery. A tag edit while creating remains pending after establishment. |
 | Upload | Replace the text-only abstraction with content that includes tags and their known/unknown state. Freeze tag values and field presence. A tag-only save is pending. Acknowledging A leaves a later tag edit B pending. |
-| Incoming | Treat tag notifications as obligations to fetch current node state. Include tags in durable prepared writes, disk comparisons, the base and review inputs. A metadata-only target still advances the base revision. |
+| Incoming | Take current tags from the feed item's `node` head ([feed contract](feed-contract.md)); a tag change alone needs no node read. Include tags in durable prepared writes, disk comparisons, the base and review inputs. A metadata-only target still advances the base revision. |
 | Bootstrap | Include tags in downloaded full nodes and concurrent changes during cursor catch-up. No new discovery phase. |
 | Save recovery | Recover the property and its known/unknown state after file-save/SQLite interruption. Preserve the old base, frozen attempt and accepted normalization correspondence. |
 | Promotion | Freeze the direct property with the Task subtree before either save. Repeated recovery publishes one create with the same tags. |
@@ -166,8 +168,9 @@ Local validation and canonical-file-write obligations need explicit guards
 and durable data. Existing transport states alone do not prove those effects.
 
 Bulk tag changes bump node revisions and write `tags` change records but no
-content snapshot. Always fetch `/v1/nodes/{id}` for their current content;
-`/revisions/{revision}` can return 404 for that revision. Keep the complete
+content snapshot. Their current tags arrive in the change feed's `node` head
+([feed contract](feed-contract.md)), so a tag change alone needs no node read.
+Do not read `/revisions/{revision}` for one: it can return 404. Keep the complete
 agreed representation locally. Restoring a historical snapshot can reintroduce
 old tags; the client must display the restored tags, not reapply an earlier
 rename as a permanent rule.
@@ -263,8 +266,9 @@ normalization remains disabled.
 
 ## Baseline run
 
-The four original Python model checkers passed unchanged during this design
-pass. No tag assertions were added to them:
+Historical: the four original Python model checkers passed unchanged during
+this design pass, before tags were added to them. The first three counts no
+longer reproduce; today's are in the [verification record](tag-verification.md#checks-run).
 
 | Checker | Depth | States | Transitions |
 |---|---|---|---|

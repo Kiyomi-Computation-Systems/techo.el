@@ -1,5 +1,8 @@
 # One Note upload
 
+Status: **proposed**. The [review](reviews/2026-11-29/README.md) reproduced two
+defects in this machine (B2, B3); [M0](m0.md) slice 0c replaces it.
+
 This machine covers prose and tag edits to an existing Note. Its starting point is a local file and a server node that agree at revision 7 with tag `work`. Creation, moves, trashed nodes and the merge UI have their own transitions.
 
 ## State diagram

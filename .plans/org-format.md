@@ -1,6 +1,8 @@
 # Org file format and editing
 
-Working notes from the design discussion, 2026-11-27.
+Status: **proposed**. Working notes from the design discussion, 2026-11-27.
+The owner has accepted two sections, which say so: Tags and Contacts.
+[M0](m0.md) slice 0e turns the rest into the body contract.
 
 ## Local files
 
@@ -22,7 +24,10 @@ In a Techo buffer, typing `[[id:` makes node completion available at point. The 
 
 The inline completion function and interactive link command use the same local node index. Candidates retain their IDs and show enough context to distinguish duplicate titles. Manual completion works immediately after the colon. Company can use its CAPF backend and the user's usual automatic-popup settings.
 
-## Working proposal for project membership
+## Project membership
+
+Status: **proposed**. The creation model already sends a parent supplied this
+way; the property's exact spelling is still open.
 
 Assign the parent from inside the note using title completion. One possible spelling in the file-level property drawer is:
 

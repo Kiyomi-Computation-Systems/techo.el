@@ -17,7 +17,7 @@ GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
 
 # One physical line: check-help reads it with awk, and fails if it ends in
 # a backslash.
-.PHONY: help check-help check-guix check-guix-inside test check-models check-probes check-mutations check-all
+.PHONY: help check-help check-guix check-guix-inside test check-models check-probes check-mutations check-records check-server check-all
 
 .DEFAULT_GOAL := help
 
@@ -97,4 +97,15 @@ check-mutations: ## Replay the mutation runs in scratch copies
 	$(PYTHON) -B $(PLANS)/check-incoming-write-mutations.py
 	$(PYTHON) -B $(PLANS)/check-feed-mutations.py
 
-check-all: check-help test check-models check-probes check-mutations ## Run every check that needs no server
+check-records: ## Fail if a plan record contradicts the server pin, the container's versions or the models' counts
+	@scripts/require-tools "$(GOAL)" $(PYTHON)
+	$(PYTHON) -B $(PLANS)/check-records.py
+
+# Needs git and the sibling ../techo checkout with its dependencies built,
+# so it cannot run in the container. scripts/server-env puts both pinned
+# toolchains on PATH instead.
+check-server: ## (host) Run both probes against a real Techo server at the pin in .plans/server_pin.py
+	@scripts/require-tools "$(GOAL)" guix git
+	scripts/server-env sh -c 'python3 -B $(PLANS)/check-tag-normalization.py > /dev/null && python3 -B $(PLANS)/check-incoming-http.py'
+
+check-all: check-help test check-models check-probes check-mutations check-records ## Run every check that needs no server

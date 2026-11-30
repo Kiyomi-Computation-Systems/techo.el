@@ -10,12 +10,17 @@ close-out under **Close-outs**, newest first.
   models, prototypes and their verification records, all under `.plans/`.
   The [plan map](README.md) indexes them and states their bounds.
 - **The change-feed contract is decided** (2026-11-29) and recorded in
-  [feed-contract.md](feed-contract.md). Techo merged slice 8 the same day
-  (`main` at `eec26de`); no client HTTP run against it exists yet.
+  [feed-contract.md](feed-contract.md). Techo merged slice 8 the same day.
+  The server pin is `eec26de` ([server_pin.py](server_pin.py)). Both server
+  probes pass there (`make check-server`); neither reads the feed, so no
+  client run against the real feed exists yet.
 - **The plans were reviewed adversarially** (2026-11-29):
   [reviews/2026-11-29](reviews/2026-11-29/README.md). Four blockers, two of
-  them reproduced protocol defects that lose data. The plan documents have
-  not been corrected yet.
+  them reproduced protocol defects that lose data.
+- **The records are repaired** (M0 slice 0a, 2026-11-30): they agree with
+  the pin, the container's versions and the models' printed counts, and
+  `make check-records` fails when they stop agreeing. The designs
+  themselves are unchanged: every gap the review found is still open.
 - **The build scaffolding is merged**, squashed from
   [PR #2](https://github.com/Kiyomi-Computation-Systems/techo.el/pull/2) on
   2026-11-29: a Makefile, and a pinned Guix container sharing Techo's Guix
@@ -25,7 +30,8 @@ close-out under **Close-outs**, newest first.
 ## Next
 
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
-  review gap, ten owner decisions and four asks of the server.
+  review gap, ten owner decisions and four asks of the server. Slice 0a is
+  done; 0b, honest mutation runners, is next and needs no owner decision.
 - **Act on the review before M1.** Decide the missing design (body contract,
   Task status, delete/archive, IDs, authentication, the operation queue),
   fix the stale merge base and the missing Refused state, and run a thin
@@ -39,12 +45,15 @@ close-out under **Close-outs**, newest first.
 
 ## Open
 
-- [sync.md](sync.md) records the save-recovery probe on SQLite 3.54.1. The
-  container's Emacs links 3.39.3, and the probes pass there. The earlier
-  record was not produced in this environment.
+- The first records were made on a macOS machine with SQLite 3.54.1, Python
+  3.15.2 and Unicode 17.0.0; the container has 3.39.3, 3.12.12 and 15.0.0.
+  Both sets of figures are now recorded. The normalization probe's wider
+  first corpus is not reproducible here.
 - M4's feed adapter and M5's cutover wait on a client HTTP run against the
   built slice-8 server.
-- The stale statements the review lists are still in the plan documents.
+- The mutation logs still count mutants of the two historical models
+  (`check-incoming.py`, `check-bootstrap.py`). Slice 0b decides what they
+  are worth.
 
 ## Close-outs
 

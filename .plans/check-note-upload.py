@@ -206,6 +206,9 @@ def trace(*events):
     return w
 
 
+RECOVERY_BOUND = 32
+
+
 def scenarios():
     start = ("save A", "dispatch")
     w = trace(*start, "save B", "serve 1", "deliver 1")
@@ -247,7 +250,7 @@ def check_recovery(w, settled):
         else:
             assert w.client.state in ("clean", "reconciling")
             break
-        assert len(path) <= 32, "Recovery exceeded 32 steps"
+        assert len(path) <= RECOVERY_BOUND, f"Recovery exceeded {RECOVERY_BOUND} steps"
         w = step(w, event)
     settled.update(path)
 
@@ -287,7 +290,9 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so assertions are enabled.")
     scenarios()
-    states, steps = explore(10)
+    depth = 10
+    states, steps = explore(depth)
     print("Five named scenarios passed.")
-    print(f"Depth 10: {states:,} distinct states, {steps:,} transitions; all checks passed.")
-    print("Recovery reached clean or reconciliation from every explored state.")
+    print(f"Depth {depth}: {states:,} distinct states, {steps:,} transitions; all checks passed.")
+    print(f"Recovery reached clean or reconciliation from every explored state, "
+          f"within {RECOVERY_BOUND} steps.")

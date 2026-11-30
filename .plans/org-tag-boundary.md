@@ -29,17 +29,22 @@ candidate Emacs port and the restricted preview against that oracle. No sibling
 source is copied or changed. The result records source hashes, runtimes and
 the deterministic corpus hash in [tag-normalization-results.json](tag-normalization-results.json).
 
-| Measure | Result |
-|---|---|
-| Corpus | 33,445 distinct strings; generator Unicode 17.0.0 |
-| ASCII inputs | 16,657, including every one- and two-character ASCII string |
-| Restricted ASCII preview differences | 0 |
-| Unproven non-ASCII words incorrectly claimed by the restricted preview | 0 |
-| Candidate Unicode differences | 1,094 |
-| Server accepts, candidate refuses | 1,049 |
-| Both accept, different stored spelling | 45 |
+The recorded run is the pinned one: server `eec26de`, Chez 10.4.1, Emacs 30.2
+and Python 3.12.12, on 2026-11-30. The first run used a newer Python on a
+macOS machine, whose Unicode tables generate a wider corpus; its figures are
+kept beside it.
 
-Two concrete mismatches:
+| Measure | Pinned run | First run (historical) |
+|---|---|---|
+| Corpus, distinct strings | 33,010; generator Unicode 15.0.0 | 33,445; generator Unicode 17.0.0 |
+| ASCII inputs, including every one- and two-character ASCII string | 16,657 | 16,657 |
+| Restricted ASCII preview differences | 0 | 0 |
+| Unproven non-ASCII words incorrectly claimed by the restricted preview | 0 | 0 |
+| Candidate Unicode differences | 837 | 1,094 |
+| Server accepts, candidate refuses | 792 | 1,049 |
+| Both accept, different stored spelling | 45 | 45 |
+
+Two concrete mismatches, the first from the first run's wider corpus:
 
 - `A` followed by U+0897 is accepted by Techo, but Emacs calls U+0897
   unassigned and the candidate refuses it.
@@ -93,7 +98,7 @@ in [probe-promotion-hooks.el](probe-promotion-hooks.el) pass with the tagged fix
 ```sh
 emacs -Q --batch -l .plans/check-org-tags.el -f ert-run-tests-batch-and-exit
 python3 -B .plans/check-org-tag-mutations.py
-python3 -B .plans/check-tag-normalization.py
+scripts/server-env python3 -B .plans/check-tag-normalization.py  # on the host
 emacs -Q --batch -l .plans/probe-save-recovery.el -f techo-probe-save-recovery
 emacs -Q --batch -l .plans/probe-task-promotion.el -f techo-probe-task-promotion
 emacs -Q --batch -l .plans/probe-promotion-hooks.el -f techo-probe-promotion-hooks

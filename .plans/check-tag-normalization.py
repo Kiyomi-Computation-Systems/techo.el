@@ -2,15 +2,31 @@
 
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path
 import random
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unicodedata
 
+from server_pin import SERVER_PIN
+
 HERE = Path(__file__).resolve().parent
+
+
+def snapshot(server, revision, destination):
+    """Extract src/ as committed at REVISION, so an edited checkout cannot leak in."""
+    archive = subprocess.run(['git', '-C', str(server), 'archive', revision, 'src'],
+                             check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
+        for member in tree:
+            if member.isfile() and member.name.startswith('src/') and '..' not in member.name.split('/'):
+                target = destination / member.name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(tree.extractfile(member).read())
 
 
 def corpus():
@@ -53,22 +69,27 @@ def corpus():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--server', type=Path, default=HERE.parent.parent / 'techo')
+    parser.add_argument('--revision', default=SERVER_PIN)
     parser.add_argument('--report', type=Path)
     args = parser.parse_args()
     server = args.server.resolve()
+    revision = subprocess.run(['git', '-C', str(server), 'rev-parse', args.revision],
+                              check=True, capture_output=True, text=True).stdout.strip()
     chez = shutil.which('chez') or shutil.which('scheme')
     emacs = shutil.which('emacs')
     if not chez or not emacs:
         raise SystemExit('Chez and Emacs are required for this probe.')
-    sources = [server / 'src/techo/tags.sls', server / 'src/techo/chars.sls']
-    pins = {str(p.relative_to(server)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
     values = corpus()
     with tempfile.TemporaryDirectory(prefix='techo-tag-normalization-') as temp:
         directory = Path(temp)
+        source = directory / 'server-source'
+        snapshot(server, revision, source)
+        pins = {name: hashlib.sha256((source / name).read_bytes()).hexdigest()
+                for name in ('src/techo/tags.sls', 'src/techo/chars.sls')}
         input_path = directory / 'input.json'
         input_path.write_text(json.dumps(values, ensure_ascii=True))
-        libdirs = ':'.join(str(server / p) for p in
-                           ('src', 'vendor/akku-trees/jsonparse/src', 'vendor/akku-trees/byte-machine/src'))
+        libdirs = ':'.join([str(source / 'src')] + [str(server / p) for p in
+                           ('vendor/akku-trees/jsonparse/src', 'vendor/akku-trees/byte-machine/src')])
         subprocess.run([chez, '--libdirs', libdirs, '--program', str(HERE / 'tag-oracle.sps'),
                         str(input_path), str(directory / 'chez.json')], check=True, timeout=60)
         expression = f'(techo-tag-normalization-batch {json.dumps(str(input_path))} {json.dumps(str(directory / "emacs.json"))})'
@@ -93,9 +114,7 @@ def main():
     for _, a, b in differences:
         key = f'{a[0]} -> {b[0]}'
         kinds[key] = kinds.get(key, 0) + 1
-    if any(hashlib.sha256(p.read_bytes()).hexdigest() != pins[str(p.relative_to(server))] for p in sources):
-        raise SystemExit('Server source changed during comparison; rerun the probe.')
-    summary = {'rows': len(values), 'generator_unicode': unicodedata.unidata_version,
+    summary = {'server_revision': revision, 'rows': len(values), 'generator_unicode': unicodedata.unidata_version,
                'corpus_sha256': hashlib.sha256(json.dumps(values, ensure_ascii=True).encode()).hexdigest(),
                'server_runtime': oracle['runtime'], 'emacs_runtime': candidate['runtime'],
                'candidate_sha256': hashlib.sha256((HERE / 'tag-normalize.el').read_bytes()).hexdigest(),

@@ -24,10 +24,11 @@ gaps before M1; the steps below predate it.
    existing checks. Preserve the models and crash probes when introducing ERT
    tests against production modules.
 
-Techo decided the slice-8 feed contract on 2026-11-29 and reports its server
-implementation in progress. The [correction record](feed-contract.md) pins the
-source and distinguishes it from the original proposal. A built-server HTTP
-gate is still required; the recorded HTTP result below predates feed support.
+Techo merged slice 8, the change feed, on 2026-11-29. The server pin is
+`eec26de` ([server_pin.py](server_pin.py)); the [contract record](feed-contract.md)
+holds what the client relies on. The recorded HTTP result below was rerun at
+the pin but does not read the feed. A client run against the real feed is
+[M0](m0.md) slice 0k.
 
 [progress.md](progress.md) is the ledger: where the project stands and the
 next slice. [traps.md](traps.md) records reproduced traps. Use the production
@@ -59,7 +60,7 @@ modules. All commands in this index run from the **repository root**.
 | Files | Role |
 |---|---|
 | [check-note-create.py](check-note-create.py), [check-note-upload.py](check-note-upload.py) | Bounded creation/upload state exploration and named recovery traces |
-| [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Earlier bounded content-apply/two-cursor models; not the corrected slice-8 wire contract |
+| [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Historical: bounded models of the superseded content-apply/two-cursor design, not the feed contract |
 | [feed_model.py](feed_model.py), [check-feed-contract.py](check-feed-contract.py) | Pure observation-cache model and named cases for corrected page/head/body/graph/reset decisions |
 | [check-feed-mutations.py](check-feed-mutations.py) | Scratch mutation replay for the corrected feed model |
 | [tag_model.py](tag_model.py), [check-tag-nodes.py](check-tag-nodes.py) | Symbolic tag fixtures, pure merge decisions and named protocol specifications |
@@ -73,6 +74,9 @@ modules. All commands in this index run from the **repository root**.
 | [probe-task-promotion.el](probe-task-promotion.el), [probe-promotion-hooks.el](probe-promotion-hooks.el) | Two-file promotion recovery, sibling edits and save-hook reservation checks |
 | [incoming-write.el](incoming-write.el), [check-incoming-writes.el](check-incoming-writes.el) | Incoming apply/ack/recovery prototype and ERT, including actual child-process crashes |
 | [check-incoming-write-mutations.py](check-incoming-write-mutations.py) | Scratch mutation replay for incoming file/SQLite guards |
+| [check-incoming-http.py](check-incoming-http.py) | One tag-only revision applied from a real, temporary Techo server at the pin |
+| [server_pin.py](server_pin.py) | The Techo commit the plans and both server probes are checked against |
+| [check-records.py](check-records.py) | Fails when a record contradicts the pin, the container's versions or the models' printed counts |
 | [check-incoming-http.py](check-incoming-http.py) | Disposable real-server tag-only change, current-node GET and file-save crash recovery |
 
 ## Build and container scaffolding
@@ -140,7 +144,9 @@ scripts/guix-env make test             # named protocol cases and ERT suites
 scripts/guix-env make check-models     # bounded state explorations
 scripts/guix-env make check-probes     # local-save/promotion crash probes
 scripts/guix-env make check-mutations  # mutation replays
+scripts/guix-env make check-records    # the records against pin, versions and counts
 scripts/guix-env make check-all        # all of the above
+make check-server                      # (host) both probes against a real Techo server
 ```
 
 The container shares only this directory, so the server-dependent probes at
@@ -159,6 +165,7 @@ Run the bounded state explorations when changing protocol transitions:
 ```sh
 python3 -B .plans/check-note-create.py
 python3 -B .plans/check-note-upload.py
+# historical models of the superseded design:
 python3 -B .plans/check-incoming.py
 python3 -B .plans/check-bootstrap.py
 ```
@@ -182,19 +189,21 @@ python3 -B .plans/check-feed-mutations.py
 ```
 
 Server-dependent probes require a sibling `../techo` checkout (or pass
-`--server PATH`), Chez Scheme and the server's existing dependencies. The HTTP case also
-needs `make libdirs`, Git and loopback socket access. These probes do not fetch
-or build missing server dependencies. See the linked verification records for
-library setup and exact scope.
+`--server PATH`), Git, loopback socket access and the server's dependencies
+already built there. They do not fetch or build missing server dependencies.
+On a Guix host, `scripts/server-env` puts this repository's pinned Emacs and
+Python and the server's pinned Chez and libraries first on `PATH`;
+`make check-server` runs both probes that way. See the linked verification
+records for exact scope.
 
 ```sh
-python3 -B .plans/check-tag-normalization.py
-python3 -B .plans/check-incoming-http.py --revision 2f0075a4b77ed54deb292384b9704f883aa99d6e
+scripts/server-env python3 -B .plans/check-tag-normalization.py
+scripts/server-env python3 -B .plans/check-incoming-http.py
 ```
 
-The normalization probe reads the selected checkout's current library and
-prints hashes; it does not pin a Git revision. The HTTP probe snapshots the
-requested commit; omitting `--revision` selects HEAD. Use `--report PATH` to
+Both probes snapshot the server source with `git archive` at the pin in
+[server_pin.py](server_pin.py), so an edited checkout cannot leak in;
+`--revision` selects another commit. Use `--report PATH` to
 save a new comparison, HTTP result or mutation record. Compare source/runtime
 and corpus information before replacing the checked-in evidence.
 

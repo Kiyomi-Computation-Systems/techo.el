@@ -64,6 +64,7 @@
 
 (defmacro techo-in-crash-spec (name cut pre result post repeats)
   `(ert-deftest ,name ()
+     (message "crash checkpoint: %s" ',cut)
      (let* ((revision (car ',post)) (target (techo-in-fixture-target))
             (image (if (= revision 8) (techo-in-target-image target) techo-in-first-image))
             (tags (if (= revision 8) techo-in-tags "[\"work\"]"))

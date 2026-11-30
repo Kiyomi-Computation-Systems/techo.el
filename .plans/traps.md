@@ -33,3 +33,31 @@ rule that avoids it.
 - **Rule:** when a first container start is silent for minutes, stop it
   and run it again. Do not hide Guix's progress behind `tail` on a first
   run: the stall and a long build look the same.
+
+## The normalization corpus changes with Python's Unicode tables
+
+- **Expected:** `check-tag-normalization.py` builds one deterministic
+  corpus, so two runs compare the same strings.
+- **Happened:** the corpus picks code points by `unicodedata.category`, so
+  its size follows the Python that runs it: 32,428 strings on 3.10.12
+  (Unicode 13.0.0), 33,010 on 3.12.12 (15.0.0). The first record, made on
+  another machine with Unicode 17.0.0, has 33,445, and counts 1,094
+  differences where the pinned run counts 837.
+- **See it again:** import the probe and print `len(corpus())` under the
+  host's `python3` and under `scripts/guix-env`. Reproduced 2026-11-30.
+- **Rule:** run the probe through `scripts/server-env`, and compare
+  `generator_unicode` and `corpus_sha256` before comparing counts.
+
+## A server probe on the bare host fails with "library not found"
+
+- **Expected:** `python3 -B .plans/check-incoming-http.py` starts the
+  sibling server with the host's Chez.
+- **Happened:** `migrate` exits 255 with `Exception: library (chez-sodium)
+  not found`. The library's source is there; the host has no `libsodium`
+  for it to load, and the probe hides the message behind a
+  `CalledProcessError`.
+- **See it again:** run that command on a host whose profile lacks
+  libsodium. Reproduced 2026-11-30.
+- **Rule:** run server probes with `make check-server`, which uses
+  `scripts/server-env`: the server's pinned Chez and libraries, and this
+  repository's pinned Emacs and Python.
