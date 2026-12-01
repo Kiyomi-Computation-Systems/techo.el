@@ -198,6 +198,14 @@ class Client:
     def retire(self, **changes):
         return replace(self, attempt=None, sends=0, **changes)
 
+    def resting(self, **changes):
+        """Retire to rest: Refused while the latest save is still the refused request,
+        so refused content is never sent again on its own (G5)."""
+        c = self.retire(**changes)
+        applied = c.outcome is not None and c.refused is not None and c.outcome[0] == c.refused.rid
+        held = c.refused is not None and c.holds(c.refused) and not applied
+        return replace(c, phase="refused" if held else "idle", refused=c.refused if held else None)
+
     def record(self, **changes):
         """Merging, review and handoff keep the attempt, the head and the true base."""
         return replace(self, sends=0, **changes)
@@ -261,21 +269,28 @@ class Client:
         given = next((g for g in self.given_up if g[0] == msg.rid), None)
         if not (own or given):
             return None
-        if r <= self.base.revision or self.outcome == (msg.rid, r):
-            return self, None  # no news: below the base, or a landing already known
+        if r <= self.base.revision or msg.kind == "replay" and self.outcome == (msg.rid, r):
+            return self, None  # no news: the base is known at r, or a replay of a landing known (G4)
         if self.phase in RECORDS:
-            return self.learn(msg, own), None
+            # A given-up ID's replay cannot reach a record: a replay needs a stamped landing, which
+            # rule 9's lookup, after its head read past e, would have found before any record began.
+            return (self.learn(msg, own), None) if own or msg.kind == "ok" else (self, None)
         if own:
             # This request's own answer, by whichever copy. The flag learns only from live answers.
             return self.took(msg)
         if self.attempt is None:
             # A resting node (clean, unsettled, pending, refused) never keeps a landed mark (E2).
             if msg.kind == "ok":
-                # That write is the base: it took e to e + 1, so no other ID at e can land (D2).
-                return replace(self, phase="idle", refused=None, base=msg.data, given_up=(), tag_ack=None), None
-            # A replay: recover that request as if it were frozen, with its copy and the head.
+                # That write is the base: it took e to e + 1, so no other ID at e can land (D2). A
+                # refusal holds while the latest save is the refused request (G5), unless this was it.
+                c = replace(self, base=msg.data, given_up=(), tag_ack=None)
+                if c.refused is not None and c.refused.rid == msg.rid:
+                    c = replace(c, phase="idle", refused=None)
+                return c, None
+            # A replay: recover that request as if it were frozen, with its copy and the head. The
+            # refusal is kept: the recovery ends Refused while the latest save is still it (G5).
             a = next(x for x in self.kept if x.rid == msg.rid)
-            c = replace(self, phase="idle", refused=None, attempt=a, covered=given[2], unresolved=False, sends=0,
+            c = replace(self, phase="idle", attempt=a, covered=given[2], unresolved=False, sends=0,
                         outcome=None, conflict=None, given_up=())
             return c.took(msg)
         marked = tuple((rid, e, cov, r if rid == msg.rid else landed) for rid, e, cov, landed in self.given_up)
@@ -298,15 +313,20 @@ class Client:
 
     def learn(self, msg, own):
         """A record (merging, review, handoff) learns its true base: never left
-        silently; the human, or slice 0d, judges with the truth (E5)."""
+        silently; the human, or slice 0d, judges with the truth (E5). A review
+        is judged again on it (G2): a real conflict keeps its reason; else the
+        question is answered, and the review says so ("settled")."""
         r, node = (msg.data.revision, msg.data) if msg.kind == "ok" else msg.data
-        a = self.attempt if own else next(x for x in self.kept if x.rid == msg.rid)
-        if msg.kind == "ok" or node.revision == r:
-            base = msg.data if msg.kind == "ok" else node._replace(text=a.text)
-            return replace(self, base=base, outcome=(msg.rid, r), given_up=())
-        # Landed at r, its copy not read: the record keeps the outcome.
-        marked = tuple(g if g[0] != msg.rid else g[:3] + (r,) for g in self.given_up)
-        return replace(self, outcome=(msg.rid, r), given_up=marked)
+        if msg.kind == "replay" and node.revision != r:
+            # Landed at r, its copy not read: the record keeps the outcome; a 200 still teaches (G4).
+            return replace(self, outcome=(msg.rid, r))
+        base = msg.data if msg.kind == "ok" else node._replace(text=self.attempt.text)
+        c = replace(self, base=base, outcome=(msg.rid, r), given_up=())
+        if c.phase != "review":
+            return c
+        head = c.conflict
+        merged = merge(base, c.doc(), head, c.tag_ack) if c.same_life(head) else None
+        return replace(c, result=merged if isinstance(merged, Review) else Review("settled"))
 
     def recover(self):
         """Timeout or restart, from whatever durable state survived: a send may
@@ -329,7 +349,9 @@ class Client:
 
     def receive(self, msg):
         if msg.kind in ("ok", "replay"):
-            taken = self.applied(msg)
+            # The flag is judged on every live write answer first, applied ones included (G1).
+            live = self.attempt is not None and msg.token == self.token and self.phase == "waiting"
+            taken = (self.flag(msg) if live else self).applied(msg)
             if taken is not None:
                 return taken
         if self.attempt is None or msg.token != self.token or self.phase not in LIVE:
@@ -433,9 +455,9 @@ class Client:
         answer or a replay says, rather than a head that only looks like it.
         Then it took e to e + 1, and every ID given up at e never lands (D2)."""
         a = self.attempt
-        return self.retire(phase="idle", base=version, tag_ack=self.acknowledge(version), conflict=None,
-                           outcome=(a.rid, version.revision) if known else None,
-                           given_up=() if known else self.given_up)
+        return self.resting(base=version, tag_ack=self.acknowledge(version), conflict=None,
+                            outcome=(a.rid, version.revision) if known else None,
+                            given_up=() if known else self.given_up)
 
     def refuse(self, code):
         """Retire a refused request and give its ID up, always: a copy may still be
@@ -453,7 +475,7 @@ class Client:
         if landed is None:
             return self, None
         a = next(x for x in self.kept if x.rid == landed[0])
-        return replace(self, phase="idle", refused=None, attempt=a, covered=landed[2], unresolved=False, sends=0,
+        return replace(self, phase="idle", attempt=a, covered=landed[2], unresolved=False, sends=0,
                        outcome=(landed[0], landed[3]), conflict=None, given_up=()).issue("getrev")
 
     def decide(self, head):
@@ -465,7 +487,7 @@ class Client:
             return self.record(phase="review", conflict=head, result=merged)
         kept = Content(self.local, effective_tags(self.tags, head.tags, self.tag_ack))
         if merged == Doc(kept.text, kept.tags, self.title):
-            return self.retire(phase="idle", base=head, conflict=None)
+            return self.resting(base=head, conflict=None)
         return self.record(phase="merging", conflict=head, result=merged)
 
     def apply(self):
@@ -476,9 +498,8 @@ class Client:
         if isinstance(merged, Review):
             return replace(self, phase="review", result=merged)
         tags = None if self.tags is None else merged.tags
-        return replace(self, phase="idle", local=merged.text, title=merged.title, tags=tags,
-                       generation=self.generation + 1, base=head, conflict=None, result=None,
-                       tag_ack=None, attempt=None)
+        return replace(self, local=merged.text, title=merged.title, tags=tags, generation=self.generation + 1,
+                       result=None, tag_ack=None).resting(base=head, conflict=None)
 
 
 def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=frozenset(), modern=True, loose=False):
@@ -585,7 +606,7 @@ class World:
     asks: frozenset = frozenset()     # (token, ID, past) per lookup: past, asked after a head read past its If-Match
     read: Version | None = None       # the head the latest read the client took answered, for this request
     shown: frozenset = frozenset()    # IDs an answer delivered to the client showed landed: a 200, a replay, a found
-    then: tuple = (frozenset(), frozenset(), None)  # abandoned, known and read as they were at previous
+    then: tuple = (frozenset(), frozenset(), None, frozenset())  # abandoned, known, read, shown at previous
 
     @property
     def unsure(self):
@@ -628,7 +649,7 @@ def post(w, client, effect, wire, restart=False, prior=None):
                 w = replace(w, uncovered=w.uncovered | {effect.data.rid})
         if client.attempt is not None and client.attempt == w.client.attempt and not restart:
             previous = replace(w.client, covered=client.covered)  # the mark is written before the send
-    then = (prior or (w.abandoned, w.known, w.read)) if previous is not w.previous else w.then
+    then = (prior or (w.abandoned, w.known, w.read, w.shown)) if previous is not w.previous else w.then
     return replace(w, client=client, wire=enqueue(wire, effect), spent=spent, attempt=ghost, requests=requests,
                    doubt=doubt, live=live, restarted=restarted, put=put, previous=previous, asks=asks, read=read,
                    then=then, issued=max(w.issued, effect.token if effect else 0))
@@ -730,8 +751,8 @@ def edges(w, bounds=FULL):
             # The dead ghost goes with the rolled-back answer: the client will learn it again.
             restored = replace(w.previous, token=max(w.previous.token, w.issued))
             # What the client took since is lost with it: the ghosts of its records go back too.
-            abandoned, known, read = w.then
-            yield "crash", post(replace(w, dead=False, abandoned=abandoned, known=known, read=read),
+            abandoned, known, read, told = w.then
+            yield "crash", post(replace(w, dead=False, abandoned=abandoned, known=known, read=read, shown=told),
                                 *restored.recover(), w.wire, restart=True)
         if c.phase == "stalled":
             yield "resume", post(replace(w, spent=0), *c.resume(), w.wire)
@@ -777,7 +798,7 @@ def edges(w, bounds=FULL):
                         abandoned=w.abandoned | ({msg.rid} if acted and msg.kind in REFUSED else set()),
                         known=w.known | taught(w, msg, acted),
                         read=msg.data if acted and msg.kind == "read" else w.read)
-            yield f"deliver {msg.token}", post(v, d, effect, rest, prior=(w.abandoned, w.known, w.read))
+            yield f"deliver {msg.token}", post(v, d, effect, rest, prior=(w.abandoned, w.known, w.read, w.shown))
 
 
 CODES = {"stale": (412, "precondition_failed"), "reused": (409, "request_id_reused"),
@@ -941,7 +962,7 @@ def check_decision(w, v, msg):
         # The fallback, which the client chose: allowed only for a request sent on a clear flag,
         # and only once every ID given up at e is settled (D2).
         assert a.rid in v.uncovered or not v.modern, "upload: a covered request never falls back"
-        if d.phase == "idle":
+        if d.phase in ("idle", "refused"):  # at rest; Refused while the latest save is still refused (G5)
             assert given <= v.known and all(rid == a.rid for rid in ours), \
                 "Rule 9: the fallback adopts only once every ID given up at e is settled, none landed"
         if d.phase == "review":
@@ -950,7 +971,7 @@ def check_decision(w, v, msg):
                 "upload: an uncertain outcome reviews, carrying e and the head"
         else:
             DECISIONS[kind, "adopt"] += 1
-            assert d.phase == "idle" and d.base == head and got == merged, \
+            assert d.phase in ("idle", "refused") and d.base == head and got == merged, \
                 f"upload: adopted where the history merges to {merged}"
             assert life(head) == life(e), "upload: adopt only within one lifecycle and parent"
         return
@@ -971,7 +992,7 @@ def check_decision(w, v, msg):
         assert d.base == truth and d.local == c.local, "upload: a handoff carries the true base and the save"
         return
     assert life(head) == life(e), "upload: adopt or merge only within one lifecycle"
-    if d.phase == "idle":
+    if d.phase in ("idle", "refused"):  # at rest; Refused while the latest save is still refused (G5)
         DECISIONS[kind, "rebase"] += 1
         assert d.base == head and got == merged, f"upload: kept the local save where the history merges to {merged}"
     elif d.phase == "merging":
@@ -1122,6 +1143,19 @@ def check(before, event, after):
     if d.phase in ("idle", "refused"):
         assert not any(isinstance(g[3], int) for g in d.given_up), \
             "upload: no resting state holds a given-up ID known to have landed"
+    # G6: a given-up request is a record's request only for its own outcome.
+    if d.attempt is not None and d.attempt.rid in after.abandoned:
+        assert d.outcome is not None and d.outcome[0] == d.attempt.rid, \
+            "upload: a given-up request is the request only of its own recovery (G6)"
+    # E5: a record learns from a late answer and stays (a purge aside).
+    if late and c.phase in RECORDS and not (msg.kind == "replay" and msg.data[1] is None):
+        assert d.phase == c.phase, "upload: a record learns from a late answer and stays (E5)"
+        if d.phase == "review" and d.result != c.result:
+            REVIEWS[kind, f"learnt, {d.result.reason}"] += 1  # G2: the review judged again
+    # G2, from the ghosts: no unresolved review once every outcome it waited on was shown.
+    if d.phase == "review" and d.result == Review("unresolved"):
+        waited = ({after.attempt} if after.attempt else set()) | (at_e(after, after.attempt) & after.abandoned) - after.known
+        assert not waited <= after.shown, "upload: no unresolved review once every outcome it waited on was shown"
     if d.state == "unsettled":
         at_base = {x for x in after.abandoned if sent[x].expected == d.base.revision}
         assert not at_base & after.shown, "upload: unsettled only while no given-up copy was shown to land"
@@ -1246,10 +1280,10 @@ OLD = tuple(replace(w, modern=False, client=replace(w.client, keeps=False), evid
 def midflight(events, start):
     w = start
     for event in events:
-        if event == "duplicate r1":
-            # A proxy sends r1's PUT again: a copy on the wire the client never sent.
-            a = dict(w.requests)["r1"]
-            w = replace(w, wire=w.wire + (Message("put", 1, a),))
+        if event.startswith("duplicate "):
+            # A proxy sends a PUT of ours again: a copy on the wire the client never sent.
+            rid = event.split()[1]
+            w = replace(w, wire=w.wire + (Message("put", -int(rid[1:]), dict(w.requests)[rid]),))
             continue
         w = step(w, event, Bounds(peers=2, loosen=True))
     return w
@@ -1310,6 +1344,15 @@ GIVEN_UP_SEEDS = (
      OLD_CLEAR),
     # Reading our write's copy while an earlier copy's 200 is still on its way (E1).
     (("save A", "dispatch", "recover", "serve 1", "peer peer", "serve 2", "deliver 2"), World()),
+    # Two IDs given up; the newer lands after a looser deploy and a proxy's second copy of it is
+    # replayed at rest: the recovery is that request's, not the older one's (the review's witness).
+    (("save kind", "dispatch", "serve 1", "deliver 1", "save huge", "dispatch", "serve 2", "deliver 2", "save A",
+      "loosen", "duplicate r2", "serve -2", "drop -2", "duplicate r2"), World()),
+    # The server session's four IDs: x1's tag edit merged into x2; x2 given up, landing after a looser
+    # deploy, its 200 late; a peer removes the tag; x3 is out. x1's edit must not come back.
+    (("tags home", "peer peer", "dispatch", "serve 1", "deliver 1", "serve 2", "deliver 2", "apply", "save huge",
+      "dispatch", "recover", "serve 4", "deliver 4", "save B", "loosen", "serve 3", "peer tags clear", "dispatch"),
+     World()),
 )
 
 
@@ -1374,7 +1417,7 @@ EXPLORATIONS = (
      STATES - {"refused", "stalled", "fetching", "looking", "dead", "merging"}, SEEDS),
     ("without the ID, three peer actions", 3, PEERS3,
      STATES - {"refused", "stalled", "fetching", "looking", "dead", "merging"}, OLD),
-    ("mid-flight, two peer actions and every fault", 3, Bounds(peers=2, refusable=False),
+    ("mid-flight, two peer actions and every fault", 4, Bounds(peers=2, refusable=False),
      STATES - {"refused", "probing"}, midflight_seeds),
     ("given-up IDs mid-flight, two peer actions and every fault", 3,
      Bounds(peers=2, loosen=True, duplicate=True),

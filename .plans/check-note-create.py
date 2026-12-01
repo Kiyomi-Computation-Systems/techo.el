@@ -221,23 +221,24 @@ class Client:
             return replace(c, phase="handoff", detail="404", live=None, sends=0)
         if not (own or given) or own and msg.token == self.live:
             return None  # the live answer takes the ordinary path
-        if self.outcome is not None and self.outcome[1] is not None:
-            return self  # the maker is known already: there is only one
+        if self.outcome is not None and self.outcome[1] is not None and self.base is not None:
+            return self  # the maker and revision 1 are known already: no news (G4)
         rid, parent = (self.rid, self.frozen.parent) if own else given[:2]
         node = msg.data if msg.kind == "201" else msg.data[1]
-        if own and self.phase not in ("merging", "review"):
+        if own and self.phase != "review":
             return replace(self, live=None).took(msg)  # this create's own answer, as if live (E1)
         c = replace(self.landed(rid, parent), live=None)
-        if c.frozen is None and node is None:
-            # At rest: the latest save is the record a handoff keeps; no create is sent.
-            c = replace(c, frozen=c.local, rid=None, refused=None)
-        if node is None:
-            return replace(c, phase="handoff", detail="404")  # purged since: the ID is dead (0h)
-        if self.phase in ("merging", "review"):
-            # A record learns the truth; the human, or 0d, judges with it (E5).
-            return replace(c, base=node) if msg.kind == "201" else c
+        if self.phase == "review":
+            # The review learns that the node is ours, and is judged again on revision 1 (E5, G2).
+            return c.rejudge(node if msg.kind == "201" else None)
         if msg.kind == "201":
-            # The node is ours, as that create made it: continue from it, the latest save pending.
+            # The node is ours, as that create made it, and is judged as a live answer would be: a
+            # state or parent the file does not intend hands off (G3, O1); else established, the
+            # latest save pending.
+            intended = (c.frozen or c.local).parent
+            if (node.state, node.payload.parent) != ("active", intended):
+                record = c if c.frozen is not None else replace(c, frozen=c.local, rid=None, refused=None)
+                return replace(record, phase="handoff", base=node, sends=0, detail=None, result=None)
             return replace(c, phase="established", base=node, frozen=None, refused=None, sends=0, detail=None,
                            result=None, tag_ack=None)
         # A replay: ours, the body not shown. Read revision 1, then the head: the read path. At rest,
@@ -245,6 +246,22 @@ class Client:
         if c.frozen is None:
             c = replace(c, frozen=c.local, rid=None, refused=None, sends=0)  # a new record: a new count
         return replace(c, phase="fetching")
+
+    def rejudge(self, node):
+        """A review learns from a late 201 or replay that one of our IDs made the
+        node. It stays a review, judged on revision 1: a real conflict keeps its
+        reason; anything else says the question is answered ("settled") (G2).
+        From a replay, revision 1's body is not shown: the reason is settled,
+        and the record keeps the maker for whoever resolves it."""
+        head = self.detail if isinstance(self.detail, Node) else None
+        if node is None:
+            base = head if head is not None and head.revision == 1 else self.base
+            return replace(self, base=base, result=Review("settled"))
+        f = self.frozen
+        merged = None
+        if head is not None and (head.state, head.payload.parent) == ("active", f.parent) and self.same_meta(head.payload):
+            merged = merge(doc(node.payload), doc(self.local), doc(head.payload), None)
+        return replace(self, base=node, result=merged if isinstance(merged, Review) else Review("settled"))
 
     def took(self, msg):
         """The frozen create landed, as its own 201 or replay says, by whichever copy."""
@@ -488,6 +505,7 @@ class World:
     abandoned: frozenset = frozenset()  # IDs whose refusal the client took: given up (D1)
     shown: frozenset = frozenset()      # IDs an answer delivered to the client showed made the node
     kinds: frozenset = frozenset()      # (token, kind) of every request sent
+    intended: Payload | None = None     # the user's latest save when a late answer began a record at rest
     nevered: frozenset = frozenset()    # covered IDs whose lookup, asked after the evidence, said not so far
     never: frozenset = frozenset()      # IDs the client has concluded will never land
     spent: int = 0                 # requests since the frozen create's first send or a resume
@@ -503,7 +521,8 @@ class World:
     upgraded: bool = False         # the old server was upgraded once: same data, no IDs on earlier changes
     previous: Client | None = None # the client before its last request went out: a crash can return to it
     issued: int = 0                # the highest token sent: tokens are never reused, across crashes too
-    then: tuple = (False, False, frozenset())  # taken, evidence, abandoned with that client: a crash rolls them back
+    then: tuple = (False, False, frozenset(), frozenset(), frozenset())  # taken, evidence, abandoned, shown,
+    #                                                                        nevered with that client: a crash rolls them back
     dead: bool = False             # a delivered answer showed the node gone
 
     @property
@@ -592,7 +611,7 @@ def send(w, client, msg, wire):
             # Never past a freeze: the create record, its covered mark included, is written
             # before its first send.
             previous = replace(w.client, covered=client.covered)
-            w = replace(w, then=(w.taken, w.evidence, w.abandoned))
+            w = replace(w, then=(w.taken, w.evidence, w.abandoned, w.shown, w.nevered))
     kinds = w.kinds | ({(msg.token, msg.kind)} if msg else set())
     return replace(w, client=client, wire=wire + ((msg,) if msg else ()), spent=spent, doubt=doubt, live=live, kinds=kinds,
                    current=current, restarted=restarted, requests=requests, asked=asked, uncovered=uncovered,
@@ -649,7 +668,7 @@ def enabled(w, bounds=FULL):
         # restart from the state before it. The dead ghost goes with the lost answer.
         restored = replace(w.previous, serial=max(w.previous.serial, w.issued)).restart()
         yield "crash", replace(w, client=restored, live=frozenset(), previous=None, dead=False, taken=w.then[0],
-                               evidence=w.then[1], abandoned=w.then[2],
+                               evidence=w.then[1], abandoned=w.then[2], shown=w.then[3], nevered=w.then[4],
                                restarted=w.restarted or w.current is not None, spent=0)
     if not w.server.modern and not w.upgraded:
         # The server is upgraded to slice 10, once: no downgrade (an older build refuses a migrated database).
@@ -697,6 +716,8 @@ def enabled(w, bounds=FULL):
                 # begun at rest by a late answer starts a new count of requests.
                 w, client=d, wire=rest, doubt=w.doubt - settled,
                 spent=0 if c.frozen is None and d.frozen is not None else w.spent,
+                # The save the user had when a late answer began a record at rest: what it intends.
+                intended=c.local if c.frozen is None and d.frozen is not None else w.intended,
                 taken=w.taken or (deliverable and shows)
                 or (msg.kind in ("201", "replay") and msg.rid in w.abandoned | {w.current}),
                 evidence=w.evidence or (deliverable and msg.kind == "412" and msg.echo),
@@ -746,9 +767,9 @@ def check_decision(w, v, msg):
     c, d = w.client, v.client
     kind = server_kind(v)
     truth = v.server.stored(1) if v.maker else None
-    # The create as sent; for the read path at rest (no create of its own, E4), the user's
-    # latest save the head is judged against.
-    f = c.frozen if c.frozen is not None and c.rid is None else dict(v.requests).get(v.current)
+    # The create as sent, by its ID; for a record begun at rest by a late answer (no create of
+    # its own, E4), the save the user had then, from the ghosts, never the client's record.
+    f = v.intended if c.rid is None else dict(v.requests).get(v.current)
     if d.phase in ("refused", "queued"):
         return
     if d.phase in LIVE + ("stalled",):
@@ -916,6 +937,21 @@ def check(w, event, v):
             and c.phase != "handoff" and (msg.rid in recorded or msg.kind == "replay" and msg.data[1] is None))
     if msg and not acted and not late:
         assert c == d, "create: a retired token's answer changes nothing"
+    if late and d.phase == "handoff" and msg.kind == "201":
+        # A late 201 judged as a live answer: a state or parent the file does not intend (G3).
+        # The create as sent, or, frozen and unsent, as frozen; at rest, the user's save.
+        intent = dict(w.requests).get(c.rid) if c.frozen is not None and c.rid else None
+        intent = intent or (c.frozen if c.frozen is not None else c.local)
+        assert d.base == v.server.stored(1) and (d.base.state, d.base.payload.parent) != \
+            ("active", intent.parent), "create: a late 201 hands off only a state or parent change"
+    if late and c.phase == "review" and not (msg.kind == "replay" and msg.data[1] is None):
+        assert d.phase == "review", "create: a review learns from a late answer and stays (E5)"
+        if d.result != c.result:
+            REVIEWS[server_kind(v), f"learnt, {d.result.reason}"] += 1  # G2: the review judged again
+    # G2, from the ghosts: no identity review once the client was shown one of our IDs made the node.
+    if d.phase == "review" and d.result == Review("identity"):
+        assert not (v.maker is not None and v.maker in v.shown), \
+            "create: no identity review while the client was shown that one of our IDs made the node"
     if late and d.phase == "established":
         assert d.base == v.server.stored(1) and v.maker == msg.rid, "create: a late 201 is our node, as it was made"
     if acted and msg.kind == "401":
@@ -1216,7 +1252,15 @@ def late_seeds():
             trace(*FALLBACK, "drop 1", "retry", "dispatch", "serve 3", "drop 3", "restart/timeout", "dispatch",
                   "serve 4", server=old),
             trace(*FALLBACK, "serve 1", "drop 1", "retry", "upgrade", "dispatch", "restart/timeout", "dispatch",
-                  "serve 3", server=old)]
+                  "serve 3", server=old),
+            # Round 11. An identity review whose own create's 201 is still on its way (the review's r3).
+            trace("capture", "connect", "dispatch", "restart/timeout", "dispatch", "serve 1", "serve 2",
+                  "peer edit", "deliver 2", server=Server(modern=False)),
+            # c1 made the node under the Project; the file moved it to the top; its 201 on its way (r7).
+            trace(*REFUSED_CHILD[:-1], "parent none", "dispatch", "folder made", "serve 1", server=refused),
+            # Reading revision 1 after a replay, while the first copy's 201 is still on its way.
+            trace("capture", "connect", "dispatch", "restart/timeout", "dispatch", "serve 1", "peer edit", "serve 2",
+                  "deliver 2", server=Server())]
 
 
 def old_seeds():

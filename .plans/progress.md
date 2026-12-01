@@ -83,10 +83,10 @@ close-out under **Close-outs**, newest first.
 
 ### M0 slice 0c: outgoing protocol, second version, PR #6 (2026-11-30)
 
-- **Delivers:** the create and upload designs and models rewritten; 133
-  more named specs in `check-tag-nodes.py` (64 to 197); the
+- **Delivers:** the create and upload designs and models rewritten; 146
+  more named specs in `check-tag-nodes.py` (64 to 210); the
   two survivors listed for this slice killed and new mutants of both
-  models added ([record](tag-model-mutations.md): 250 mutants: 249
+  models added ([record](tag-model-mutations.md): 266 mutants: 265
   killed, 1 survived, the equivalent one); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
@@ -144,13 +144,24 @@ close-out under **Close-outs**, newest first.
   is one rule: an applied answer or replay for any ID still recorded is
   taken, whichever copy carried it, and no node rests holding an ID known
   to have landed.
-- **Seventh review (2026-12-01), not yet fixed.** That rule held. Found:
+- **Seventh review (2026-12-01), fixed in an eleventh round.** That rule held. Found:
   a regression (a live 200 no longer sets or clears the server flag, so
   later writes stay uncovered and review needlessly); an identity review
   that learns the node is ours and still says identity; a late 201 and a
   late replay for the same facts ending differently when the parent
   changed; refused content sent again after an older request's late 200;
-  an oracle exception that lets one wrong hand-off pass the model.
+  an oracle exception that lets one wrong hand-off pass the model. The
+  server session's four-ID trace (an edit merged in twice by its
+  reference client) is a named spec here and passes: this client merges
+  whole content from the true base.
+- **Eighth review (2026-12-01): no data-losing trace found.** Within the
+  contract and the stated assumptions it found no trace where the client
+  loses an edit, overwrites a peer's, duplicates a Note or rests with a
+  false belief about a landing. Left, not yet fixed: a review re-judged
+  in place can say `settled` where the true decision is a conflict or a
+  hand-off (a label; a review never writes); a node Refused although
+  its content has landed; re-judged reviews and the Refused rule have no
+  model property, only specs.
 - **Changed from the plan:**
   - The plan's "read `/revisions/{expected+1}` to find the merge base" was
     built, reviewed three times and then replaced by the request ID. It

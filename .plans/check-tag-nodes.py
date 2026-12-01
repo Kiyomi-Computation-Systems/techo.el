@@ -972,6 +972,122 @@ class OutgoingTests(unittest.TestCase):
             ended = UPLOAD["Client"](phase=phase, error=error, given_up=(("r1", 7, False, None),))
             self.assertEqual(ended.receive(UPLOAD["Message"]("ok", 1, mine, True, "r1")), (ended, None))
 
+    # Slice 0c, round 11: the seventh review's findings (its scripts named).
+    def test_upload_live_answers_judge_the_flag_first(self):
+        # r1 (G1): a live echoed 200 sets the flag; a live unechoed 200 clears it.
+        w = UPLOAD["trace"]("upgrade", "save A", "dispatch", "serve 1", start=UPLOAD["OLD_CLEAR"])
+        self.assertEqual(UPLOAD["step"](w, "deliver 1").client.keeps, True)
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1")
+        client = UPLOAD["Client"](local="A", phase="waiting", attempt=a, token=1, covered=True, keeps=True)
+        after, _ = client.receive(UPLOAD["Message"]("ok", 1, UPLOAD["INITIAL"]._replace(revision=8, text="A"), False, "r1"))
+        self.assertEqual(after.keeps, False)
+
+    def test_upload_unresolved_review_learning_its_base_is_rejudged(self):
+        # G2: copy 1 landed on the old build; the fallback reviews unresolved; copy 1's 200 arrives:
+        # the question is answered. B over our own A merges cleanly: the review says so, and stays.
+        w = self.go(self.old(), "save A", "dispatch", "recover", "serve 1", "serve 2", "deliver 2", "save B",
+                    "serve 3", "deliver 3")
+        self.assertEqual((w.client.phase, w.client.result), ("review", Review("unresolved")))
+        w = self.go(w, "deliver 1")
+        self.assertEqual((w.client.phase, w.client.result, w.client.base.revision), ("review", Review("settled"), 8))
+
+    def test_upload_crash_rolls_back_what_the_client_was_shown(self):
+        # r4: the crash loses the taken late 200; the client rests unsettled, correctly.
+        bounds = UPLOAD["Bounds"](peers=2, loosen=True, duplicate=True)
+        w = UPLOAD["OLD_CLEAR"]
+        for event in ("save huge", "dispatch", "recover", "serve 2", "deliver 2", "tags emoji", "dispatch", "busy 3",
+                      "deliver 3", "upgrade", "serve 1", "deliver 1", "crash", "save original", "tags omit",
+                      "serve 5", "deliver 5"):
+            w = UPLOAD["step"](w, event, bounds)
+        self.assertEqual(w.client.state, "unsettled")
+
+    def test_upload_late_200_while_refused_keeps_the_refusal(self):
+        # r5 (G5): refused at r2; the older given-up r1 lands after a looser deploy and its 200
+        # arrives: the base moves, and the node stays Refused: r2's content is not sent again.
+        bounds = UPLOAD["Bounds"](peers=2, loosen=True, duplicate=True)
+        w = UPLOAD["World"]()
+        for event in ("save huge", "dispatch", "serve 1", "deliver 1", "save kind", "dispatch", "serve 2", "deliver 2",
+                      "loosen", "duplicate r1", "serve -1", "deliver -1"):
+            w = UPLOAD["step"](w, event, bounds)
+        self.assertEqual((w.client.state, w.client.base.revision, w.client.refused and w.client.refused.rid),
+                         ("refused", 8, "r2"))
+        self.assertNotIn("dispatch", dict(UPLOAD["edges"](w, bounds)))
+
+    def test_upload_what_a_record_learns_does_not_depend_on_order(self):
+        # r6 (G4): a replay past r, then the 200, teaches the base as the 200 alone does.
+        I = UPLOAD["INITIAL"]
+        a2 = UPLOAD["Attempt"](2, "A", 7, rid="r2")
+        head, mine = I._replace(revision=9, text="peer"), I._replace(revision=8, text="A")
+        review = UPLOAD["Client"](local="B", phase="review", attempt=a2, conflict=head, result=Review("unresolved"))
+        x, _ = review.receive(UPLOAD["Message"]("replay", 11, (8, head._replace(text=None)), True, "r2"))
+        y, _ = x.receive(UPLOAD["Message"]("ok", 1, mine, True, "r2"))
+        z, _ = review.receive(UPLOAD["Message"]("ok", 1, mine, True, "r2"))
+        self.assertEqual((y.base, y.outcome, y.result), (z.base, z.outcome, z.result))
+        self.assertEqual(y.base, mine)
+
+    def test_upload_merging_and_handoff_learn_their_own_late_answers(self):
+        # Reachable only if an intermediary sends a PUT twice (the fallback assumes not): the
+        # record learns the true base, so apply merges from it; a replay at r with the body sent.
+        I = UPLOAD["INITIAL"]
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1")
+        head, ours = I._replace(revision=9, text="A", title="Theirs"), I._replace(revision=8, text="A")
+        for phase in ("merging", "handoff"):
+            record = UPLOAD["Client"](local="A", phase=phase, attempt=a, conflict=head, result=None)
+            after, _ = record.receive(UPLOAD["Message"]("ok", -1, ours, False, "r1"))
+            self.assertEqual((after.phase, after.base, after.outcome), (phase, ours, ("r1", 8)))
+            after, _ = record.receive(UPLOAD["Message"]("replay", -1, (8, ours._replace(text=None)), True, "r1"))
+            self.assertEqual((after.phase, after.base, after.outcome), (phase, ours, ("r1", 8)))
+        merging = UPLOAD["Client"](local="A", phase="merging", attempt=a, conflict=head, result=None)
+        after, _ = merging.receive(UPLOAD["Message"]("ok", -1, ours, False, "r1"))
+        self.assertEqual((after.apply().title, after.apply().base), ("Theirs", head))
+
+    def test_upload_review_learns_a_given_up_200(self):
+        # A build that tightens validation could refuse a copy of r1 the old build applied unstamped;
+        # the lookup cannot find it, so the review waits; r1's 200 then arrives: the review learns.
+        I = UPLOAD["INITIAL"]
+        a2, r1 = UPLOAD["Attempt"](2, "B", 7, rid="r2"), UPLOAD["Attempt"](1, "A", 7, rid="r1")
+        head, ours = I._replace(revision=9, text="A", title="Theirs"), I._replace(revision=8, text="A")
+        review = UPLOAD["Client"](local="B", phase="review", attempt=a2, conflict=head, result=Review("unresolved"),
+                                  given_up=(("r1", 7, False, "unknown"),), kept=(r1,))
+        after, _ = review.receive(UPLOAD["Message"]("ok", 1, ours, False, "r1"))
+        self.assertEqual((after.phase, after.base, after.given_up, after.result),
+                         ("review", ours, (), Review("settled")))
+
+    def test_upload_replay_recovery_from_refused_ends_refused(self):
+        # G5: refused at r2; r1's replay at its head recovers r1 as the base, and the node stays Refused.
+        r1, r2 = UPLOAD["Attempt"](1, "huge", 7, rid="r1"), UPLOAD["Attempt"](2, "kind", 7, rid="r2")
+        client = UPLOAD["Client"](local="kind", phase="refused", refused=r2, error="409", ids=2,
+                                  given_up=(("r1", 7, True, None), ("r2", 7, True, None)), kept=(r1, r2))
+        at = UPLOAD["INITIAL"]._replace(revision=8, text=None)
+        after, msg = client.receive(UPLOAD["Message"]("replay", -1, (8, at), True, "r1"))
+        self.assertEqual((after.phase, after.base.revision, after.refused, msg), ("refused", 8, r2, None))
+
+    def test_upload_four_ids_merge_the_first_edit_once(self):
+        # The server session's four-ID trace, in our client's shape (it gives an ID up only on a
+        # refusal): x1 adds a tag and meets a peer's write (412), and the merge becomes x2; x2's
+        # second copy is refused (413) while its first is out, so it is given up; a new save
+        # freezes x3; a looser deploy lands x2's first copy at 9, and a peer removes the tag at 10;
+        # x2's 200 arrives late while x3 is out; x3's 412 takes x2's copy as the base (rule 9),
+        # so the merge keeps the peer's removal: x1's edit is in the history once, never re-added.
+        bounds = UPLOAD["Bounds"](peers=2, loosen=True)
+        w = UPLOAD["World"]()
+        for event in ("tags home", "peer peer", "dispatch", "serve 1", "deliver 1", "serve 2", "deliver 2", "apply",
+                      "save huge", "dispatch", "recover", "serve 4", "deliver 4", "save B", "loosen", "serve 3",
+                      "peer tags clear", "dispatch", "deliver 3", "serve 5", "deliver 5"):
+            w = UPLOAD["step"](w, event, bounds)
+        self.assertEqual(w.client.given_up, (("r2", 8, True, 9),))
+        w = self.drain(w)
+        self.assertEqual((w.client.state, w.history[-1].text, w.history[-1].tags), ("clean", "B", ()))
+        self.assertEqual([v.revision for v in w.history if v.tags == ("work-space",)], [9])
+
+    def test_upload_a_recovered_request_is_the_one_that_landed(self):
+        # The u7-rest-carries witness (G6): refused r2 with r1 marked landed: the recovery's request is r1.
+        w = self.go(self.old(), "save huge", "dispatch", "recover", "serve 2", "deliver 2", "tags emoji", "dispatch",
+                    "upgrade", "serve 1", "deliver 1", "peer move", "serve 3", "deliver 3")
+        self.assertEqual((w.client.attempt.rid, w.client.outcome), ("r1", ("r1", 8)))
+        w = self.drain(w)
+        self.assertEqual((w.client.phase, w.client.attempt.rid, w.client.outcome[0]), ("handoff", "r1", "r1"))
+
     def test_old_server_lost_reply_then_peer_revert_reviews(self):
         w = self.drain(UPLOAD["trace"]("save A", "dispatch", "serve 1", "drop 1", "peer revert", start=self.old()))
         self.assertEqual((self.ends(w), w.client.result),
@@ -1376,6 +1492,41 @@ class OutgoingTests(unittest.TestCase):
         after = review.receive(CREATE["Message"]("201", 1, CREATE["NOTE_ID"], node, "c1"))
         self.assertEqual((after.phase, after.base, after.outcome, after.given_up, after.live),
                          ("review", node, ("c1", 1), (), None))
+
+    def test_create_identity_review_learning_ours_is_rejudged(self):
+        # r3 (G2): an identity review learns from a late 201 that our c1 made the node: the record
+        # is re-judged on revision 1 and no longer says "not ours".
+        w = CREATE["trace"]("capture", "connect", "dispatch", "restart/timeout", "dispatch", "serve 1", "serve 2",
+                            "peer edit", "deliver 2", "dispatch", server=CREATE["Server"](modern=False))
+        w = CREATE["step"](w, [f"serve {m.token}" for m in w.wire if m.kind == "get"][0])
+        w = CREATE["step"](w, [f"deliver {m.token}" for m in w.wire if m.kind == "read"][0])
+        self.assertEqual((w.client.phase, w.client.result), ("review", Review("identity")))
+        w = CREATE["step"](w, "deliver 1")
+        self.assertEqual((w.client.phase, w.client.result, w.client.base.revision, w.client.outcome),
+                         ("review", Review("settled"), 1, ("c1", 1)))
+
+    def test_create_late_201_once_revision_1_is_known_is_no_news(self):
+        # G4: the maker and revision 1 known (after a replay's read), the first copy's 201 teaches nothing.
+        payload = CREATE["Payload"]()
+        node = CREATE["Node"](payload)
+        checking = CREATE["Client"](uid=CREATE["NOTE_ID"], phase="checking", local=payload, frozen=payload, rid="c1",
+                                    ids=1, base=node, outcome=("c1", 1), live=4)
+        self.assertEqual(checking.receive(CREATE["Message"]("201", 1, CREATE["NOTE_ID"], node, "c1", True)), checking)
+
+    def test_create_late_201_and_late_replay_end_the_same(self):
+        # r7 (G3): c1 made the node under the Project; the file moved it to the top level. A late
+        # 201 hands off a parent change, as the late replay's read path does.
+        srv = CREATE["Server"](parent_valid=False)
+        pre = ("capture child", "connect", "parent ready", "dispatch", "restart/timeout", "dispatch", "serve 2",
+               "deliver 2", "parent none", "dispatch")
+        w = CREATE["step"](CREATE["trace"](*pre, "folder made", "serve 1", server=srv), "deliver 1")
+        self.assertEqual((w.client.phase, w.client.base.payload.parent, w.client.local.parent),
+                         ("handoff", CREATE["PROJECT_ID"], None))
+        v = self.duplicate(CREATE["trace"](*pre, "folder made", "serve 1", "drop 1", server=srv), "c1")
+        for event in ("serve 1", "deliver 1"):
+            v = CREATE["step"](v, event)
+        v = self.drain_create(v)
+        self.assertEqual((v.client.phase, v.client.base.payload.parent), ("handoff", CREATE["PROJECT_ID"]))
 
     def test_create_lookup_answered_404_is_an_older_server(self):
         payload = CREATE["Payload"]()
