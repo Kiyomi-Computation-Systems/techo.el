@@ -106,8 +106,8 @@ Read their bounds before extending a claim.
 
 | Record | Evidence |
 |---|---|
-| [tag-verification.md](tag-verification.md) | 185 named tag specifications and four bounded model explorations |
-| [tag-model-mutations.md](tag-model-mutations.md) | 236 mutants: 235 killed, 1 survived (it is equivalent) |
+| [tag-verification.md](tag-verification.md) | 197 named tag specifications and four bounded model explorations |
+| [tag-model-mutations.md](tag-model-mutations.md) | 250 mutants: 249 killed, 1 survived (it is equivalent) |
 | [org-tag-boundary.md](org-tag-boundary.md) | 56 ERT specifications, local-save/promotion probes and normalization findings |
 | [org-tag-mutations.md](org-tag-mutations.md) | 77 mutants: 77 killed, 0 survived |
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |

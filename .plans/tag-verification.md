@@ -61,10 +61,10 @@ python3 -B .plans/check-bootstrap.py
 
 | Check | Result |
 |---|---|
-| Named tag specifications | 185 named tag specifications pass, including all eight membership truth-table rows |
-| Mutation check, [recorded](tag-model-mutations.md) | 236 mutants: 235 killed, 1 survived. The survivor is equivalent (the merge is symmetric in local and remote) |
-| Create exploration | Depth 7 with the request ID: 152,560 states, 530,937 transitions; depth 6 without it: 46,683 states, 181,736 transitions; mid-flight seeds, depth 5: 340,038 states, 1,272,777 transitions; FIFO recovery passed; the authorship oracle agreed with every decision |
-| Upload exploration | With the request ID, depth 5: 135,384 distinct states, 373,939 transitions; without it, depth 4: 23,187 distinct states, 67,097 transitions; mid-flight seeds, depth 4: 136,470 distinct states, 401,257 transitions; given-up IDs mid-flight, depth 3: 27,639 distinct states, 61,876 transitions; two peer actions, depth 4: 21,437 and 27,125 distinct states, 60,156 and 77,125 transitions; three peer actions, depth 3: 9,527 and 10,499 distinct states, 16,612 and 18,821 transitions; recovery passed; the oracle agreed with every recovery decision |
+| Named tag specifications | 197 named tag specifications pass, including all eight membership truth-table rows |
+| Mutation check, [recorded](tag-model-mutations.md) | 250 mutants: 249 killed, 1 survived. The survivor is equivalent (the merge is symmetric in local and remote) |
+| Create exploration | Depth 7 with the request ID: 152,684 states, 530,983 transitions; depth 6 without it: 46,687 states, 181,736 transitions; mid-flight seeds, depth 5: 340,784 states, 1,274,097 transitions; answers late, depth 4: 114,768 states, 450,256 transitions; FIFO recovery passed; the authorship oracle agreed with every decision |
+| Upload exploration | With the request ID, depth 5: 135,399 distinct states, 373,939 transitions; without it, depth 4: 23,187 distinct states, 67,097 transitions; mid-flight seeds, depth 3: 22,857 distinct states, 53,994 transitions; given-up IDs mid-flight, depth 3: 59,803 distinct states, 145,190 transitions; two peer actions, depth 4: 21,437 and 27,125 distinct states, 60,156 and 77,125 transitions; three peer actions, depth 3: 9,527 and 10,499 distinct states, 16,612 and 18,821 transitions; recovery passed; the oracle agreed with every recovery decision |
 | Incoming exploration (historical model) | Depth 10: 37,863 states, 160,853 transitions; recovery passed |
 | Bootstrap exploration (historical model) | Depth 16: 4,759 states, 9,740 transitions; offline-copy drain passed |
 

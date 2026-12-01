@@ -83,10 +83,10 @@ close-out under **Close-outs**, newest first.
 
 ### M0 slice 0c: outgoing protocol, second version, PR #6 (2026-11-30)
 
-- **Delivers:** the create and upload designs and models rewritten; 121
-  more named specs in `check-tag-nodes.py` (64 to 185); the
+- **Delivers:** the create and upload designs and models rewritten; 133
+  more named specs in `check-tag-nodes.py` (64 to 197); the
   two survivors listed for this slice killed and new mutants of both
-  models added ([record](tag-model-mutations.md): 236 mutants: 235
+  models added ([record](tag-model-mutations.md): 250 mutants: 249
   killed, 1 survived, the equivalent one); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
@@ -135,12 +135,22 @@ close-out under **Close-outs**, newest first.
   given-up ID outlives a base advance (settled first, else Review); a
   node reverted after a refusal is "unsettled", not clean, until the next
   write or the feed settles it.
-- **Sixth review (2026-12-01), not yet fixed.** That rule held: no path
+- **Sixth review (2026-12-01), fixed in a tenth round.** That rule held: no path
   was found where the base advances past an unsettled ID. What failed is
   narrower, all of it answers that arrive late: an applied answer for
   the current request dropped because an older copy carried it, then a
   refusal believed; a late replay on an unsettled node that leaves the
-  revert unsent; a late replay while a create asks the lookup.
+  revert unsent; a late replay while a create asks the lookup. The fix
+  is one rule: an applied answer or replay for any ID still recorded is
+  taken, whichever copy carried it, and no node rests holding an ID known
+  to have landed.
+- **Seventh review (2026-12-01), not yet fixed.** That rule held. Found:
+  a regression (a live 200 no longer sets or clears the server flag, so
+  later writes stay uncovered and review needlessly); an identity review
+  that learns the node is ours and still says identity; a late 201 and a
+  late replay for the same facts ending differently when the parent
+  changed; refused content sent again after an older request's late 200;
+  an oracle exception that lets one wrong hand-off pass the model.
 - **Changed from the plan:**
   - The plan's "read `/revisions/{expected+1}` to find the merge base" was
     built, reviewed three times and then replaced by the request ID. It

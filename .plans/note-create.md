@@ -1,8 +1,9 @@
 # Offline Note creation
 
-Status: **proposed**. Slice 0c of [M0](m0.md), revised after five reviews,
+Status: **proposed**. Slice 0c of [M0](m0.md), revised after six reviews,
 rebuilt in round 5 around the server's request ID, in round 8 for a server
-upgraded between copies, and in round 9 for given-up IDs: closes the
+upgraded between copies, in round 9 for given-up IDs, and in round 10 for
+answers that arrive late: closes the
 [review's](reviews/2026-11-29/README.md) B3, O2 and O4 for creation, and the
 model half of O3.
 
@@ -19,6 +20,15 @@ at Techo `main` `eec26de`, and, for the request ID, from the server's
 2026-11-30), not built and not at `eec26de`, by section.
 
 ## The request ID, as a create uses it
+
+**The one rule for applied answers (E1, E4).** A 201 or a replay for any ID
+the client still records, its frozen create's or a given-up one, is taken at
+once, whatever copy or token carried it, in every phase but a handoff. For
+the frozen create it is simply its answer; a refusal or 412 of another copy
+after it changes nothing. Once one of our IDs is known to have made the node,
+no create for it is sent again: a successor is retired into the node. A
+replay whose node is `null` means the node is purged: a dead ID, whatever ID
+of ours it names (E3).
 
 As for the upload: one ID per frozen create, written with it before the
 first send; a new freeze takes a new ID; the server replays the same create
@@ -63,11 +73,11 @@ What is the create's own, and the rulings of 2026-11-30 that shape it:
   create is covered only if the flag was set before its first send and
   stayed set; an uncovered create's 412 and `unknown_request` are never
   final. On a fresh flag the client probes before its first create.
-- **L2 and N5:** an answer that applied, or a replay, is true on any server,
-  and for any ID the client still records. A refusal or a 412 is final only
-  with the echo and for a covered create. A 404 to a plain read of a node we
-  held means the node is gone, a dead ID, and says nothing of whether our
-  request landed.
+- **L2 and N5:** an answer that applied, or a replay, is true on any server
+  (E1). A 412 is final only with the echo and for a covered create. A
+  refusal is never final: its ID is given up (D1). A 404 to a plain read of a
+  node we held means the node is gone, a dead ID, and says nothing of whether
+  our request landed.
 
 ## State diagram
 
@@ -92,15 +102,20 @@ stateDiagram-v2
     Creating --> Fetching: Replay, the head moved on
     Creating --> Handoff: Replay of a purged node, the ID is dead
     Creating --> Looking: Final 412, given-up IDs to settle
-    Creating --> Fetching: Final 412, a given-up ID known to have landed
     Creating --> Review: Final 412, no given-up ID, so not ours
+    Creating --> Established: A 201 of an older copy, or a late 201 for a given-up ID
+    Creating --> Fetching: A late replay for a given-up ID: the successor is retired
     Creating --> Checking: 412 not final, the fallback
     Creating --> Refused: 400, 409, 413, latest save is the create
     Creating --> Queued: 400, 409, 413, latest save differs
-    Refused --> Queued: Save that differs, retry, or a late replay for a given-up ID
+    Refused --> Queued: Save that differs, or retry, with a new ID
     Refused --> Established: A late 201 for a given-up ID
+    Refused --> Fetching: A late replay for a given-up ID: read revision 1, judged against the latest save
+    Queued --> Established: A late 201 for a given-up ID
+    Queued --> Fetching: A late replay for a given-up ID
     Looking --> Looking: Not so far, ask about the next; a fault, ask again
-    Looking --> Fetching: Found, the node is ours
+    Looking --> Fetching: Found, or a late replay for the ID asked: the node is ours
+    Looking --> Established: A late 201 for a given-up ID
     Looking --> Handoff: Found, purged since
     Looking --> Review: None of them, so not ours
     Looking --> Review: An outcome still unknown, or a plain 404
@@ -200,9 +215,13 @@ The upload gives IDs up the same way
 | The head | State and parent first: a head in another state or under another parent than intended hands off with the true base. Then a changed field no merge covers (kind, content type, props) reviews. Then the merge: equal to the latest save rebases on the head, a conflict reviews, any other merge goes to Merging. |
 | 404 to a read | The node was purged since: the ID is dead. Hand off for re-keying. |
 | Merging, apply | Merge again the true base, the latest save and the head; write it into the file, keeping an omitted tags property omitted; the head becomes the base. |
-| Late 201 for a given-up ID | True whenever it arrives, in any state but a handoff, a review included: the node is ours, as that create made it. Establish from the node the 201 shows; any create in flight is retired, its answers ignored; the latest save goes to the upload machine. |
-| Late replay for a given-up ID | Mark it landed; leave Refused. The successor's final 412 then reads revision 1. |
-| Other late callbacks | Ignore a retired token. Other nodes keep syncing. |
+| A 201 or replay of the frozen create by an older copy | Its answer, as if live (E1). A refusal or 412 of another copy after it changes nothing. |
+| Late 201 for a given-up ID | True whenever it arrives, in every phase but merging, review and handoff: the node is ours, as that create made it. Establish from the node the 201 shows; any create in flight is retired, its answers ignored; the latest save goes to the upload machine. |
+| Late replay for a given-up ID | The node is ours; no create for it is sent again. In Looking it is the lookup's found. With a create frozen, that create is retired into the node: read revision 1, then the head, then decide against it. At rest (queued, refused), the latest save is the record the head is judged against: read revision 1, then the head (E4). |
+| Merging or review, a late 201 or replay for a recorded ID | The record learns who made the node, and from a 201 its true base; it stays (E5). |
+| A replay whose node is `null`, for any ID of ours | Purged: hand off a dead ID for re-keying, in every phase but a handoff (E3). |
+| Handoff, any late answer | Nothing (E5): re-keying (0h) starts from the file. |
+| Other late callbacks | Ignore a retired token; a landing already known is no news. Other nodes keep syncing. |
 
 At most **4 requests** for one frozen create between resumes: probes,
 creates, reads and lookups alike, counted by the model on the wire.
@@ -288,21 +307,23 @@ request went out. It prints:
 
 | Run | Depth | Explored |
 |---|---|---|
-| With the ID, every peer action, refusal and fault | 7 | 152,560 states, 530,937 transitions |
-| Without the ID, every peer action, refusal and fault | 6 | 46,683 states, 181,736 transitions |
-| Mid-flight, a refused child saved again, two peer actions and every fault | 5 | 340,038 states, 1,272,777 transitions |
+| With the ID, every peer action, refusal and fault | 7 | 152,684 states, 530,983 transitions |
+| Without the ID, every peer action, refusal and fault | 6 | 46,687 states, 181,736 transitions |
+| Mid-flight, a refused child saved again, two peer actions and every fault | 5 | 340,784 states, 1,274,097 transitions |
+| Answers late, two peer actions and every fault | 4 | 114,768 states, 450,256 transitions |
 
 FIFO recovery passed from every state; it settles in fewer than 32 steps.
 Attempt budget 4 requests between resumes; a request is sent only while
 fewer than 2 messages, requests and answers together, are on the wire. The
-run takes about three minutes in the container. **Decisions and reviews, as
-printed** ("with the ID" counts a server that keeps the contract, upgraded
-included):
+run takes about three and three quarter minutes in the container. **Decisions and
+reviews, as printed** ("with the ID" counts a server that keeps the
+contract, upgraded included):
 
 | Run | With the ID | Without it |
 |---|---|---|
-| Every peer action, refusal and fault | 16,526 created, 2,925 replayed, 640 rebase, 1,094 merging, 710 handoff, 355 dead; reviews: 40,309 identity, 355 fields, 98 prose, 49 title, 171 normalization | after the upgrade: 1,359 created, 126 replayed, 23 adopted, 4 adopted though not ours, 8 rebase, 16 merging, 8 handoff, 479 dead; reviews: 2,870 identity, 72 identity and needless, 24 an earlier create unknown, 4 fields. Before it: 4,456 created, 110 adopted, 16 adopted though not ours, 1,959 dead; reviews: 8,044 identity, 1,067 identity and needless |
-| Mid-flight | 2,294 created, 333 replayed, 21 adopted, 1,463 rebase, 789 merging, 1,017 handoff, 889 dead; reviews: 32,650 identity, 4,569 identity and needless, 1,960 an earlier create unknown, 288 fields, 191 prose, 55 title, 161 normalization | 33 adopted, 1,395 dead; reviews: 12,160 identity and needless |
+| Every peer action, refusal and fault | 17,178 created, 1,584 replayed, 632 rebase, 1,078 merging, 702 handoff, 351 dead; reviews: 40,309 identity, 351 fields, 98 prose, 49 title, 171 normalization | after the upgrade: 1,363 created, 67 replayed, 23 adopted, 4 adopted though not ours, 8 rebase, 16 merging, 8 handoff, 479 dead; reviews: 2,870 identity, 72 identity and needless, 24 an earlier create unknown, 4 fields. Before it: 4,464 created, 68 adopted, 16 adopted though not ours, 1,959 dead; reviews: 8,044 identity, 823 identity and needless |
+| Mid-flight | 2,294 created, 249 replayed, 21 adopted, 1,463 rebase, 789 merging, 1,017 handoff, 900 dead; reviews: 32,651 identity, 4,569 identity and needless, 2,109 an earlier create unknown, 288 fields, 191 prose, 55 title, 161 normalization | 34 adopted, 1,395 dead; reviews: 12,160 identity and needless |
+| Answers late | 56 adopted, 163 replayed, 4,887 rebase, 2,802 merging, 3,019 handoff, 1,058 dead; reviews: 4,491 identity and needless, 1,074 fields, 817 prose, 251 title, 641 normalization | 68 adopted, 319 dead; reviews: 3,546 identity and needless |
 
 For a covered create every identity review is of a node none of our IDs
 made (S4). Adopts and needless reviews with the ID are of uncovered creates,
@@ -336,23 +357,36 @@ saved again (before the folder is made, after the copy made the node, and
 once the new create's 412 is answered); the first of those with a node
 another device made under our ID; without the ID, a lost 201; and without
 it, a refused child whose copy the old build made unstamped, then the
-upgrade, the flag set elsewhere, and its successor's echoed 412. Depths are
-cut to keep the run near three minutes; seeds and actions are not.
+upgrade, the flag set elsewhere, and its successor's echoed 412. The
+late-answer run starts from eight: a proxy's duplicate of the given-up c1,
+replayed at rest, in Looking, with a successor out, and after an upgrade with
+an uncovered successor out; the review's f2 trace (copy 1's 201 before copy
+2's 409); and the fallback's adopt with given-up IDs held (c1 made the node,
+c2 did, and after the upgrade). Depths are cut to keep the run near three
+and a half minutes; seeds and actions are not.
 
 **Ground truth, and where the checks read the client.** The oracle reads
 the model's own record of the wire and the world: which of our IDs made the
-node, the creates sent under each ID, the IDs the client gave up, the IDs it
-has concluded will never land, the requests counted since a freeze or
-resume, the creates no "not applied" answer settled while deliverable,
-whether a restart followed a create, whether the ID was shown in use,
-whether the node was shown gone, whether the server has shown it keeps the
-contract, which creates were sent before it had, and which IDs' refusals
-the client took (given up), rolled back with a crash that loses them. The
-true base, the create as sent and the tag acknowledgment are computed from
-these. Where a check reads a client field, it is a check of that field: the
-path the client chose (its outcome), held to the ghosts; its given-up IDs,
-held to D1; its acknowledgment, held to the server's own folding; its
-covered mark, held to the creates sent on a clear flag.
+node, the creates sent under each ID, the IDs whose refusals the client took
+(given up, rolled back with a crash that loses them), the IDs an answer
+delivered to the client showed made the node (a 201, a replay, a found), the
+covered IDs whose lookup, asked after the evidence, said not so far, the IDs
+it has concluded will never land, the requests counted since a freeze,
+resume or a record begun at rest, the creates no "not applied" answer
+settled while deliverable, whether a restart followed a create, whether the
+ID was shown in use (by a live 412, replay or found, or a late 201 or replay
+the client takes), whether the node was shown gone (by an answer the client
+took, or any replay of a purged node), whether the server has shown it keeps
+the contract, and which creates were sent before it had. The true base and
+the tag acknowledgment are computed from these, and so is rule 9's check:
+before a decision the maker was shown, or each given-up ID shown never, or
+the decision is the fallback's, or a review of an uncovered ID. The create
+the head is judged against is the create as sent, or, for a late replay at
+rest, the user's latest save. Where a check reads a client field, it is a
+check of that field: the path the client chose (its outcome), held to the
+ghosts; its given-up IDs, held to D1; its acknowledgment, held to the
+server's own folding; its covered mark, held to the creates sent on a clear
+flag.
 
 **Slice 10's properties**, named as in the server's plan, on every
 transition: S1, an ID is kept on the one change it made; S2, a final belief
@@ -423,9 +457,8 @@ The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
 - **A cancelled create** (a given-up ID with no successor) is never settled
   by rule 9: it stays open until a lookup or the feed's `request` closes it.
   The models do not explore cancel; slice 0d's operation queue owns it.
-- **The given-up IDs grow** by one for each create refused while a send was
-  out, until the node exists. Nothing bounds the user's retries; the model
-  reaches two.
+- **The given-up IDs grow** by one for each refused create (D1), until the
+  node exists. Nothing bounds the user's retries; the model reaches two.
 - **An identity review carries no head** when rule 9 finds none of our IDs:
   the echoed 412 already shows the node exists, so the head is not read. A
   purged node under our ID then reviews rather than handing off as dead;
