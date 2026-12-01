@@ -206,8 +206,9 @@ class Client:
     def late(self, msg):
         """An applied answer or a replay is true whenever it arrives: for an ID the
         client gave up, it settles that ID at once (N5)."""
-        if (msg.kind not in ("201", "replay") or msg.uid != self.uid
-                or self.phase in ("established", "merging", "review", "handoff")
+        # Established drops every given-up ID (the node exists: none can make it now); a
+        # review keeps those it could not settle, and a late answer settles them there too.
+        if (msg.kind not in ("201", "replay") or msg.uid != self.uid or self.phase == "handoff"
                 or not any(g[0] == msg.rid for g in self.given_up)):
             return None
         rid, parent, _, _ = next(g for g in self.given_up if g[0] == msg.rid)
@@ -260,7 +261,7 @@ class Client:
                 return replace(c, phase="looking")
             return replace(c, phase="review", result=Review("identity"))
         if msg.kind in REFUSED:
-            return c.refuse(msg.kind, msg.echo)
+            return c.refuse(msg.kind)
         # 503: not applied; 500, 504: may have made the node. The same create again.
         return replace(c, unresolved=c.unresolved or msg.kind in UNKNOWN)
 
@@ -312,20 +313,17 @@ class Client:
 
     def establish(self, node, known):
         """Take node as the base; known: our create made it, as a 201 or a
-        replay says, rather than a head that only looks like it."""
-        c = self.landed(self.rid, self.frozen.parent) if known else self
+        replay says, rather than a head that only looks like it. The node
+        exists, so no given-up create can make it now: they are dropped."""
+        c = self.landed(self.rid, self.frozen.parent) if known else replace(self, given_up=())
         return replace(c, phase="established", base=node, frozen=None, sends=0, tag_ack=self.acknowledge(node),
                        detail=None)
 
-    def refuse(self, code, echo):
-        """Retire a refused create. A copy may still be out: give its ID up, to be
-        settled by rule 9's lookup; every send answered: none landed."""
+    def refuse(self, code):
+        """Retire a refused create and give its ID up, always: a copy may still be
+        out, or a proxy may have sent one twice (D1). Rule 9's lookup settles it."""
         held = self.holds(self.frozen)
-        c = self
-        if self.unresolved:
-            c = replace(c, given_up=c.given_up + ((c.rid, c.frozen.parent, c.covered, None),))
-        elif echo and self.covered:
-            c = replace(c, outcome=(c.rid, None))  # every send answered, final: none landed
+        c = replace(self, given_up=self.given_up + ((self.rid, self.frozen.parent, self.covered, None),))
         return replace(c, phase="refused" if held else "queued", frozen=None, sends=0,
                        refused=self.frozen if held else None, error=code)
 
@@ -457,7 +455,7 @@ class World:
     # Ghosts, from the wire and the world's events alone, never from the client's fields.
     maker: str | None = None       # which of our IDs made the node, if one did
     requests: frozenset = frozenset()   # (ID, create) for each create sent
-    abandoned: frozenset = frozenset()  # every ID the client has given up
+    abandoned: frozenset = frozenset()  # IDs whose refusal the client took: given up (D1)
     never: frozenset = frozenset()      # IDs the client has concluded will never land
     spent: int = 0                 # requests since the frozen create's first send or a resume
     current: str | None = None     # the ID of the latest create sent
@@ -472,7 +470,7 @@ class World:
     upgraded: bool = False         # the old server was upgraded once: same data, no IDs on earlier changes
     previous: Client | None = None # the client before its last request went out: a crash can return to it
     issued: int = 0                # the highest token sent: tokens are never reused, across crashes too
-    then: tuple = (False, False)   # taken and evidence when that client was current: a crash rolls them back
+    then: tuple = (False, False, frozenset())  # taken, evidence, abandoned with that client: a crash rolls them back
     dead: bool = False             # a delivered answer showed the node gone
 
     @property
@@ -561,7 +559,7 @@ def send(w, client, msg, wire):
             # Never past a freeze: the create record, its covered mark included, is written
             # before its first send.
             previous = replace(w.client, covered=client.covered)
-            w = replace(w, then=(w.taken, w.evidence))
+            w = replace(w, then=(w.taken, w.evidence, w.abandoned))
     return replace(w, client=client, wire=wire + ((msg,) if msg else ()), spent=spent, doubt=doubt, live=live,
                    current=current, restarted=restarted, requests=requests, asked=asked, uncovered=uncovered,
                    previous=previous, issued=max(w.issued, msg.token if msg else 0))
@@ -573,7 +571,10 @@ def edit(c, **changes):
 
 def beliefs(w, c, d):
     """The IDs the client has just concluded will never land: a final 412 or
-    refusal, and the given-up IDs it drops once the node's maker is known."""
+    refusal, and the given-up IDs it drops once the node's maker is known. The
+    fallback's adopt drops them with the maker unknown: no belief at all."""
+    if d.phase == "established" and d.outcome is None:
+        return set()
     gone = {g[0] for g in c.given_up} - {g[0] for g in d.given_up}
     if d.outcome != c.outcome and d.outcome is not None:
         gone |= {d.outcome[0]} if d.outcome[1] is None else set()
@@ -614,7 +615,8 @@ def enabled(w, bounds=FULL):
         # restart from the state before it. The dead ghost goes with the lost answer.
         restored = replace(w.previous, serial=max(w.previous.serial, w.issued)).restart()
         yield "crash", replace(w, client=restored, live=frozenset(), previous=None, dead=False, taken=w.then[0],
-                               evidence=w.then[1], restarted=w.restarted or w.current is not None, spent=0)
+                               evidence=w.then[1], abandoned=w.then[2],
+                               restarted=w.restarted or w.current is not None, spent=0)
     if not w.server.modern and not w.upgraded:
         # The server is upgraded to slice 10, once: no downgrade (an older build refuses a migrated database).
         yield "upgrade", replace(w, server=replace(w.server, modern=True), upgraded=True)
@@ -648,6 +650,7 @@ def enabled(w, bounds=FULL):
             deliverable = msg.token in w.live
             settled = {msg.token} if deliverable and msg.kind in NOT_APPLIED else set()
             d = c.receive(msg)
+            acted = msg.token == c.live and msg.uid == c.uid
             shows = msg.kind in ("412", "replay", "found")
             # A create's answers name its ID; a lookup's, the ID asked; a read's, none.
             proof = deliverable and (msg.echo or msg.kind in ("found", "unknown"))
@@ -660,7 +663,7 @@ def enabled(w, bounds=FULL):
                 evidence=w.evidence or (deliverable and msg.kind == "412" and msg.echo),
                 flagged=(w.flagged or proof) and not denial,
                 dead=w.dead or (deliverable and gone), never=w.never | beliefs(w, c, d),
-                abandoned=w.abandoned | {g[0] for g in d.given_up})
+                abandoned=w.abandoned | ({msg.rid} if acted and msg.kind in REFUSED and c.phase == "creating" else set()))
 
 
 def own(d):
@@ -714,7 +717,10 @@ def check_decision(w, v, msg):
         "Rule 9: every given-up ID is settled before a decision"
     if msg.kind in ("404", "norev"):
         assert dead(d), "create: a 404 to a read of the node hands off a dead ID"
-    if v.server.modern and not dead(d) and not v.uncovered:
+    # The decision is uncertain only through an ID of its own sent on a clear flag: this create,
+    # or one it gave up and could not settle.
+    unsure = v.current in v.uncovered or d.phase == "review" and d.result == Review("unresolved")
+    if v.server.modern and not dead(d) and not unsure:
         # S4: after a final answer, the node is taken as ours exactly when one of our IDs made it.
         assert own(d) == (v.maker is not None), "S4: mine is mine"
     if dead(d):
@@ -724,18 +730,18 @@ def check_decision(w, v, msg):
         return
     if d.phase == "review" and d.result == Review("unresolved"):
         # An earlier create's outcome is unknown: it went out on a clear flag, and not so far proves nothing.
-        unknown = [g[0] for g in d.given_up if g[3] == "unknown"]
-        # An earlier create's outcome is unknown (C): only an uncovered create's not-so-far leaves it so.
+        # An earlier create's outcome is unknown (C): only an uncovered create's not-so-far leaves it
+        # so. From the ghosts: a create given up and sent on a clear flag that made no node, or that
+        # made it unstamped.
+        unknown = v.abandoned & v.uncovered
         REVIEWS[kind, "an earlier create unknown" if unknown
                 else "unresolved" if v.maker is None else "unresolved, needless"] += 1
-        assert v.uncovered, "create: review as unresolved only when a create went out on a clear flag"
-        assert all(rid in v.uncovered for rid in unknown), \
-            "create: only an uncovered create's not-so-far leaves its outcome unknown"
+        assert unknown, "create: review as unresolved only when a create given up went out on a clear flag"
         return
     if d.phase == "review" and d.result == Review("identity"):
         REVIEWS[kind, "identity" if v.maker is None else "identity, needless"] += 1
-        assert v.maker is None or not v.server.modern or v.uncovered, \
-            "create: identity review only for a node that is not ours, or when a create went out on a clear flag"
+        assert v.maker is None or not v.server.modern or v.current in v.uncovered, \
+            "create: identity review only for a node that is not ours, or when this create went out on a clear flag"
         return
     head = msg.data if msg.kind in ("read", "201") else v.server.node
     if c.outcome is None and msg.kind == "read":
@@ -854,7 +860,7 @@ def check(w, event, v):
     acted = msg is not None and msg.token == c.live
     # A late applied answer or replay for a given-up ID settles it (N5), whatever token it answers.
     late = msg is not None and msg.kind in ("201", "replay") and any(g[0] == msg.rid for g in c.given_up) \
-        and c.phase not in ("established", "merging", "review", "handoff")
+        and c.phase != "handoff"
     if msg and not acted and not late:
         assert c == d, "create: a retired token's answer changes nothing"
     if late and d.phase == "established":
@@ -869,9 +875,8 @@ def check(w, event, v):
         assert (d.phase, d.frozen) == (c.phase, c.frozen), "create: a faulted read is read again"
     if acted and msg.kind in REFUSED and c.phase == "creating":
         assert d.error == msg.kind and not d.frozen, "create: a refusal is recorded and retires the create"
-        # What could still land is given up, so its fate can be asked.
-        out = any(m.kind == "create" and m.rid == c.rid for m in v.wire) or v.maker == c.rid
-        assert not out or c.rid in {g[0] for g in d.given_up}, "create: a refused create that may still land is given up"
+        # A copy may still land, or a proxy's duplicate: given up, always (D1), so its fate can be asked.
+        assert c.rid in {g[0] for g in d.given_up}, "create: a refused create is given up"
     if v.server.reserved and not w.server.reserved and w.server.node is not None:
         gone, last = v.server.node, v.server.older[-1]
         assert (gone.state, last.state, gone.revision) == ("purged", "trashed", last.revision + 1), \
@@ -902,13 +907,16 @@ def check(w, event, v):
         if d.outcome != c.outcome and d.outcome[1] is not None:
             assert v.maker == d.outcome[0], "S2: a final belief is true"
     assert v.maker is None or v.maker not in v.never, "S2: an ID believed never to land never does"
-    if d.phase == "review" and c.phase != "review" and v.server.modern and not v.uncovered:
+    if (d.phase == "review" and c.phase != "review" and v.server.modern
+            and v.current not in v.uncovered and not v.abandoned & v.uncovered):
         assert d.result.reason in MERGE_REVIEWS + ("identity", "fields"), \
             "create: with the echo, a review is only a merge conflict, a changed field, or not ours"
     if acted and c.phase in LIVE and msg.kind not in ("401",) + FAULTS:
         check_decision(w, v, msg)
     if d.phase == "established":
         assert d.base is not None, "create: established has a base"
+    if d.base is not None and c.base is not None and event != "crash":
+        assert d.base.revision >= c.base.revision, "create: the base never moves back"
     if d.base is not None:
         held = v.server.stored(d.base.revision)
         assert held and doc(held.payload) == doc(d.base.payload), \
@@ -1092,7 +1100,7 @@ def explore(depth, bounds, seeds=None):
 
 MIDFLIGHT_DEPTH = 5
 PHASES = {"empty", "queued", "stalled", "established", "merging", "review", "handoff", "refused"} | set(LIVE)
-OLD_PHASES = PHASES - {"looking"}  # reached only after an upgrade and a covered create, past this depth
+OLD_PHASES = PHASES  # rule 9 runs after the upgrade too: a refusal always gives its ID up (D1)
 # A child refused for its parent while a copy may land, then saved again: before
 # the folder is made, after the copy made the node, and once the new create's
 # 412 is answered; and, on a server without the ID, a lost 201. Built when

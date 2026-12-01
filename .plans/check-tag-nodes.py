@@ -388,15 +388,17 @@ class OutgoingTests(unittest.TestCase):
             w = model["step"](w, event, model["Bounds"](peers=peers))
         return w
 
-    def drain(self, w, model=None):
+    def drain(self, w, model=None, hold=()):
         """Deliver everything in order, recovering losses and applying merges;
-        self.requests lists each request it puts on the wire."""
+        self.requests lists each request it puts on the wire. Tokens in hold
+        stay on the wire, undelivered."""
         U = model or UPLOAD
         self.requests = []
         for _ in range(64):
             c = w.client
-            if w.wire:
-                m = w.wire[0]
+            out = [m for m in w.wire if m.token not in hold]
+            if out:
+                m = out[0]
                 event = ("serve " if m.kind in U["REQUESTS"] else "deliver ") + str(m.token)
             elif c.state == "pending":
                 event = "dispatch"
@@ -755,6 +757,152 @@ class OutgoingTests(unittest.TestCase):
         _, reply = UPLOAD["serve"](history, UPLOAD["Message"]("put", 1, attempt), stamps=frozenset({("r1", 8)}))
         self.assertEqual((UPLOAD["answer"](reply)["status"], UPLOAD["answer"](reply)["code"]), (409, "request_id_reused"))
 
+    # Slice 0c, round 9: the fifth review's given-up IDs (the reviewer's scripts named).
+    GIVEN_UP = ("save huge", "dispatch", "recover", "serve 2", "deliver 2")  # old build 413 with copy 1 out
+
+    def go(self, w, *events):
+        for event in events:
+            w = UPLOAD["step"](w, event, UPLOAD["Bounds"](peers=2))
+        return w
+
+    def test_upload_late_200_after_the_fallback_never_moves_the_base_back(self):
+        # f1a: r1 lands after the upgrade, its 200 held; r2 (uncovered, a 500) meets a peer's A.
+        # Rule 9 settles r1 before the fallback, so the late 200 finds nothing recorded (D2, D3).
+        w = self.go(self.old(), *self.GIVEN_UP, "save A", "upgrade", "serve 1", "dispatch", "crash 3", "deliver 3",
+                    "peer A", "serve 4", "deliver 4")
+        w = self.drain(w, hold=(1,))
+        self.assertEqual((w.client.state, w.client.base.revision, w.client.given_up), ("clean", 9, ()))
+        w = self.go(w, "deliver 1")
+        self.assertEqual((w.client.state, w.client.base.revision), ("clean", 9))
+
+    def test_upload_late_200_while_a_request_is_out_settles_by_rule_9(self):
+        # f1b: r1's 200 arrives while r2 is out: r1 is marked landed, the base stays; r2's 412
+        # reads r1's copy as the true base, and r1 is gone before any later request.
+        w = self.go(self.old(), *self.GIVEN_UP, "save A", "upgrade", "serve 1", "dispatch", "crash 3", "deliver 3",
+                    "deliver 1")
+        self.assertEqual((w.client.base.revision, w.client.attempt.rid, w.client.given_up),
+                         (7, "r2", (("r1", 7, False, 8),)))
+        w = self.drain(self.go(w, "peer A"))
+        self.assertEqual((w.client.state, w.client.base.revision, w.client.given_up), ("clean", 9, ()))
+        w = self.drain(self.go(w, "title Mine", "peer peer"))
+        self.assertEqual((w.client.state, w.client.local, w.client.title, w.history[-1].title),
+                         ("clean", "peer", "Mine", "Mine"))
+
+    def test_upload_lost_200_of_a_given_up_id_is_settled_before_the_fallback(self):
+        # f1c: no late answer; r2's 412 reads the head, the lookup finds r1, its copy is the base.
+        w = self.go(self.old(), *self.GIVEN_UP, "save A", "upgrade", "serve 1", "drop 1", "dispatch", "crash 3",
+                    "deliver 3", "peer A")
+        w = self.drain(w)
+        self.assertEqual((w.client.state, w.client.base.revision, w.client.given_up), ("clean", 9, ()))
+        self.assertIn("lookup", self.requests)
+        w = self.drain(self.go(w, "title Mine", "peer peer"))
+        self.assertEqual((w.client.state, w.client.local, w.client.title), ("clean", "peer", "Mine"))
+
+    def test_upload_late_200_for_the_id_being_asked_is_the_lookups_found(self):
+        # f2 (D5): in Looking, r1's late 200 is the lookup's answer; the lookup's own answer is stale.
+        w = self.go(self.old(), *self.GIVEN_UP, "save A", "upgrade", "serve 1", "elsewhere", "dispatch", "serve 3",
+                    "deliver 3", "serve 4", "deliver 4")
+        self.assertEqual((w.client.phase, [m.kind for m in w.wire]), ("looking", ["ok", "lookup"]))
+        w = self.go(w, "deliver 1")
+        self.assertEqual((w.client.phase, w.client.outcome, w.client.given_up), ("fetching", ("r1", 8), ()))
+        w = self.drain(self.go(w, "serve 5", "deliver 5"))
+        self.assertEqual((w.client.state, w.history[-1].text, len(w.history)), ("clean", "A", 3))
+
+    def test_upload_recover_and_resume_in_looking_never_raise(self):
+        # D5: a fault, a restart or a resume while asking asks what is still unsettled.
+        w = self.go(self.old(), *self.GIVEN_UP, "save A", "upgrade", "serve 1", "elsewhere", "dispatch", "serve 3",
+                    "deliver 3", "serve 4", "deliver 4")
+        for events in (("busy 5", "deliver 5"), ("drop 5", "recover")):
+            v = self.go(w, *events)
+            self.assertEqual((v.client.phase, v.wire[-1].kind, v.wire[-1].data), ("looking", "lookup", "r1"))
+        # A late answer settled the ID asked while stalled: the resume reads that write's copy.
+        a = UPLOAD["Attempt"](2, "A", 7, rid="r2")
+        stalled = UPLOAD["Client"](local="A", phase="stalled", stage="looking", attempt=a, token=5, result="budget",
+                                   conflict=UPLOAD["INITIAL"]._replace(revision=8, text="huge"),
+                                   given_up=(("r1", 7, False, 8),), outcome=("r2", None))
+        after, msg = stalled.resume()
+        self.assertEqual((after.phase, msg.kind, msg.data), ("fetching", "getrev", 8))
+
+    def test_upload_successor_landing_prunes_the_given_up_id(self):
+        # f3 (D2): r2 takes 7 to 8, so r1, given up at 7, can never land: it is gone, and the
+        # later r3 neither asks about it nor reviews for it.
+        w = self.go(self.old(), *self.GIVEN_UP, "drop 1", "save A", "dispatch", "serve 3", "deliver 3")
+        self.assertEqual((w.client.base.revision, w.client.given_up), (8, ()))
+        w = self.drain(self.go(w, "upgrade", "elsewhere", "title Mine", "peer peer"))
+        self.assertEqual((w.client.state, w.client.local, w.client.title), ("clean", "peer", "Mine"))
+        self.assertNotIn("lookup", self.requests)
+
+    def test_upload_given_up_copy_gives_a_base_never_an_acknowledgment(self):
+        # f4 (D4): r1's copy is the true base; r2's raw tags are acknowledged only by r2's own write.
+        w = self.go(self.old(), *self.GIVEN_UP, "save A", "tags home", "upgrade", "serve 1", "drop 1", "elsewhere",
+                    "dispatch", "serve 3", "deliver 3")
+        w = self.drain(w)
+        self.assertEqual((w.client.state, w.history[-1].text, w.history[-1].tags), ("clean", "A", ("work-space",)))
+
+    def test_upload_rule_9_on_an_uncovered_successor_with_every_send_answered(self):
+        # f5: r1 (title Mine) lands after the upgrade, its 200 lost; r2, uncovered, every send
+        # answered: rule 9 still runs, so r1's write is ours, and the user's title Note wins.
+        w = self.go(self.old(), "save huge", "title Mine", "dispatch", "recover", "serve 2", "deliver 2", "title Note",
+                    "upgrade", "serve 1", "drop 1", "dispatch", "serve 3", "deliver 3")
+        self.assertEqual((w.client.covered, w.client.unresolved, w.client.outcome), (False, False, None))
+        w = self.drain(w)
+        self.assertEqual((w.client.state, w.client.title, w.history[-1].title), ("clean", "Note", "Note"))
+        self.assertIn("lookup", self.requests)
+
+    def test_upload_given_up_copy_on_an_unsettled_node_is_ours(self):
+        # f6 (D6): the user reverts after the refusal: unsettled, not clean, while a copy is out;
+        # the upgraded build takes it, and the client treats it as its own write.
+        w = self.go(self.old(), *self.GIVEN_UP, "save original")
+        self.assertEqual((w.client.state, w.client.given_up), ("unsettled", (("r1", 7, False, None),)))
+        w = self.go(w, "upgrade")
+        self.assertEqual([UPLOAD["lands"](w, m) for m in w.wire], [True])
+        w = self.drain(self.go(w, "serve 1"))
+        self.assertEqual((w.client.state, [v.text for v in w.history]), ("clean", ["original", "huge", "original"]))
+
+    def test_upload_refusal_with_every_send_answered_is_still_given_up(self):
+        # D1: a proxy may duplicate a PUT, so a refusal never drops its ID at once.
+        w = UPLOAD["trace"]("save huge", "dispatch", "serve 1", "deliver 1")
+        self.assertEqual((w.client.state, w.client.given_up, w.client.outcome),
+                         ("refused", (("r1", 7, True, None),), None))
+        w = UPLOAD["trace"]("save A", "dispatch", "serve 2", "deliver 2", start=w)
+        self.assertEqual((w.client.state, w.client.given_up), ("clean", ()))
+
+    def test_upload_late_200_at_or_below_the_base_changes_nothing(self):
+        # D3: a late answer that would move the base back is no news.
+        base = UPLOAD["INITIAL"]._replace(revision=9, text="A")
+        client = UPLOAD["Client"](local="A", base=base, given_up=(("r1", 9, False, None),))
+        stale = UPLOAD["Message"]("ok", 4, UPLOAD["INITIAL"]._replace(revision=9, text="huge"), True, "r1")
+        self.assertEqual(client.receive(stale), (client, None))
+
+    def test_upload_unechoed_write_answer_clears_the_flag(self):
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1")
+        client = UPLOAD["Client"](local="A", phase="waiting", attempt=a, token=1, covered=True)
+        after, _ = client.receive(UPLOAD["Message"]("stale", 1, None, False, "r1"))
+        self.assertEqual((after.keeps, after.phase), (False, "checking"))
+
+    def test_upload_late_replay_marks_the_revision_it_names(self):
+        node = UPLOAD["INITIAL"]._replace(revision=10, text=None)
+        client = UPLOAD["Client"](local="B", given_up=(("r1", 7, False, None),))
+        after, _ = client.receive(UPLOAD["Message"]("replay", 3, (8, node), True, "r1"))
+        self.assertEqual(after.given_up, (("r1", 7, False, 8),))
+
+    def test_upload_lookup_found_purged_is_dead(self):
+        a = UPLOAD["Attempt"](2, "A", 7, rid="r2")
+        client = UPLOAD["Client"](local="A", phase="looking", attempt=a, token=3,
+                                  conflict=UPLOAD["INITIAL"]._replace(revision=8, text="peer"),
+                                  given_up=(("r1", 7, True, None),), outcome=("r2", None))
+        after, _ = client.receive(UPLOAD["Message"]("found", 3, (8, None)))
+        self.assertEqual((after.phase, after.error), ("dead", "404"))
+
+    def test_upload_covered_id_not_found_leaves_the_others_to_ask(self):
+        a = UPLOAD["Attempt"](3, "A", 7, rid="r3")
+        client = UPLOAD["Client"](local="A", phase="looking", attempt=a, token=4, outcome=("r3", None),
+                                  conflict=UPLOAD["INITIAL"]._replace(revision=8, text="peer"),
+                                  given_up=(("r1", 7, True, None), ("r2", 7, False, None)))
+        after, msg = client.receive(UPLOAD["Message"]("unknown", 4))
+        self.assertEqual((after.phase, after.given_up, msg and (msg.kind, msg.data)),
+                         ("looking", (("r2", 7, False, None),), ("lookup", "r2")))
+
     def test_old_server_lost_reply_then_peer_revert_reviews(self):
         w = self.drain(UPLOAD["trace"]("save A", "dispatch", "serve 1", "drop 1", "peer revert", start=self.old()))
         self.assertEqual((self.ends(w), w.client.result),
@@ -928,9 +1076,11 @@ class OutgoingTests(unittest.TestCase):
     def test_create_invalid_parent_is_refused_and_retried_with_a_new_id(self):
         w = CREATE["trace"]("capture child", "connect", "parent ready", "dispatch", "serve 1", "deliver 1",
                             "folder made", "retry", server=CREATE["Server"](parent_valid=False))
-        self.assertEqual((w.client.error, w.client.given_up, w.client.outcome), ("409", (), ("c1", None)))
+        # D1: given up even with every send answered; c2's 201 drops it.
+        self.assertEqual((w.client.error, w.client.given_up, w.client.outcome),
+                         ("409", (("c1", CREATE["PROJECT_ID"], True, None),), None))
         w = self.drain_create(w)
-        self.assertEqual((w.client.phase, self.requests[0]), ("established", ("create", "c2")))
+        self.assertEqual((w.client.phase, self.requests[0], w.client.given_up), ("established", ("create", "c2"), ()))
 
     def test_create_rule_9_asks_after_the_echoed_412_then_reads_the_head(self):
         # The folder is trashed; x1 is refused invalid_parent while a copy is out; the folder
@@ -1057,6 +1207,41 @@ class OutgoingTests(unittest.TestCase):
         node = CREATE["Node"](payload)
         after = client.receive(CREATE["Message"]("replay", 7, CREATE["NOTE_ID"], (1, node), "c1", True))
         self.assertEqual((after.phase, after.refused, after.given_up), ("queued", None, (("c1", None, True, 1),)))
+
+    def test_create_crash_that_loses_a_refusal_sends_the_same_create_again(self):
+        # c_crash: the crash undoes the refusal's record, so c1 is not given up: sending it
+        # again is the same request, which the server judges again.
+        w = CREATE["trace"](*self.REFUSED_CHILD, server=CREATE["Server"](parent_valid=False))
+        self.assertEqual(w.client.phase, "refused")
+        for event in ("crash", "dispatch"):
+            w = CREATE["step"](w, event)
+        self.assertEqual((w.client.phase, [(m.kind, m.rid) for m in w.wire]),
+                         ("creating", [("create", "c1"), ("create", "c1")]))
+
+    def test_create_refusal_with_every_send_answered_is_still_given_up(self):
+        # D1: a proxy may duplicate a PUT.
+        w = CREATE["trace"]("capture", "tags emoji", "connect", "dispatch", "serve 1", "deliver 1")
+        self.assertEqual((w.client.phase, w.client.given_up, w.client.outcome),
+                         ("refused", (("c1", None, True, None),), None))
+
+    def test_create_fallback_adopt_drops_the_given_up_ids(self):
+        # Without the ID: c1 is refused for its parent with a copy out (given up); the folder is
+        # made; c2, the same content, lands, its 201 lost; the resend's 412 reads the head, which
+        # is provably the frozen create: adopted, and the node existing, c1 can never make it.
+        w = CREATE["trace"](*self.REFUSED_CHILD, "folder made", "retry", "dispatch", "serve 3", "drop 3",
+                            "restart/timeout", "dispatch", "serve 4", "deliver 4",
+                            server=CREATE["Server"](parent_valid=False, modern=False))
+        self.assertEqual([g[0] for g in w.client.given_up], ["c1"])
+        w = self.drain_create(w)
+        self.assertEqual((w.client.phase, w.client.given_up, w.client.base == w.server.node), ("established", (), True))
+
+    def test_create_late_replay_marks_only_its_id(self):
+        payload = CREATE["Payload"]()
+        client = CREATE["Client"](uid=CREATE["NOTE_ID"], phase="refused", local=payload, refused=payload, ids=2,
+                                  given_up=(("c1", None, True, None), ("c2", None, True, None)), error="400")
+        node = CREATE["Node"](payload)
+        after = client.receive(CREATE["Message"]("replay", 7, CREATE["NOTE_ID"], (1, node), "c2", True))
+        self.assertEqual(after.given_up, (("c1", None, True, None), ("c2", None, True, 1)))
 
     def test_create_lookup_answered_404_is_an_older_server(self):
         payload = CREATE["Payload"]()

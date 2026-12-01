@@ -241,6 +241,10 @@ def replay(run, trace, modern):
             missing.append((i, kind, str(why)))
             if kind == "ask":
                 continue  # a lookup changes nothing: the rest of the trace still compares
+            # Followed in part: the rest of the steps, its end nodes and its stamps go uncompared.
+            compared["part: steps not followed"] += len(trace["steps"]) - i
+            compared["part: end nodes not compared"] += len(expected_end(trace, ("A", "P")))
+            compared["part: stamp sets not compared"] += 1
             return compared, disagreements, missing
     ours, theirs = server.end(), expected_end(trace, ("A", "P"))
     for name, (revision, state) in theirs.items():
@@ -311,6 +315,10 @@ def main():
           f"{totals['arrivals']} arrivals, {totals['lookups']} lookups, {totals['reads']} head reads and "
           f"{totals['end nodes']} end nodes, {totals['probes']} probes and {totals['stamps']} traces' stamps "
           f"compared; every right and v2 trace agrees.")
+    if totals["traces followed in part"]:
+        print(f"  In the {totals['traces followed in part']} traces followed in part, not compared: "
+              f"{totals['part: steps not followed']} steps, {totals['part: end nodes not compared']} end nodes "
+              f"and {totals['part: stamp sets not compared']} traces' stamps.")
     if totals["not compared: node_revision absent"]:
         print(f"  Not compared, {totals['not compared: node_revision absent']}: a replay's node_revision, absent.")
 

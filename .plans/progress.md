@@ -83,10 +83,10 @@ close-out under **Close-outs**, newest first.
 
 ### M0 slice 0c: outgoing protocol, second version, PR #6 (2026-11-30)
 
-- **Delivers:** the create and upload designs and models rewritten; 102
-  more named specs in `check-tag-nodes.py` (64 to 166); the
+- **Delivers:** the create and upload designs and models rewritten; 121
+  more named specs in `check-tag-nodes.py` (64 to 185); the
   two survivors listed for this slice killed and new mutants of both
-  models added ([record](tag-model-mutations.md): 217 mutants: 216
+  models added ([record](tag-model-mutations.md): 236 mutants: 235
   killed, 1 survived, the equivalent one); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
@@ -124,14 +124,23 @@ close-out under **Close-outs**, newest first.
   before the first write, and a request "covered" only if every send of it
   went out with the flag set; an uncovered request's refusals are never
   final. A refused replace's ID is now given up and settled by rule 9.
-- **Fifth review (2026-12-01), not yet fixed.** The covered rule and the
+- **Fifth review (2026-12-01), fixed in a ninth round.** The covered rule and the
   probe held. The upload's new given-up IDs did not: a tag
   acknowledgment taken from a given-up request's copy, a base that moves
   back when a given-up ID outlives it, a clean node whose refused copy
   can still land after an upgrade, and a late answer while asking the
   lookup. The model's own checks catch each once a seed reaches it; the
   seeds and depths did not, and most of its fresh code changes went
-  uncaught.
+  uncaught. The fix: a refused request's ID is always given up; no
+  given-up ID outlives a base advance (settled first, else Review); a
+  node reverted after a refusal is "unsettled", not clean, until the next
+  write or the feed settles it.
+- **Sixth review (2026-12-01), not yet fixed.** That rule held: no path
+  was found where the base advances past an unsettled ID. What failed is
+  narrower, all of it answers that arrive late: an applied answer for
+  the current request dropped because an older copy carried it, then a
+  refusal believed; a late replay on an unsettled node that leaves the
+  revert unsent; a late replay while a create asks the lookup.
 - **Changed from the plan:**
   - The plan's "read `/revisions/{expected+1}` to find the merge base" was
     built, reviewed three times and then replaced by the request ID. It

@@ -1,8 +1,8 @@
 # Offline Note creation
 
-Status: **proposed**. Slice 0c of [M0](m0.md), revised after four reviews,
-rebuilt in round 5 around the server's request ID, and in round 8 for a
-server upgraded between copies: closes the
+Status: **proposed**. Slice 0c of [M0](m0.md), revised after five reviews,
+rebuilt in round 5 around the server's request ID, in round 8 for a server
+upgraded between copies, and in round 9 for given-up IDs: closes the
 [review's](reviews/2026-11-29/README.md) B3, O2 and O4 for creation, and the
 model half of O3.
 
@@ -42,7 +42,10 @@ What is the create's own, and the rulings of 2026-11-30 that shape it:
   proof. A plain 404 comes from an older server.
 - **Rule 9** is the server model's reference client's rule, adopted by this
   client. Before any merge or identity decision on a node, settle every ID
-  given up on that node. For a create, the successor's echoed 412 is already
+  given up on that node. One exception: the fallback's adopt, which takes
+  only revision 1 equal to the frozen create. That node is ours whichever of
+  our IDs made it, and the occupied ID means no given-up create can make it
+  later, so the adopt drops them. For a create, the successor's echoed 412 is already
   the evidence (the ID is occupied or purged for ever), so the client asks
   the lookup about each given-up ID at once, with no head read first, and
   reads the head once, after, when it needs it. Found: it landed, and its
@@ -148,21 +151,24 @@ what is known of it (nothing yet, landed, or unknown).
 
 ### Given-up IDs
 
-- **Given up:** only after a refusal (400, 409, 413), echoed or not, never
-  for want of an answer: a request that gets none stalls and resumes with
-  the same ID. It is recorded at the refusal when a send of it may have
-  landed, and nothing is sent until a differing save or a retry freezes its
-  successor. If every send was answered, none landed: the ID is dropped at
-  once. A user's cancel would give a request up too; the models do not
-  explore it ([Open](#open)).
+- **Given up:** after a refusal (400, 409, 413), always, echoed or not,
+  every send answered or not (D1): a proxy or a transport retry can send one
+  PUT twice, and `invalid_parent` can pass later. Never for want of an
+  answer: a request that gets none stalls and resumes with the same ID.
+  Nothing is sent until a differing save or a retry freezes its successor,
+  whose 201 drops it at no cost. A user's cancel would give a request up
+  too; the models do not explore it ([Open](#open)). A crash that loses the
+  refusal's record loses the give-up with it: the same create is sent again,
+  which is safe.
 - **Never sent again;** settled by rule 9 with the lookup, or at once by a
   late 201 or replay.
 - **Dropped,** all of them, once the node exists and its maker is known: a
   201 or a replay for the current ID (the maker is that ID, and an occupied
   ID refuses every other create for ever, rule 4); a lookup that finds one;
-  or, after a final 412, lookups that find none. A covered ID not found is
-  dropped as "never"; an uncovered one is kept as unknown, and the decision
-  waits in **Review**, reason `unresolved`.
+  or, after a final 412, lookups that find none; or the fallback's adopt (the
+  node exists: none can make it now). A covered ID not found is dropped as
+  "never"; an uncovered one is kept as unknown, and the decision waits in
+  **Review**, reason `unresolved`.
 - **The parent is kept** with each, because a copy of revision 1 has no
   parent, and the base must carry the one that create sent.
 
@@ -183,7 +189,7 @@ The upload gives IDs up the same way
 | Replay, node `null` | Ours, purged since: the ID is dead. Hand off for re-keying (O3). |
 | Final 412 | Echoed, to a covered create: this create did not land and never will, and the node exists. A given-up ID known to have landed: read revision 1. Else ask the lookup about each given-up ID (rule 9). With none, the node is not ours: an identity review. We never merge into a node we have not established as ours. |
 | 412 not final | Uncovered, or without the echo: the fallback reads the head. |
-| 400, 409, 413 | This send was not applied. Record the refusal and retire the frozen create. Give its ID up if a send may have landed. |
+| 400, 409, 413 | This send was not applied. Record the refusal and retire the frozen create. Give its ID up, always (D1). |
 | 503, 500, 504, timeout, restart | Send the same create again, with the same ID. A 500, a 504 or a restart may have landed it: the resend is replayed if so. |
 | 401 to any request | Not applied. Keep the create frozen; stall. A resume sends again what was out. |
 | Lookup found, node shown | That ID made the node: it is ours. Read revision 1, then the head. |
@@ -194,7 +200,7 @@ The upload gives IDs up the same way
 | The head | State and parent first: a head in another state or under another parent than intended hands off with the true base. Then a changed field no merge covers (kind, content type, props) reviews. Then the merge: equal to the latest save rebases on the head, a conflict reviews, any other merge goes to Merging. |
 | 404 to a read | The node was purged since: the ID is dead. Hand off for re-keying. |
 | Merging, apply | Merge again the true base, the latest save and the head; write it into the file, keeping an omitted tags property omitted; the head becomes the base. |
-| Late 201 for a given-up ID | True whenever it arrives: the node is ours, as that create made it. Establish from it; the latest save is pending. |
+| Late 201 for a given-up ID | True whenever it arrives, in any state but a handoff, a review included: the node is ours, as that create made it. Establish from the node the 201 shows; any create in flight is retired, its answers ignored; the latest save goes to the upload machine. |
 | Late replay for a given-up ID | Mark it landed; leave Refused. The successor's final 412 then reads revision 1. |
 | Other late callbacks | Ignore a retired token. Other nodes keep syncing. |
 
@@ -216,7 +222,7 @@ plan, "What the server does with it"). The 401, 503, 500 and 504 rows of
 | 200, replayed | | Our create made the node (slice 10) | Adopt, or read revision 1 and the head | the plan, "A replay's answer" |
 | 400 | `invalid_request` | Not applied: before the job, or in it for props | Refused | `node-routes.sls:89-105`, `api.md:1084-1098` |
 | 413 | `payload_too_large`, `props_too_large` | Not applied | Refused | `node-routes.sls:89-105`, `api.md:1079-1080` |
-| 409 | `invalid_parent` | Not applied: this send, at that moment | Refused; given up if a send may have landed | `nodes.sls:846`, `api.md:348-352`; the plan, rule 2 |
+| 409 | `invalid_parent` | Not applied: this send, at that moment | Refused; given up, always (D1) | `nodes.sls:806-813`, `api.md:348-352`; the plan, rule 2 |
 | 412 | `precondition_failed` | The ID is in use. With the echo: not by this create, ever | Ask about given-up IDs, or review | `node-store.sls:706-711`, `api.md:192-193`, `api.md:1109-1110`; the plan, rule 4 |
 
 A create has no 404: a free ID is created or its parent is judged. A parent
@@ -230,12 +236,12 @@ no node exists yet to move.
 An answer without the echo comes from a server that ignored the header, and
 an uncovered create's echoed 412 promises nothing either: a copy may have
 made the node on the old build, unstamped. The client keeps only "may have
-landed", as the upload does. A refusal still gives the ID up when a copy may
-be out. A 201 or a replay is trusted. A 412 reads the head: it is adopted
+landed", as the upload does. A refusal gives its ID up, always. A 201 or a
+replay is trusted. A 412 reads the head: it is adopted
 only when a send may have landed, the latest save is still the frozen
 create, and the head is revision 1, active, under the intended parent, and
-equal to the create on every sent field, provably. Anything else is an
-**identity review**. A 404 to that read means the ID is in use and gone: hand
+equal to the create on every sent field, provably; the adopt drops the
+given-up IDs. Anything else is an **identity review**. A 404 to that read means the ID is in use and gone: hand
 off for re-keying. No merge: a create's node that is ours but was edited
 since, and a refused child that landed later from a copy in flight, both
 review. Never a wrong merge; needless reviews are accepted here, and the
@@ -295,8 +301,8 @@ included):
 
 | Run | With the ID | Without it |
 |---|---|---|
-| Every peer action, refusal and fault | 16,665 created, 2,925 replayed, 640 rebase, 1,094 merging, 710 handoff, 355 dead; reviews: 40,667 identity, 355 fields, 98 prose, 49 title, 171 normalization | after the upgrade: 1,359 created, 126 replayed, 23 adopted, 4 adopted though not ours, 8 rebase, 16 merging, 8 handoff, 479 dead; reviews: 2,894 identity, 72 identity and needless, 4 fields. Before it: 4,473 created, 110 adopted, 16 adopted though not ours, 1,967 dead; reviews: 8,060 identity, 1,067 identity and needless |
-| Mid-flight | 2,369 created, 333 replayed, 21 adopted, 1,469 rebase, 789 merging, 1,017 handoff, 889 dead; reviews: 32,770 identity, 4,569 identity and needless, 1,960 an earlier create unknown, 288 fields, 191 prose, 55 title, 161 normalization | 33 adopted, 1,395 dead; reviews: 12,160 identity and needless |
+| Every peer action, refusal and fault | 16,526 created, 2,925 replayed, 640 rebase, 1,094 merging, 710 handoff, 355 dead; reviews: 40,309 identity, 355 fields, 98 prose, 49 title, 171 normalization | after the upgrade: 1,359 created, 126 replayed, 23 adopted, 4 adopted though not ours, 8 rebase, 16 merging, 8 handoff, 479 dead; reviews: 2,870 identity, 72 identity and needless, 24 an earlier create unknown, 4 fields. Before it: 4,456 created, 110 adopted, 16 adopted though not ours, 1,959 dead; reviews: 8,044 identity, 1,067 identity and needless |
+| Mid-flight | 2,294 created, 333 replayed, 21 adopted, 1,463 rebase, 789 merging, 1,017 handoff, 889 dead; reviews: 32,650 identity, 4,569 identity and needless, 1,960 an earlier create unknown, 288 fields, 191 prose, 55 title, 161 normalization | 33 adopted, 1,395 dead; reviews: 12,160 identity and needless |
 
 For a covered create every identity review is of a node none of our IDs
 made (S4). Adopts and needless reviews with the ID are of uncovered creates,
@@ -319,7 +325,8 @@ writes (`office`, and the client's own `work-space`), title writes
 (`Theirs`, and the client's own `Mine`), a props edit, a restore of revision
 1, trash, move, purge, a bulk tag rename, and making the refused folder. A
 peer purges only a trashed node, at its revision plus one
-(`docs/api.md:271`): a purge of an active node is a trash then a purge, two
+(`docs/api.md:271`; every change of state takes a revision, `docs/api.md:158`): a
+purge of an active node is a trash then a purge, two
 revisions. Answers 401, 503, a 500 not applied and a 504 to any request (the
 504 applied for a create); to a create also 201, a replay, 412, 400, 409,
 413; to a lookup, found, not so far, or a plain 404. The content type is
@@ -339,28 +346,32 @@ has concluded will never land, the requests counted since a freeze or
 resume, the creates no "not applied" answer settled while deliverable,
 whether a restart followed a create, whether the ID was shown in use,
 whether the node was shown gone, whether the server has shown it keeps the
-contract, and which creates were sent before it had. The true base, the
-create as sent and the tag acknowledgment are computed from these, never
-from the client's fields. Where a check reads a client field, it is a check
-of that field: the path the client chose (its outcome), held to the ghosts;
-its acknowledgment, held to the server's own folding; its covered mark,
-held to the creates sent on a clear flag.
+contract, which creates were sent before it had, and which IDs' refusals
+the client took (given up), rolled back with a crash that loses them. The
+true base, the create as sent and the tag acknowledgment are computed from
+these. Where a check reads a client field, it is a check of that field: the
+path the client chose (its outcome), held to the ghosts; its given-up IDs,
+held to D1; its acknowledgment, held to the server's own folding; its
+covered mark, held to the creates sent on a clear flag.
 
 **Slice 10's properties**, named as in the server's plan, on every
 transition: S1, an ID is kept on the one change it made; S2, a final belief
 is true, and an ID believed never to land never does; **S4, mine is mine:
 after a final answer, the client takes the node as its own exactly when one
-of its IDs made it**; S5, a refusal, a 412 or a given-up ID dropped is final
-only with the echo, a lookup's answer by its own code, while an applied
-answer or a replay is true on any server (N5); a final belief is held only
-for a covered create; rule 2, a refusal stores nothing; rule 9, every
-given-up ID is settled before a decision, and dropped as "never" only once
-the node was shown to exist, and only if covered; N1, a lookup is asked only
-after an echoed 412, and its answer is used only if it was asked then.
+of its IDs made it**, for every decision whose own create, and the IDs it
+gave up and could not settle, went out on a set flag; S5, a 412 or a
+given-up ID dropped as never is final only with the echo (a refusal never
+is, D1), a lookup's answer by its own code, while an applied answer or a
+replay is true on any server (N5); a final belief is held only for a covered
+create; rule 2, a refusal stores nothing; rule 9, every given-up ID is
+settled before a decision but the fallback's adopt, and dropped as "never"
+only once the node was shown to exist, and only if covered; N1, a lookup is
+asked only after an echoed 412, and its answer is used only if it was asked
+then.
 S3 holds trivially: a create names no base. And ours: an ID is never sent
 with two different creates; a given-up ID is never sent again, and only a
-given-up ID is asked about; a refused create that may still land is given
-up; a probe only on a fresh flag; a late 201 is our node as it was made; for
+given-up ID is asked about; a refused create is given up; a probe only on a
+fresh flag; a late 201 is our node as it was made; for
 a covered create, a review is only a merge conflict, a changed field no
 merge covers, or a node that is not ours; otherwise, an adopt only of a node
 provably the frozen create while a send may have made it.
@@ -374,20 +385,20 @@ provably the frozen create while a send may have made it.
 | V5, a given-up ID sent again | A given-up ID is never sent again |
 | V6, the ID on no change | S2 |
 | An uncovered create's echoed 412 taken as final | A final belief is held only for a covered create |
-| A final 412 that skips the given-up IDs | Rule 9: settled before a decision |
-| A final 412 that merges without the lookups | Rule 9: settled before a decision |
+| A final 412 that skips the given-up IDs | Named specs (the model's check not watched) |
+| A final 412 that merges without the lookups | Named specs (the model's check not watched) |
 | An earlier `unknown_request` judged with a later 412 (N1): the given-up IDs dropped when the successor is frozen | S4 |
 
 **Checks.** Identity is stable; the frozen create and its ID never change,
 the create is sent only once its parent is known, and never again once the
 ID was shown in use; reads only after that; no request goes to a dead ID; an
-occupied slot never changes; a refused create was never applied, and
+occupied slot never changes; a refusal is recorded and retires the create, and
 Refused holds only while the latest save is the refused create; between
 resumes at most 4 requests, counted on the wire, and a resume resets the
 count; while reading, asking or stalled, the client's "may have landed"
 equals the ghosts'; a faulted read is read again, and a faulted probe asked
 again within the budget; a 401 stalls with the create frozen; a recorded
-base is content the server held; apply writes the oracle's merge and keeps
+base is content the server held, and never moves back; apply writes the oracle's merge and keeps
 an omitted tags property omitted. Every recovery decision is held to an
 oracle of ground truth: the model's server records which of our IDs made
 the node, and then revision 1, with its state and parent, is the true base.
