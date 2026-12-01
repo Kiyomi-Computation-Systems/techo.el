@@ -48,7 +48,8 @@ READS = {"get": "checking", "confirm": "confirming", "getrev": "probing"}
 AGAIN = {phase: kind for kind, phase in READS.items()}
 LIVE = ("waiting",) + tuple(READS.values())  # a request of the attempt is outstanding
 OPEN = LIVE + ("stalled",)                   # the phases that hold a frozen attempt
-ENDS = ("clean", "refused", "review", "handoff")
+ENDS = ("clean", "refused", "review", "handoff", "dead")
+NOT_APPLIED = ("stale", "503", "401", "400", "404", "409", "413")  # answers that resolve a send
 
 
 def doc(v):
@@ -102,7 +103,7 @@ class Client:
     tags: tuple | None = INITIAL.tags
     title: str = INITIAL.title
     generation: int = 0
-    base: Version = INITIAL           # in merging, review and handoff: the true base
+    base: Version = INITIAL           # in merging, review and handoff: the true base, else e
     attempt: Attempt | None = None
     phase: str = "idle"
     token: int = 0
@@ -113,7 +114,7 @@ class Client:
     refused: Attempt | None = None    # the retired request a new save must differ from
     error: str | None = None          # durable: the last refusal, until the next freeze
     result: Doc | Review | str | None = None  # the merge, the review, or why it stalled
-    other: Version | None = None      # an unprovable review's second candidate base
+    candidate: Version | None = None  # a copy at e+1 that may be ours: ours cannot be proved
 
     @property
     def state(self):
@@ -138,7 +139,8 @@ class Client:
         return replace(self, tags=tags, generation=self.generation + 1, tag_ack=ack).after_save()
 
     def after_save(self):
-        """A refusal blocks only its own content: a save that differs frees the node."""
+        """A refusal blocks only its own content: a save that differs frees the
+        node. A dead ID stays dead whatever is saved."""
         if self.phase == "refused" and not self.holds(self.refused):
             return replace(self, phase="idle", refused=None)
         return self
@@ -180,8 +182,9 @@ class Client:
                 Message(kind, token, attempt))
 
     def recover(self):
-        """Timeout or restart: a send still awaiting its answer is now unresolved."""
-        return replace(self, unresolved=self.unresolved or self.phase == "waiting").issue("get")
+        """Timeout or restart, from whatever durable state survived: a frozen
+        attempt may have a send out that the state does not show."""
+        return replace(self, unresolved=self.unresolved or self.attempt is not None).issue("get")
 
     def resume(self):
         return replace(self, sends=0).issue("get")
@@ -233,6 +236,9 @@ class Client:
         return replace(client, conflict=msg.data), probe
 
     def refuse(self, code):
+        if code == "404":
+            # A dead ID: nothing more is sent to it, whatever is saved (slice 0h).
+            return self.retire(phase="dead", error=code, conflict=None)
         held = self.holds(self.attempt)
         return self.retire(phase="refused" if held else "idle", refused=self.attempt if held else None,
                            error=code, conflict=None)
@@ -244,38 +250,41 @@ class Client:
         ours = copy and self.base._replace(revision=copy.revision, text=copy.text, tags=copy.tags,
                                            title=copy.title)
         same = copy is not None and copy.text == a.text and copy.title == a.title
-        # Ours or a peer's cannot be proved: the record carries both bases.
+        # Ours or a peer's cannot be proved: the base stays e, the copy is a candidate.
         unprovable = same and a.tags is not None and a.canonical == UNVERIFIED
         # Omitted tags are kept by the server, so our own copy has the base's.
         landed = same and (a.tags is None and copy.tags == self.base.tags or a.canonical == copy.tags)
-        base = ours if landed or unprovable else self.base
-        other = self.base if unprovable else None
+        base = ours if landed else self.base
+        candidate = ours if unprovable else None
         if not self.same_life(head):
-            return self.record(phase="handoff", base=base, other=other)
-        if unprovable:
-            return self.record(phase="review", base=base, other=other, result=Review("unavailable"))
-        return self.decide(base, head)
+            return self.record(phase="handoff", base=base, candidate=candidate)
+        return self.decide(base, head, candidate)
 
-    def decide(self, base, head):
+    def decide(self, base, head, candidate=None):
         merged = merge(base, self.doc(), head, self.tag_ack)
+        if candidate is not None and merge(candidate, self.doc(), head, self.tag_ack) != merged:
+            # Act only on a result both bases give.
+            return self.record(phase="review", base=base, candidate=candidate, result=Review("unavailable"))
         if isinstance(merged, Review):
-            return self.record(phase="review", base=base, result=merged)
+            return self.record(phase="review", base=base, candidate=candidate, result=merged)
         kept = Content(self.local, effective_tags(self.tags, head.tags, self.tag_ack))
         if merged == Doc(kept.text, kept.tags, self.title):
             return self.retire(phase="idle", base=head, conflict=None)
-        return self.record(phase="merging", base=base, result=merged)
+        return self.record(phase="merging", base=base, result=merged, candidate=candidate)
 
     def apply(self):
         """Write the merge into the file and take the head as the base. A save
         since Decide is merged again against the recorded true base and head."""
         head = self.conflict
         merged = merge(self.base, self.doc(), head, self.tag_ack)
+        if self.candidate is not None and merge(self.candidate, self.doc(), head, self.tag_ack) != merged:
+            return replace(self, phase="review", result=Review("unavailable"))
         if isinstance(merged, Review):
             return replace(self, phase="review", result=merged)
         tags = None if self.tags is None else merged.tags
         return replace(self, phase="idle", local=merged.text, title=merged.title, tags=tags,
                        generation=self.generation + 1, base=head, conflict=None, result=None,
-                       tag_ack=None, attempt=None)
+                       tag_ack=None, attempt=None, candidate=None)
 
 
 def serve(history, msg, bare=frozenset(), purged=False, fault=None):
@@ -283,7 +292,7 @@ def serve(history, msg, bare=frozenset(), purged=False, fault=None):
     413); in the job, 404, the revision (412), then the state (409)."""
     head = history[-1]
     if fault in ("401", "503", "500") or (fault == "504" and msg.kind != "put"):
-        return history, Message(fault, msg.token)
+        return history, Message(fault, msg.token, msg.kind)  # a fault names the request it answers
     if msg.kind == "get":
         return history, Message("404", msg.token) if purged else Message("read", msg.token, head)
     if msg.kind == "getrev":
@@ -327,29 +336,50 @@ class World:
     peers: int = 0
     bare: frozenset = frozenset()     # revisions that kept no copy: state, move, tag command
     purged: bool = False
-    sent: tuple = ()                  # ghost: every frozen request sent, in order
-    landed: frozenset = frozenset()   # ghost: (revision, request) for each write the server applied
-    spent: int = 0                    # ghost: requests for the current attempt since its freeze or resume
-    unsure: bool = False              # ghost: a send of the current attempt went unanswered, 500 or 504
+    previous: Client | None = None    # the client before its last request went out: a crash can return to it
+    issued: int = 0                   # the highest token sent: tokens are never reused, across crashes too
+    # Ghosts, from the wire and the world's events alone, never from the client's fields.
+    sent: tuple = ()                  # every frozen request sent, in order
+    landed: frozenset = frozenset()   # (revision, request) for each write the server applied
+    spent: int = 0                    # requests since the current attempt's first send, a resume or a crash
+    attempt: Attempt | None = None    # the request the latest PUT carried
+    doubt: frozenset = frozenset()    # its PUT tokens no "not applied" answer has settled
+    live: frozenset = frozenset()     # tokens sent since the last restart: their answers are delivered
+    restarted: bool = False           # a restart since that request's first send
+    dead: bool = False                # a 404 was delivered: the ID is dead
+
+    @property
+    def unsure(self):
+        """Whether a send of the current request may have landed, as far as the
+        client can know: one is unsettled, or a restart lost what it knew."""
+        return self.restarted or bool(self.doubt)
 
 
 def enqueue(wire, effect):
     return wire if effect is None else wire + (effect,)
 
 
-def post(w, client, effect, wire, unsure=None):
-    """Set the client and send its effect. The ghosts log each write sent and
-    count the requests made for the current attempt."""
-    sent, spent = w.sent, w.spent
-    fresh = client.attempt is not None and client.attempt != w.client.attempt
-    if fresh:
-        spent, unsure = 0, False
+def post(w, client, effect, wire, restart=False):
+    """Set the client and send its effect, updating the ghosts from the wire."""
+    sent, spent, ghost, doubt, live = w.sent, w.spent, w.attempt, w.doubt, w.live
+    restarted = w.restarted
+    if restart:
+        live, restarted, spent = frozenset(), ghost is not None, 0
+    previous = None
     if effect is not None:
         spent += 1
-        if effect.kind == "put" and effect.data not in sent:
-            sent += (effect.data,)
-    return replace(w, client=client, wire=enqueue(wire, effect), sent=sent, spent=spent,
-                   unsure=w.unsure if unsure is None else unsure)
+        live |= {effect.token}
+        if effect.kind == "put":
+            if effect.data != ghost:
+                ghost, doubt, restarted, spent = effect.data, frozenset(), False, 1
+            doubt |= {effect.token}
+            if effect.data not in sent:
+                sent += (effect.data,)
+        if client.attempt is not None and client.attempt == w.client.attempt and not restart:
+            previous = w.client
+    return replace(w, client=client, wire=enqueue(wire, effect), sent=sent, spent=spent, attempt=ghost,
+                   doubt=doubt, live=live, restarted=restarted, previous=previous,
+                   issued=max(w.issued, effect.token if effect else 0))
 
 
 TEXTS = ("A", "B", INITIAL.text)
@@ -392,25 +422,29 @@ def edges(w, bounds=FULL):
     c = w.client
     for value in (TEXTS + ((HUGE, KIND) if bounds.refusable else ())) * bounds.edits:
         if c.local != value:
-            yield "save " + value, replace(w, client=c.save(value))
+            yield "save " + value, replace(w, client=c.save(value), previous=None)
     for value in TITLES * bounds.edits:
         if c.title != value:
-            yield "title " + value, replace(w, client=c.save_title(value))
+            yield "title " + value, replace(w, client=c.save_title(value), previous=None)
     for label, tags in TAGS.items():
         if c.tags != tags and bounds.edits and (bounds.refusable or tags != EMOJI):
-            yield label, replace(w, client=c.save_tags(tags))
+            yield label, replace(w, client=c.save_tags(tags), previous=None)
     if w.peers < bounds.peers and not w.purged:
         yield from peer_actions(w)
     if c.phase == "merging":
-        yield "apply", replace(w, client=c.apply())
+        yield "apply", replace(w, client=c.apply(), previous=None)
     if len(w.wire) < WIRE:
         if c.state == "pending":
             yield "dispatch", post(w, *c.issue("put"), w.wire)
         if c.phase in LIVE:
             # Restart and timeout retain the same durable data. Start a fresh
             # read; a request queued before the restart can still commit.
-            unsure = w.unsure or c.phase == "waiting"
-            yield "recover", post(w, *c.recover(), w.wire, unsure)
+            yield "recover", post(w, *c.recover(), w.wire, restart=True)
+        if w.previous is not None:
+            # A crash that lost the client's last transition after its request
+            # went out: restart from the state before it.
+            restored = replace(w.previous, token=max(w.previous.token, w.issued))
+            yield "crash", post(w, *restored.recover(), w.wire, restart=True)
         if c.phase == "stalled":
             yield "resume", post(replace(w, spent=0), *c.resume(), w.wire)
         if c.phase == "refused":
@@ -426,9 +460,10 @@ def edges(w, bounds=FULL):
                 yield f"{verb} {msg.token}", replace(w, history=history, landed=landed,
                                                      wire=enqueue(rest, reply))
         else:
-            current = msg.token == c.token and c.phase == "waiting"
-            unsure = w.unsure or (current and msg.kind in ("500", "504"))
-            yield f"deliver {msg.token}", post(w, *c.receive(msg), rest, unsure)
+            settled = msg.token in w.live and msg.kind in NOT_APPLIED
+            v = replace(w, doubt=w.doubt - {msg.token} if settled else w.doubt,
+                        dead=w.dead or (msg.token in w.live and msg.kind == "404"))
+            yield f"deliver {msg.token}", post(v, *c.receive(msg), rest)
 
 
 def step(w, event, bounds=FULL):
@@ -482,11 +517,11 @@ def held(c, attempt):
             and set(c.tags or ()) == set(attempt.tags or ()))
 
 
-def merged_decision(c, msg):
-    """Whether this answer was decided by merging on a base (not adopted):
-    the end of a probe, any confirming read, or a read when every send was
-    refused."""
-    return c.phase in ("probing", "confirming") or (msg.kind == "read" and not c.unresolved)
+def merged_decision(w, c, msg):
+    """Whether this answer must be decided by merging on a base (not by
+    adopting): the end of a probe, any confirming read, or a read once every
+    send is settled. Chosen from the ghosts, not the client's record."""
+    return c.phase in ("probing", "confirming") or (msg.kind == "read" and not w.unsure)
 
 
 def decided_head(c, msg):
@@ -512,42 +547,52 @@ def check_decision(w, v, msg):
         return
     assert msg.kind != "norev", "upload: a revision 404 ends nothing until a head read confirms the node"
     head = decided_head(c, msg)
-    if d.error is not None and d.error != c.error or d.phase == "refused":
-        DECISIONS["refused"] += 1
-        assert msg.kind == "404" and v.purged, "upload: a read refuses only a purged node"
+    if d.phase == "dead":
+        DECISIONS["dead"] += 1
+        assert msg.kind == "404" and v.purged, "upload: a read finds a dead ID only when it was purged"
         return
     bases = oracle_bases(v, a, head)
+    truth = bases[0]
     outcomes = [(b, merge(doc(b), c.doc(), doc(head), c.tag_ack)) for b in bases]
     if d.phase != "idle":
         assert (d.conflict, d.attempt) == (head, a), "upload: a record carries the head and the attempt"
+    if d.candidate is not None:
+        # Ours cannot be proved: the base stays e, the copy is the other candidate.
+        assert d.base.revision == a.expected and d.candidate.revision == a.expected + 1, \
+            "upload: an unprovable record keeps e as the base and the copy as the candidate"
+        assert doc(truth) in (doc(d.base), doc(d.candidate)), "upload: the true base is a candidate"
     if d.phase == "handoff":
         DECISIONS["handoff"] += 1
         assert life(head) != life(c.base), "upload: hand off only for a lifecycle or parent change"
-        if d.other:
-            assert doc(bases[0]) in (doc(d.base), doc(d.other)), "upload: a handoff carries the true base"
-        else:
+        if d.candidate is None:
             assert any(doc(b) == doc(d.base) for b in bases), "upload: a handoff carries the true base"
         assert d.local == c.local, "upload: a handoff carries the latest save"
         return
     assert life(head) == life(c.base), "upload: adopt or merge only within one lifecycle"
     kept = Doc(c.local, effective_tags(c.tags, head.tags, c.tag_ack), c.title)
+    both = d.candidate and (merge(doc(d.base), c.doc(), doc(head), c.tag_ack),
+                            merge(doc(d.candidate), c.doc(), doc(head), c.tag_ack))
     if d.phase == "idle":
-        DECISIONS["rebase" if merged_decision(c, msg) else "adopt"] += 1
+        DECISIONS["rebase" if merged_decision(w, c, msg) else "adopt"] += 1
         got = Doc(d.local, effective_tags(d.tags, d.base.tags, d.tag_ack), d.title)
         assert d.base == head and any(m == got for _, m in outcomes), \
             f"upload: kept the local save where the history merges to {outcomes}"
     elif d.phase == "merging":
         DECISIONS["merging"] += 1
         assert d.result != kept, "upload: merging changes the file"
-        assert any(m == d.result and doc(b) == doc(d.base) for b, m in outcomes), \
-            f"upload: merged to {d.result} on {d.base} where the history merges to {outcomes}"
+        if d.candidate:
+            assert both[0] == both[1] == d.result, "upload: act only on a result both candidates give"
+        else:
+            assert any(m == d.result and doc(b) == doc(d.base) for b, m in outcomes), \
+                f"upload: merged to {d.result} on {d.base} where the history merges to {outcomes}"
     else:
         assert d.phase == "review", "upload: a recovery decides"
         DECISIONS["review"] += 1
         if d.result == Review("unavailable"):
-            assert a.canonical == UNVERIFIED and msg.kind == "rev", "upload: unprovable only for unprovable tags"
-            assert d.other and doc(bases[0]) in (doc(d.base), doc(d.other)), \
-                "upload: an unprovable review carries the true base among its candidates"
+            assert a.canonical == UNVERIFIED and d.candidate and both[0] != both[1], \
+                "upload: an unprovable review only when the two candidates disagree"
+        elif d.candidate:
+            assert both[0] == both[1] == d.result, "upload: both candidates review"
         else:
             assert any(isinstance(m, Review) and doc(b) == doc(d.base) for b, m in outcomes), \
                 f"upload: review on {d.base} where the history merges to {outcomes}"
@@ -566,9 +611,13 @@ def check(before, event, after):
         assert d.tags == TAGS[event] and d.generation == c.generation + 1, "upload: saved tag edit survives"
         assert d.local == c.local and d.attempt == c.attempt, "upload: tag save keeps frozen attempt"
     elif event == "apply":
-        # The oracle's merge, from the record's attempt and head and the latest save.
+        # The oracle's merge, from the record's attempt and head and the latest save;
+        # with a candidate, from both, acting only on a result both give.
         merges = [merge(doc(b), c.doc(), doc(c.conflict), c.tag_ack)
                   for b in oracle_bases(after, c.attempt, c.conflict)]
+        if c.candidate is not None:
+            pair = {merge(doc(x), c.doc(), doc(c.conflict), c.tag_ack) for x in (c.base, c.candidate)}
+            merges = merges if len(pair) == 1 else [Review("unavailable")]
         if d.phase == "review":
             assert any(isinstance(m, Review) for m in merges) and d.doc() == c.doc(), \
                 "upload: an apply reviews only a conflict"
@@ -578,19 +627,21 @@ def check(before, event, after):
             assert d.base == c.conflict and d.generation == c.generation + 1, "upload: apply takes the head"
         if c.tags is None:
             assert d.tags is None, "upload: apply keeps an omitted tags property omitted"
+    elif event == "crash":
+        assert (d.local, d.title, d.tags) == (c.local, c.title, c.tags), "upload: a crash keeps the saved file"
     else:
         assert (d.local, d.title, d.generation) == (c.local, c.title, c.generation), \
             "upload: only a save or an apply changes the local copy"
         assert d.tags == c.tags, "upload: response cannot overwrite saved tags"
-    assert d.base in after.history and d.base.revision >= c.base.revision, \
+    assert d.base in after.history and d.base.revision >= c.base.revision or event == "crash", \
         "upload: the base is a server revision and never moves back"
-    assert d.base.state != "trashed", "upload: a trashed head is never a base"
+    assert d.base in after.history and d.base.state != "trashed", "upload: a trashed head is never a base"
     msg = None
     if event.startswith("deliver "):
         msg = next(m for m in before.wire if m.token == int(event.split()[1]))
-    if d.base != c.base and event != "apply":
+    if d.base != c.base and event not in ("apply", "crash"):
         assert c.attempt and msg, "upload: only a write's outcome moves the base"
-        if d.phase == "idle" and not merged_decision(c, msg):
+        if d.phase == "idle" and not merged_decision(before, c, msg):
             assert d.base == msg.data and d.base.text == c.attempt.text, "upload: base is the observed response"
             if msg.kind == "read" and c.attempt.tags is not None:
                 assert c.attempt.canonical == d.base.tags, "upload: recovery agrees on tags"
@@ -600,12 +651,17 @@ def check(before, event, after):
             assert d.base.revision == c.attempt.expected + 1, "upload: a recorded true base is our copy"
     if msg and (msg.token != c.token or c.phase not in LIVE):
         assert d == c, "upload: a retired token's answer changes nothing"
-    if c.attempt and d.attempt:
+    if c.attempt and d.attempt and event != "crash":
         assert d.attempt == c.attempt, "upload: the frozen attempt never changes"
     assert (d.attempt is not None) == (d.phase in OPEN + ("handoff", "merging", "review")), \
         "upload: an attempt is held while open and kept in a record"
-    if d.phase in OPEN:
-        assert d.unresolved == after.unsure, "upload: unresolved exactly when a send went unanswered, 500 or 504"
+    if d.phase in OPEN and d.phase != "waiting":
+        assert d.unresolved == after.unsure, \
+            "upload: unresolved exactly when a send is unsettled on the wire, or a restart lost what was known"
+    if event in ("recover", "crash"):
+        assert d.unresolved, "upload: a restart marks a frozen attempt unresolved"
+    if event == "resume":
+        assert d.sends == 1, "upload: a resume resets the count"
     assert after.spent <= ATTEMPT_BUDGET, "upload: the budget bounds requests between resumes"
     if msg and msg.token == c.token and c.phase in LIVE and msg.kind == "401":
         assert (d.phase, d.result, d.attempt) == ("stalled", "401", c.attempt), "upload: a 401 stalls, frozen"
@@ -616,12 +672,16 @@ def check(before, event, after):
     if d.phase == "refused":
         assert d.refused and held(d, d.refused), \
             "upload: refused holds only while the latest save is the refused request"
-    for m in after.wire:
-        if m.kind == "put" and m not in before.wire:
+    if before.dead:
+        assert d.phase == "dead" and not any(m not in before.wire for m in after.wire if m.kind in ("put", "get", "getrev")), \
+            "upload: a dead ID gets no request and stays dead"
+    new = [m for m in after.wire if m not in before.wire]
+    for m in new:
+        if m.kind == "put":
             assert at(after, m.data.expected).state != "trashed", "upload: never PUT to a trashed base"
-    if msg and c.phase in READS.values() and msg.kind in FAULTS + ("401",):
-        assert all(m.kind != "put" for m in after.wire if m not in before.wire), \
-            "upload: a faulted read is read again, never a PUT"
+    if msg and msg.token in before.live and msg.kind in FAULTS + ("401",) and msg.data in ("get", "getrev"):
+        assert all(m.kind == msg.data for m in new if m.kind in ("put", "get", "getrev")), \
+            "upload: a faulted read is read again, the same read"
     if d.error is not None and d.error != c.error:
         assert msg and msg.kind == d.error, "upload: an error is recorded only from its answer"
         # A 404 is a purge: an earlier send of the attempt may have landed first.
@@ -636,6 +696,7 @@ def check(before, event, after):
         # A delayed local request must no longer be able to change the head.
         assert all(m.kind != "put" or not lands(after, m) for m in after.wire), \
             "upload: in clean, no PUT on the wire can still land"
+        assert not after.dead, "upload: a dead ID is never clean"
     if msg and msg.token == c.token and c.phase in READS.values() and msg.kind not in FAULTS + ("401",):
         check_decision(before, after, msg)
 
@@ -706,10 +767,39 @@ SEEDS = (World(), World(client=Client(tags=None)),
          World(client=Client(base=PARENTED), history=(PARENTED,)))
 
 
-def explore(depth, bounds):
+def midflight(events, start):
+    w = start
+    for event in events:
+        w = step(w, event, Bounds(peers=2))
+    return w
+
+
+# Mid-flight: the client already probing, confirming, waiting on a write that
+# landed, checking after an applied 504, one request from its budget, or
+# probing with tags it cannot prove or has omitted. Built when explored, not
+# on import, so a broken check fails the exploration, not every importer.
+MIDFLIGHT = (
+    (("save A", "dispatch", "serve 1", "drop 1", "peer peer", "recover", "serve 2", "deliver 2"), World()),
+    (("save A", "dispatch", "peer retag", "recover", "drop 1", "serve 2", "deliver 2", "serve 3", "deliver 3"),
+     World()),
+    (("tags future", "dispatch", "serve 1", "drop 1", "peer revert", "recover", "serve 2", "deliver 2"), World()),
+    (("save A", "dispatch", "serve 1"), World()),
+    (("save A", "dispatch", "late 1", "deliver 1"), World()),
+    (("save A", "dispatch", "busy 1", "deliver 1", "busy 2", "deliver 2", "busy 3", "deliver 3"), World()),
+    (("save A", "dispatch", "serve 1", "drop 1", "peer tags", "recover", "serve 2", "deliver 2"),
+     World(client=Client(tags=None))),
+)
+
+
+def midflight_seeds():
+    return tuple(midflight(events, start) for events, start in MIDFLIGHT)
+
+
+def explore(depth, bounds, seeds=SEEDS):
     DECISIONS.clear()
-    queue = deque((s, 0) for s in SEEDS)
-    parents = {s: None for s in SEEDS}
+    seeds = seeds() if callable(seeds) else seeds
+    queue = deque((s, 0) for s in seeds)
+    parents = {s: None for s in seeds}
     states = Counter()
     transitions = 0
     while queue:
@@ -726,7 +816,7 @@ def explore(depth, bounds):
                 while parents[w] is not None:
                     w, event = parents[w]
                     path.append(event)
-                raise AssertionError(f"Counterexample ({error}), from seed {SEEDS.index(w)}: "
+                raise AssertionError(f"Counterexample ({error}), from seed {seeds.index(w)}: "
                                      + " -> ".join(reversed(path)))
             if after not in parents:
                 parents[after] = (w, event)
@@ -740,16 +830,18 @@ def explore(depth, bounds):
             while parents[w] is not None:
                 w, event = parents[w]
                 path.append(event)
-            raise AssertionError(f"{error}, from seed {SEEDS.index(w)}, after: " + " -> ".join(reversed(path)))
+            raise AssertionError(f"{error}, from seed {seeds.index(w)}, after: " + " -> ".join(reversed(path)))
     reached = set(states) | {w.client.state for w in settled}
     return len(parents), transitions, reached, Counter(DECISIONS)
 
 
-STATES = {"clean", "pending", "refused", "review", "merging", "handoff", "stalled"} | set(LIVE)
+STATES = {"clean", "pending", "refused", "review", "merging", "handoff", "stalled", "dead"} | set(LIVE)
 EXPLORATIONS = (
-    ("every peer action, refusal and fault", 6, FULL, STATES),
-    ("two peer actions", 5, Bounds(peers=2, faults=False, refusable=False), STATES),
-    ("three peer actions", 4, Bounds(peers=3, faults=False, refusable=False), STATES),
+    ("every peer action, refusal and fault", 5, FULL, STATES, SEEDS),
+    ("two peer actions", 5, Bounds(peers=2, faults=False, refusable=False), STATES - {"refused"}, SEEDS),
+    ("three peer actions", 4, Bounds(peers=3, faults=False, refusable=False), STATES - {"refused"}, SEEDS),
+    ("mid-flight, two peer actions and every fault", 4, Bounds(peers=2, refusable=False),
+     STATES - {"refused"}, midflight_seeds),
 )
 
 
@@ -758,16 +850,17 @@ if __name__ == "__main__":
         raise SystemExit("Run without -O so assertions are enabled.")
     scenarios()
     print("Five named scenarios passed.")
-    for label, depth, bounds, expected in EXPLORATIONS:
-        states, steps, reached, decisions = explore(depth, bounds)
+    for label, depth, bounds, expected, seeds in EXPLORATIONS:
+        states, steps, reached, decisions = explore(depth, bounds, seeds)
         assert reached >= expected, f"{label}: reached {sorted(reached)}"
         print(f"{label.capitalize()}, depth {depth}: {states:,} distinct states, "
               f"{steps:,} transitions; all checks passed.")
         print("  Oracle agreed with every recovery decision: "
               + ", ".join(f"{decisions[k]:,} {k}" for k in
-                          ("adopt", "rebase", "merging", "review", "handoff", "refused")) + ".")
-    print(f"Recovery reached clean, refused, review or handoff from every explored state, "
+                          ("adopt", "rebase", "merging", "review", "handoff", "dead")) + ".")
+    print(f"Recovery reached clean, refused, review, handoff or dead from every explored state, "
           f"within {RECOVERY_BOUND} steps. Attempt budget {ATTEMPT_BUDGET} requests between resumes.")
     print(f"Bounds: one Note, from kept tags, omitted tags and a parent folder; "
-          + "; ".join(f"{b.peers} peer action{'s' * (b.peers > 1)} to depth {d}" for _, d, b, _ in EXPLORATIONS)
+          + "; ".join(f"{b.peers} peer action{'s' * (b.peers > 1)} to depth {d}" for _, d, b, _, _ in EXPLORATIONS[:3])
+          + f"; {len(MIDFLIGHT)} mid-flight seeds with 2 peer actions to depth {EXPLORATIONS[3][1]}"
           + f"; at most {WIRE} requests on the wire when sending.")

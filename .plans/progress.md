@@ -33,9 +33,11 @@ close-out under **Close-outs**, newest first.
   budget, the true merge base read from `/revisions/{e+1}` only when a send
   is unresolved, lifecycle and parent in the version, title as a merged
   field, and an apply step. An oracle built on which request made each
-  server revision agrees with every recovery decision at the bounds. Two
+  server revision agrees with every recovery decision at the bounds. Three
   read-only reviews each found data-losing defects in the round before
-  them; no review has seen the third round.
+  them, all from guessing by content whether a write landed. The server
+  has planned a [request ID on writes](server-ask-request-id.md) to end
+  the guessing; the client's models are being moved to it.
 - **The build scaffolding is merged**, squashed from
   [PR #2](https://github.com/Kiyomi-Computation-Systems/techo.el/pull/2) on
   2026-11-29: a Makefile, and a pinned Guix container sharing Techo's Guix
@@ -45,7 +47,7 @@ close-out under **Close-outs**, newest first.
 ## Next
 
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
-  review gap, ten owner decisions and four asks of the server. Slices 0a,
+  review gap, ten owner decisions and five asks of the server. Slices 0a,
   0b and 0c are done; 0d, the operation queue, is next. It shares owner
   decision 8 with 0e.
 - **Act on the review before M1.** Decide the missing design (body contract,
@@ -82,9 +84,9 @@ close-out under **Close-outs**, newest first.
 ### M0 slice 0c: outgoing protocol, second version, PR #6 (2026-11-30)
 
 - **Delivers:** the create and upload designs and models rewritten; 60
-  more named specs in `check-tag-nodes.py` (64 to 124); the
+  more named specs in `check-tag-nodes.py` (64 to 136); the
   two survivors listed for this slice killed and new mutants of both
-  models added ([record](tag-model-mutations.md): 155 mutants: 154
+  models added ([record](tag-model-mutations.md): 169 mutants: 168
   killed, 1 survived, the equivalent one); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
@@ -93,13 +95,22 @@ close-out under **Close-outs**, newest first.
   the vendored `circuit` worker included. One run at deeper bounds than
   the routine ones (three peer actions to depth 6, two to depth 7, one
   with every fault to depth 7; 13 minutes) found nothing.
-- **Reviewed twice, read-only.** The first review found a peer's tag
-  change deleted when tags are omitted, the stale base returning after a
-  merge or hand-off, title unmodelled, and an oracle that shared the
-  machine's rule. The second found Review keeping the stale base, a write
-  refused with 412 taken as landed, and a create base the server never
-  held. Each also ran eight fresh mutants; three, then five, survived.
-  All were fixed or adopted. The third round is unreviewed.
+- **Reviewed three times, read-only.** Each review found data-losing
+  defects in the round before it. First: a peer's tag change deleted when
+  tags are omitted, the stale base returning after a merge or hand-off,
+  title unmodelled, an oracle sharing the machine's rule. Second: Review
+  keeping the stale base, a write refused with 412 taken as landed, a
+  create base the server never held. Third: a refused create landing
+  later from a copy in flight and not recognised, and a crash hiding a
+  send. Each ran eight fresh mutants; three, five and three survived. All
+  were fixed or adopted. The fourth round is unreviewed.
+- **What the reviews showed.** The defects share one cause: after a lost
+  reply the client can only guess from content whether its write landed.
+  The [ask for a request ID](server-ask-request-id.md) came from this.
+  The server planned it as its slice 10, and the owner ruled the echo in.
+  The design in this close-out becomes the record of what guessing costs;
+  the next commit on this slice models the request ID, with a simple
+  fallback for a server without it.
 - **Changed from the plan:**
   - A 404 from `/revisions/{e+1}` does not mean "our write did not land":
     it is also a purge. A second head read settles it.

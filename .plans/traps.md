@@ -125,7 +125,7 @@ rule that avoids it.
   --only upload-probe-404-skips-confirm`. The mutant drops the second head
   read and two named cases fail. Reproduced 2026-11-30.
 - **Rule:** a revision 404 decides nothing alone. Read the head again:
-  the same revision means no copy was kept; a 404 means purged
+  any head means the node lives, so no copy was kept; a 404 means purged
   ([note-upload.md](note-upload.md), the `confirming` phase).
 
 ## Editing a suite's files during a mutation run spoils the run

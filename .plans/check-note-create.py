@@ -108,8 +108,13 @@ class Client:
     refused: Payload | None = None     # the retired create a new save must differ from
     error: str | None = None           # durable: the last refusal, until the next freeze
     result: Doc | Review | str | None = None  # the merge, the review, or why it stalled
-    unresolved: bool = False           # a create we sent may have made the node
-    taken: bool = False                # a 412 showed the ID in use
+    doubtful: tuple = ()               # per ID: creates sent that may still make the node
+    taken: bool = False                # per ID: a 412 showed it in use
+    candidate: Node | None = None      # revision 1, if it is ours: ours cannot be proved
+
+    @property
+    def unresolved(self):
+        return bool(self.doubtful)
 
     def holds(self, payload):
         return (replace(self.local, tags=None) == replace(payload, tags=None)
@@ -121,11 +126,15 @@ class Client:
             return replace(self, phase="queued", refused=None)
         return self
 
-    def same_meta(self, payload):
+    def same_meta(self, payload, sent=None):
         """The fields sent that no merge covers: kind, content type, props."""
-        f = self.frozen
+        f = sent or self.frozen
         return ((payload.kind, payload.content_type) == (f.kind, f.content_type)
                 and preview_props(f.kind, f.props) == payload.props)
+
+    def doubt(self, payload):
+        """Remember a create sent whose outcome is unknown."""
+        return self.doubtful if payload in self.doubtful else self.doubtful + (payload,)
 
     def issue(self):
         if self.frozen is not None and self.sends >= ATTEMPT_BUDGET:
@@ -137,19 +146,22 @@ class Client:
             return replace(self, serial=token, live=token, sends=sends), Message(kind, token, self.uid)
         frozen = self.frozen or self.local
         error = self.error if self.frozen else None
-        unresolved, taken = (self.unresolved, self.taken) if self.frozen else (False, False)
         client = replace(self, phase="creating", frozen=frozen, serial=token, live=token,
-                         sends=sends, error=error, result=None, unresolved=unresolved, taken=taken)
+                         sends=sends, error=error, result=None)
         return client, Message("create", token, self.uid, frozen)
 
     def restart(self):
-        """Timeout or restart: a create still awaiting its answer is now unresolved."""
-        lost = self.phase == "creating" and self.live is not None
-        return replace(self, live=None, unresolved=self.unresolved or lost)
+        """Timeout or restart: a frozen create may have a send out that the state does not show."""
+        doubtful = self.doubt(self.frozen) if self.frozen is not None else self.doubtful
+        return replace(self, live=None, doubtful=doubtful)
 
     def resume(self):
         """Once the ID is known in use, read it; else send the frozen create."""
         return replace(self, phase="checking" if self.taken else "creating", sends=0, result=None)
+
+    def proven(self, **changes):
+        """A read or a 201 proved what our creates did: none can still land."""
+        return replace(self, doubtful=(), **changes)
 
     def receive(self, msg):
         if msg.token != self.live or msg.uid != self.uid:
@@ -167,17 +179,19 @@ class Client:
         if msg.kind == RETRY or msg.kind in UNKNOWN:
             # Still creating: the next dispatch sends the frozen create again. A 500
             # or 504 may have made the node.
-            return replace(c, unresolved=c.unresolved or msg.kind in UNKNOWN)
+            return replace(c, doubtful=c.doubt(c.frozen) if msg.kind in UNKNOWN else c.doubtful)
+        if msg.kind == "404" and not c.taken:
+            return replace(c, phase="creating")  # never shown in use: the ID is free
         if msg.kind in ("404", "norev"):
             # Occupied and unreadable: another account's ID, or purged. The ID is
             # dead for everyone; slice 0h re-keys the Note.
-            return replace(c, phase="handoff", detail="404")
+            return c.proven(phase="handoff", detail="404")
         if msg.kind == "rev":
             return c.settle(msg.data)
         node = msg.data
-        if msg.kind == "read" and not c.unresolved:
+        if msg.kind == "read" and not c.doubtful:
             # Every create we sent was answered "not applied": the node is not ours.
-            return replace(c, phase="review", detail=node, result=Review("identity"))
+            return c.proven(phase="review", detail=node, result=Review("identity"))
         tags = preview(c.frozen.tags or ())
         agrees = msg.kind == "201" or (c.same_meta(node.payload) and node.payload.body == c.frozen.body
                                        and node.payload.title == c.frozen.title
@@ -188,7 +202,7 @@ class Client:
             ack = ((c.frozen.tags, node.payload.tags)
                    if same_raw(c.local.tags, c.frozen.tags) and c.frozen.tags is not None
                    and c.frozen.tags != node.payload.tags else None)
-            return replace(c, phase="established", base=node, frozen=None, sends=0, tag_ack=ack)
+            return c.proven(phase="established", base=node, frozen=None, sends=0, tag_ack=ack)
         if node.revision == 1:
             # Revision 1 shows everything a create sends, the parent included.
             return replace(c, detail=node).settle(node, head=True)
@@ -200,22 +214,30 @@ class Client:
                        refused=self.frozen if held else None, error=code)
 
     def settle(self, first, head=False):
-        """Revision 1, as a copy (no parent) or as the head itself: is it our create?"""
+        """Revision 1, as a copy (no parent) or as the head itself: did one of
+        our creates make it? Compared with every create we sent that may have."""
         node, f = self.detail, self.frozen
-        tags = preview(f.tags or ())
-        ours = (self.same_meta(first.payload) and (first.payload.body, first.payload.title) == (f.body, f.title)
-                and (not head or first.payload.parent == f.parent))
-        # Revision 1 as our create made it: active, under the intended parent.
-        base = replace(first, state="active", payload=replace(first.payload, parent=f.parent))
-        if ours and tags == UNVERIFIED:
-            return replace(self, phase="review", base=base, result=Review("unavailable"))
-        if not ours or tags != first.payload.tags:
-            return replace(self, phase="review", result=Review("identity"))
+        sent = (f,) + tuple(p for p in self.doubtful if p != f)
+
+        def fields(p):  # everything a create sends but the tags
+            return (self.same_meta(first.payload, p) and (first.payload.body, first.payload.title) == (p.body, p.title)
+                    and (not head or first.payload.parent == p.parent))
+        mine = [p for p in sent if fields(p) and preview(p.tags or ()) == first.payload.tags]
+        maybe = [p for p in sent if fields(p) and preview(p.tags or ()) == UNVERIFIED]
+        p = (mine or maybe or [None])[0]
+        if p is None:
+            return self.proven(phase="review", result=Review("identity"))
+        # Revision 1 as that create made it: active, under its parent.
+        base = p and replace(first, state="active", payload=replace(first.payload, parent=p.parent))
+        known = dict(base=base) if mine else dict(candidate=base)
         if (node.state, node.payload.parent) != ("active", f.parent):
-            return replace(self, phase="handoff", base=base)
+            return self.proven(phase="handoff", **known)
+        if not mine:
+            # Ours or not cannot be proved; "not ours" gives no merge, so it is a review.
+            return self.proven(phase="review", candidate=base, result=Review("unavailable"))
         if not self.same_meta(node.payload):
-            return replace(self, phase="review", base=base, result=Review("fields"))
-        return self.decide(base, node)
+            return self.proven(phase="review", base=base, result=Review("fields"))
+        return self.proven().decide(base, node)
 
     def decide(self, base, head):
         merged = merge(doc(base.payload), doc(self.local), doc(head.payload), self.tag_ack)
@@ -314,10 +336,20 @@ class World:
     parent_known: bool = False
     wire: tuple = ()
     peers: int = 0
-    sent: tuple = ()      # ghost: every frozen create sent, in order
-    landed: bool = False  # ghost: our create made the node
-    spent: int = 0        # ghost: requests for the frozen create since its freeze or resume
-    unsure: bool = False  # ghost: a create we sent went unanswered, 500 or 504
+    # Ghosts, from the wire and the world's events alone, never from the client's fields.
+    sent: tuple = ()           # every frozen create sent, in order
+    landed: bool = False       # our create made the node
+    spent: int = 0             # requests since the frozen create's first send or a resume
+    doubt: frozenset = frozenset()  # (token, create) sent that no "not applied" answer settled
+    live: frozenset = frozenset()   # tokens sent since the last restart: their answers are delivered
+    restarted: bool = False    # a restart after a create went out, for this ID
+    taken: bool = False        # a 412 was delivered: the ID is in use
+
+    @property
+    def unsure(self):
+        """Whether a create we sent may still make the node, as far as the
+        client can know: one is unsettled, or a restart lost what it knew."""
+        return self.restarted or bool(self.doubt)
 
 
 # Capture at the top level or under a Project; the last omits the tags property.
@@ -327,6 +359,7 @@ TAGS = {"tags home": ("Work Space",), "tags office": ("office",), "tags future":
         "tags omit": None, "tags emoji": EMOJI}
 TITLES = ("Studio", "Mine")
 SERVES = (("serve", None), ("busy", "503"), ("crash", "500"), ("late", "504"), ("denied", "401"))
+NOT_APPLIED = ("412", "400", "409", "413", "503", "401")  # answers that settle a create sent
 
 
 def peer(w, label, node, copy=True):
@@ -358,18 +391,20 @@ def peer_actions(w):
     yield "peer purge", replace(w, server=replace(w.server, reserved=True), peers=w.peers + 1)
 
 
-def send(w, client, msg, wire, unsure=None):
-    """Set the client and send its request. The ghosts log each create sent and
-    count the requests made for the frozen create."""
-    sent, spent = w.sent, w.spent
+def send(w, client, msg, wire):
+    """Set the client and send its request, updating the ghosts from the wire."""
+    sent, spent, doubt, live = w.sent, w.spent, w.doubt, w.live
     if client.frozen is not None and client.frozen != w.client.frozen:
-        spent, unsure = 0, False
+        spent = 0
     if msg is not None:
         spent += 1
-        if msg.kind == "create" and msg.data not in sent:
-            sent += (msg.data,)
+        live |= {msg.token}
+        if msg.kind == "create":
+            doubt |= {(msg.token, msg.data)}
+            if msg.data not in sent:
+                sent += (msg.data,)
     return replace(w, client=client, wire=wire + ((msg,) if msg else ()), sent=sent, spent=spent,
-                   unsure=w.unsure if unsure is None else unsure)
+                   doubt=doubt, live=live)
 
 
 def edit(c, **changes):
@@ -397,8 +432,8 @@ def enabled(w, bounds=FULL):
         yield "parent ready", replace(w, parent_known=True)
     if c.live is not None:
         # Drop volatile callback ownership. Already queued requests may still commit.
-        unsure = w.unsure or c.phase == "creating"
-        yield "restart/timeout", replace(w, client=c.restart(), unsure=unsure)
+        yield "restart/timeout", replace(w, client=c.restart(), live=frozenset(),
+                                         restarted=w.restarted or bool(w.sent))
     if c.phase == "stalled":
         yield "resume", replace(w, client=c.resume(), spent=0)
     if c.phase == "refused":
@@ -409,6 +444,9 @@ def enabled(w, bounds=FULL):
         c.phase == "queued" and (c.local.parent is None or w.parent_known))
     if w.online and eligible and c.live is None and len(w.wire) < WIRE:
         yield "dispatch", send(w, *c.issue(), w.wire)
+    if not w.server.parent_valid and w.peers < bounds.peers:
+        # Someone makes or untrashes the folder: invalid_parent stops being true.
+        yield "folder made", replace(w, server=replace(w.server, parent_valid=True), peers=w.peers + 1)
     if w.server.node and not w.server.reserved and w.peers < bounds.peers:
         yield from peer_actions(w)
     for i, msg in enumerate(w.wire):
@@ -420,30 +458,37 @@ def enabled(w, bounds=FULL):
                 landed = w.landed or (msg.kind == "create" and server.node != w.server.node)
                 yield f"{verb} {msg.token}", replace(w, server=server, wire=rest + (reply,), landed=landed)
         elif w.online:
-            current = msg.token == c.live and c.phase == "creating"
-            unsure = w.unsure or (current and msg.kind in ("500", "504"))
-            yield f"deliver {msg.token}", replace(w, client=c.receive(msg), wire=rest, unsure=unsure)
+            deliverable = msg.token in w.live
+            settled = {d for d in w.doubt if d[0] == msg.token} if deliverable and msg.kind in NOT_APPLIED else set()
+            yield f"deliver {msg.token}", replace(w, client=c.receive(msg), wire=rest, doubt=w.doubt - settled,
+                                                  taken=w.taken or (deliverable and msg.kind == "412"))
 
 
-def sent_equal(frozen, node, parent):
+def sent_equal(p, node, parent):
     """The fields a create sends, as the server stores them; the parent only
     when the node read carries one (a head, not a copy)."""
-    p = node.payload
-    return ((p.body, p.title, p.kind, p.content_type) == (frozen.body, frozen.title, frozen.kind, frozen.content_type)
-            and p.props == stored_props(frozen.kind, frozen.props) and p.tags == server_tags(frozen.tags)
-            and (not parent or p.parent == frozen.parent))
+    q = node.payload
+    return ((q.body, q.title, q.kind, q.content_type) == (p.body, p.title, p.kind, p.content_type)
+            and q.props == stored_props(p.kind, p.props) and q.tags == server_tags(p.tags)
+            and (not parent or q.parent == p.parent))
 
 
 def oracle_bases(w, c, head):
     """Ground truth, not content: revision 1 as stored, when our create made
     the node. One exception no client can tell apart, and only while a create
-    we sent is unresolved: a revision 1 whose sent fields equal the frozen
-    create (the parent too, when the head is revision 1) may be taken as
-    ours. None: not ours."""
+    we sent may still be unsettled: a revision 1 whose sent fields equal a
+    create we sent (the parent too, when the head is revision 1) may be taken
+    as ours, as that create would have made it. None: not ours."""
     first = w.server.stored(1)
-    bases = [first] if w.landed and first else []
-    if w.unsure and first and sent_equal(c.frozen, first, head.revision == 1) and first not in bases:
-        bases.append(first)
+    if first is None:
+        return []
+    bases = [first] if w.landed else []
+    if w.unsure:
+        for p in w.sent:
+            if sent_equal(p, first, head.revision == 1):
+                taken = replace(first, state="active", payload=replace(first.payload, parent=p.parent))
+                if taken not in bases:
+                    bases.append(taken)
     return bases
 
 
@@ -457,43 +502,52 @@ def check_decision(w, v, msg):
     head = c.detail if c.phase == "probing" else msg.data
     if d.phase == "probing":
         assert c.phase == "checking" and w.unsure and head.revision > 1, \
-            "create: read revision 1 only past it, and only while a create we sent is unresolved"
+            "create: read revision 1 only past it, and only while a create we sent is unsettled"
         agree = (c.same_meta(head.payload) and (head.payload.body, head.payload.title) == (f.body, f.title)
                  and preview(f.tags or ()) == head.payload.tags)
         assert not (agree and head.revision == 1
                     and (head.state, head.payload.parent) == ("active", f.parent)), \
             "create: probe only when the head does not settle the create"
         return
+    if msg.kind in ("404", "norev"):
+        if not w.taken:
+            assert d.phase == "creating" and msg.kind == "404", "create: a free ID is created"
+            return
+        DECISIONS["handoff"] += 1
+        assert (d.phase, d.detail) == ("handoff", "404") and v.server.reserved, \
+            "create: a 404 on an ID shown in use is a dead ID, handed off"
+        return
+    assert d.phase != "creating" and d.detail != "404", "create: only a 404 creates again or kills the ID"
     if d.phase == "stalled":
         return
-    if d.phase == "handoff" and d.detail == "404":
-        DECISIONS["handoff"] += 1
-        assert msg.kind in ("404", "norev") and (v.server.reserved or v.server.node is None), \
-            "create: an ID is dead only when the server says 404"
-        return
     bases = oracle_bases(v, c, head)
+    truth = [b for b in bases if v.landed and b.revision == 1][:1]
     outcomes = [(b, merge(doc(b.payload), doc(c.local), doc(head.payload), c.tag_ack)) for b in bases]
-    # A copy shows no parent: past revision 1 only the content can be compared.
-    same_base = lambda b: d.base is not None and doc(b.payload) == doc(d.base.payload)
+    if d.candidate is not None:
+        assert d.base is None and d.result in (Review("unavailable"), None), \
+            "create: an unprovable record keeps no base, only the candidate"
+        assert not truth or d.candidate == truth[0], "create: the candidate is revision 1 as we made it"
     if d.phase == "handoff":
         DECISIONS["handoff"] += 1
         assert (head.state, head.payload.parent) != ("active", f.parent), \
             "create: hand off only for a dead ID or a lifecycle or parent change"
-        assert any(same_base(b) for b in bases), "create: a handoff carries the true base"
+        assert d.candidate is not None or any(d.base == b for b in bases), "create: a handoff carries the true base"
         return
-    if outcomes:
-        assert d.phase == "review" or (head.state, head.payload.parent) == ("active", f.parent), \
+    if outcomes and d.phase != "review":
+        assert (head.state, head.payload.parent) == ("active", f.parent), \
             "create: adopt or merge only an active node under the intended parent"
     kept = Doc(c.local.body, effective_tags(c.local.tags, head.payload.tags, c.tag_ack), c.local.title)
     if d.phase == "established":
-        DECISIONS["adopt" if msg.kind == "read" else "rebase"] += 1
+        adopt = msg.kind == "read" and c.same_meta(head.payload) and (
+            (head.payload.body, head.payload.title, head.payload.tags) == (f.body, f.title, preview(f.tags or ())))
+        DECISIONS["adopt" if adopt else "rebase"] += 1
         got = Doc(d.local.body, effective_tags(d.local.tags, d.base.payload.tags, d.tag_ack), d.local.title)
         assert d.base == head and any(m == got for _, m in outcomes), \
             f"create: kept the local save where the history merges to {outcomes or 'not ours'}"
     elif d.phase == "merging":
         DECISIONS["merging"] += 1
         assert d.result != kept and d.detail == head and d.frozen == f, "create: merging records head and create"
-        assert any(m == d.result and same_base(b) for b, m in outcomes), \
+        assert any(m == d.result and d.base == b for b, m in outcomes), \
             f"create: merged to {d.result} where the history merges to {outcomes or 'not ours'}"
     else:
         assert d.phase == "review", "create: a decision ends a recovery"
@@ -501,13 +555,13 @@ def check_decision(w, v, msg):
         if d.result == Review("identity"):
             assert not bases, "create: identity review only for a node that is not ours"
         elif d.result == Review("unavailable"):
-            assert preview(f.tags or ()) == UNVERIFIED, "create: unprovable only for unprovable tags"
-            assert not v.landed or same_base(bases[0]), "create: an unprovable review carries revision 1"
+            assert d.candidate is not None and preview(f.tags or ()) == UNVERIFIED or any(
+                preview(p.tags or ()) == UNVERIFIED for p in c.doubtful), "create: unprovable only for unprovable tags"
         elif d.result == Review("fields"):
-            assert not c.same_meta(head.payload) and any(same_base(b) for b in bases), \
+            assert not c.same_meta(head.payload) and any(d.base == b for b in bases), \
                 "create: a changed field no merge covers, on the true base"
         else:
-            assert any(isinstance(m, Review) and same_base(b) for b, m in outcomes), \
+            assert any(isinstance(m, Review) and d.base == b for b, m in outcomes), \
                 f"create: review where the history merges to {outcomes or 'not ours'}"
 
 
@@ -541,16 +595,25 @@ def check(w, event, v):
         assert d.local == c.local, "create: only a save or an apply changes the local copy"
     if c.frozen and d.frozen:
         assert d.frozen == c.frozen, "create: the frozen create never changes"
-    if event == "dispatch" and v.wire != w.wire:
-        msg = v.wire[-1]
+    new = [m for m in v.wire if m not in w.wire and m.kind in ("create", "get", "getrev")]
+    if c.phase == "handoff" and c.detail == "404":
+        assert not new and d.phase == "handoff", "create: no request is sent to a dead ID"
+    for msg in new:
         assert msg.uid == c.uid and msg.token > c.serial, "create: each request gets a fresh token"
         if msg.kind == "create":
             assert msg.data == (c.frozen or c.local), "create: a resend is the frozen create"
             assert not msg.data.parent or w.parent_known, "create: a child waits for its parent"
-            assert not c.taken, "create: once the ID is known in use, nothing creates it again"
+            assert not w.taken, "create: once the ID is known in use, nothing creates it again"
+        else:
+            assert w.taken, "create: read only once a 412 showed the ID in use"
+    if event == "resume":
+        assert d.sends == 0, "create: a resume resets the count"
     assert v.spent <= ATTEMPT_BUDGET, "create: the budget bounds requests between resumes"
-    if d.frozen and d.phase in ("creating", "checking", "probing", "stalled"):
-        assert d.unresolved == v.unsure, "create: unresolved exactly when a create went unanswered, 500 or 504"
+    if d.frozen and d.phase in ("checking", "probing", "stalled"):
+        assert d.unresolved == v.unsure, \
+            "create: unresolved exactly when a create is unsettled on the wire, or a restart lost what was known"
+    if event == "restart/timeout" and c.frozen:
+        assert c.frozen in d.doubtful, "create: a restart remembers the frozen create as doubtful"
     if d.phase == "stalled":
         assert d.result in ("budget", "401"), "create: a stall records why"
     if event.split()[0] in ("serve", "busy", "crash", "late", "denied") and (w.server.node or w.server.reserved):
@@ -565,18 +628,21 @@ def check(w, event, v):
             assert (d.phase, d.frozen) == (c.phase, c.frozen), "create: a faulted read is read again"
         elif msg.kind == "412":
             assert d.phase == "checking" and d.base is None, "create: a 412 reads the node"
-        elif msg.kind == "404":
-            assert c.phase == "checking" and d.phase == "handoff", "create: a 404 after a 412 hands off"
         elif msg.kind in REFUSED:
             assert d.error == msg.kind and not d.frozen, "create: a refusal is recorded and retires the create"
-            assert not v.landed, "create: a refused create was not applied"
+            # What could still land is remembered, so the client knows its own node.
+            assert all(m.data in d.doubtful for m in v.wire if m.kind == "create"), \
+                "create: after a refusal, every create still on the wire is doubtful"
         if d.phase == "established" and c.phase != d.phase and msg.kind in ("201", "read"):
             assert msg.data == d.base and d.base.state == "active", "create: adopt only an active node"
             assert d.base.payload.parent == c.frozen.parent, "create: adopt only under the intended parent"
             if msg.kind == "read":
-                assert d.base.payload.tags == preview(c.frozen.tags or ()), "create: recovery agrees on tags"
-                assert (d.base.payload.body == c.frozen.body and d.base.payload.title == c.frozen.title
-                        and c.same_meta(d.base.payload)), "create: recovery agrees on the fields sent"
+                # Adopted as the frozen create, or rebased on an earlier create we sent.
+                q = d.base.payload
+                assert any(q.tags == preview(p.tags or ()) for p in (c.frozen,) + c.doubtful), \
+                    "create: recovery agrees on tags"
+                assert any((q.body, q.title, q.parent) == (p.body, p.title, p.parent) and c.same_meta(q, p)
+                           for p in (c.frozen,) + c.doubtful), "create: recovery agrees on the fields sent"
         if (msg.token == c.live and c.phase in ("checking", "probing")
                 and msg.kind not in ("412", "401") + FAULTS):
             check_decision(w, v, msg)
@@ -724,9 +790,9 @@ SEEDS = (Server(), Server(reserved=True), Server(node=Node(Payload())),
          Server(node=Node(Payload(title="Other"))), Server(parent_valid=False))
 
 
-def explore(depth, bounds):
+def explore(depth, bounds, seeds=None):
     DECISIONS.clear()
-    seeds = [World(server=s) for s in SEEDS]
+    seeds = seeds() if seeds else [World(server=s) for s in SEEDS]
     paths = {w: None for w in seeds}
     queue = deque((w, 0) for w in seeds)
     transitions = 0
@@ -761,9 +827,26 @@ def explore(depth, bounds):
     return len(paths), transitions, reached, Counter(DECISIONS)
 
 
+MIDFLIGHT_DEPTH = 6
 PHASES = {"empty", "queued", "creating", "checking", "probing", "stalled", "established",
           "merging", "review", "handoff", "refused"}
-EXPLORATIONS = (("every peer action, refusal and fault", 8, FULL, PHASES),)
+# A child refused for its parent, then saved again, while its earlier create
+# may still land: before the folder is made, after the earlier create landed,
+# and once the new create's 412 is read. Built when explored, not on import,
+# so a broken check fails the exploration, not every importer.
+REFUSED_CHILD = ("capture child", "connect", "parent ready", "dispatch", "restart/timeout", "dispatch",
+                 "serve 2", "deliver 2", "save B")
+MIDFLIGHT = (REFUSED_CHILD, REFUSED_CHILD + ("folder made", "serve 1"),
+             REFUSED_CHILD + ("folder made", "serve 1", "dispatch", "serve 3", "deliver 3"))
+
+
+def midflight_seeds():
+    return [trace(*events, server=Server(parent_valid=False)) for events in MIDFLIGHT]
+
+
+EXPLORATIONS = (("every peer action, refusal and fault", 8, FULL, PHASES, None),
+                ("mid-flight, a refused child saved again, two peer actions and every fault", MIDFLIGHT_DEPTH,
+                 Bounds(peers=2), PHASES - {"empty"}, midflight_seeds))
 
 
 if __name__ == "__main__":
@@ -771,14 +854,15 @@ if __name__ == "__main__":
         raise SystemExit("Run without -O so assertions are enabled.")
     scenarios()
     print("Offline capture, replay, conflict, identity, refusal and parent scenarios passed.")
-    for label, depth, bounds, expected in EXPLORATIONS:
-        states, transitions, reached, decisions = explore(depth, bounds)
+    for label, depth, bounds, expected, seeds in EXPLORATIONS:
+        states, transitions, reached, decisions = explore(depth, bounds, seeds)
         assert reached == expected, f"{label}: reached {sorted(reached)}"
         print(f"{label.capitalize()}, depth {depth}: {states:,} states, {transitions:,} transitions; "
               f"FIFO recovery passed.")
         print("  Oracle agreed with every recovery decision: "
               + ", ".join(f"{decisions[k]:,} {k}" for k in
                           ("adopt", "rebase", "merging", "review", "handoff")) + ".")
-    print(f"Bounds: {len(SEEDS)} initial server configurations; recovery settles in fewer than "
-          f"{RECOVERY_BOUND} steps from every state. Attempt budget {ATTEMPT_BUDGET} requests between "
-          f"resumes; {FULL.peers} peer action; at most {WIRE} requests on the wire.")
+    print(f"Bounds: {len(SEEDS)} initial server configurations with {FULL.peers} peer action to depth "
+          f"{EXPLORATIONS[0][1]}; {len(MIDFLIGHT)} mid-flight seeds with 2 peer actions to depth {MIDFLIGHT_DEPTH}; "
+          f"recovery settles in fewer than {RECOVERY_BOUND} steps from every state. Attempt budget "
+          f"{ATTEMPT_BUDGET} requests between resumes; at most {WIRE} requests on the wire.")

@@ -157,7 +157,7 @@ class NodeTagTests(unittest.TestCase):
     def test_create_normalized_recovery_establishes(self):
         payload = CREATE["Payload"](tags=("Work Space",))
         client = CREATE["Client"](uid=CREATE["NOTE_ID"], phase="checking", local=payload, frozen=payload, live=1,
-                                  unresolved=True)
+                                  doubtful=(payload,))
         remote = CREATE["Node"](replace(payload, tags=("work-space",)), 3)
         after = client.receive(CREATE["Message"]("read", 1, CREATE["NOTE_ID"], remote))
         self.assertIsNone(after.base)  # past revision 1, nothing is adopted unread
@@ -169,11 +169,11 @@ class NodeTagTests(unittest.TestCase):
     def test_create_unknown_recovery_requires_review(self):
         payload = CREATE["Payload"](tags=("Server Future",))
         client = CREATE["Client"](uid=CREATE["NOTE_ID"], phase="checking", local=payload, frozen=payload, live=1,
-                                  unresolved=True)
+                                  doubtful=(payload,))
         remote = CREATE["Node"](replace(payload, tags=("server-future",)))
         after = client.receive(CREATE["Message"]("read", 1, CREATE["NOTE_ID"], remote))
-        self.assertEqual((after.phase, after.detail, after.base, after.result),
-                         ("review", remote, remote, Review("unavailable")))
+        self.assertEqual((after.phase, after.detail, after.base, after.candidate, after.result),
+                         ("review", remote, None, remote, Review("unavailable")))
 
     def test_create_success_is_authoritative(self):
         payload = CREATE["Payload"](tags=("Server Future",))
@@ -468,7 +468,7 @@ class OutgoingTests(unittest.TestCase):
                       "peer purge", "deliver 2"):
             w = UPLOAD["step"](w, event, two)
         w = self.drain(w)
-        self.assertEqual((w.client.local, w.client.error, w.client.state), ("A", "404", "refused"))
+        self.assertEqual((w.client.local, w.client.error, w.client.state), ("A", "404", "dead"))
 
     def test_upload_head_equal_to_attempt_is_adopted_without_probe(self):
         w = UPLOAD["trace"]("save A", "dispatch", "serve 1", "drop 1", "peer A", "recover", "serve 2", "deliver 2")
@@ -531,7 +531,7 @@ class OutgoingTests(unittest.TestCase):
 
     def test_upload_404_on_replace_is_refused(self):
         w = UPLOAD["trace"]("save A", "peer purge", "dispatch", "serve 1", "deliver 1")
-        self.assertEqual((w.client.state, w.client.error), ("refused", "404"))
+        self.assertEqual((w.client.state, w.client.error), ("dead", "404"))
 
     def test_upload_refusal_after_newer_save_sends_the_newer_save(self):
         w = self.drain(UPLOAD["trace"]("tags emoji", "dispatch", "tags home", "serve 1", "deliver 1"))
@@ -696,7 +696,7 @@ class OutgoingTests(unittest.TestCase):
         payload = CREATE["Payload"](kind="task")
         stored = replace(payload, props=(("status", "TODO"),))
         client = CREATE["Client"](uid=CREATE["NOTE_ID"], phase="checking", local=payload, frozen=payload, live=1,
-                                  unresolved=True)
+                                  doubtful=(payload,))
         remote = CREATE["Node"](stored, 3)
         after = client.receive(CREATE["Message"]("read", 1, CREATE["NOTE_ID"], remote))
         self.assertIsNone(after.base)  # past revision 1, nothing is adopted unread
@@ -751,8 +751,9 @@ class OutgoingTests(unittest.TestCase):
         w = UPLOAD["trace"]("save A", "dispatch", "serve 1", "drop 1", "peer revert", "recover",
                             start=UPLOAD["World"](client=UPLOAD["Client"](tags=("Server Future",))))
         w = self.drain(w)
-        bases = {w.client.base.revision, getattr(w.client.other, "revision", None)}
-        self.assertEqual((w.client.state, w.client.result, bases), ("review", Review("unavailable"), {7, 8}))
+        candidate = getattr(w.client, "candidate", None)
+        self.assertEqual((w.client.state, w.client.base.revision, getattr(candidate, "revision", None)),
+                         ("review", 7, 8))
 
     def test_upload_412_means_not_ours_so_the_save_survives(self):
         w, two = UPLOAD["World"](), UPLOAD["Bounds"](peers=2)
@@ -819,7 +820,7 @@ class OutgoingTests(unittest.TestCase):
     def test_create_revision_1_recovery_keeps_the_tag_correspondence(self):
         payload = CREATE["Payload"](tags=("Work Space",))
         client = CREATE["Client"](uid=CREATE["NOTE_ID"], phase="checking", local=payload, frozen=payload, live=1,
-                                  unresolved=True)
+                                  doubtful=(payload,))
         remote = CREATE["Node"](replace(payload, tags=("work-space",)))
         after = client.receive(CREATE["Message"]("read", 1, CREATE["NOTE_ID"], remote))
         self.assertEqual((after.phase, after.tag_ack), ("established", (("Work Space",), ("work-space",))))
@@ -834,6 +835,85 @@ class OutgoingTests(unittest.TestCase):
         w = self.drain_create(CREATE["trace"]("capture untagged", "connect", "dispatch", "serve 1", "drop 1",
                                               "peer edit", "restart/timeout"))
         self.assertEqual((w.client.phase, w.client.local.body, w.client.local.tags), ("established", "peer", None))
+
+    # Slice 0c, the review of round 3.
+    def test_upload_restart_marks_a_frozen_attempt_unresolved(self):
+        client, put = UPLOAD["Client"]().save("A").issue("put")
+        client, get = client.receive(UPLOAD["Message"]("stale", put.token))
+        self.assertEqual(getattr(client.recover()[0], "unresolved", None), True)
+
+    def test_upload_crash_that_loses_a_resend_keeps_a_peer_revert(self):
+        w = UPLOAD["trace"]("save A", "dispatch", "denied 1", "deliver 1", "resume", "serve 2", "deliver 2",
+                            "crash", "serve 3", "peer revert")
+        w = self.drain(w)
+        self.assertEqual((w.history[-1].text, w.client.local, len(w.history)), ("original", "original", 3))
+
+    def test_upload_dead_id_sends_nothing_whatever_is_saved(self):
+        w = UPLOAD["trace"]("save A", "dispatch", "drop 1", "recover", "peer purge", "save B", "serve 2", "deliver 2")
+        self.assertEqual((w.client.state, w.client.error), ("dead", "404"))
+        self.assertNotIn("dispatch", dict(UPLOAD["edges"](w)))
+        self.assertEqual(UPLOAD["step"](w, "save original").client.state, "dead")
+
+    def test_upload_unprovable_record_keeps_the_agreed_base(self):
+        w = UPLOAD["trace"]("tags future", "dispatch", "drop 1", "recover", "peer tags", "serve 2", "deliver 2",
+                            "serve 3", "deliver 3")
+        candidate = getattr(w.client, "candidate", None)
+        self.assertEqual((w.client.state, w.client.result, w.client.base.revision, getattr(candidate, "revision", None)),
+                         ("review", Review("unavailable"), 7, 8))
+
+    def test_upload_apply_with_a_candidate_acts_only_on_a_merge_both_give(self):
+        w = UPLOAD["trace"]("tags future", "dispatch", "serve 1", "drop 1", "peer peer", "recover", "serve 2",
+                            "deliver 2", "tags omit", "serve 3", "deliver 3")
+        self.assertEqual((w.client.state, w.client.base.revision, w.client.candidate.revision), ("merging", 7, 8))
+        w = UPLOAD["trace"]("tags future", "dispatch", "serve 1", "drop 1", "peer peer", "recover", "serve 2",
+                            "deliver 2", "tags omit", "serve 3", "deliver 3", "tags home", "apply")
+        self.assertEqual((w.client.state, w.client.result, w.client.local, w.client.tags, len(w.history)),
+                         ("review", Review("unavailable"), "original", ("Work Space",), 3))
+
+    def test_upload_faulted_revision_read_reads_it_again(self):
+        w = UPLOAD["trace"]("save A", "dispatch", "serve 1", "drop 1", "peer peer", "recover", "serve 2", "deliver 2",
+                            "busy 3", "deliver 3")
+        self.assertEqual([m.kind for m in w.wire], ["getrev"])
+
+    def test_upload_resume_resets_the_count(self):
+        w = UPLOAD["trace"]("save A", "dispatch", "busy 1", "deliver 1", "busy 2", "deliver 2",
+                            "busy 3", "deliver 3", "busy 4", "deliver 4", "resume")
+        self.assertEqual(w.client.sends, 1)
+
+    def test_create_refused_child_still_recognises_its_own_node(self):
+        w = CREATE["trace"]("capture child", "connect", "parent ready", "dispatch", "restart/timeout", "dispatch",
+                            "serve 2", "deliver 2", "folder made", "serve 1", "deliver 1", "retry", "dispatch",
+                            "serve 3", "deliver 3", server=CREATE["Server"](parent_valid=False))
+        w = self.drain_create(w)
+        self.assertEqual((w.client.phase, w.client.base), ("established", w.server.node))
+
+    def test_create_refused_child_saved_again_still_recognises_its_own_node(self):
+        w = CREATE["trace"]("capture child", "connect", "parent ready", "dispatch", "restart/timeout", "dispatch",
+                            "serve 2", "deliver 2", "save B", "folder made", "serve 1", "dispatch",
+                            "serve 3", "deliver 3", server=CREATE["Server"](parent_valid=False))
+        w = self.drain_create(w)
+        self.assertEqual((w.client.phase, w.client.base, w.client.local.body, w.server.node.payload.body),
+                         ("established", w.server.node, "B", "A"))
+
+    def test_create_404_for_an_id_never_in_use_sends_the_create(self):
+        payload = CREATE["Payload"]()
+        client = CREATE["Client"](uid=CREATE["NOTE_ID"], phase="checking", local=payload, frozen=payload, live=1)
+        after = client.receive(CREATE["Message"]("404", 1, CREATE["NOTE_ID"]))
+        self.assertEqual(after.phase, "creating")
+
+    def test_create_unprovable_record_keeps_candidate_and_alternative(self):
+        payload = CREATE["Payload"](tags=("Server Future",))
+        client = CREATE["Client"](uid=CREATE["NOTE_ID"], phase="checking", local=payload, frozen=payload, live=1,
+                                  doubtful=(payload,))
+        remote = CREATE["Node"](replace(payload, tags=("server-future",)))
+        after = client.receive(CREATE["Message"]("read", 1, CREATE["NOTE_ID"], remote))
+        self.assertEqual((after.phase, after.result, after.base, getattr(after, "candidate", None)),
+                         ("review", Review("unavailable"), None, remote))
+
+    def test_create_child_handoff_carries_its_parent(self):
+        w = self.drain_create(CREATE["trace"]("capture child", "connect", "parent ready", "dispatch", "serve 1",
+                                              "drop 1", "peer trash", "restart/timeout"))
+        self.assertEqual((w.client.phase, w.client.base.payload.parent), ("handoff", CREATE["PROJECT_ID"]))
 
 if __name__ == "__main__":
     if not __debug__:
