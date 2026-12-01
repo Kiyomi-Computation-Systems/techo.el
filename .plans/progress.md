@@ -83,10 +83,10 @@ close-out under **Close-outs**, newest first.
 
 ### M0 slice 0c: outgoing protocol, second version, PR #6 (2026-11-30)
 
-- **Delivers:** the create and upload designs and models rewritten; 146
-  more named specs in `check-tag-nodes.py` (64 to 210); the
+- **Delivers:** the create and upload designs and models rewritten; 164
+  more named specs in `check-tag-nodes.py` (64 to 228); the
   two survivors listed for this slice killed and new mutants of both
-  models added ([record](tag-model-mutations.md): 266 mutants: 265
+  models added ([record](tag-model-mutations.md): 287 mutants: 286
   killed, 1 survived, the equivalent one); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
@@ -161,7 +161,16 @@ close-out under **Close-outs**, newest first.
   in place can say `settled` where the true decision is a conflict or a
   hand-off (a label; a review never writes); a node Refused although
   its content has landed; re-judged reviews and the Refused rule have no
-  model property, only specs.
+  model property, only specs. A twelfth round fixed these by removing
+  the in-place re-judging: a review that learns the truth says `settled`
+  and stays, and a re-check takes it through the one ordinary decision.
+  Who issues the re-check is 0d's.
+- **Ninth review (2026-12-01), of the twelfth round only: no data-losing
+  trace.** Left: the "Refused is moot" property claims more than the
+  client can prove when tags were omitted; three guards no run reaches;
+  and the designs wrongly say an oversized body's 413 carries no echo
+  (the built server echoes it; only a request refused before any route
+  does not).
 - **Changed from the plan:**
   - The plan's "read `/revisions/{expected+1}` to find the merge base" was
     built, reviewed three times and then replaced by the request ID. It

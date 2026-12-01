@@ -25,6 +25,10 @@ EMOJI = ("❤️",)   # U+2764 U+FE0F: a tag the server refuses (400)
 HUGE = "huge"    # stands for a body over 1 MiB (413)
 
 REFUSED = ("400", "409", "413")  # this send was not applied: retire the create
+# A create's answers a modern route echoes. A 413 for a body over the limit is judged before the job,
+# as are 401, 500, 503, 504 and the router's own 404 and 405: no echo on any server, and no change of
+# the flag (the server's draft guide, docs/api.md, "Request IDs").
+ECHOED = ("201", "replay", "412", "400", "409")
 UNKNOWN = ("500", "504")         # may have committed: send the same create again
 FAULTS = ("503", "500", "504")   # a read that failed: read again
 ATTEMPT_BUDGET = 4               # requests for one frozen create before it stalls
@@ -195,20 +199,22 @@ class Client:
     def flag(self, msg):
         """An echo, or the lookup's own code, sets the flag; an answer without the
         echo where this server's route would carry one clears it. A 401, 500,
-        503 or 504 carries no echo on any server, and a read takes no header."""
+        503 or 504, or a 413 for a body over the limit, carries no echo on any
+        server, and a read takes no header."""
         if msg.echo or msg.kind in ("found", "unknown"):
             return replace(self, keeps=True)
-        if (self.phase == "creating" and msg.kind in ("201", "replay", "412") + REFUSED
+        if (self.phase == "creating" and msg.kind in ECHOED
                 or self.phase in ("probing", "looking") and msg.kind == "404"):
             return replace(self, keeps=False)
         return self
 
     def applied(self, msg):
         """The one rule for applied answers (E1, E4): a 201 or a replay for any ID
-        the client still records, the frozen create's by whichever copy or a
-        given-up one, is taken at once, in every phase but a handoff (E5). A
-        replay of a purged node is a dead ID (E3). Once one of our IDs is known
-        to have made the node, no create for it is sent again."""
+        the client still records, the frozen create's by whichever copy, a
+        given-up one, or the maker a review learnt, is taken at once, in every
+        phase but a handoff (E5). A replay of a purged node is a dead ID (E3).
+        Once one of our IDs is known to have made the node, no create for it is
+        sent again."""
         if msg.kind not in ("201", "replay") or msg.uid != self.uid or self.phase == "handoff":
             return None
         own = self.frozen is not None and self.rid is not None and msg.rid == self.rid
@@ -219,24 +225,25 @@ class Client:
             if c.frozen is None:
                 c = replace(c, frozen=c.local, rid=None, refused=None)
             return replace(c, phase="handoff", detail="404", live=None, sends=0)
-        if not (own or given) or own and msg.token == self.live:
+        # The ID a review learnt made the node stays recorded: its 201 still teaches revision 1 (G4).
+        maker = self.phase == "review" and self.outcome is not None and self.outcome[0] == msg.rid
+        if not (own or given or maker) or own and msg.token == self.live:
             return None  # the live answer takes the ordinary path
         if self.outcome is not None and self.outcome[1] is not None and self.base is not None:
             return self  # the maker and revision 1 are known already: no news (G4)
-        rid, parent = (self.rid, self.frozen.parent) if own else given[:2]
+        rid, parent = (self.rid, self.frozen.parent) if own else given[:2] if given else (msg.rid, self.under)
         node = msg.data if msg.kind == "201" else msg.data[1]
-        if own and self.phase != "review":
+        if self.phase == "review":
+            return self.learn(rid, parent, msg)
+        if own:
             return replace(self, live=None).took(msg)  # this create's own answer, as if live (E1)
         c = replace(self.landed(rid, parent), live=None)
-        if self.phase == "review":
-            # The review learns that the node is ours, and is judged again on revision 1 (E5, G2).
-            return c.rejudge(node if msg.kind == "201" else None)
         if msg.kind == "201":
             # The node is ours, as that create made it, and is judged as a live answer would be: a
-            # state or parent the file does not intend hands off (G3, O1); else established, the
-            # latest save pending.
+            # parent the file does not intend hands off (G3, O1); else established, the latest save
+            # pending. A 201 shows revision 1 as made, always active: only its parent can differ.
             intended = (c.frozen or c.local).parent
-            if (node.state, node.payload.parent) != ("active", intended):
+            if node.payload.parent != intended:
                 record = c if c.frozen is not None else replace(c, frozen=c.local, rid=None, refused=None)
                 return replace(record, phase="handoff", base=node, sends=0, detail=None, result=None)
             return replace(c, phase="established", base=node, frozen=None, refused=None, sends=0, detail=None,
@@ -247,21 +254,23 @@ class Client:
             c = replace(c, frozen=c.local, rid=None, refused=None, sends=0)  # a new record: a new count
         return replace(c, phase="fetching")
 
-    def rejudge(self, node):
-        """A review learns from a late 201 or replay that one of our IDs made the
-        node. It stays a review, judged on revision 1: a real conflict keeps its
-        reason; anything else says the question is answered ("settled") (G2).
-        From a replay, revision 1's body is not shown: the reason is settled,
-        and the record keeps the maker for whoever resolves it."""
-        head = self.detail if isinstance(self.detail, Node) else None
-        if node is None:
-            base = head if head is not None and head.revision == 1 else self.base
-            return replace(self, base=base, result=Review("settled"))
-        f = self.frozen
-        merged = None
-        if head is not None and (head.state, head.payload.parent) == ("active", f.parent) and self.same_meta(head.payload):
-            merged = merge(doc(node.payload), doc(self.local), doc(head.payload), None)
-        return replace(self, base=node, result=merged if isinstance(merged, Review) else Review("settled"))
+    def learn(self, rid, parent, msg):
+        """A review learns that one of our IDs made the node, and stays (E5): from
+        a 201, revision 1 as made, the true base; from a replay, only the maker.
+        An uncertainty review then says `settled`: its question is answered and
+        nothing is decided until the re-check (H1)."""
+        c = replace(self.landed(rid, parent), live=None)
+        if msg.kind == "201":
+            c = replace(c, base=msg.data, tag_ack=c.acknowledge(msg.data) if rid == self.rid else None)
+        if c.result in (Review("identity"), Review("unresolved")):
+            c = replace(c, result=Review("settled"))
+        return c
+
+    def recheck(self):
+        """Leave a settled review: the ordinary reads, then the one Decide on the
+        true base (H1); revision 1 first when only its maker is known, as the live
+        replay path does. Who issues it, and when, is slice 0d's."""
+        return replace(self, phase="checking" if self.base is not None else "fetching", result=None, sends=0)
 
     def took(self, msg):
         """The frozen create landed, as its own 201 or replay says, by whichever copy."""
@@ -437,7 +446,8 @@ class Server:
         """The key first (401); body checks (400, 413) before the job; in it,
         when modern, the request ID before the node is read (a replay); then
         412, then the parent (409). A modern server echoes the ID on every
-        answer its create route makes; a fault is modelled without it."""
+        answer its create route makes; a fault and a body over the limit (413,
+        judged before the job) carry none."""
         assert msg.uid == NOTE_ID
         if fault in ("401", "503", "500") or (fault == "504" and msg.kind != "create"):
             return self, replace(msg, kind=fault, data=None)
@@ -463,7 +473,7 @@ class Server:
         if msg.data.tags is not None and EMOJI[0] in msg.data.tags:
             return self, replace(msg, kind="400", data=None, echo=echo)
         if msg.data.body == HUGE:
-            return self, replace(msg, kind="413", data=None, echo=echo)
+            return self, replace(msg, kind="413", data=None, echo=False)  # judged before the job: no echo
         if made:
             # The same create: change nothing; answer the change and the node as it is now.
             return self, replace(msg, kind="replay", data=(made[0], shown), echo=True)
@@ -534,7 +544,7 @@ class World:
 
 # Capture at the top level or under a Project; the last omits the tags property.
 CAPTURES = (("capture", None, ()), ("capture child", PROJECT_ID, ()), ("capture untagged", None, None))
-EDITABLE = ("queued", "stalled", "refused", "merging") + LIVE
+EDITABLE = ("queued", "stalled", "refused", "merging", "review") + LIVE
 TAGS = {"tags home": ("Work Space",), "tags office": ("office",), "tags future": ("Server Future",),
         "tags omit": None, "tags emoji": EMOJI}
 TITLES = ("Studio", "Mine")
@@ -682,6 +692,9 @@ def enabled(w, bounds=FULL):
         yield "retry", replace(w, client=replace(c, phase="queued", refused=None), previous=None)
     if c.phase == "merging":
         yield "apply", replace(w, client=c.apply(), previous=None)
+    if c.phase == "review" and c.result == Review("settled"):
+        # The re-check: the user's, or slice 0d's, command to leave a settled review (H1).
+        yield "recheck", replace(w, client=c.recheck(), spent=0, previous=None)
     eligible = c.phase in LIVE or (c.phase == "queued" and (c.local.parent is None or w.parent_known))
     if w.online and eligible and c.live is None and len(w.wire) < WIRE:
         yield "dispatch", send(w, *c.issue(), w.wire)
@@ -707,7 +720,7 @@ def enabled(w, bounds=FULL):
             shows = msg.kind in ("412", "replay", "found")
             # A create's answers name its ID; a lookup's, the ID asked; a read's, none.
             proof = deliverable and (msg.echo or msg.kind in ("found", "unknown"))
-            denial = deliverable and (msg.kind in ("201", "replay", "412") + REFUSED and not msg.echo
+            denial = deliverable and (msg.kind in ECHOED and not msg.echo
                                       or msg.kind == "404" and msg.rid is not None)
             gone = (msg.kind in ("404", "norev") and msg.rid is None
                     or msg.kind in ("replay", "found") and msg.data[1] is None)
@@ -932,7 +945,8 @@ def check(w, event, v):
     acted = msg is not None and msg.token == c.live
     # A late applied answer or replay for a given-up ID settles it (N5), whatever token it answers.
     # An applied answer for an ID the client records, by any copy, is taken (E1, E4).
-    recorded = {g[0] for g in c.given_up} | ({c.rid} if c.frozen is not None and c.rid else set())
+    recorded = ({g[0] for g in c.given_up} | ({c.rid} if c.frozen is not None and c.rid else set())
+                | ({c.outcome[0]} if c.phase == "review" and c.outcome is not None else set()))
     late = (msg is not None and not acted and msg.kind in ("201", "replay") and msg.uid == c.uid
             and c.phase != "handoff" and (msg.rid in recorded or msg.kind == "replay" and msg.data[1] is None))
     if msg and not acted and not late:
@@ -946,12 +960,24 @@ def check(w, event, v):
             ("active", intent.parent), "create: a late 201 hands off only a state or parent change"
     if late and c.phase == "review" and not (msg.kind == "replay" and msg.data[1] is None):
         assert d.phase == "review", "create: a review learns from a late answer and stays (E5)"
-        if d.result != c.result:
-            REVIEWS[server_kind(v), f"learnt, {d.result.reason}"] += 1  # G2: the review judged again
-    # G2, from the ghosts: no identity review once the client was shown one of our IDs made the node.
-    if d.phase == "review" and d.result == Review("identity"):
+        REVIEWS[server_kind(v), f"learnt, {d.result.reason}"] += 1
+        # H1: an uncertain review says settled; a real conflict, reached only by Decide, keeps its reason.
+        unsure = c.result in (Review("identity"), Review("unresolved"), Review("settled"))
+        assert d.result == (Review("settled") if unsure else c.result), \
+            "create: a review learning a late answer says settled, deciding nothing (H1)"
+        if msg.kind == "201":
+            assert d.base == v.server.stored(1), "create: a review learns revision 1 from a late 201, in any order"
+    # H1, from the ghosts: no identity or unresolved review once the client was shown that one of our
+    # IDs made the node: the review has learnt it and says settled.
+    if d.phase == "review" and d.result in (Review("identity"), Review("unresolved")):
         assert not (v.maker is not None and v.maker in v.shown), \
-            "create: no identity review while the client was shown that one of our IDs made the node"
+            "create: no uncertain review while the client was shown that one of our IDs made the node"
+    # H1: a settled review decides nothing; what it learnt is ground truth: the maker, the parent it
+    # sent, and, once known, revision 1 as that create made it.
+    if d.phase == "review" and d.result == Review("settled"):
+        assert d.outcome == (v.maker, 1) and d.under == dict(v.requests)[v.maker].parent, \
+            "create: a settled review records the create of ours that made the node"
+        assert d.base in (None, v.server.stored(1)), "create: a settled review's base is revision 1 as made"
     if late and d.phase == "established":
         assert d.base == v.server.stored(1) and v.maker == msg.rid, "create: a late 201 is our node, as it was made"
     if acted and msg.kind == "401":
@@ -962,6 +988,9 @@ def check(w, event, v):
             "create: a faulted probe is asked again within the budget"
     elif acted and msg.kind in FAULTS and c.phase != "creating":
         assert (d.phase, d.frozen) == (c.phase, c.frozen), "create: a faulted read is read again"
+    if d.error is not None and d.error != c.error and event != "crash":
+        # Only a 400, 409 or 413 refuses a create; a 503, 500 or 504 sends it again.
+        assert acted and msg.kind == d.error in ("400", "409", "413"), "create: a refusal is recorded only from its answer"
     if acted and msg.kind in REFUSED and c.phase == "creating":
         assert d.error == msg.kind and not d.frozen, "create: a refusal is recorded and retires the create"
         # A copy may still land, or a proxy's duplicate: given up, always (D1), so its fate can be asked.
@@ -1135,6 +1164,8 @@ def settle(w, known):
             msg = w.wire[0]
             verb = "serve" if msg.kind in REQUESTS else "deliver"
             event = f"{verb} {msg.token}"
+        elif c.phase == "review" and c.result == Review("settled"):
+            event = "recheck"  # a settled review decided nothing: the re-check decides, as the oracle says (H1)
         elif c.phase in ENDS:
             break
         elif c.live is not None:

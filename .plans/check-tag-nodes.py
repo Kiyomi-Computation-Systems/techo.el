@@ -982,9 +982,9 @@ class OutgoingTests(unittest.TestCase):
         after, _ = client.receive(UPLOAD["Message"]("ok", 1, UPLOAD["INITIAL"]._replace(revision=8, text="A"), False, "r1"))
         self.assertEqual(after.keeps, False)
 
-    def test_upload_unresolved_review_learning_its_base_is_rejudged(self):
-        # G2: copy 1 landed on the old build; the fallback reviews unresolved; copy 1's 200 arrives:
-        # the question is answered. B over our own A merges cleanly: the review says so, and stays.
+    def test_upload_unresolved_review_learning_its_base_says_settled(self):
+        # H1: copy 1 landed on the old build; the fallback reviews unresolved; copy 1's 200 arrives:
+        # the question is answered, nothing decided. The review says settled, on base 8, and stays.
         w = self.go(self.old(), "save A", "dispatch", "recover", "serve 1", "serve 2", "deliver 2", "save B",
                     "serve 3", "deliver 3")
         self.assertEqual((w.client.phase, w.client.result), ("review", Review("unresolved")))
@@ -1087,6 +1087,136 @@ class OutgoingTests(unittest.TestCase):
         self.assertEqual((w.client.attempt.rid, w.client.outcome), ("r1", ("r1", 8)))
         w = self.drain(w)
         self.assertEqual((w.client.phase, w.client.attempt.rid, w.client.outcome[0]), ("handoff", "r1", "r1"))
+
+    # Slice 0c, round 12: settled reviews and the re-check; refusals made moot (the eighth review).
+    def cgo(self, w, *events):
+        for event in events:
+            w = CREATE["step"](w, event, CREATE["Bounds"](peers=2))
+        return w
+
+    def read_head(self, w, model):
+        """Serve and deliver the head read now on the wire."""
+        g = [m for m in w.wire if m.kind == "get"][0]
+        w = model["step"](w, f"serve {g.token}", model["Bounds"](peers=2))
+        r = [m for m in w.wire if m.kind == "read"][0]
+        return model["step"](w, f"deliver {r.token}", model["Bounds"](peers=2))
+
+    def test_create_unresolved_review_learns_then_the_recheck_decides(self):
+        # c1 (H1): the review learns c1 made the node and says settled, deciding nothing; the
+        # re-check reads the head and decides on revision 1: a prose conflict, its real reason.
+        old = CREATE["Server"](parent_valid=False, modern=False)
+        w = self.cgo(CREATE["trace"](server=old), "capture child", "connect", "parent ready", "dispatch",
+                     "restart/timeout", "dispatch", "serve 2", "deliver 2", "save B", "folder made", "serve 1",
+                     "upgrade", "elsewhere", "dispatch", "serve 3", "deliver 3", "dispatch", "serve 4", "deliver 4")
+        self.assertEqual((w.client.phase, w.client.result), ("review", Review("unresolved")))
+        w = self.cgo(w, "peer edit", "deliver 1")
+        self.assertEqual((w.client.phase, w.client.result, w.client.base.revision, w.client.outcome),
+                         ("review", Review("settled"), 1, ("c1", 1)))
+        w = self.drain_create(self.cgo(w, "recheck"))
+        self.assertEqual((w.client.phase, w.client.result), ("review", Review("prose")))
+
+    def test_create_identity_review_learns_then_the_recheck_decides(self):
+        # c2 (H1): settled after its own late 201; the re-check decides as Decide does.
+        for peer, end in (("peer props", ("review", Review("fields"))), ("peer move", ("handoff", None)),
+                          ("peer trash", ("handoff", None))):
+            w = self.cgo(CREATE["trace"](server=CREATE["Server"](modern=False)), "capture", "connect", "dispatch",
+                         "restart/timeout", "dispatch", "serve 1", "serve 2", peer, "deliver 2", "dispatch")
+            w = self.read_head(w, CREATE)
+            w = self.cgo(w, "deliver 1")
+            self.assertEqual((w.client.phase, w.client.result), ("review", Review("settled")), peer)
+            w = self.drain_create(self.cgo(w, "recheck"))
+            self.assertEqual((w.client.phase, w.client.result), end, peer)
+
+    REPLAY_SETTLED = ("capture child", "connect", "parent ready", "dispatch", "restart/timeout", "dispatch", "serve 2",
+                      "deliver 2", "save B", "folder made", "upgrade", "serve 1")
+
+    def settled_by_replay(self, *also):
+        start = CREATE["World"](server=CREATE["Server"](parent_valid=False, modern=False),
+                                client=CREATE["Client"](keeps=False), flagged=False)
+        w = self.cgo(start, *self.REPLAY_SETTLED, *also, "peer edit", "dispatch", "serve 3", "deliver 3", "dispatch")
+        return self.read_head(w, CREATE)
+
+    def test_create_review_learning_from_a_replay_rechecks_by_reading_revision_1(self):
+        # c3 (H1): from a replay the body of revision 1 is not shown: settled, the maker recorded;
+        # the re-check reads revision 1 and the head, as the live replay path does.
+        w = self.settled_by_replay("drop 1")
+        self.assertEqual((w.client.phase, w.client.result), ("review", Review("identity")))
+        w = self.cgo(self.duplicate(w, "c1"), "serve 1", "deliver 1")
+        self.assertEqual((w.client.phase, w.client.result, w.client.base, w.client.outcome),
+                         ("review", Review("settled"), None, ("c1", 1)))
+        w = self.drain_create(self.cgo(w, "recheck"))
+        self.assertEqual((w.client.phase, w.client.result), ("review", Review("prose")))
+
+    def test_create_review_learns_the_same_whatever_the_order(self):
+        # c5 (G4 for a given-up create ID): a 201 after the replay still teaches revision 1.
+        ends = []
+        for order in (("deliver 99", "deliver 1"), ("deliver 1", "deliver 99")):
+            w = self.settled_by_replay()
+            w = replace(w, wire=w.wire + (CREATE["Message"]("create", 99, CREATE["NOTE_ID"], dict(w.requests)["c1"], "c1"),))
+            w = self.cgo(w, "serve 99", *order)
+            ends.append((w.client.result, w.client.base and w.client.base.revision, w.client.outcome))
+        self.assertEqual(ends, [(Review("settled"), 1, ("c1", 1))] * 2)
+
+    def test_upload_unresolved_review_learns_then_the_recheck_hands_off(self):
+        # u1 (H1): settled after its own late 200; the re-check reads the head and hands off the move.
+        for peer in ("peer move", "peer trash"):
+            w = self.go(self.old(), "save A", "dispatch", "recover", "serve 1", "serve 2", "deliver 2", "save B", peer,
+                        "serve 3", "deliver 3", "deliver 1")
+            self.assertEqual((w.client.phase, w.client.result, w.client.base.revision),
+                             ("review", Review("settled"), 8), peer)
+            w = self.drain(self.go(w, "recheck"))
+            self.assertEqual((w.client.phase, w.client.base.revision), ("handoff", 8), peer)
+
+    def test_upload_refused_ends_when_the_base_equals_the_latest_save(self):
+        # u2 (H2): r1 and r2 refused with the same content; r1 lands: the base equals the latest
+        # save, so the refusal is moot: clean, by a late 200 or by a replay's recovery.
+        b = UPLOAD["Bounds"](peers=2, loosen=True, duplicate=True)
+        pre = ("save huge", "dispatch", "recover", "serve 2", "deliver 2", "retry", "serve 3", "deliver 3", "loosen")
+        for tail in (("serve 1", "deliver 1"), ("serve 1", "drop 1", "duplicate r1", "serve -1", "deliver -1")):
+            w = UPLOAD["World"]()
+            for event in pre + tail:
+                w = UPLOAD["step"](w, event, b)
+            self.assertEqual((w.client.state, w.client.refused, w.client.base.revision), ("clean", None, 8), tail)
+
+    def test_upload_refused_requests_own_late_200_acknowledges_its_tags(self):
+        # u3 (H3): as a live 200 does: the acknowledgment from the request's own answer, and clean.
+        b = UPLOAD["Bounds"](peers=2, loosen=True, duplicate=True)
+        w = UPLOAD["World"]()
+        for event in ("tags future", "save huge", "dispatch", "recover", "serve 2", "deliver 2", "loosen", "serve 1",
+                      "deliver 1"):
+            w = UPLOAD["step"](w, event, b)
+        self.assertEqual((w.client.state, w.client.tag_ack), ("clean", (("Server Future",), ("server-future",))))
+
+    def test_upload_a_save_that_differs_frees_the_node_during_a_recovery(self):
+        # u4 (H2): saves a, b, a in a recovery begun from Refused behave as they would in Refused.
+        b = UPLOAD["Bounds"](peers=2, loosen=True, duplicate=True)
+        w = UPLOAD["World"]()
+        for event in ("save huge", "dispatch", "serve 1", "deliver 1", "tags home", "save kind", "dispatch", "serve 2",
+                      "deliver 2", "loosen", "duplicate r1", "serve -1", "drop -1", "peer tags home", "duplicate r1",
+                      "serve -1", "deliver -1", "save A", "save kind"):
+            w = UPLOAD["step"](w, event, b)
+        self.assertEqual((w.client.phase, w.client.refused), ("fetching", None))
+        w = self.drain(w)
+        # As in Refused: a, b, a is a retry; "kind" is sent again, and refused again.
+        self.assertEqual((w.client.state, w.client.error, "put" in self.requests), ("refused", "409", True))
+
+    def test_upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own(self):
+        # u6 (H2): the recovery merges a peer's title into the refused content; that is not sent.
+        b = UPLOAD["Bounds"](peers=2, loosen=True, duplicate=True)
+        w = UPLOAD["World"]()
+        for event in ("save huge", "dispatch", "serve 1", "deliver 1", "save kind", "dispatch", "serve 2", "deliver 2",
+                      "loosen", "duplicate r1", "serve -1", "drop -1", "peer title", "duplicate r1", "serve -1",
+                      "deliver -1"):
+            w = UPLOAD["step"](w, event, b)
+        w = self.drain(w)
+        self.assertEqual((w.client.state, w.client.local, w.client.title, "put" in self.requests),
+                         ("refused", "kind", "Theirs", False))
+        self.assertNotIn("dispatch", dict(UPLOAD["edges"](w, b)))
+
+    def test_upload_an_older_copys_answer_leaves_the_flag(self):
+        # The flag is judged on live answers only (G1, as the docs say): an older copy's echoed 200 sets nothing.
+        w = self.go(self.old(), "save A", "dispatch", "upgrade", "recover", "serve 1", "deliver 1")
+        self.assertEqual((w.client.state, w.client.keeps), ("clean", False))
 
     def test_old_server_lost_reply_then_peer_revert_reviews(self):
         w = self.drain(UPLOAD["trace"]("save A", "dispatch", "serve 1", "drop 1", "peer revert", start=self.old()))
@@ -1493,9 +1623,9 @@ class OutgoingTests(unittest.TestCase):
         self.assertEqual((after.phase, after.base, after.outcome, after.given_up, after.live),
                          ("review", node, ("c1", 1), (), None))
 
-    def test_create_identity_review_learning_ours_is_rejudged(self):
-        # r3 (G2): an identity review learns from a late 201 that our c1 made the node: the record
-        # is re-judged on revision 1 and no longer says "not ours".
+    def test_create_identity_review_learning_ours_says_settled(self):
+        # r3 (H1): an identity review learns from a late 201 that our c1 made the node: it no longer
+        # says "not ours"; settled on revision 1, nothing decided until its re-check.
         w = CREATE["trace"]("capture", "connect", "dispatch", "restart/timeout", "dispatch", "serve 1", "serve 2",
                             "peer edit", "deliver 2", "dispatch", server=CREATE["Server"](modern=False))
         w = CREATE["step"](w, [f"serve {m.token}" for m in w.wire if m.kind == "get"][0])
@@ -1513,9 +1643,9 @@ class OutgoingTests(unittest.TestCase):
                                     ids=1, base=node, outcome=("c1", 1), live=4)
         self.assertEqual(checking.receive(CREATE["Message"]("201", 1, CREATE["NOTE_ID"], node, "c1", True)), checking)
 
-    def test_create_late_201_and_late_replay_end_the_same(self):
-        # r7 (G3): c1 made the node under the Project; the file moved it to the top level. A late
-        # 201 hands off a parent change, as the late replay's read path does.
+    def test_create_late_201_and_late_replay_both_hand_off_a_parent_change(self):
+        # r7 (G3, H4): c1 made the node under the Project; the file moved it to the top level. A late
+        # 201 judges revision 1, the late replay the head: with no peer move between, both hand off.
         srv = CREATE["Server"](parent_valid=False)
         pre = ("capture child", "connect", "parent ready", "dispatch", "restart/timeout", "dispatch", "serve 2",
                "deliver 2", "parent none", "dispatch")
@@ -1527,6 +1657,83 @@ class OutgoingTests(unittest.TestCase):
             v = CREATE["step"](v, event)
         v = self.drain_create(v)
         self.assertEqual((v.client.phase, v.client.base.payload.parent), ("handoff", CREATE["PROJECT_ID"]))
+
+    def test_upload_an_oversized_body_leaves_the_flag(self):
+        # Addendum (a): a 413 for a body over the limit is judged before the job: no echo on any
+        # server, so it says nothing of the contract and never changes the flag.
+        w = self.go(UPLOAD["World"](), "save huge", "dispatch", "serve 1")
+        self.assertEqual((w.wire[-1].kind, w.wire[-1].echo), ("413", False))
+        w = self.go(w, "deliver 1")
+        self.assertEqual((w.client.state, w.client.keeps), ("refused", True))
+        a = UPLOAD["Attempt"](1, "huge", 7, rid="r1")
+        c = UPLOAD["Client"](attempt=a, phase="waiting", token=1, keeps=True)
+        self.assertTrue(c.receive(UPLOAD["Message"]("413", 1, None, False, "r1"))[0].keeps)
+
+    def test_create_an_oversized_body_leaves_the_flag(self):
+        w = self.cgo(CREATE["trace"](), "capture", "save huge", "connect", "dispatch", "serve 1")
+        self.assertEqual((w.wire[-1].kind, w.wire[-1].echo), ("413", False))
+        w = self.cgo(w, "deliver 1")
+        self.assertEqual((w.client.phase, w.client.keeps), ("refused", True))
+        f = CREATE["Payload"](body="huge")
+        c = CREATE["Client"](uid=CREATE["NOTE_ID"], phase="creating", local=f, frozen=f, rid="c1", live=1)
+        self.assertTrue(c.receive(CREATE["Message"]("413", 1, CREATE["NOTE_ID"], None, "c1")).keeps)
+
+    def test_upload_a_crash_that_loses_a_refusal_sends_the_request_again(self):
+        # The refusal was taken, then lost with the crash: the durable record is the request
+        # out, so it goes again with its ID. Never sent again is for a refusal recorded.
+        w = self.go(UPLOAD["World"](), "save huge", "dispatch", "busy 1", "deliver 1", "serve 2", "deliver 2")
+        self.assertEqual((w.client.state, w.abandoned), ("refused", frozenset({"r1"})))
+        w = self.go(w, "crash")
+        self.assertEqual((w.client.phase, w.wire[-1].kind, w.wire[-1].data.rid), ("waiting", "put", "r1"))
+
+    def test_upload_an_answer_after_the_client_stopped_waiting_leaves_the_flag(self):
+        # G1: judged only while waiting on that write. A restart at the budget stalls with the PUT
+        # still out; its echoed 200 is taken (E1), the flag left as it is.
+        w = UPLOAD["World"](client=UPLOAD["Client"](keeps=False), evidence=False)
+        w = self.go(w, "save A", "dispatch", "drop 1", "recover", "drop 2", "recover", "drop 3", "recover", "recover")
+        self.assertEqual((w.client.phase, w.client.token), ("stalled", 4))
+        w = self.go(w, "serve 4")
+        self.assertTrue(w.wire[-1].echo)
+        w = self.go(w, "deliver 4")
+        self.assertEqual((w.client.state, w.client.keeps), ("clean", False))
+
+    def test_upload_a_review_learning_its_own_200_takes_the_acknowledgment(self):
+        # D4 in a record: the request's own answer pairs its raw tags with their stored form, as a
+        # live 200 does, so the re-check's merge can prove the tags the server folded.
+        w = self.go(self.old(), "tags future", "save A", "dispatch", "recover", "serve 1", "serve 2", "deliver 2",
+                    "save B", "serve 3", "deliver 3", "deliver 1")
+        self.assertEqual((w.client.result, w.client.base.revision, w.client.tag_ack),
+                         (Review("settled"), 8, (("Server Future",), ("server-future",))))
+
+    def test_create_a_review_learning_its_own_201_takes_the_acknowledgment(self):
+        w = self.cgo(CREATE["trace"](server=CREATE["Server"](modern=False)), "capture", "tags future", "connect",
+                     "dispatch", "restart/timeout", "dispatch", "serve 1", "serve 2", "peer edit", "deliver 2",
+                     "dispatch")
+        w = self.read_head(w, CREATE)
+        self.assertEqual((w.client.phase, w.client.result), ("review", Review("identity")))
+        w = self.cgo(w, "deliver 1")
+        self.assertEqual((w.client.result, w.client.base.revision, w.client.tag_ack),
+                         (Review("settled"), 1, (("Server Future",), ("server-future",))))
+
+    def test_upload_recheck_reads_our_copy_when_only_the_landing_is_known(self):
+        # H1, built state: a settled review that learnt only that r1 landed at 9 (a replay past r)
+        # still holds e as its base; the re-check reads our write's copy before the head.
+        I = UPLOAD["INITIAL"]
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1")
+        c = UPLOAD["Client"](local="A", generation=1, attempt=a, phase="review", result=Review("settled"),
+                             outcome=("r1", 9), conflict=I._replace(revision=10, text="peer"))
+        d, msg = c.recheck()
+        self.assertEqual((d.phase, msg.kind, msg.data, d.base), ("fetching", "getrev", 9, I))
+        c = replace(c, base=I._replace(revision=9, text="A"))
+        d, msg = c.recheck()
+        self.assertEqual((d.phase, msg.kind), ("checking", "get"))
+
+    def test_create_an_older_copys_answer_leaves_the_flag(self):
+        # As the upload: the flag is judged on live answers only.
+        f = CREATE["Payload"]()
+        c = CREATE["Client"](uid=CREATE["NOTE_ID"], phase="creating", local=f, frozen=f, rid="c1", live=2, keeps=False)
+        after = c.receive(CREATE["Message"]("201", 1, CREATE["NOTE_ID"], CREATE["Node"](f), "c1", True))
+        self.assertEqual((after.phase, after.keeps), ("established", False))
 
     def test_create_lookup_answered_404_is_an_older_server(self):
         payload = CREATE["Payload"]()
