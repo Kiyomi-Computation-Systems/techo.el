@@ -1,7 +1,10 @@
 # Ask of the server: a request ID on writes
 
 Status: **proposed**. Written 2026-11-30 during [M0](m0.md) slice 0c, for
-the Techo server's planning session to investigate. Nothing here is decided.
+the Techo server's planning session. The ask at the top is as first
+written. The later sections record, in order, the server's plan, the
+client's reviews and the owner's rulings; the server slice is planned, not
+built.
 
 Server facts are cited at Techo `main` `eec26de`; paths are in the Techo
 repository.

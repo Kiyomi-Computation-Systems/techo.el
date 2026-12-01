@@ -35,7 +35,8 @@ close-out under **Close-outs**, newest first.
   recovery is "send it again"; a replay names the revision our write made;
   a 412 with the echo is final. Against a server without the echo the
   client reviews whenever an outcome is uncertain. Our model of the server
-  agrees with every answer in the server's own protocol traces
+  agrees with the server's own protocol traces wherever the two are
+  compared (not yet: the node a replay shows, a reused ID)
   ([check-request-traces.py](check-request-traces.py)).
 - **The build scaffolding is merged**, squashed from
   [PR #2](https://github.com/Kiyomi-Computation-Systems/techo.el/pull/2) on
@@ -116,8 +117,10 @@ close-out under **Close-outs**, newest first.
   is mine; the echo is the promise). With the ID no review comes from
   uncertainty; without it the fallback never merges wrongly and counts
   its needless reviews. The server's 1,461 traces replay against our
-  server model with no answer in disagreement. This rebuild has had no
-  adversarial review of its own.
+  server model with no disagreement in what is compared. This rebuild had its
+  first adversarial review on 2026-12-01: a server upgraded between two
+  copies of one request breaks it, and the oracle read the client's own
+  tag acknowledgment. Both are being fixed.
 - **Changed from the plan:**
   - The plan's "read `/revisions/{expected+1}` to find the merge base" was
     built, reviewed three times and then replaced by the request ID. It
