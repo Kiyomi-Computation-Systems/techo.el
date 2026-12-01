@@ -12,7 +12,7 @@ from mutation_runner import Check, Mutant, Suite, main
 
 ROOT = Path(__file__).resolve().parent
 FILES = ("check-tag-nodes.py", "check-note-create.py", "check-note-upload.py", "tag_model.py",
-         "check-incoming.py", "check-bootstrap.py")
+         "check-incoming.py", "check-bootstrap.py", "check-request-traces.py")
 
 
 @dataclass(frozen=True)
@@ -410,7 +410,8 @@ ROUND5 = (
     ('upload-rebuilds-frozen-attempt', U,
      '                Message(kind, token, client.attempt))',
      '                Message(kind, token, replace(client.attempt, text=client.local)))'),
-    ('upload-refuses-503', U, 'REFUSED = ("400", "409", "413")', 'REFUSED = ("400", "409", "413", "503")'),
+    ('upload-refuses-503', U, 'REFUSED = ("400", "409", "wrong_state", "413")',
+     'REFUSED = ("400", "409", "wrong_state", "413", "503")'),
     ('upload-reads-after-500', U,
      '        return replace(self, unresolved=self.unresolved or msg.kind in UNKNOWN).issue("put")',
      '        return replace(self, unresolved=self.unresolved or msg.kind in UNKNOWN).issue("get")'),
@@ -589,6 +590,20 @@ ROUND5 = (
     ('upload-reused-is-only-refused', U,
      'return self.retire(phase="stopped", error="request_id_reused", conflict=None), None',
      'return self.refuse("409", True), None'),
+    # Slice 0c, round 7: the purge rule, the lookup and the 409 codes of the servers.
+    ('upload-purges-an-active-node', U,
+     '    if head.state != "trashed":\n        history, bare = history + (up._replace(state="trashed"),)',
+     '    if False:\n        history, bare = history + (up._replace(state="trashed"),)'),
+    ('create-purges-an-active-node', C,
+     '    if head.state != "trashed":\n        older, head = older + (head,)',
+     '    if False:\n        older, head = older + (head,)'),
+    ('upload-purge-takes-no-revision', U,
+     'gone = history[-1]._replace(revision=history[-1].revision + 1, state="purged")',
+     'gone = history[-1]._replace(state="purged")'),
+    ('upload-lookup-forgets-the-change', U,
+     '        if made:\n            return history, Message("found"', '        if False:\n            return history, Message("found"'),
+    ('upload-server-answers-kind-fixed-for-a-trashed-node', U,
+     'return history, Message("wrong_state", msg.token, None, modern)', 'return history, Message("409", msg.token, None, modern)'),
     ('upload-unechoed-404-is-never', U,
      'return self.retire(phase="dead", error="404", conflict=None), None\n        if msg.kind == "reused":',
      'return self.retire(phase="dead", error="404", conflict=None, outcome=(a.rid, None)), None\n'
@@ -639,6 +654,10 @@ SUITE = Suite(
     checks=(Check('check-tag-nodes.py', 'unittest', (sys.executable, '-B', '{dir}/check-tag-nodes.py'),
                   prefix='test_'),
             script('check-bootstrap.py', 60), script('check-incoming.py', 120),
+            # The servers against the Techo server's own traces: read-only data, from here.
+            Check('check-request-traces.py', 'script',
+                  (sys.executable, '-B', '{dir}/check-request-traces.py', str(ROOT / 'request-traces')),
+                  timeout=120),
             script('check-note-create.py', 900), script('check-note-upload.py', 900)),
     mutants=tuple(Mutant(m.name, m.file, m.old, m.new, m.tests) for m in MUTATIONS)
     + tuple(Mutant(*row) for row in REVIEW + SECOND + OUTGOING + SHOWN + REVIEW2 + OUTGOING2 + REVIEW3 + OUTGOING3 + REVIEW4 + OUTGOING4 + ROUND5),

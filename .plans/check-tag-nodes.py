@@ -479,13 +479,16 @@ class OutgoingTests(unittest.TestCase):
 
     def test_upload_purge_before_the_write_kills_the_id(self):
         w = UPLOAD["trace"]("save A", "dispatch", "peer purge", "serve 1", "deliver 1", "save B")
-        self.assertEqual((w.client.state, len(w.history)), ("dead", 1))
+        # The peer trashes the node (8), then purges it (9): our write never landed.
+        self.assertEqual((w.client.state, w.landed, w.history[-1][:1] + w.history[-1][3:4]),
+                         ("dead", frozenset(), (9, "purged")))
         self.assertNotIn("dispatch", dict(UPLOAD["edges"](w)))
 
     def test_upload_replay_with_node_null_kills_the_id(self):
         w = UPLOAD["trace"]("save A", "dispatch", "serve 1", "drop 1", "peer purge", "recover", "serve 2",
                             "deliver 2")
-        self.assertEqual((w.client.state, len(w.history), w.client.outcome), ("dead", 2, ("r1", 8)))
+        self.assertEqual((w.client.state, w.landed, w.client.outcome, w.history[-1].revision),
+                         ("dead", frozenset({(8, "r1")}), ("r1", 8), 10))
 
     def test_upload_purge_while_reading_our_write_kills_the_id(self):
         w = self.walk(UPLOAD, ("save A", "dispatch", "serve 1", "drop 1", "peer peer", "recover", "serve 2",
@@ -628,7 +631,7 @@ class OutgoingTests(unittest.TestCase):
     def test_old_server_unechoed_404_says_nothing_of_our_write(self):
         w = UPLOAD["trace"]("save A", "dispatch", "serve 1", "drop 1", "peer purge", "recover", "serve 2",
                             "deliver 2", start=self.old())
-        self.assertEqual((w.client.state, w.client.outcome, len(w.history)), ("dead", None, 2))
+        self.assertEqual((w.client.state, w.client.outcome, w.landed), ("dead", None, frozenset({(8, "r1")})))
 
     def test_upload_answers_read_out_as_the_wire_carries_them(self):
         w = UPLOAD["trace"]("save A", "dispatch", "recover", "serve 1", "serve 2")
@@ -639,6 +642,17 @@ class OutgoingTests(unittest.TestCase):
         self.assertEqual(UPLOAD["answer"](old.wire[0]),
                          {"status": 412, "code": "precondition_failed", "replayed": False, "echo": False,
                           "revision": None})
+
+    def test_upload_server_answers_wrong_state_before_kind_fixed(self):
+        # No server trace has a 409: a replace at the trashed revision is wrong_state,
+        # judged before the kind; a replace naming another kind is kind_fixed.
+        trashed = (UPLOAD["INITIAL"], UPLOAD["INITIAL"]._replace(revision=8, state="trashed"))
+        for text, history, code in (("A", trashed, "wrong_state"), ("kind", trashed, "wrong_state"),
+                                    ("kind", trashed[:1], "kind_fixed")):
+            attempt = UPLOAD["Attempt"](1, text, history[-1].revision, rid="r1")
+            _, reply = UPLOAD["serve"](history, UPLOAD["Message"]("put", 1, attempt))
+            with self.subTest(text=text, code=code):
+                self.assertEqual((UPLOAD["answer"](reply)["status"], UPLOAD["answer"](reply)["code"]), (409, code))
 
     def test_upload_request_id_reused_stops_the_node(self):
         client, put = UPLOAD["Client"]().save("A").issue("put")

@@ -287,7 +287,9 @@ with the ID and without: empty, another account's ID, our content at revision
 of: an edit, tag writes (`office`, and the client's own `work-space`), title
 writes (`Theirs`, and the client's own `Mine`), a props edit, a restore of
 revision 1, trash, move, purge, a bulk tag rename, and making the refused
-folder. Answers 401, 503, a 500 not applied and a 504 to any request (the
+folder. A peer purges only a trashed node, at its revision plus one
+(`docs/api.md:271`): a purge of an active node is a trash then a purge, two
+revisions. Answers 401, 503, a 500 not applied and a 504 to any request (the
 504 applied for a create); to a create also 201, a replay, 412, 400, 409,
 413; to a lookup, found or not so far. The content type is sent and
 constant. The mid-flight run starts from four traces: three of a child whose
@@ -349,6 +351,10 @@ which of our IDs made the node, and then revision 1, with its state and
 parent, is the true base. With the echo the client must match it exactly.
 One trace hands its base to the upload model, which delivers the newer save
 at revision 2.
+
+The server half is also held to the Techo server's own traces:
+[check-request-traces.py](check-request-traces.py) replays them and compares
+each answer, lookup, end node and the request ID on each change.
 
 The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
 [mutation record](tag-model-mutations.md) covers this model.

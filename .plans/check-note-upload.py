@@ -40,7 +40,7 @@ HUGE = "huge"    # stands for a body over 1 MiB (413)
 KIND = "kind"    # stands for a replace that names another kind (409 kind_fixed)
 
 # What an answer proves. The order of checks is in note-upload.md.
-REFUSED = ("400", "409", "413")  # not applied; no copy of a refused replace can apply later
+REFUSED = ("400", "409", "wrong_state", "413")  # not applied; no copy of a refused replace can apply later
 UNKNOWN = ("500", "504")         # may have committed: send the same request again
 FAULTS = ("503", "500", "504")   # a read that failed: read again
 ATTEMPT_BUDGET = 4               # requests for one frozen request before it stalls
@@ -51,7 +51,7 @@ AGAIN = {"waiting": "put", "checking": "get", "fetching": "getrev"}
 LIVE = ("waiting", "checking", "fetching")  # a request of the frozen write is outstanding
 OPEN = LIVE + ("stalled",)                  # the phases that hold a frozen request
 ENDS = ("clean", "refused", "review", "handoff", "dead", "stopped")
-NOT_APPLIED = ("stale", "503", "401", "400", "404", "409", "413")  # answers that settle a send
+NOT_APPLIED = ("stale", "503", "401", "400", "404", "409", "wrong_state", "413")  # answers that settle a send
 MERGE_REVIEWS = ("prose", "title", "normalization", "tag-cap")     # what a merge itself cannot decide
 
 
@@ -315,9 +315,12 @@ class Client:
 def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=frozenset(), modern=True):
     """Independent server. The key comes first (401); then body checks (400,
     413); in the job, when modern, the request ID before the node is read (a
-    replay, or 409 request_id_reused); then 404, the revision (412), then the
-    state (409). A modern server echoes the ID on every answer to a PUT that
-    its route makes; a fault (401, 503, 500, 504) is modelled without it."""
+    replay, or 409 request_id_reused); then 404, the revision (412), the state
+    (409 wrong_state), then the kind (409 kind_fixed). A modern server echoes
+    the ID on every answer to a PUT that its route makes; a fault (401, 503,
+    500, 504) is modelled without it. It also answers GET /v1/requests/{id},
+    which the upload client never asks: the server's half, held to the
+    server's own traces by check-request-traces.py."""
     head = history[-1]
     if fault in ("401", "503", "500") or (fault == "504" and msg.kind != "put"):
         return history, Message(fault, msg.token, msg.kind)  # a fault names the request it answers
@@ -329,6 +332,15 @@ def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=froze
         copy = history[msg.data - history[0].revision]
         return history, Message("rev", msg.token, Version(copy.revision, copy.text, copy.tags,
                                                           title=copy.title))
+    if msg.kind == "lookup":
+        # The change that ID made: its revision and the node as it is now, or null
+        # once purged; else a 404 of its own, unknown_request ("not so far").
+        if not modern:
+            return history, Message("404", msg.token)
+        made = [r for rid, r in stamps if rid == msg.data]
+        if made:
+            return history, Message("found", msg.token, (made[0], None if purged else head._replace(text=None)), True)
+        return history, Message("unknown", msg.token, None, True)
     a = msg.data
     if a.tags is not None and EMOJI[0] in a.tags:
         return history, Message("400", msg.token, None, modern)
@@ -345,8 +357,10 @@ def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=froze
         return history, Message("404", msg.token, None, modern)
     if a.expected != head.revision:
         return history, Message("stale", msg.token, None, modern)
-    if head.state == "trashed" or a.text == KIND:
-        return history, Message("409", msg.token, None, modern)
+    if head.state == "trashed":
+        return history, Message("wrong_state", msg.token, None, modern)  # 409 wrong_state
+    if a.text == KIND:
+        return history, Message("409", msg.token, None, modern)  # 409 kind_fixed
     head = head._replace(revision=head.revision + 1, text=a.text, title=a.title,
                          tags=server_tags(a.tags, head.tags))
     if fault == "504":
@@ -456,7 +470,14 @@ def peer_actions(w):
     if head.tags and "work" in head.tags:
         renamed = tuple(sorted(set(head.tags) - {"work"} | {"office"}))
         yield peer(w, "peer retag", up._replace(tags=renamed), copy=False)
-    yield "peer purge", replace(w, peers=w.peers + 1, purged=True)
+    # DELETE /v1/nodes/{id} purges only a trashed node, at its revision + 1
+    # (docs/api.md:271): a peer purging an active node trashes it first.
+    history, bare = w.history, w.bare
+    if head.state != "trashed":
+        history, bare = history + (up._replace(state="trashed"),), bare | {up.revision}
+    gone = history[-1]._replace(revision=history[-1].revision + 1, state="purged")
+    yield "peer purge", replace(w, history=history + (gone,), bare=bare | {gone.revision}, peers=w.peers + 1,
+                                purged=True)
 
 
 def shown(msg):
@@ -527,7 +548,8 @@ def edges(w, bounds=FULL):
 
 
 CODES = {"stale": (412, "precondition_failed"), "reused": (409, "request_id_reused"),
-         "400": (400, "invalid_request"), "409": (409, "kind_fixed"), "413": (413, "payload_too_large"),
+         "400": (400, "invalid_request"), "409": (409, "kind_fixed"), "wrong_state": (409, "wrong_state"),
+         "413": (413, "payload_too_large"), "unknown": (404, "unknown_request"),
          "404": (404, "not_found"), "norev": (404, "not_found"), "401": (401, "unauthorized"),
          "503": (503, "unavailable"), "500": (500, "internal"), "504": (504, "timeout")}
 
@@ -535,7 +557,7 @@ CODES = {"stale": (412, "precondition_failed"), "reused": (409, "request_id_reus
 def answer(msg):
     """An answer as the wire carries it: status, code, replayed, echo, the item's revision."""
     status, code = CODES.get(msg.kind, (200, None))
-    revision = (msg.data[0] if msg.kind == "replay"
+    revision = (msg.data[0] if msg.kind in ("replay", "found")
                 else msg.data.revision if msg.kind in ("ok", "read", "rev") else None)
     return {"status": status, "code": code, "replayed": msg.kind == "replay", "echo": msg.echo,
             "revision": revision}
@@ -735,6 +757,10 @@ def check(before, event, after):
         assert all(m.kind != "put" or not lands(after, m) for m in after.wire), \
             "upload: in clean, no PUT on the wire can still land"
         assert not after.dead, "upload: a dead ID is never clean"
+    if after.purged and not before.purged:
+        gone, last = after.history[-1], after.history[-2]
+        assert (gone.state, last.state, gone.revision) == ("purged", "trashed", last.revision + 1), \
+            "upload: only a trashed node is purged, at its revision + 1"
     # Slice 10's properties, named as in the server's plan.
     replies = [m for m in after.wire if m not in before.wire and m.kind not in ("put", "get", "getrev")]
     if replies and replies[0].kind in ("400", "404", "409", "413", "stale"):

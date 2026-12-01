@@ -240,9 +240,10 @@ or tags as a set), or an explicit retry. So a save of `a`, then `b`, then `a`
 again sends `a` again: that save is a retry. Retry is needed because a 409
 `wrong_state` can become acceptable with no local change. When the latest
 save already differs at the refusal, the node goes straight to Compare. In
-the model, 409 comes from a stand-in save the server refuses as
-`kind_fixed`; `wrong_state` cannot happen, because the base is never
-trashed.
+the model, the client's 409 comes from a stand-in save the server refuses
+as `kind_fixed`; the server answers `wrong_state`, judged first, for a
+replace of a trashed node at its If-Match, which the client never sends,
+because the base is never trashed.
 
 **Why a refused replace keeps no given-up ID.** A refusal is final for a
 replace, though the contract calls it "not at that moment", because every
@@ -374,7 +375,9 @@ cannot fold (`Server Future`), an emoji with U+FE0F (400), and the property
 dropped. Peer actions: the same edit, another edit, tag writes (`office`,
 and the client's own `work-space` and cleared), title writes (`Theirs`, and
 the client's own `Mine`), a revert, a restore of revision 7, trash, move,
-purge, a bulk tag rename. Answers to every request: 401, 503, a 500 not
+purge, a bulk tag rename. A peer purges only a trashed node, at its revision
+plus one (`docs/api.md:271`): a purge of an active node is a trash then a
+purge, two revisions. Answers to every request: 401, 503, a 500 not
 applied, a 504 (applied for a PUT); to a PUT also 200, a replay, 412, 400,
 404, 409 and 413. The runs with two and three peer actions have no faults
 and no refused saves. The mid-flight run starts from seven traces: a resend
@@ -432,11 +435,17 @@ landed, and an adopt must still equal the merge from the true base.
 **The oracle finds no wrong merge at these bounds, and with the echo no
 needless review.**
 
+The server half is also held to the Techo server's own traces (its slice
+10 model, whose server steps are the server's pure functions):
+[check-request-traces.py](check-request-traces.py) replays them and compares
+each answer, lookup, end node and the request ID on each change; for it the
+upload model's server also answers the lookup, which its client never asks.
+
 The traces that broke earlier rounds are named regression cases in
 [check-tag-nodes.py](check-tag-nodes.py) (`OutgoingTests`), each also run on
 a server without the ID. They assert what the server and the file end with
 and what was sent. Mutants of this model run against the whole suite:
-[mutation record](tag-model-mutations.md), 180 mutants: 179 killed, 1 survived.
+[mutation record](tag-model-mutations.md), 185 mutants: 184 killed, 1 survived.
 
 ## Open
 

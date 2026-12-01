@@ -42,9 +42,6 @@ WRONG = ("v1", "v3", "v4", "v6-none", "v6-wrong")
 OUT_OF_SCOPE = {"link": "links are slice 0d's", "move": "moves are slice 0d's", "two-nodes": "one node a model",
                 "v7": "a link's revision in same-request is slice 0d's"}
 FIELDS = ("status", "code", "replayed", "echo", "revision")
-# A wrong server's trace in which no answer shows the fault: named, with why.
-UNSEEN = {"V6: the stamp on the row before": "its only answer, an applied 200, is the same on either server; "
-          "the stamp on the wrong row shows in no answer, and the trace's end does not carry the stamps"}
 PEERS = UPLOAD["Bounds"](peers=10 ** 6)
 
 
@@ -83,20 +80,22 @@ class UploadServer:
         if step["node"] != "A":
             raise Missing(f"the upload model's server has node A only, not {step['node']}")
         head = self.w.history[-1]
-        up = head._replace(revision=head.revision + 1)
-        if step["act"] == "purge":
-            self.w = replace(self.w, purged=True)
+        if step["act"] == "untrash":
+            # Not among the model's peer actions: its peer helper, a revision that keeps no copy.
+            up = head._replace(revision=head.revision + 1, state="active")
+            self.w = UPLOAD["peer"](self.w, "peer untrash", up, copy=False)[1]
             return
-        acts = {"write": (up._replace(text=f"{head.text}+peer"), True),
-                "trash": (up._replace(state="trashed"), False),
-                "untrash": (up._replace(state="active"), False)}
-        if step["act"] not in acts:
-            raise Missing(f"no peer {step['act']} on the upload side")
-        version, copy = acts[step["act"]]
-        self.w = UPLOAD["peer"](self.w, step["act"], version, copy)[1]
+        label = {"write": "peer peer", "trash": "peer trash", "purge": "peer purge"}.get(step["act"])
+        actions = dict(UPLOAD["peer_actions"](self.w))
+        if label not in actions:
+            raise Missing(f"no peer {step['act']} of a {head.state} node on the upload side")
+        self.w = actions[label]
 
     def ask(self, rid):
-        raise Missing("the upload model's server has no lookup (GET /v1/requests/{id})")
+        self.token += 1
+        _, reply = UPLOAD["serve"](self.w.history, UPLOAD["Message"]("lookup", self.token, rid), self.w.bare,
+                                   self.w.purged, None, self.w.stamps, self.w.modern)
+        return UPLOAD["answer"](reply)
 
     def read(self, name):
         if self.w.purged:
@@ -106,7 +105,10 @@ class UploadServer:
 
     def end(self):
         head = self.w.history[-1]
-        return {"A": (head.revision, "purged" if self.w.purged else head.state)}
+        return {"A": (head.revision, head.state)}
+
+    def stamps(self):
+        return set(self.w.stamps)
 
 
 class CreateServer:
@@ -138,11 +140,11 @@ class CreateServer:
         elif step["node"] == "A" and act == "create" and s.node is None and not s.reserved:
             node = CREATE["Node"](CREATE["Payload"](body="by the peer", parent=step.get("parent")))
             self.server = replace(s, node=node)
-        elif step["node"] == "A" and act == "trash" and s.node and not s.reserved:
-            up = replace(s.node, revision=s.node.revision + 1, state="trashed")
-            self.server = CREATE["peer"](CREATE["World"](server=s), "peer trash", up, copy=False)[1].server
-        elif step["node"] == "A" and act == "purge":
-            self.server = replace(s, reserved=True)
+        elif step["node"] == "A" and act in ("trash", "purge") and s.node and not s.reserved:
+            actions = dict(CREATE["peer_actions"](CREATE["World"](server=s)))
+            if f"peer {act}" not in actions:
+                raise Missing(f"no peer {act} of a {s.node.state} node on the create side")
+            self.server = actions[f"peer {act}"].server
         else:
             raise Missing(f"no peer {act} of {step['node']} on the create side")
 
@@ -156,9 +158,11 @@ class CreateServer:
 
     def end(self):
         s = self.server
-        a = (None if s.node is None else s.node.revision,
-             "purged" if s.reserved else None if s.node is None else s.node.state)
+        a = (None, None) if s.node is None else (s.node.revision, s.node.state)
         return {"A": a, "P": (None, "active" if s.parent_valid else "trashed")}
+
+    def stamps(self):
+        return set(self.server.stamps)
 
 
 def expected_end(trace, names):
@@ -214,13 +218,15 @@ def replay(run, trace, modern):
         if mine is None:
             continue
         compared["end nodes"] += 1
-        if state == "purged":
-            # Their purge takes a revision of its own (its change row); ours keeps the
-            # node's last. No answer shows either: compare the state alone.
-            compared["purged revisions not compared"] += 1
-            revision = mine[0]
+        # P is a flag in the create model: its state is compared, its revision is not.
         if (mine[0] if name == "A" else revision, mine[1]) != (revision, state):
             disagreements.append((len(trace["steps"]), f"end {name}", (revision, state), mine))
+    # Which request ID is on which change of A: the server's own record.
+    theirs = {(c["request"], c["revision"]) for c in trace["end"]["changes"]
+              if c["node"] == "A" and c["request"] is not None}
+    compared["stamps"] += 1
+    if server.stamps() != theirs:
+        disagreements.append((len(trace["steps"]), "end stamps", sorted(theirs), sorted(server.stamps())))
     return compared, disagreements, missing
 
 
@@ -250,10 +256,7 @@ def main():
                     totals["traces replayed whole"] += 1
                 traces += 1
                 where = f"{path.name}, {scenario} on {server}, {trace['name']}"
-                if wrong and trace["name"] in UNSEEN:
-                    assert not disagreements, f"{where}: now shows its fault; take it out of UNSEEN"
-                    found.append(f"  {server}: {trace['name']}: no answer differs: {UNSEEN[trace['name']]}")
-                elif wrong and not disagreements:
+                if wrong and not disagreements:
                     agreed.append(f"  {where}")
                 elif wrong:
                     i, what, theirs, ours = disagreements[0]
@@ -276,8 +279,7 @@ def main():
     print(f"Request traces: {files} files, {runs} runs, {traces} traces replayed "
           f"({totals['traces replayed whole']} whole, {totals['traces followed in part']} in part); "
           f"{totals['arrivals']} arrivals, {totals['lookups']} lookups, {totals['reads']} head reads and "
-          f"{totals['end nodes']} end nodes compared ({totals['purged revisions not compared']} purged nodes "
-          f"by state alone: a purge takes a revision in their model, none in ours, and no answer shows it); "
+          f"{totals['end nodes']} end nodes and {totals['stamps']} traces' stamps compared; "
           f"every right and v2 trace agrees.")
 
 

@@ -455,7 +455,21 @@ def peer_actions(w):
     if head.payload.tags and "work-space" in head.payload.tags:
         renamed = tuple(sorted(set(head.payload.tags) - {"work-space"} | {"space"}))
         yield peer(w, "peer retag", replace(up, payload=replace(head.payload, tags=renamed)), copy=False)
-    yield "peer purge", replace(w, server=replace(w.server, reserved=True), peers=w.peers + 1)
+    yield purge(w)
+
+
+def purge(w):
+    """DELETE /v1/nodes/{id} purges only a trashed node, at its revision + 1
+    (docs/api.md:271): a peer purging an active node trashes it first, two
+    revisions, neither keeping a copy."""
+    s = w.server
+    head, older, bare = s.node, s.older, s.bare
+    if head.state != "trashed":
+        older, head = older + (head,), replace(head, revision=head.revision + 1, state="trashed")
+        bare |= {head.revision}
+    gone = replace(head, revision=head.revision + 1, state="purged")
+    server = replace(s, node=gone, older=older + (head,), bare=bare | {gone.revision}, reserved=True)
+    return "peer purge", replace(w, server=server, peers=w.peers + 1)
 
 
 def send(w, client, msg, wire):
@@ -713,6 +727,10 @@ def check(w, event, v):
             out = any(m.kind == "create" and m.rid == c.rid for m in v.wire) or v.maker == c.rid
             assert not out or c.rid in {rid for rid, _ in d.given_up}, \
                 "create: a refused create that may still land is given up"
+    if v.server.reserved and not w.server.reserved and w.server.node is not None:
+        gone, last = v.server.node, v.server.older[-1]
+        assert (gone.state, last.state, gone.revision) == ("purged", "trashed", last.revision + 1), \
+            "create: only a trashed node is purged, at its revision + 1"
     # Slice 10's properties, named as in the server's plan.
     replies = [m for m in v.wire if m not in w.wire and m.kind not in REQUESTS]
     if replies and replies[0].kind in ("400", "409", "412", "413"):

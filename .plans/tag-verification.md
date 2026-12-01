@@ -61,8 +61,8 @@ python3 -B .plans/check-bootstrap.py
 
 | Check | Result |
 |---|---|
-| Named tag specifications | 143 named tag specifications pass, including all eight membership truth-table rows |
-| Mutation check, [recorded](tag-model-mutations.md) | 180 mutants: 179 killed, 1 survived. The survivor is equivalent (the merge is symmetric in local and remote) |
+| Named tag specifications | 144 named tag specifications pass, including all eight membership truth-table rows |
+| Mutation check, [recorded](tag-model-mutations.md) | 185 mutants: 184 killed, 1 survived. The survivor is equivalent (the merge is symmetric in local and remote) |
 | Create exploration | Depth 7 with the request ID: 105,862 states, 374,162 transitions; without it: 106,025 states, 375,301 transitions; mid-flight seeds, depth 6: 255,478 states, 1,204,830 transitions; FIFO recovery passed; the authorship oracle agreed with every decision |
 | Upload exploration | For each server kind, depth 5: 92,204 distinct states, 252,382 transitions; mid-flight seeds, depth 4: 94,799 distinct states, 288,042 transitions; two peer actions, depth 5: 65,699 distinct states, 179,310 transitions; three peer actions, depth 4: 36,754 distinct states, 87,120 transitions; recovery passed; the oracle agreed with every recovery decision |
 | Incoming exploration (historical model) | Depth 10: 37,863 states, 160,853 transitions; recovery passed |

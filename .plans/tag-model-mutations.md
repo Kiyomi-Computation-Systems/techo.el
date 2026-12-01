@@ -5,13 +5,13 @@ specifications in [check-tag-nodes.py](check-tag-nodes.py), then the four explor
 `check-bootstrap.py` are historical models of a superseded design; their mutants
 show those models are checked, not that the design is current.
 
-180 mutants: 179 killed, 1 survived.
+185 mutants: 184 killed, 1 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `check-tag-nodes.py` 143 tests; `check-bootstrap.py` passes; `check-incoming.py` passes; `check-note-create.py` passes; `check-note-upload.py` passes.
+Baseline: `check-tag-nodes.py` 144 tests; `check-bootstrap.py` passes; `check-incoming.py` passes; `check-request-traces.py` passes; `check-note-create.py` passes; `check-note-upload.py` passes.
 
 ## Survivors
 
@@ -173,7 +173,7 @@ Baseline: `check-tag-nodes.py` 143 tests; `check-bootstrap.py` passes; `check-in
 | `v1-create-lookup-after-the-precondition` | `check-note-create.py` | killed | check-tag-nodes.py: `create_normalized_recovery_establishes`, `create_apply_keeps_an_omitted_tags_property_omitted`, `create_child_handoff_carries_its_parent` and 15 more |
 | `v2-upload-trusts-a-412-without-the-echo` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_unverified_recovery_does_not_infer_success`, `old_server_412_after_a_lost_reply_is_not_final`, `old_server_412_with_every_send_answered_merges_on_e` and 5 more |
 | `v2-create-trusts-a-412-without-the-echo` | `check-note-create.py` | killed | check-tag-nodes.py: `create_unknown_recovery_requires_review`, `old_server_first_412_reads_the_node_and_reviews`, `old_server_lost_201_is_adopted_when_provably_ours` and 2 more |
-| `v3-upload-412-without-the-echo` | `check-note-upload.py` | killed | check-note-upload.py: `(assertion)` |
+| `v3-upload-412-without-the-echo` | `check-note-upload.py` | killed | check-request-traces.py: `(assertion)` |
 | `v3-create-412-without-the-echo` | `check-note-create.py` | killed | check-tag-nodes.py: `create_tag_only_collision_requires_review`, `create_answers_read_out_as_the_wire_carries_them`, `create_faulted_lookup_is_asked_again` and 9 more |
 | `v4-create-a-refusal-remembered` | `check-note-create.py` | killed | check-tag-nodes.py: `create_answers_read_out_as_the_wire_carries_them`, `create_applied_then_refusal_keeps_the_node`, `create_faulted_lookup_is_asked_again` and 9 more |
 | `v5-create-sends-a-given-up-id-again` | `check-note-create.py` | killed | check-tag-nodes.py: `create_faulted_lookup_is_asked_again`, `create_given_up_id_is_asked_never_sent_again`, `create_n1_asks_no_lookup_before_the_412_and_finds_its_create_after` and 6 more |
@@ -193,6 +193,11 @@ Baseline: `check-tag-nodes.py` 143 tests; `check-bootstrap.py` passes; `check-in
 | `upload-answer-hides-the-replay` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_answers_read_out_as_the_wire_carries_them` |
 | `create-answer-hides-the-echo` | `check-note-create.py` | killed | check-tag-nodes.py: `create_answers_read_out_as_the_wire_carries_them` |
 | `upload-reused-is-only-refused` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_request_id_reused_stops_the_node` |
+| `upload-purges-an-active-node` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_unechoed_404_says_nothing_of_our_write`, `upload_dead_id_sends_nothing_whatever_is_saved`, `upload_purge_after_a_final_412_kills_the_id` and 3 more |
+| `create-purges-an-active-node` | `check-note-create.py` | killed | check-tag-nodes.py: `create_replay_with_node_null_is_a_dead_id` |
+| `upload-purge-takes-no-revision` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_unechoed_404_says_nothing_of_our_write`, `upload_dead_id_sends_nothing_whatever_is_saved`, `upload_purge_after_a_final_412_kills_the_id` and 3 more |
+| `upload-lookup-forgets-the-change` | `check-note-upload.py` | killed | check-request-traces.py: `(assertion)` |
+| `upload-server-answers-kind-fixed-for-a-trashed-node` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_server_answers_wrong_state_before_kind_fixed` |
 | `upload-unechoed-404-is-never` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_unechoed_404_says_nothing_of_our_write` |
 | `create-replay-later-adopts-without-reading` | `check-note-create.py` | killed | check-tag-nodes.py: `create_apply_keeps_an_omitted_tags_property_omitted`, `create_child_handoff_carries_its_parent`, `create_faulted_read_is_read_again` and 5 more |
 | `create-lookup-unknown-ends-the-search` | `check-note-create.py` | killed | check-tag-nodes.py: `create_second_given_up_id_is_found_after_the_first_is_unknown` |

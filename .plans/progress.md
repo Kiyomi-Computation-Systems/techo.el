@@ -82,10 +82,10 @@ close-out under **Close-outs**, newest first.
 
 ### M0 slice 0c: outgoing protocol, second version, PR #6 (2026-11-30)
 
-- **Delivers:** the create and upload designs and models rewritten; 79
-  more named specs in `check-tag-nodes.py` (64 to 143); the
+- **Delivers:** the create and upload designs and models rewritten; 80
+  more named specs in `check-tag-nodes.py` (64 to 144); the
   two survivors listed for this slice killed and new mutants of both
-  models added ([record](tag-model-mutations.md): 180 mutants: 179
+  models added ([record](tag-model-mutations.md): 185 mutants: 184
   killed, 1 survived, the equivalent one); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
