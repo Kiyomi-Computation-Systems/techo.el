@@ -82,11 +82,14 @@ an echoed 412, which would wrongly say "never". So:
   (`unknown_request`, or found). A write's live answer without the echo,
   where a server of the slice would carry one, clears it (a 200, 412, the
   node's 404, a 409, a 400), and so does a lookup's plain 404. A 401, 500,
-  503 or 504, the router's own 404 or 405, and a 413 for a body over the
-  limit (judged before the job) never change it: no server echoes those (the
-  draft guide, "The echo"). An older copy's answer, taken late, leaves it as
-  it is. Clearing only uncovers; ignoring the 413 spares needless uncovered
-  requests after an oversized save.
+  503 or 504 and the router's own 404 or 405 never change it: no server
+  echoes those. Nor does an unechoed 413: the route's own 413 carries the
+  echo, which sets the flag, but a request past the server's size limit is
+  refused before any route, with none (the server's draft guide,
+  `docs/api.md`, "Request IDs", "The echo", unmerged). An older copy's
+  answer, taken late, leaves it as it is. Clearing only uncovers; ignoring
+  the unechoed 413 spares needless uncovered requests after an oversized
+  save.
 - **The probe.** On a fresh flag (a new client, or a new server: nothing
   sent yet), before the first write, the client asks the lookup about a
   fresh ID no request uses. `unknown_request` sets the flag; a plain 404
@@ -122,7 +125,7 @@ stateDiagram-v2
     Pending --> Compare: Save
     Refused --> Compare: Save that differs from the refused request
     Refused --> Refused: A late 200 for an older given-up ID, the base still not the latest save (G5)
-    Refused --> Compare: A late 200 for the refused request itself, or one that makes the base the latest save (H2)
+    Refused --> Compare: A late 200 for the refused request itself, or one that makes the base provably the latest save (H2)
     Refused --> Fetching: A late replay past r for a given-up ID: recover it (G5, H2)
     Refused --> Waiting: Retry, with a new ID
     Compare --> Clean: Latest save equals base, no given-up ID
@@ -184,7 +187,7 @@ stateDiagram-v2
 a lookup names. Compare and Decide are choices, not states. Clean,
 Unsettled, Review, Handoff, Refused, Dead and Stopped are where this machine
 stops. Refused ends on a save that differs, a retry, the refused request's
-own late 200, or a base that comes to equal the latest save (H2); a late
+own late 200, or a base the client can prove equals the latest save (H2); a late
 applied answer that leaves the base short of the latest save leaves it
 Refused (G5). A recovery begun in Refused ends Refused while the latest save
 is still refused: a merge it makes takes the refusal with it, so nothing is
@@ -242,11 +245,11 @@ ID's `If-Match` is the base's revision: none outlives a base advance (D2).
 | Looking, a plain 404 | An older server: nothing is final. | Review |
 | Looking, a fault, a restart or a resume | Ask what is still unsettled; if a late answer settled it, read that write's copy. | Looking or fetching |
 | Any open state, a 200 or replay of the frozen request by an older copy | Its answer, as if live (E1): adopt, or read our write's copy. A refusal or 412 of another copy after it changes nothing. The flag is not judged on it. | Clean, pending, refused or fetching |
-| At rest (clean, unsettled, pending, refused), a late 200 for a given-up ID | That write is the base: it took `e` to `e+1`, so the other IDs are dropped (E2). The acknowledgment from that request's own answer, as a live 200 gives it (H3, D4). Refused stays Refused while the latest save is the refused request and differs from the new base, unless the 200 is the refused request's own (G5, H2). | Clean, pending or refused |
-| At rest, a late replay for a given-up ID | Recover that request, kept as sent: node at `r`, adopt it with the body sent; past `r`, read its copy, then the head, then decide (E2). Begun in Refused, it ends Refused while the latest save is still the refused request and differs from the base; a merge it applies takes the refusal with it, so the merged content is not sent on its own (H2). | Clean, pending, refused or fetching |
+| At rest (clean, unsettled, pending, refused), a late 200 for a given-up ID | That write is the base: it took `e` to `e+1`, so the other IDs are dropped (E2). The acknowledgment from that request's own answer, as a live 200 gives it (H3, D4). Refused stays Refused while the latest save is the refused request and not provably the new base, unless the 200 is the refused request's own (G5, H2). | Clean, pending or refused |
+| At rest, a late replay for a given-up ID | Recover that request, kept as sent: node at `r`, adopt it with the body sent; past `r`, read its copy, then the head, then decide (E2). Begun in Refused, it ends Refused while the latest save is still the refused request and not provably the base; a merge it applies takes the refusal with it, so the merged content is not sent on its own (H2). | Clean, pending, refused or fetching |
 | Looking, a late 200 or replay for a given-up ID | The lookup's found; the lookup's own answer is then stale (D5). | Fetching |
 | Waiting, checking, fetching or stalled, a late 200 or replay for a given-up ID | Marked landed at `r`; rule 9 uses it after the 412. Refused after it, the marked write is recovered at once, its request the one that landed (E2, G6), ending Refused while the latest save is still refused (G5). | The same, or fetching |
-| Merging, review or handoff, a late 200 or replay | The record learns: a 200, or a replay at `r` (with the body sent), is its true base; a replay past `r` keeps the landing, and that ID stays recorded, so its 200 still teaches the base (G4). A 200 of a request it holds as sent gives the acknowledgment (D4). A review `unresolved` becomes `settled`: the question that opened it is answered, nothing is decided (H1). It stays (E5). A review with a conflict's reason is reached only by Decide, with the true base known, so a late answer is no news to it. | The same |
+| Merging, review or handoff, a late 200 or replay | The record learns: a 200, or a replay at `r` (with the body sent), is its true base; a replay past `r` keeps the landing, and that ID stays recorded, so its 200 still teaches the base (G4). A 200, or a replay at `r`, of a request it holds as sent gives the acknowledgment, as the live adopt does; holding none (a landing learnt before), it gives none (D4). A review `unresolved` becomes `settled`: the question that opened it is answered, nothing is decided (H1). It stays (E5). A review with a conflict's reason is reached only by Decide, with the true base known, so a late answer is no news to it. | The same |
 | Review `settled`, re-check | A command, the user's or slice 0d's: leave the review the ordinary way. Read our write's copy if only its landing is known, then the head; then Decide on the true base: rebase, merging, a review with its real reason, or a hand-off (H1). Never resolve a settled review without it. | Fetching or checking |
 | Any state but Dead and Stopped, a replay whose node is `null` | Purged: the ID is dead, whatever ID of ours it names (E3). | Dead |
 | Dead or Stopped, any late answer | Nothing (E5): 0h re-keys from the file, so no record is kept. | The same |
@@ -360,9 +363,12 @@ begun in Refused (a late replay for an older given-up ID, or a refusal that
 finds a given-up write landed) that merges a peer's change into it carries
 the refusal over to the merged content, which stays Refused on the new base.
 A save that differs frees the node, in Refused or during that recovery, so
-`a`, `b`, `a` is a retry either way. Refused is moot once the base equals
-the latest save (a late applied answer, or a recovery's head): the node is
-clean. A crash that loses the record of a refusal loses the give-up with it:
+`a`, `b`, `a` is a retry either way. Refused is moot once the client can
+prove the base equals the latest save (a late applied answer, or a
+recovery's head), its tags by the acknowledgment: the node is clean. Where
+it cannot prove it (the tags omitted, then re-added, with no
+acknowledgment), it stays Refused, and a retry sends an identical write:
+accepted. A crash that loses the record of a refusal loses the give-up with it:
 the request is sent again, with its ID, which is safe (Rule 2: a refusal
 stores nothing).
 
@@ -411,9 +417,9 @@ still records is taken, by any copy (see the transitions):
   to have landed; a refusal of a request that is out while one is marked
   starts that recovery at once, its request the one that landed (G6). Refused
   stays Refused while the latest save is still the refused request and not
-  the base: refused content is never sent again on its own, only after a
-  differing save or a retry (G5, H2). The refused request's own 200 ends it,
-  with that answer's acknowledgment (H3);
+  provably the base: refused content is never sent again on its own, only
+  after a differing save or a retry (G5, H2). The refused request's own 200
+  ends it, with that answer's acknowledgment (H3);
 - in Looking it is the lookup's found (D5); while a request is out, it is
   marked for rule 9;
 - a record (merging, review, handoff) learns its true base and stays (E5);
@@ -539,7 +545,7 @@ request went out. It prints:
 | With the ID, three peer actions | 3 | 9,527 states, 16,612 transitions |
 | Without the ID, three peer actions | 3 | 10,499 states, 18,821 transitions |
 | Mid-flight, two peer actions and every fault | 4 | 136,598 states, 401,365 transitions |
-| Given-up IDs mid-flight, two peer actions and every fault | 3 | 65,649 states, 159,212 transitions |
+| Given-up IDs mid-flight, two peer actions and every fault | 3 | 74,122 states, 179,125 transitions |
 
 All checks passed in every run, and recovery reached clean, unsettled,
 refused, review, handoff, dead or stopped from every explored state within
@@ -555,7 +561,7 @@ server that keeps the contract, upgraded included):
 | Two peer actions | 1,314 prose, 385 title, 1,341 normalization | (after the upgrade: 258 prose, 84 title, 331 normalization) 1,302 prose, 381 title, 1,317 normalization, 40 unresolved, 179 unresolved and needless |
 | Three peer actions | 249 prose, 81 title, 315 normalization | (after the upgrade: 12 prose, 4 title, 24 normalization) 249 prose, 81 title, 315 normalization |
 | Mid-flight | 7,313 prose, 581 title, 2,751 normalization, 1 normalization and needless, 639 unresolved, 3,221 unresolved and needless | 2,902 unresolved, 9,848 unresolved and needless |
-| Given-up IDs | 5,606 prose, 530 title, 1,342 normalization, 416 unresolved, 64 unresolved and needless, 1,177 an earlier request unknown, 347 learnt and settled | 1,101 an earlier request unknown, 7 unresolved and needless, 2,308 learnt and settled; then, re-checked: 415 prose, 20 title, 83 normalization |
+| Given-up IDs | 6,163 prose, 699 title, 1,989 normalization, 416 unresolved, 64 unresolved and needless, 1,177 an earlier request unknown, 347 learnt and settled | 1,101 an earlier request unknown, 7 unresolved and needless, 2,308 learnt and settled; then, re-checked: 415 prose, 20 title, 83 normalization |
 
 "Needless" means the merge from the true base would not have conflicted.
 "An earlier request unknown" is rule 9's review: an uncovered given-up ID
@@ -569,7 +575,7 @@ applied, 1,614 replayed, 2,925 applied late (an earlier copy's answer, E1),
 11,241 rebase, 15,318 merging, 8,292 handoff; without the ID, 6,378 applied,
 271 applied late, 105 adopted by the
 fallback, 1,347 rebase, 1,841 merging, 994 handoff; in the given-up run,
-10,395 and 2,308 late applied answers that moved the base.
+16,512 and 2,308 late applied answers that moved the base.
 
 **Bounds.** Two servers: one that keeps slice 10's contract, one older that
 ignores the header and may be upgraded once. No downgrade: a set flag never
@@ -578,7 +584,8 @@ held by a spec that builds that state, not explored. Seeds: tags kept,
 omitted, and a parent folder, each with the flag set (clear on the older
 server), and a fresh client on each server, which probes. Local saves: prose
 `A`, `B` and the original, and stand-ins for an oversized body (413 before
-the upgrade) and a replace naming another kind (409); title `Mine` and back;
+the upgrade or a looser deploy, the route's own, echoed by the new build)
+and a replace naming another kind (409); title `Mine` and back;
 tags cleared, `Work Space`, a name the client cannot fold (`Server Future`),
 an emoji with U+FE0F (400), and the property dropped. Peer actions: the same
 edit, another edit, tag writes (`office`, and the client's own `work-space`
@@ -595,7 +602,7 @@ landed under a later head, reading our write, checking after a final 412,
 one request from its budget, omitted tags, and, without the ID, checking
 after a lost answer, a resend of tags it cannot fold, and N2: a replace
 refused by the old build while a copy was out, landed after the upgrade, its
-successor's echoed 412 answered. The given-up run starts from fourteen, each
+successor's echoed 412 answered. The given-up run starts from sixteen, each
 just before a step a review found wrong: N2 with the given-up write's 200
 kept, late; N2 with the successor's tags another set; that 200 late while an
 uncovered successor, its send unresolved, is out; rule 9 for an uncovered
@@ -606,14 +613,18 @@ write's 200 on its way; two uncovered IDs asked in turn after the upgrade;
 two covered IDs given up on the server with the ID, the first landing after
 a **looser deploy**; a fallback review whose own earlier copy's 200 is still
 on its way; reading our write's copy while an earlier copy's 200 is on its
-way; two IDs given up, the newer landing and replayed at rest; and the
-server session's four IDs: x1's tag edit merged into x2, x2 given up and
-landing after a looser deploy, its 200 late, a peer removing the tag, x3
-out (x1's edit must be in the history once: a named spec holds that it is). That run also has refused saves, a proxy's duplicate of any
-given-up PUT as an event, and the looser deploy: the new build deployed
-again with looser validation, once, on the same data, IDs kept, so a
-covered given-up ID can land. Depths are cut to keep the run near four and
-a half minutes; seeds and actions are not. The mid-flight run is at depth 4
+way; two IDs given up, the newer landing and replayed at rest; the server
+session's four IDs: x1's tag edit merged into x2, x2 given up and landing
+after a looser deploy, its 200 late, a peer removing the tag, x3 out (x1's
+edit must be in the history once: a named spec holds that it is); two kept
+requests of different tags, both 413, the older landing after a looser
+deploy, its 200 on its way (an acknowledgment only from its own tags); and
+two 413s that differ only in title, the older landing (Refused stays). That
+run also has refused saves, a proxy's duplicate of any given-up PUT as an
+event, and the looser deploy: the new build deployed again with looser
+validation, once, on the same data, IDs kept, so a covered given-up ID can
+land. Depths are cut to keep the run near four and a half minutes; seeds and
+actions are not. The mid-flight run is at depth 4
 again (round 10 had cut it to 3, losing a review kind and three late-answer
 branches); the given-up run stays at depth 3 (the review's duplicate run at
 depth 4 took 141 seconds). Recovery from every state reached drains each
@@ -672,7 +683,7 @@ modelled and verified"), each a check on every transition:
 | E1 | A refused request was not applied, as far as the client was told: never refused for an ID whose applied answer it was shown. |
 | E2 | No resting state holds a given-up ID known to have landed; unsettled only while no given-up copy was shown to land. |
 | E5, H1 | A record learns from a late answer and stays; a review learning one says `settled` if it was uncertain, else keeps its reason; no `unresolved` review once any outcome it waited on (its request, or an ID given up at `e`) was shown to land; a `settled` review records the write of ours that landed, and as its base that write as stored, or `e` while only its landing is known. |
-| G5, H2 | No write is sent while a refusal of the latest save stands with no save or retry since (the refusal rolled back with a crash that loses it); Refused never rests on a base the latest save equals, as the server would store it. |
+| G5, H2 | No write is sent while a refusal of the latest save stands with no save or retry since (the refusal rolled back with a crash that loses it); Refused never rests where the client can prove the base equals the latest save, its tags by the acknowledgment. Where it cannot, it stays Refused, and a retry sends an identical write: accepted. |
 | G6 | A given-up request is the request only of its own recovery. |
 | E3 | A dead ID gets no request: the purge shown by an answer the client took, or by any replay of a purged node. |
 
@@ -725,7 +736,7 @@ The traces that broke earlier rounds are named regression cases in
 a server without the ID; so are the fifth review's scripts. They assert what
 the server and the file end with and what was sent. Mutants of this model
 run against the whole suite: [mutation record](tag-model-mutations.md),
-287 mutants: 286 killed, 1 survived.
+294 mutants: 293 killed, 1 survived.
 
 ## Open
 

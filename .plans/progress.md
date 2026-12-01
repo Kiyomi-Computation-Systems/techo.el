@@ -36,7 +36,8 @@ close-out under **Close-outs**, newest first.
   a 412 with the echo is final. Against a server without the echo the
   client reviews whenever an outcome is uncertain. Our model of the server
   agrees with the server's own protocol traces wherever the two are
-  compared (not: a restore from backup, links, moves, two nodes)
+  compared (not: a restore from backup, links, moves, two nodes).
+  The server has since built that slice on a branch; it is not merged
   ([check-request-traces.py](check-request-traces.py)).
 - **The build scaffolding is merged**, squashed from
   [PR #2](https://github.com/Kiyomi-Computation-Systems/techo.el/pull/2) on
@@ -83,10 +84,10 @@ close-out under **Close-outs**, newest first.
 
 ### M0 slice 0c: outgoing protocol, second version, PR #6 (2026-11-30)
 
-- **Delivers:** the create and upload designs and models rewritten; 164
-  more named specs in `check-tag-nodes.py` (64 to 228); the
+- **Delivers:** the create and upload designs and models rewritten; 167
+  more named specs in `check-tag-nodes.py` (64 to 231); the
   two survivors listed for this slice killed and new mutants of both
-  models added ([record](tag-model-mutations.md): 287 mutants: 286
+  models added ([record](tag-model-mutations.md): 294 mutants: 293
   killed, 1 survived, the equivalent one); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
@@ -95,7 +96,8 @@ close-out under **Close-outs**, newest first.
   the vendored `circuit` worker included. One run of the third round's design at deeper bounds than
   the routine ones (three peer actions to depth 6, two to depth 7, one
   with every fault to depth 7; 13 minutes) found nothing.
-- **Reviewed three times, read-only.** Each review found data-losing
+- **Reviewed nine times in all, read-only.** The first three, on the
+  design before the request ID: Each review found data-losing
   defects in the round before it. First: a peer's tag change deleted when
   tags are omitted, the stale base returning after a merge or hand-off,
   title unmodelled, an oracle sharing the machine's rule. Second: Review
@@ -103,7 +105,7 @@ close-out under **Close-outs**, newest first.
   create base the server never held. Third: a refused create landing
   later from a copy in flight and not recognised, and a crash hiding a
   send. Each ran eight fresh mutants; three, five and three survived. All
-  were fixed or adopted. The fourth round is unreviewed.
+  were fixed or adopted.
 - **What the reviews showed.** The defects share one cause: after a lost
   reply the client can only guess from content whether its write landed.
   The [ask for a request ID](server-ask-request-id.md) came from this.
@@ -170,7 +172,8 @@ close-out under **Close-outs**, newest first.
   client can prove when tags were omitted; three guards no run reaches;
   and the designs wrongly say an oversized body's 413 carries no echo
   (the built server echoes it; only a request refused before any route
-  does not).
+  does not). A thirteenth round fixed these; it changed no decision
+  and was not reviewed again.
 - **Changed from the plan:**
   - The plan's "read `/revisions/{expected+1}` to find the merge base" was
     built, reviewed three times and then replaced by the request ID. It
@@ -188,9 +191,13 @@ close-out under **Close-outs**, newest first.
   review when the remote changed (T1, 0g); re-keying after a 404 (0h);
   what the queue does with a hand-off (0d). An archived head hands off.
   A create's identity past revision 1 rests on a copy, which shows no
-  parent. Routine depths were cut to 5, 4 and 3 (upload) and 7, 6 and 5 (create)
-  to keep the models near three minutes each; the full tag mutation run
-  takes about twelve minutes.
+  parent. Routine depths are 5, 4 and 3 (upload) and 7, 6, 5 and 4 (create);
+  each model takes a little over four minutes and the full tag mutation
+  run about twenty. Unmodelled and stated as assumptions: a server
+  downgrade, validation that tightens, and an intermediary that
+  duplicates a PUT on a server without the echo. Who issues a settled
+  review's re-check, and a child create held by a parent in review, are
+  0d's.
 
 ### M0 slice 0b: honest mutation runners, PR #5 (2026-11-30)
 

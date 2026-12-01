@@ -50,9 +50,10 @@ READS = {"get": "checking", "getrev": "fetching", "probe": "probing", "lookup": 
 AGAIN = {"waiting": "put", "checking": "get", "fetching": "getrev", "probing": "probe", "looking": "lookup"}
 LIVE = tuple(AGAIN)  # a request of the frozen write is outstanding
 REQUESTS = ("put", "get", "getrev", "lookup")  # what the client sends
-# A PUT's answers a modern route echoes. A 413 for a body over the limit is judged before the job,
-# as are 401, 500, 503, 504 and the router's own 404 and 405: no echo on any server, and no change of
-# the flag (the server's draft guide, docs/api.md, "Request IDs").
+# A PUT's answers a modern route echoes. An unechoed answer that one would echo clears the flag.
+# Never cleared by a 401, 500, 503, 504, the router's own 404 or 405, or a 413: no echo on those may
+# be the server's own limit, refused before any route (the server's draft guide, docs/api.md, "Request
+# IDs", "The echo"). The route's own 413 carries the echo, which sets the flag as any echo does.
 ECHOED = ("ok", "replay", "stale", "400", "409", "wrong_state", "404", "reused")
 OPEN = LIVE + ("stalled",)                  # the phases that hold a frozen request
 RECORDS = ("merging", "review", "handoff")  # records that keep the request, the head and the true base
@@ -253,8 +254,9 @@ class Client:
     def flag(self, msg):
         """An echo, or the lookup's own code, sets the flag; an answer without the
         echo where this server's route would carry one clears it. A 401, 500,
-        503 or 504, or a 413 for a body over the limit, carries no echo on any
-        server, and a read takes no header."""
+        503 or 504 carries no echo on any server, an unechoed 413 may be the
+        server's own size limit, before any route, and a read takes no header:
+        none of these clears it."""
         if msg.echo or msg.kind in ("found", "unknown"):
             return replace(self, keeps=True)
         if (self.phase == "waiting" and msg.kind in ECHOED
@@ -329,11 +331,15 @@ class Client:
         that opened it is answered, and nothing is decided until the re-check
         (H1). A review with a real conflict keeps its reason."""
         r, node = (msg.data.revision, msg.data) if msg.kind == "ok" else msg.data
+        # The request as sent: this one, or a given-up one kept. None for a landing learnt before
+        # (the maker): then no acknowledgment, never another request's raw tags (D4).
         a = self.attempt if own else next((x for x in self.kept if x.rid == msg.rid), None)
         if msg.kind == "ok":
-            c = replace(self, base=msg.data, outcome=(msg.rid, r), given_up=(), tag_ack=self.acknowledge(msg.data, a))
+            ack = self.acknowledge(msg.data, a) if a is not None else None
+            c = replace(self, base=msg.data, outcome=(msg.rid, r), given_up=(), tag_ack=ack)
         elif node.revision == r and a is not None:
-            c = replace(self, base=node._replace(text=a.text), outcome=(msg.rid, r), given_up=())
+            ours = node._replace(text=a.text)  # as the live adopt takes it, acknowledgment included
+            c = replace(self, base=ours, outcome=(msg.rid, r), given_up=(), tag_ack=self.acknowledge(ours, a))
         else:
             c = replace(self, outcome=(msg.rid, r), given_up=())  # landed at r; its copy unread
         if c.phase == "review" and c.result == Review("unresolved"):
@@ -531,9 +537,8 @@ def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=froze
     413); in the job, when modern, the request ID before the node is read (a
     replay, or 409 request_id_reused); then 404, the revision (412), the state
     (409 wrong_state), then the kind (409 kind_fixed). A modern server echoes
-    the ID on every answer to a PUT that its route makes; a fault (401, 503,
-    500, 504) and a body over the limit (413, judged before the job) carry
-    none. It also answers GET /v1/requests/{id},
+    the ID on every answer to a PUT that its route makes, the body's 413
+    included; a fault (401, 503, 500, 504) is modelled without it. It also answers GET /v1/requests/{id},
     whose own code is its proof: it takes no header, so it has no echo. After
     an upgrade (loose) the new build accepts the body the old refused as too
     large: validation may loosen across builds."""
@@ -561,7 +566,7 @@ def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=froze
     if a.tags is not None and EMOJI[0] in a.tags:
         return history, Message("400", msg.token, None, modern, a.rid)
     if a.text == HUGE and not loose:
-        return history, Message("413", msg.token, None, False, a.rid)  # judged before the job: no echo
+        return history, Message("413", msg.token, None, modern, a.rid)  # the route's own: echoed
     made = [r for rid, r in stamps if rid == a.rid] if modern else []
     if made and made[0] == a.expected + 1:
         # The same request: change nothing; answer the change it made and the node as it is now.
@@ -1206,14 +1211,17 @@ def check(before, event, after):
         assert d.base in (at(after, r), at(after, sent[rid].expected)), \
             "upload: a settled review's base is that write as stored, or e while only its landing is known"
     # H2, from the ghosts: the client never sends a request on its own while it was told of a refusal
-    # of its latest save, unless the user saved or retried since; and never rests Refused on a base
-    # the latest save equals, as the server would store it.
+    # of its latest save, unless the user saved or retried since. And Refused never rests where the
+    # client can prove the base equals the latest save: its tags by effective_tags with the
+    # acknowledgment. Where it cannot (tags it cannot fold, no acknowledgment), it stays Refused, and
+    # a retry sends an identical write: accepted.
     if after.barred:
         assert not any(m.kind == "put" for m in new), \
             "upload: no write is sent while a refusal of the latest save stands, without a save or retry"
     if d.phase == "refused":
-        assert (d.local, d.title, server_tags(d.tags, d.base.tags)) != (d.base.text, d.base.title, d.base.tags), \
-            "upload: Refused is moot once the base equals the latest save"
+        provable = (d.local == d.base.text and d.title == d.base.title and d.base.tags is not None
+                    and effective_tags(d.tags, d.base.tags, d.tag_ack) == d.base.tags)
+        assert not provable, "upload: Refused is moot once the client can prove the base equals the latest save"
     if d.state == "unsettled":
         at_base = {x for x in after.abandoned if sent[x].expected == d.base.revision}
         assert not at_base & after.shown, "upload: unsettled only while no given-up copy was shown to land"
@@ -1413,6 +1421,14 @@ GIVEN_UP_SEEDS = (
     (("tags home", "peer peer", "dispatch", "serve 1", "deliver 1", "serve 2", "deliver 2", "apply", "save huge",
       "dispatch", "recover", "serve 4", "deliver 4", "save B", "loosen", "serve 3", "peer tags clear", "dispatch"),
      World()),
+    # Round 13. Two kept requests of different tags, both 413; the older lands after a looser deploy,
+    # its 200 on its way at rest: an acknowledgment only from that request's own tags (D4, H3).
+    (("tags home", "save huge", "dispatch", "recover", "serve 2", "deliver 2", "tags future", "dispatch", "serve 3",
+      "deliver 3", "loosen", "serve 1"), World()),
+    # Two 413s that differ only in title; the older lands: its prose is the save's, its title is not,
+    # so Refused stays (H2).
+    (("save huge", "dispatch", "recover", "serve 2", "deliver 2", "title Mine", "dispatch", "serve 3", "deliver 3",
+      "loosen", "serve 1"), World()),
 )
 
 

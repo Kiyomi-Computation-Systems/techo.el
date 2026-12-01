@@ -25,9 +25,10 @@ EMOJI = ("❤️",)   # U+2764 U+FE0F: a tag the server refuses (400)
 HUGE = "huge"    # stands for a body over 1 MiB (413)
 
 REFUSED = ("400", "409", "413")  # this send was not applied: retire the create
-# A create's answers a modern route echoes. A 413 for a body over the limit is judged before the job,
-# as are 401, 500, 503, 504 and the router's own 404 and 405: no echo on any server, and no change of
-# the flag (the server's draft guide, docs/api.md, "Request IDs").
+# A create's answers a modern route echoes. An unechoed answer that one would echo clears the flag.
+# Never cleared by a 401, 500, 503, 504, the router's own 404 or 405, or a 413: no echo on those may
+# be the server's own limit, refused before any route (the server's draft guide, docs/api.md, "Request
+# IDs", "The echo"). The route's own 413 carries the echo, which sets the flag as any echo does.
 ECHOED = ("201", "replay", "412", "400", "409")
 UNKNOWN = ("500", "504")         # may have committed: send the same create again
 FAULTS = ("503", "500", "504")   # a read that failed: read again
@@ -199,8 +200,9 @@ class Client:
     def flag(self, msg):
         """An echo, or the lookup's own code, sets the flag; an answer without the
         echo where this server's route would carry one clears it. A 401, 500,
-        503 or 504, or a 413 for a body over the limit, carries no echo on any
-        server, and a read takes no header."""
+        503 or 504 carries no echo on any server, an unechoed 413 may be the
+        server's own size limit, before any route, and a read takes no header:
+        none of these clears it."""
         if msg.echo or msg.kind in ("found", "unknown"):
             return replace(self, keeps=True)
         if (self.phase == "creating" and msg.kind in ECHOED
@@ -446,8 +448,8 @@ class Server:
         """The key first (401); body checks (400, 413) before the job; in it,
         when modern, the request ID before the node is read (a replay); then
         412, then the parent (409). A modern server echoes the ID on every
-        answer its create route makes; a fault and a body over the limit (413,
-        judged before the job) carry none."""
+        answer its create route makes, the body's 413 included; a fault is
+        modelled without it."""
         assert msg.uid == NOTE_ID
         if fault in ("401", "503", "500") or (fault == "504" and msg.kind != "create"):
             return self, replace(msg, kind=fault, data=None)
@@ -473,7 +475,7 @@ class Server:
         if msg.data.tags is not None and EMOJI[0] in msg.data.tags:
             return self, replace(msg, kind="400", data=None, echo=echo)
         if msg.data.body == HUGE:
-            return self, replace(msg, kind="413", data=None, echo=False)  # judged before the job: no echo
+            return self, replace(msg, kind="413", data=None, echo=echo)  # the route's own: echoed
         if made:
             # The same create: change nothing; answer the change and the node as it is now.
             return self, replace(msg, kind="replay", data=(made[0], shown), echo=True)
@@ -1291,7 +1293,12 @@ def late_seeds():
             trace(*REFUSED_CHILD[:-1], "parent none", "dispatch", "folder made", "serve 1", server=refused),
             # Reading revision 1 after a replay, while the first copy's 201 is still on its way.
             trace("capture", "connect", "dispatch", "restart/timeout", "dispatch", "serve 1", "peer edit", "serve 2",
-                  "deliver 2", server=Server())]
+                  "deliver 2", server=Server()),
+            # Round 13. A review unresolved: the given-up c1, not found, landed unstamped; c2 carries tags
+            # the client cannot fold; c1's 201 on its way: no acknowledgment from c2's tags (D4).
+            trace("capture child", "connect", "parent ready", "dispatch", "restart/timeout", "dispatch", "serve 2",
+                  "deliver 2", "save B", "tags future", "folder made", "serve 1", "upgrade", "elsewhere", "dispatch",
+                  "serve 3", "deliver 3", "dispatch", "serve 4", "deliver 4", server=old)]
 
 
 def old_seeds():

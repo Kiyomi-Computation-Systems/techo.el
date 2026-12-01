@@ -73,9 +73,10 @@ What is the create's own, and the rulings of 2026-11-30 that shape it:
   ([there](note-upload.md#the-flag-the-probe-and-the-covered-rule)): a
   create is covered only if the flag was set before its first send and
   stayed set; an uncovered create's 412 and `unknown_request` are never
-  final. On a fresh flag the client probes before its first create. A 413
-  for a body over the limit is judged before the job: no server echoes it,
-  and it never changes the flag.
+  final. On a fresh flag the client probes before its first create. The
+  route's own 413 carries the echo, which sets the flag; an unechoed 413
+  never clears it, since a request past the server's size limit is refused
+  before any route, with none (the draft guide, "The echo").
 - **L2 and N5:** an answer that applied, or a replay, is true on any server
   (E1). A 412 is final only with the echo and for a covered create. A
   refusal is never final: its ID is given up (D1). A 404 to a plain read of a
@@ -324,9 +325,9 @@ request went out. It prints:
 | Run | Depth | Explored |
 |---|---|---|
 | With the ID, every peer action, refusal and fault | 7 | 152,684 states, 532,046 transitions |
-| Without the ID, every peer action, refusal and fault | 6 | 46,677 states, 181,736 transitions |
+| Without the ID, every peer action, refusal and fault | 6 | 46,687 states, 181,736 transitions |
 | Mid-flight, a refused child saved again, two peer actions and every fault | 5 | 340,116 states, 1,273,114 transitions |
-| Answers late, two peer actions and every fault | 4 | 143,128 states, 551,645 transitions |
+| Answers late, two peer actions and every fault | 4 | 146,527 states, 564,929 transitions |
 
 FIFO recovery passed from every state; it settles in fewer than 32 steps,
 and re-checks each review `settled` it reaches, so the re-check's decision
@@ -339,9 +340,9 @@ contract, upgraded included):
 
 | Run | With the ID | Without it |
 |---|---|---|
-| Every peer action, refusal and fault | 17,178 created, 1,584 replayed, 632 rebase, 1,078 merging, 702 handoff, 351 dead; reviews: 40,309 identity, 351 fields, 98 prose, 49 title, 171 normalization | after the upgrade: 1,363 created, 67 replayed, 23 adopted, 4 adopted though not ours, 8 rebase, 16 merging, 8 handoff, 483 dead; reviews: 2,878 identity, 72 identity and needless, 12 an earlier create unknown, 4 fields. Before it: 4,464 created, 68 adopted, 16 adopted though not ours, 1,959 dead; reviews: 8,044 identity, 823 identity and needless |
+| Every peer action, refusal and fault | 17,178 created, 1,584 replayed, 632 rebase, 1,078 merging, 702 handoff, 351 dead; reviews: 40,309 identity, 351 fields, 98 prose, 49 title, 171 normalization | after the upgrade: 1,363 created, 67 replayed, 23 adopted, 4 adopted though not ours, 8 rebase, 16 merging, 8 handoff, 479 dead; reviews: 2,870 identity, 72 identity and needless, 24 an earlier create unknown, 4 fields. Before it: 4,464 created, 68 adopted, 16 adopted though not ours, 1,959 dead; reviews: 8,044 identity, 823 identity and needless |
 | Mid-flight | 2,294 created, 249 replayed, 21 adopted, 1,513 rebase, 820 merging, 1,037 handoff, 912 dead; reviews: 32,651 identity, 4,569 identity and needless, 1,960 an earlier create unknown, 289 learnt and settled, 298 fields, 200 prose, 56 title, 165 normalization | 34 adopted, 1,395 dead; reviews: 12,160 identity and needless |
-| Answers late | 56 adopted, 105 replayed, 4,938 rebase, 3,014 merging, 3,991 handoff, 1,196 dead; reviews: 4,670 identity and needless, 1,124 fields, 971 prose, 258 title, 673 normalization, 2 learnt and settled | 68 adopted, 380 dead; reviews: 4,315 identity and needless, 39 learnt and settled; then, re-checked: 2 rebase, 17 merging, 4 handoff; reviews 2 fields, 2 prose, 1 normalization |
+| Answers late | 56 adopted, 105 replayed, 5,119 rebase, 3,114 merging, 4,095 handoff, 1,248 dead; reviews: 4,670 identity and needless, 1,176 fields, 1,007 prose, 274 title, 725 normalization, 957 learnt and settled, 134 an earlier create unknown | 68 adopted, 380 dead; reviews: 4,315 identity and needless, 39 learnt and settled; then, re-checked: 2 rebase, 17 merging, 4 handoff; reviews 2 fields, 2 prose, 1 normalization |
 
 For a covered create every identity review is of a node none of our IDs
 made (S4). Adopts and needless reviews with the ID are of uncovered creates,
@@ -352,7 +353,7 @@ loses nothing. "An earlier create unknown" is addendum C's case: a given-up
 create the old build made unstamped; its successor's merge waits in Review.
 
 **Bounds.** One Note ID; saves in every open state, Review included; bodies
-`A`, `B` and an oversized stand-in (413, judged before the job, no echo);
+`A`, `B` and an oversized stand-in (413, the route's own, echoed);
 title `Mine` and back; tags `Work Space`, `office`, a name the client cannot
 fold (`Server Future`), an emoji (400) and the property dropped; capture at
 the top level, under a Project, or with no tags property; the intended
@@ -377,15 +378,17 @@ once the new create's 412 is answered); the first of those with a node
 another device made under our ID; without the ID, a lost 201; and without
 it, a refused child whose copy the old build made unstamped, then the
 upgrade, the flag set elsewhere, and its successor's echoed 412. The
-late-answer run starts from eleven: a proxy's duplicate of the given-up c1,
-replayed at rest, in Looking, with a successor out, and after an upgrade with
-an uncovered successor out; the review's f2 trace (copy 1's 201 before copy
-2's 409); the fallback's adopt with given-up IDs held (c1 made the node, c2
-did, and after the upgrade); an identity review whose own create's 201 is
-still on its way; c1's 201 on its way after the file moved the Note to the
-top level; and reading revision 1 after a replay while the first copy's 201
-is on its way. Depths are cut to keep the run near four minutes; seeds and
-actions are not.
+late-answer run starts from twelve: a proxy's duplicate of the given-up c1,
+replayed at rest, in Looking, with a successor out, and after an upgrade
+with an uncovered successor out; the review's f2 trace (copy 1's 201 before
+copy 2's 409); the fallback's adopt with given-up IDs held (c1 made the
+node, c2 did, and after the upgrade); an identity review whose own create's
+201 is still on its way; c1's 201 on its way after the file moved the Note
+to the top level; reading revision 1 after a replay while the first copy's
+201 is on its way; and a review `unresolved` whose given-up c1 landed
+unstamped, its 201 on its way while c2 carries tags the client cannot fold
+(no acknowledgment from them). Depths are cut to keep the run near four
+minutes; seeds and actions are not.
 
 **Ground truth, and where the checks read the client.** The oracle reads
 the model's own record of the wire and the world: which of our IDs made the

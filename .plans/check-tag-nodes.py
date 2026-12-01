@@ -1187,6 +1187,24 @@ class OutgoingTests(unittest.TestCase):
             w = UPLOAD["step"](w, event, b)
         self.assertEqual((w.client.state, w.client.tag_ack), ("clean", (("Server Future",), ("server-future",))))
 
+    def test_upload_refused_stays_where_the_client_cannot_prove_the_base_is_the_save(self):
+        # H2 (the ninth review): r2 sent huge with the tags omitted, r3 the same with "Server Future",
+        # which the client cannot fold; both 413. r2 lands after a looser deploy: the server now holds
+        # what r3 would store, but with no acknowledgment the client cannot prove it. Refused stays;
+        # a retry sends an identical write, accepted.
+        b = UPLOAD["Bounds"](peers=2, loosen=True, duplicate=True)
+        w = UPLOAD["World"]()
+        for event in ("tags future", "dispatch", "serve 1", "deliver 1", "tags omit", "save huge", "dispatch",
+                      "recover", "serve 3", "deliver 3", "tags future", "dispatch", "serve 4", "deliver 4", "loosen",
+                      "serve 2", "deliver 2"):
+            w = UPLOAD["step"](w, event, b)
+        self.assertEqual((w.client.state, w.client.tag_ack, w.client.base.revision), ("refused", None, 9))
+        self.assertEqual(UPLOAD["server_tags"](w.client.tags, w.client.base.tags), w.client.base.tags)
+        for event in ("retry", "serve 5", "deliver 5"):
+            w = UPLOAD["step"](w, event, b)
+        self.assertEqual((w.client.state, [(v.text, v.tags) for v in w.history[-2:]]),
+                         ("clean", [("huge", ("server-future",))] * 2))
+
     def test_upload_a_save_that_differs_frees_the_node_during_a_recovery(self):
         # u4 (H2): saves a, b, a in a recovery begun from Refused behave as they would in Refused.
         b = UPLOAD["Bounds"](peers=2, loosen=True, duplicate=True)
@@ -1658,20 +1676,23 @@ class OutgoingTests(unittest.TestCase):
         v = self.drain_create(v)
         self.assertEqual((v.client.phase, v.client.base.payload.parent), ("handoff", CREATE["PROJECT_ID"]))
 
-    def test_upload_an_oversized_body_leaves_the_flag(self):
-        # Addendum (a): a 413 for a body over the limit is judged before the job: no echo on any
-        # server, so it says nothing of the contract and never changes the flag.
-        w = self.go(UPLOAD["World"](), "save huge", "dispatch", "serve 1")
-        self.assertEqual((w.wire[-1].kind, w.wire[-1].echo), ("413", False))
+    def test_upload_the_routes_413_sets_the_flag_and_an_unechoed_413_leaves_it(self):
+        # The route's own 413 carries the echo on a server of the slice, and an echo always sets the
+        # flag. An unechoed 413 may be the server's own size limit, refused before any route: like a
+        # 500, 503 or 504, it never clears the flag (the draft guide, "The echo").
+        w = self.go(UPLOAD["World"](client=UPLOAD["Client"](keeps=False), evidence=False), "save huge", "dispatch",
+                    "serve 1")
+        self.assertEqual((w.wire[-1].kind, w.wire[-1].echo), ("413", True))
         w = self.go(w, "deliver 1")
         self.assertEqual((w.client.state, w.client.keeps), ("refused", True))
         a = UPLOAD["Attempt"](1, "huge", 7, rid="r1")
         c = UPLOAD["Client"](attempt=a, phase="waiting", token=1, keeps=True)
         self.assertTrue(c.receive(UPLOAD["Message"]("413", 1, None, False, "r1"))[0].keeps)
 
-    def test_create_an_oversized_body_leaves_the_flag(self):
-        w = self.cgo(CREATE["trace"](), "capture", "save huge", "connect", "dispatch", "serve 1")
-        self.assertEqual((w.wire[-1].kind, w.wire[-1].echo), ("413", False))
+    def test_create_the_routes_413_sets_the_flag_and_an_unechoed_413_leaves_it(self):
+        w = self.cgo(CREATE["trace"](client=CREATE["Client"](keeps=False)), "capture", "save huge", "connect",
+                     "dispatch", "serve 1")
+        self.assertEqual((w.wire[-1].kind, w.wire[-1].echo), ("413", True))
         w = self.cgo(w, "deliver 1")
         self.assertEqual((w.client.phase, w.client.keeps), ("refused", True))
         f = CREATE["Payload"](body="huge")
@@ -1727,6 +1748,33 @@ class OutgoingTests(unittest.TestCase):
         c = replace(c, base=I._replace(revision=9, text="A"))
         d, msg = c.recheck()
         self.assertEqual((d.phase, msg.kind), ("checking", "get"))
+
+    def test_upload_a_record_holding_no_request_as_sent_takes_no_acknowledgment(self):
+        # D4, built state (the ninth review): r1's replay past r teaches the review only its landing,
+        # and r1's kept copy goes with the given-up IDs. r1's own 200 then teaches the base, but
+        # the record holds r1 as sent no more: no acknowledgment, never r2's raw tags.
+        I, A = UPLOAD["INITIAL"], UPLOAD["Attempt"]
+        r1, r2 = A(1, "huge", 7, ("Work Space",), rid="r1"), A(2, "A", 7, ("Server Future",), rid="r2")
+        review = UPLOAD["Client"](local="A", tags=("Server Future",), generation=2, attempt=r2, phase="review",
+                                  result=Review("unresolved"), given_up=(("r1", 7, False, "unknown"),), kept=(r1,),
+                                  conflict=I._replace(revision=9, text="peer"), ids=2)
+        c, _ = review.receive(UPLOAD["Message"]("replay", 50, (8, I._replace(revision=9, text=None)), True, "r1"))
+        self.assertEqual((c.result, c.outcome, c.kept, c.base.revision), (Review("settled"), ("r1", 8), (), 7))
+        v8 = I._replace(revision=8, text="huge", tags=("work-space",))
+        d, _ = c.receive(UPLOAD["Message"]("ok", 51, v8, True, "r1"))
+        self.assertEqual((d.base, d.tag_ack), (v8, None))
+
+    def test_upload_a_record_learning_a_replay_at_r_acknowledges_as_adopt_does(self):
+        # Built state: the review's own request, held as sent, replayed at r: the base is our write
+        # with the body we sent, and its raw tags pair with their stored form, as the live adopt does.
+        I, A = UPLOAD["INITIAL"], UPLOAD["Attempt"]
+        r2 = A(2, "A", 7, ("Server Future",), rid="r2")
+        review = UPLOAD["Client"](local="A", tags=("Server Future",), generation=2, attempt=r2, phase="review",
+                                  result=Review("unresolved"), conflict=I._replace(revision=8, text="A"), ids=2)
+        node = I._replace(revision=8, text=None, tags=("server-future",))
+        c, _ = review.receive(UPLOAD["Message"]("replay", 50, (8, node), True, "r2"))
+        self.assertEqual((c.result, c.base, c.tag_ack),
+                         (Review("settled"), node._replace(text="A"), (("Server Future",), ("server-future",))))
 
     def test_create_an_older_copys_answer_leaves_the_flag(self):
         # As the upload: the flag is judged on live answers only.
