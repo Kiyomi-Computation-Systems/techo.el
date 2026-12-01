@@ -82,6 +82,7 @@ check-models: ## Run the bounded protocol state explorations
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-note-create.py
 	$(PYTHON) -B $(PLANS)/check-note-upload.py
+	$(PYTHON) -B $(PLANS)/check-request-traces.py
 	$(PYTHON) -B $(PLANS)/check-incoming.py
 	$(PYTHON) -B $(PLANS)/check-bootstrap.py
 

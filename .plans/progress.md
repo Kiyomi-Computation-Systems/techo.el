@@ -29,15 +29,14 @@ close-out under **Close-outs**, newest first.
   in the feed model for slice 0h and 1 equivalent.
 - **The outgoing protocol has a second version** (M0 slice 0c, 2026-11-30),
   design and model only: [note-create.md](note-create.md) and
-  [note-upload.md](note-upload.md). It adds a Refused state, a request
-  budget, the true merge base read from `/revisions/{e+1}` only when a send
-  is unresolved, lifecycle and parent in the version, title as a merged
-  field, and an apply step. An oracle built on which request made each
-  server revision agrees with every recovery decision at the bounds. Three
-  read-only reviews each found data-losing defects in the round before
-  them, all from guessing by content whether a write landed. The server
-  has planned a [request ID on writes](server-ask-request-id.md) to end
-  the guessing; the client's models are being moved to it.
+  [note-upload.md](note-upload.md). It rests on a request ID the server
+  has planned as its slice 10 ([the ask and its history](server-ask-request-id.md));
+  that slice is not built and not at the pin. One ID per frozen request;
+  recovery is "send it again"; a replay names the revision our write made;
+  a 412 with the echo is final. Against a server without the echo the
+  client reviews whenever an outcome is uncertain. Our model of the server
+  agrees with every answer in the server's own protocol traces
+  ([check-request-traces.py](check-request-traces.py)).
 - **The build scaffolding is merged**, squashed from
   [PR #2](https://github.com/Kiyomi-Computation-Systems/techo.el/pull/2) on
   2026-11-29: a Makefile, and a pinned Guix container sharing Techo's Guix
@@ -83,16 +82,16 @@ close-out under **Close-outs**, newest first.
 
 ### M0 slice 0c: outgoing protocol, second version, PR #6 (2026-11-30)
 
-- **Delivers:** the create and upload designs and models rewritten; 60
-  more named specs in `check-tag-nodes.py` (64 to 136); the
+- **Delivers:** the create and upload designs and models rewritten; 79
+  more named specs in `check-tag-nodes.py` (64 to 143); the
   two survivors listed for this slice killed and new mutants of both
-  models added ([record](tag-model-mutations.md): 169 mutants: 168
+  models added ([record](tag-model-mutations.md): 180 mutants: 179
   killed, 1 survived, the equivalent one); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
   refusal and oracle scripts were rerun against the old models first and
   matched their recorded output. Server facts were read at the pin,
-  the vendored `circuit` worker included. One run at deeper bounds than
+  the vendored `circuit` worker included. One run of the third round's design at deeper bounds than
   the routine ones (three peer actions to depth 6, two to depth 7, one
   with every fault to depth 7; 13 minutes) found nothing.
 - **Reviewed three times, read-only.** Each review found data-losing
@@ -107,15 +106,24 @@ close-out under **Close-outs**, newest first.
 - **What the reviews showed.** The defects share one cause: after a lost
   reply the client can only guess from content whether its write landed.
   The [ask for a request ID](server-ask-request-id.md) came from this.
-  The server planned it as its slice 10, and the owner ruled the echo in.
-  The design in this close-out becomes the record of what guessing costs;
-  the next commit on this slice models the request ID, with a simple
-  fallback for a server without it.
+  The server planned it as its slice 10 and modelled it; its model found
+  two more client rules (settle a given-up ID before a merge, head first;
+  no refusal is final without the echo).
+- **Rebuilt on the request ID** (the owner's decision, with a simple
+  fallback). The probe, the confirming read, the candidate base and the
+  list of unproven creates are gone. The models hold the server plan's
+  properties (at most once; a final belief is true; no blind write; mine
+  is mine; the echo is the promise). With the ID no review comes from
+  uncertainty; without it the fallback never merges wrongly and counts
+  its needless reviews. The server's 1,461 traces replay against our
+  server model with no answer in disagreement. This rebuild has had no
+  adversarial review of its own.
 - **Changed from the plan:**
-  - A 404 from `/revisions/{e+1}` does not mean "our write did not land":
-    it is also a purge. A second head read settles it.
-  - The revision is read only when a send is unresolved (lost reply,
-    timeout, restart, 500, 504). A definite refusal keeps the old base.
+  - The plan's "read `/revisions/{expected+1}` to find the merge base" was
+    built, reviewed three times and then replaced by the request ID. It
+    could not be made sound by content alone: a 404 there is also a purge
+    ([trap](traps.md)), a peer can write the same content, and a refused
+    create can land later.
   - Added: title as a merged field, an apply step out of Merging, 401
     (stall), faults on reads, an explicit retry out of Refused. The budget
     counts every request, 4 per attempt between resumes.

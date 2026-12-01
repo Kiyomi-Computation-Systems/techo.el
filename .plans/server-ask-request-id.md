@@ -206,3 +206,36 @@ review. For the client:
   in the previous step's final answer.
 - Bulk commands refuse the header; the body, a move's parent and a
   restore's source are not judged; key and login routes ignore it.
+
+## The server's model, rule 9 and later answers (2026-11-30)
+
+The server session built a model of the contract with a reference client
+and explored it. What it added for the client:
+
+- **Rule 9, when to settle a given-up ID.** Before a merge or an identity
+  decision on a node: read the head, then ask the lookup for each ID given
+  up on that node. Found: it landed, and its revision is the base.
+  `unknown_request` is final only if the evidence was known **before the
+  lookup was asked**: for a replace, a head above its `If-Match`; for a
+  create, a head that shows the node, or an echoed 412 to a create of that
+  node. An earlier `unknown_request` proves nothing; ask again.
+- **A refusal is final only with the echo,** a node's 404 included. An
+  applied answer or a replay is true on any server.
+- **Rule 9 covers replace and move too.** In the client's create and
+  upload models a request is given up only after a refusal, so given-up
+  IDs arise only for creates there; cancel and move are slice 0d's.
+- **A given-up ID with no successor** (a cancelled create) is settled only
+  by a lookup or the feed.
+- **`request_id_reused`** is final for that ID and a client fault.
+- **The echo on 401, 500, 503 and 504** is not ruled yet (the server's
+  K9). Proposed: none promised. The client relies on none.
+- **The lookup's 404 is always `unknown_request`** on a server of the
+  slice. A plain `not_found` there means an older server.
+- **A create and a replace always keep a copy** at the revision they make,
+  with the stored tags. For a revision a replay named, a 404 on that copy
+  means purged. A later tag rename does not rewrite the copy.
+
+The server's traces are in [request-traces/](request-traces/), copied
+2026-11-30 from its untracked `build/request-traces/` (branch
+`slice-10-request-id` on `952d1c1`, uncommitted; format
+`techo-request-traces/1`, described in its `scripts/request-traces.sps`).

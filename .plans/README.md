@@ -61,6 +61,7 @@ modules. All commands in this index run from the **repository root**.
 | Files | Role |
 |---|---|
 | [check-note-create.py](check-note-create.py), [check-note-upload.py](check-note-upload.py) | Bounded creation/upload state exploration and named recovery traces |
+| [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create and upload servers against the Techo server's slice 10 protocol traces |
 | [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Historical: bounded models of the superseded content-apply/two-cursor design, not the feed contract |
 | [feed_model.py](feed_model.py), [check-feed-contract.py](check-feed-contract.py) | Pure observation-cache model and named cases for corrected page/head/body/graph/reset decisions |
 | [check-feed-mutations.py](check-feed-mutations.py) | Scratch mutation replay for the corrected feed model |
@@ -105,8 +106,8 @@ Read their bounds before extending a claim.
 
 | Record | Evidence |
 |---|---|
-| [tag-verification.md](tag-verification.md) | 136 named tag specifications and four bounded model explorations |
-| [tag-model-mutations.md](tag-model-mutations.md) | 169 mutants: 168 killed, 1 survived (it is equivalent) |
+| [tag-verification.md](tag-verification.md) | 143 named tag specifications and four bounded model explorations |
+| [tag-model-mutations.md](tag-model-mutations.md) | 180 mutants: 179 killed, 1 survived (it is equivalent) |
 | [org-tag-boundary.md](org-tag-boundary.md) | 56 ERT specifications, local-save/promotion probes and normalization findings |
 | [org-tag-mutations.md](org-tag-mutations.md) | 77 mutants: 77 killed, 0 survived |
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |
@@ -167,6 +168,7 @@ Run the bounded state explorations when changing protocol transitions:
 ```sh
 python3 -B .plans/check-note-create.py
 python3 -B .plans/check-note-upload.py
+python3 -B .plans/check-request-traces.py
 # historical models of the superseded design:
 python3 -B .plans/check-incoming.py
 python3 -B .plans/check-bootstrap.py
