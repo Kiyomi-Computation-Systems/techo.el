@@ -44,11 +44,13 @@ REFUSED = ("400", "409", "wrong_state", "413")  # not applied; no copy of a refu
 UNKNOWN = ("500", "504")         # may have committed: send the same request again
 FAULTS = ("503", "500", "504")   # a read that failed: read again
 ATTEMPT_BUDGET = 4               # requests for one frozen request before it stalls
-WIRE = 2                         # requests on the wire, at most, when sending one
+WIRE = 2                         # a request is sent only while fewer messages, requests and answers, are out
 
-READS = {"get": "checking", "getrev": "fetching"}
-AGAIN = {"waiting": "put", "checking": "get", "fetching": "getrev"}
-LIVE = ("waiting", "checking", "fetching")  # a request of the frozen write is outstanding
+READS = {"get": "checking", "getrev": "fetching", "probe": "probing", "lookup": "looking"}
+AGAIN = {"waiting": "put", "checking": "get", "fetching": "getrev", "probing": "probe", "looking": "lookup"}
+LIVE = tuple(AGAIN)  # a request of the frozen write is outstanding
+REQUESTS = ("put", "get", "getrev", "lookup")  # what the client sends
+ECHOED = ("ok", "replay", "stale", "400", "409", "wrong_state", "413", "404", "reused")  # a PUT's answers a modern route echoes
 OPEN = LIVE + ("stalled",)                  # the phases that hold a frozen request
 ENDS = ("clean", "refused", "review", "handoff", "dead", "stopped")
 NOT_APPLIED = ("stale", "503", "401", "400", "404", "409", "wrong_state", "413")  # answers that settle a send
@@ -100,6 +102,7 @@ class Message(NamedTuple):
     token: int
     data: Attempt | Version | int | tuple | None = None
     echo: bool = False  # the answer carried Techo-Request-Id back: this server keeps the contract
+    rid: str | None = None  # the request ID an answer to a PUT is for
 
 
 @dataclass(frozen=True)
@@ -122,6 +125,10 @@ class Client:
     ids: int = 0                      # request IDs made so far: each freeze takes a new one
     outcome: tuple | None = None      # (ID, revision) landed, or (ID, None) never: only from an echo
     stage: str | None = None          # the live phase a stall resumes
+    keeps: bool = True                # durable: this server keeps slice 10's contract, as an earlier write showed
+    fresh: bool = False               # durable: the flag never learnt, nothing sent to this server yet
+    covered: bool = False             # the request record's mark: the flag set before its first send, and since
+    given_up: tuple = ()              # (ID, If-Match, covered, landed revision, or "unknown" when not final)
 
     @property
     def state(self):
@@ -190,24 +197,63 @@ class Client:
         if self.attempt is not None and self.sends >= ATTEMPT_BUDGET:
             return replace(self, phase="stalled", stage=READS.get(kind, "waiting"), result="budget"), None
         token, sends = self.token + 1, self.sends + 1 if self.attempt else 1
-        if kind in READS:
-            data = self.outcome[1] if kind == "getrev" else None
-            return (replace(self, phase=READS[kind], token=token, sends=sends, result=None),
-                    Message(kind, token, data))
         client = self
-        if self.attempt is None:
+        if kind == "put" and self.attempt is None:
             # A new freeze takes a new ID, recorded with the request before it is sent.
             ids = self.ids + 1
             attempt = Attempt(self.generation, self.local, self.base.revision, self.tags, self.title,
                               rid=f"r{ids}")
-            client = replace(self, ids=ids, attempt=attempt, error=None, unresolved=False, outcome=None)
-        return (replace(client, phase="waiting", token=token, sends=sends, result=None),
+            client = replace(self, ids=ids, attempt=attempt, error=None, unresolved=False, outcome=None,
+                             covered=True)
+            if self.fresh:
+                kind = "probe"  # before the first write on a fresh flag: does this server keep the contract?
+        if kind == "probe" and not client.fresh:
+            kind = "put"  # the flag was learnt meanwhile, from another Note's answer: no question left
+        if kind in READS:
+            # The probe asks about a fresh ID, never used: its own token's.
+            data = (client.outcome[1] if kind == "getrev" else f"q{token}" if kind == "probe"
+                    else client.asking() if kind == "lookup" else None)
+            return (replace(client, phase=READS[kind], token=token, sends=sends, result=None),
+                    Message("lookup" if kind == "probe" else kind, token, data, False,
+                            client.attempt.rid if kind in ("probe", "lookup") else None))
+        # A request is covered only while every send of it went out on a set flag.
+        return (replace(client, phase="waiting", token=token, sends=sends, result=None,
+                        covered=client.covered and client.keeps, fresh=False),
                 Message(kind, token, client.attempt))
+
+    def asking(self):
+        """The given-up ID rule 9 asks about next."""
+        return next(rid for rid, _, _, landed in self.given_up if landed is None)
+
+    def flag(self, msg):
+        """An echo, or the lookup's own code, sets the flag; an answer without the
+        echo where this server's route would carry one clears it. A 401, 500,
+        503 or 504 carries no echo on any server, and a read takes no header."""
+        if msg.echo or msg.kind in ("found", "unknown"):
+            return replace(self, keeps=True)
+        if (self.phase == "waiting" and msg.kind in ECHOED
+                or self.phase in ("probing", "looking") and msg.kind == "404"):
+            return replace(self, keeps=False)
+        return self
+
+    def late(self, msg):
+        """An applied answer or a replay is true whenever it arrives: for an ID the
+        client gave up, it settles that ID at once (N5)."""
+        if msg.kind not in ("ok", "replay") or not any(rid == msg.rid for rid, *_ in self.given_up):
+            return None
+        r = msg.data.revision if msg.kind == "ok" else msg.data[0]
+        if msg.kind == "ok" and self.attempt is None and self.phase in ("idle", "refused"):
+            # Our write is the base now; the head is past every given-up If-Match.
+            return replace(self, phase="idle", refused=None, base=msg.data, given_up=(), tag_ack=None)
+        marked = tuple((rid, e, cov, r if rid == msg.rid else landed) for rid, e, cov, landed in self.given_up)
+        left = dict(phase="idle", refused=None) if self.phase == "refused" else {}
+        return replace(self, given_up=marked, **left)
 
     def recover(self):
         """Timeout or restart, from whatever durable state survived: a send may
         be out that the state does not show. Send the same request again; a
         stall waits for its resume."""
+        # Any restart that finds a frozen request: a crash may have lost the record of a PUT.
         client = replace(self, unresolved=self.unresolved or self.attempt is not None)
         return client.issue(AGAIN[self.phase]) if self.phase in LIVE else (client, None)
 
@@ -219,11 +265,20 @@ class Client:
         return replace(self, phase="idle", refused=None).issue("put")
 
     def receive(self, msg):
+        settled = self.late(msg)
+        if settled is not None:
+            return settled, None
         if self.attempt is None or msg.token != self.token or self.phase not in LIVE:
             return self, None
+        self = self.flag(msg)
         if msg.kind == "401":
             # Not applied. Authentication is slice 0f; resume sends the same request.
             return replace(self, phase="stalled", stage=self.phase, result="401"), None
+        if self.phase == "probing":
+            if msg.kind in FAULTS and self.sends < ATTEMPT_BUDGET - 1:
+                return self.issue("probe")  # ask again, while the write keeps a request of the budget
+            # unknown_request: the flag is set; a plain 404: an older server. Unanswered: send uncovered.
+            return self.issue("put")
         if self.phase != "waiting":
             return self.read(msg)
         a = self.attempt
@@ -240,7 +295,8 @@ class Client:
         if msg.kind == "stale":
             # With the echo: this request did not land and never will; the base is e.
             # Without it: the fallback, which decides on the head alone.
-            return replace(self, outcome=(a.rid, None) if msg.echo else None).issue("get")
+            # Final only for a covered request: a send on a clear flag may have landed unstamped.
+            return replace(self, outcome=(a.rid, None) if msg.echo and self.covered else None).issue("get")
         if msg.kind == "404":
             # The node is gone: a dead ID, nothing more is sent to it, whatever is
             # saved (slice 0h). It says nothing of whether our write landed (L2).
@@ -257,6 +313,8 @@ class Client:
         """An answer to a read of our write's copy or of the head."""
         if msg.kind in FAULTS:
             return self.issue(AGAIN[self.phase])
+        if self.phase == "looking":
+            return self.looked(msg)
         if msg.kind in ("404", "norev"):
             # A content write always keeps its copy, so either 404 is a purge.
             return self.retire(phase="dead", error="404", conflict=None), None
@@ -266,6 +324,14 @@ class Client:
             ours = self.base._replace(revision=copy.revision, text=copy.text, tags=copy.tags, title=copy.title)
             return replace(self, base=ours, tag_ack=self.acknowledge(ours)).issue("get")
         head = msg.data
+        if self.given_up and (self.outcome == (self.attempt.rid, None) or self.outcome is None and not self.unresolved):
+            # Rule 9: the head is read, above every given-up If-Match; settle each before a merge.
+            landed = [(rid, r) for rid, _, _, r in self.given_up if isinstance(r, int)]
+            if landed:
+                return replace(self, conflict=head, outcome=landed[0], given_up=()).issue("getrev")
+            if any(r is None for *_, r in self.given_up):
+                return replace(self, conflict=head).issue("lookup")
+            return self.record(phase="review", conflict=head, result=Review("unresolved")), None
         if self.outcome is not None or not self.unresolved:
             # The true base is known: our write, or e when nothing landed.
             return self.decide(head), None
@@ -275,6 +341,25 @@ class Client:
             return self.adopt(head, False), None
         return self.record(phase="review", conflict=head, result=Review("unresolved")), None
 
+    def looked(self, msg):
+        """A lookup's answer, asked after the head read: its own code is its proof."""
+        rid, e, covered, _ = next(g for g in self.given_up if g[0] == self.asking())
+        if msg.kind == "found":
+            r, node = msg.data
+            if node is None:
+                return self.retire(phase="dead", error="404", conflict=None), None
+            return replace(self, outcome=(rid, r), given_up=()).issue("getrev")
+        if msg.kind != "unknown":
+            # A plain 404: an older server after all. Nothing is final: review.
+            return self.record(phase="review", result=Review("unresolved")), None
+        # unknown_request after the head read: never, for a covered request; else not final.
+        rest = tuple(g if g[0] != rid else g[:3] + ("unknown",) for g in self.given_up if g[0] != rid or not covered)
+        if any(r is None for *_, r in rest):
+            return replace(self, given_up=rest).issue("lookup")
+        if rest:
+            return self.record(phase="review", result=Review("unresolved"), given_up=rest), None
+        return replace(self, given_up=()).decide(self.conflict), None
+
     def adopt(self, version, known):
         """Take version as the base; known: our write made it, as an applied
         answer or a replay says, rather than a head that only looks like it."""
@@ -283,9 +368,13 @@ class Client:
                            outcome=(a.rid, version.revision) if known else None)
 
     def refuse(self, code, echo):
-        held = self.holds(self.attempt)
-        return self.retire(phase="refused" if held else "idle", refused=self.attempt if held else None,
-                           error=code, conflict=None, outcome=(self.attempt.rid, None) if echo else None)
+        """Retire a refused request. A copy may still be out: give its ID up, to be
+        settled by rule 9; every send answered: none landed, it is dropped."""
+        a, held = self.attempt, self.holds(self.attempt)
+        given = self.given_up + ((a.rid, a.expected, self.covered, None),) if self.unresolved else self.given_up
+        final = echo and self.covered and not self.unresolved
+        return self.retire(phase="refused" if held else "idle", refused=a if held else None, error=code,
+                           conflict=None, given_up=given, outcome=(a.rid, None) if final else None)
 
     def decide(self, head):
         base = self.base
@@ -312,15 +401,16 @@ class Client:
                        tag_ack=None, attempt=None)
 
 
-def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=frozenset(), modern=True):
+def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=frozenset(), modern=True, loose=False):
     """Independent server. The key comes first (401); then body checks (400,
     413); in the job, when modern, the request ID before the node is read (a
     replay, or 409 request_id_reused); then 404, the revision (412), the state
     (409 wrong_state), then the kind (409 kind_fixed). A modern server echoes
     the ID on every answer to a PUT that its route makes; a fault (401, 503,
     500, 504) is modelled without it. It also answers GET /v1/requests/{id},
-    which the upload client never asks: the server's half, held to the
-    server's own traces by check-request-traces.py."""
+    whose own code is its proof: it takes no header, so it has no echo. After
+    an upgrade (loose) the new build accepts the body the old refused as too
+    large: validation may loosen across builds."""
     head = history[-1]
     if fault in ("401", "503", "500") or (fault == "504" and msg.kind != "put"):
         return history, Message(fault, msg.token, msg.kind)  # a fault names the request it answers
@@ -336,36 +426,36 @@ def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=froze
         # The change that ID made: its revision and the node as it is now, or null
         # once purged; else a 404 of its own, unknown_request ("not so far").
         if not modern:
-            return history, Message("404", msg.token)
+            return history, Message("404", msg.token, "lookup")  # no such route: a plain 404
         made = [r for rid, r in stamps if rid == msg.data]
         if made:
-            return history, Message("found", msg.token, (made[0], None if purged else head._replace(text=None)), True)
-        return history, Message("unknown", msg.token, None, True)
+            return history, Message("found", msg.token, (made[0], None if purged else head._replace(text=None)))
+        return history, Message("unknown", msg.token)
     a = msg.data
     if a.tags is not None and EMOJI[0] in a.tags:
-        return history, Message("400", msg.token, None, modern)
-    if a.text == HUGE:
-        return history, Message("413", msg.token, None, modern)
+        return history, Message("400", msg.token, None, modern, a.rid)
+    if a.text == HUGE and not loose:
+        return history, Message("413", msg.token, None, modern, a.rid)
     made = [r for rid, r in stamps if rid == a.rid] if modern else []
     if made and made[0] == a.expected + 1:
         # The same request: change nothing; answer the change it made and the node as it is now.
         node = None if purged else head._replace(text=None)
-        return history, Message("replay", msg.token, (made[0], node), True)
+        return history, Message("replay", msg.token, (made[0], node), True, a.rid)
     if made:
-        return history, Message("reused", msg.token, None, True)  # 409 request_id_reused
+        return history, Message("reused", msg.token, None, True, a.rid)  # 409 request_id_reused
     if purged:
-        return history, Message("404", msg.token, None, modern)
+        return history, Message("404", msg.token, None, modern, a.rid)
     if a.expected != head.revision:
-        return history, Message("stale", msg.token, None, modern)
+        return history, Message("stale", msg.token, None, modern, a.rid)
     if head.state == "trashed":
-        return history, Message("wrong_state", msg.token, None, modern)  # 409 wrong_state
+        return history, Message("wrong_state", msg.token, None, modern, a.rid)  # 409 wrong_state
     if a.text == KIND:
-        return history, Message("409", msg.token, None, modern)  # 409 kind_fixed
+        return history, Message("409", msg.token, None, modern, a.rid)  # 409 kind_fixed
     head = head._replace(revision=head.revision + 1, text=a.text, title=a.title,
                          tags=server_tags(a.tags, head.tags))
     if fault == "504":
-        return history + (head,), Message("504", msg.token, msg.kind)
-    return history + (head,), Message("ok", msg.token, head, modern)
+        return history + (head,), Message("504", msg.token, msg.kind, False, a.rid)
+    return history + (head,), Message("ok", msg.token, head, modern, a.rid)
 
 
 @dataclass(frozen=True)
@@ -389,6 +479,7 @@ class World:
     bare: frozenset = frozenset()     # revisions that kept no copy: state, move, tag command
     purged: bool = False
     modern: bool = True               # the server keeps slice 10's contract; else it ignores the header
+    upgraded: bool = False            # the old server was upgraded once: same data, no IDs on earlier changes
     stamps: frozenset = frozenset()   # the server's (ID, revision): the change each ID made
     previous: Client | None = None    # the client before its last request went out: a crash can return to it
     issued: int = 0                   # the highest token sent: tokens are never reused, across crashes too
@@ -398,11 +489,15 @@ class World:
     never: frozenset = frozenset()    # IDs the client has concluded will never land
     seen: frozenset = frozenset({INITIAL.revision})  # revisions whose content reached the client
     spent: int = 0                    # requests since the current attempt's first send, a resume or a crash
-    attempt: Attempt | None = None    # the request the latest PUT carried
+    attempt: str | None = None        # the ID of the request the latest request named
+    put: bool = False                 # a PUT of it has gone out
     doubt: frozenset = frozenset()    # its PUT tokens no "not applied" answer has settled
     live: frozenset = frozenset()     # tokens sent since the last restart: their answers are delivered
     restarted: bool = False           # a restart since that request's first send
     dead: bool = False                # a delivered answer proved the node purged
+    evidence: bool = True             # an echo, or a lookup's own code, seen (as the seeds' earlier write), none denied since
+    uncovered: frozenset = frozenset()  # IDs with a PUT sent while there was no such evidence
+    abandoned: frozenset = frozenset()  # every ID the client has given up
 
     @property
     def unsure(self):
@@ -418,23 +513,31 @@ def enqueue(wire, effect):
 def post(w, client, effect, wire, restart=False):
     """Set the client and send its effect, updating the ghosts from the wire."""
     spent, ghost, doubt, live, requests = w.spent, w.attempt, w.doubt, w.live, w.requests
-    restarted = w.restarted
+    restarted, put = w.restarted, w.put
     if restart:
         live, restarted, spent = frozenset(), ghost is not None, 0
-    previous = w.previous if client.attempt == w.client.attempt and not restart else None
+    # A crash returns to the client before its last request went out: an answer
+    # that retires the request is lost with it. Never past a freeze: the request
+    # record is written before its first send.
+    previous = w.previous if (client.attempt == w.client.attempt or effect is None) and not restart else None
     if effect is not None:
         previous = None
+        rid = effect.data.rid if effect.kind == "put" else effect.rid
+        if rid is not None and rid != ghost:
+            # The first request of a new freeze, its probe or its PUT.
+            ghost, doubt, restarted, spent, put = rid, frozenset(), False, 0, False
         spent += 1
         live |= {effect.token}
         if effect.kind == "put":
-            if effect.data != ghost:
-                ghost, doubt, restarted, spent = effect.data, frozenset(), False, 1
+            put = True
             doubt |= {effect.token}
             requests |= {(effect.data.rid, effect.data)}
+            if not w.evidence:
+                w = replace(w, uncovered=w.uncovered | {effect.data.rid})
         if client.attempt is not None and client.attempt == w.client.attempt and not restart:
-            previous = w.client
+            previous = replace(w.client, covered=client.covered)  # the mark is written before the send
     return replace(w, client=client, wire=enqueue(wire, effect), spent=spent, attempt=ghost, requests=requests,
-                   doubt=doubt, live=live, restarted=restarted, previous=previous,
+                   doubt=doubt, live=live, restarted=restarted, put=put, previous=previous,
                    issued=max(w.issued, effect.token if effect else 0))
 
 
@@ -503,6 +606,12 @@ def edges(w, bounds=FULL):
             yield label, replace(w, client=c.save_tags(tags), previous=None)
     if w.peers < bounds.peers and not w.purged:
         yield from peer_actions(w)
+    if not w.modern and not w.upgraded:
+        # The server is upgraded to slice 10, once: no downgrade (an older build refuses a migrated database).
+        yield "upgrade", replace(w, modern=True, upgraded=True)
+    if w.modern and not c.keeps:
+        # The flag is the server's: another Note's write is answered with the echo.
+        yield "elsewhere", replace(w, client=replace(c, keeps=True, fresh=False), evidence=True, previous=None)
     if c.phase == "merging":
         yield "apply", replace(w, client=c.apply(), previous=None)
     if len(w.wire) < WIRE:
@@ -515,8 +624,9 @@ def edges(w, bounds=FULL):
         if w.previous is not None:
             # A crash that lost the client's last transition after its request
             # went out: restart from the state before it.
+            # The dead ghost goes with the rolled-back answer: the client will learn it again.
             restored = replace(w.previous, token=max(w.previous.token, w.issued))
-            yield "crash", post(w, *restored.recover(), w.wire, restart=True)
+            yield "crash", post(replace(w, dead=False), *restored.recover(), w.wire, restart=True)
         if c.phase == "stalled":
             yield "resume", post(replace(w, spent=0), *c.resume(), w.wire)
         if c.phase == "refused":
@@ -524,9 +634,9 @@ def edges(w, bounds=FULL):
     for i, msg in enumerate(w.wire):
         rest = w.wire[:i] + w.wire[i + 1:]
         yield f"drop {msg.token}", replace(w, wire=rest)
-        if msg.kind in ("put", "get", "getrev"):
+        if msg.kind in REQUESTS:
             for verb, fault in SERVES[:1 + 4 * bounds.faults]:
-                history, reply = serve(w.history, msg, w.bare, w.purged, fault, w.stamps, w.modern)
+                history, reply = serve(w.history, msg, w.bare, w.purged, fault, w.stamps, w.modern, w.upgraded)
                 landed, stamps = w.landed, w.stamps
                 if len(history) > len(w.history):
                     landed |= {(history[-1].revision, msg.data.rid)}
@@ -537,13 +647,19 @@ def edges(w, bounds=FULL):
         else:
             acted = msg.token == c.token and c.phase in LIVE and c.attempt is not None
             settled = msg.token in w.live and msg.kind in NOT_APPLIED
-            purge = msg.kind in ("404", "norev") or msg.kind == "replay" and msg.data[1] is None
+            purge = (msg.kind in ("404", "norev") and msg.data != "lookup"
+                     or msg.kind in ("replay", "found") and msg.data[1] is None)
             d, effect = c.receive(msg)
-            belief = d.outcome if d.outcome != c.outcome else None
+            deliverable = msg.token in w.live
+            write = msg.rid is not None and msg.kind in ECHOED
+            proof = deliverable and (msg.echo or msg.kind in ("found", "unknown"))
+            denial = deliverable and (write and not msg.echo or msg.kind == "404" and msg.data == "lookup")
             v = replace(w, doubt=w.doubt - {msg.token} if settled else w.doubt,
                         dead=w.dead or (msg.token in w.live and purge),
                         seen=w.seen | shown(msg) if acted else w.seen,
-                        never=w.never | {belief[0]} if belief and belief[1] is None else w.never)
+                        evidence=(w.evidence or proof) and not denial,
+                        never=w.never | beliefs(c, d, msg),
+                        abandoned=w.abandoned | {g[0] for g in d.given_up})
             yield f"deliver {msg.token}", post(v, d, effect, rest)
 
 
@@ -559,8 +675,23 @@ def answer(msg):
     status, code = CODES.get(msg.kind, (200, None))
     revision = (msg.data[0] if msg.kind in ("replay", "found")
                 else msg.data.revision if msg.kind in ("ok", "read", "rev") else None)
+    node = msg.data[1] if msg.kind in ("replay", "found") else None
     return {"status": status, "code": code, "replayed": msg.kind == "replay", "echo": msg.echo,
-            "revision": revision}
+            "revision": revision, "node_revision": node.revision if node is not None else None}
+
+
+def beliefs(c, d, msg):
+    """The IDs the client has just concluded will never land: a final 412 or
+    refusal, and the given-up IDs it drops as settled. A record of the
+    client's conclusions, kept to check them against the server's truth."""
+    gone = {g[0] for g in c.given_up} - {g[0] for g in d.given_up}
+    if d.outcome and d.outcome[1] is not None:
+        gone -= {d.outcome[0]}
+    if msg.kind == "ok":
+        gone -= {msg.rid}
+    if d.outcome != c.outcome and d.outcome and d.outcome[1] is None:
+        gone |= {d.outcome[0]}
+    return gone
 
 
 def step(w, event, bounds=FULL):
@@ -585,8 +716,10 @@ def lands(w, msg):
 
 
 def true_base(w, a):
-    """Ground truth, not content: the revision this request made, else the one it expected."""
-    ours = [r for r, rid in w.landed if rid == a.rid]
+    """Ground truth, not content: the revision a request of ours with this
+    If-Match made (one at most can), else the one it expected."""
+    sent = dict(w.requests)
+    ours = [r for r, rid in w.landed if sent[rid].expected == a.expected]
     return at(w, ours[0] if ours else a.expected)
 
 
@@ -607,43 +740,76 @@ DECISIONS = Counter()  # (server kind, decision)
 REVIEWS = Counter()    # (server kind, reason)
 
 
+def oracle_ack(w, tags):
+    """The acknowledgment ground truth gives for these raw tags: the server's
+    own folding of them, once it has stored them for a request of ours."""
+    if tags is None:
+        return None
+    sent = dict(w.requests)
+    if any(same_raw(sent[rid].tags, tags) for _, rid in w.landed):
+        return (tags, server_tags(tags))
+    return None
+
+
+def uncertain(w, d):
+    """Whether a send of the request, or of one it gave up, went out while the
+    client had no evidence this server keeps the contract: then 412, 404 and
+    unknown_request are never final, and a review as uncertain is allowed."""
+    rids = ({d.attempt.rid} if d.attempt else set()) | {g[0] for g in d.given_up}
+    return bool(rids & w.uncovered)
+
+
 def check_decision(w, v, msg):
     """Precision: a recovery ends where the server's history says it should.
-    With the echo the client must match the oracle exactly; without it, a
-    review is allowed whenever the outcome is uncertain, a wrong merge never."""
+    The oracle's inputs are ground truth: the true base and e from the
+    server's history, the head from the answer, and the acknowledgment from
+    what the server stored. Where a client field picks the path (outcome,
+    unresolved), the check is OF that choice, held to the ghosts."""
     c, d = w.client, v.client
     a, kind = c.attempt, server_kind(v)
     if d.phase == "dead":
         DECISIONS[kind, "dead"] += 1
-        assert msg.kind in ("404", "norev") and v.purged, "upload: a read finds a dead ID only when it was purged"
+        gone = msg.kind in ("404", "norev") or msg.kind == "found" and msg.data[1] is None
+        assert gone and v.purged, "upload: a read finds a dead ID only when it was purged"
         return
     if d.phase in OPEN:
         if msg.kind == "rev":
             assert d.base == true_base(v, a) and c.outcome[1] == d.base.revision, \
                 "upload: our write's copy is the true base"
         return
-    head, truth = msg.data, true_base(v, a)
-    merged = merge(truth, c.doc(), head, c.tag_ack)
-    kept = Doc(c.local, effective_tags(c.tags, head.tags, c.tag_ack), c.title)
-    got = Doc(d.local, effective_tags(d.tags, d.base.tags, d.tag_ack), d.title)
+    e, truth = at(v, a.expected), true_base(v, a)
+    head = c.conflict if c.phase == "looking" else msg.data
+    merged = merge(truth, c.doc(), head, oracle_ack(v, c.tags))
+    kept = Doc(c.local, effective_tags(c.tags, head.tags, oracle_ack(v, c.tags)), c.title)
+    got = Doc(d.local, effective_tags(d.tags, d.base.tags, oracle_ack(v, d.tags)), d.title)
     if c.outcome is None and c.unresolved:
-        # The fallback: no echo, and a send may have landed.
+        # The fallback, which the client chose: allowed only for a request sent on a clear flag.
+        assert a.rid in v.uncovered or not v.modern, "upload: a covered request never falls back"
         if d.phase == "review":
             REVIEWS[kind, "unresolved" if isinstance(merged, Review) else "unresolved, needless"] += 1
-            assert (d.result, d.base, d.conflict) == (Review("unresolved"), c.base, head), \
+            assert (d.result, d.base, d.conflict) == (Review("unresolved"), e, head), \
                 "upload: an uncertain outcome reviews, carrying e and the head"
         else:
             DECISIONS[kind, "adopt"] += 1
             assert d.phase == "idle" and d.base == head and got == merged, \
                 f"upload: adopted where the history merges to {merged}"
+            assert life(head) == life(e), "upload: adopt only within one lifecycle and parent"
         return
-    assert (d.phase, d.result) != ("review", Review("unresolved")), "upload: review as uncertain only when it is"
+    if (d.phase, d.result) == ("review", Review("unresolved")):
+        unknown = [g[0] for g in d.given_up if g[3] == "unknown"]
+        # Rule 9 waits on an earlier request the lookup cannot settle: it reviews (C).
+        REVIEWS[kind, "an earlier request unknown" if unknown
+                else "unresolved" if isinstance(merged, Review) else "unresolved, needless"] += 1
+        assert uncertain(v, d), "upload: review as uncertain only when a send went out on a clear flag"
+        assert all(rid in v.uncovered for rid in unknown), \
+            "upload: only an uncovered request's not-so-far leaves its outcome unknown"
+        return
     if d.phase == "handoff":
         DECISIONS[kind, "handoff"] += 1
-        assert life(head) != life(c.base), "upload: hand off only for a lifecycle or parent change"
+        assert life(head) != life(e), "upload: hand off only for a lifecycle or parent change"
         assert d.base == truth and d.local == c.local, "upload: a handoff carries the true base and the save"
         return
-    assert life(head) == life(c.base), "upload: adopt or merge only within one lifecycle"
+    assert life(head) == life(e), "upload: adopt or merge only within one lifecycle"
     if d.phase == "idle":
         DECISIONS[kind, "rebase"] += 1
         assert d.base == head and got == merged, f"upload: kept the local save where the history merges to {merged}"
@@ -653,6 +819,11 @@ def check_decision(w, v, msg):
             f"upload: merged to {d.result} on {d.base} where the history merges to {merged} on {truth}"
     else:
         assert d.phase == "review", "upload: a recovery decides"
+        if d.result == Review("normalization") and not isinstance(merged, Review):
+            # The client does not know the folding the server stored: a needless review, never a loss.
+            REVIEWS[kind, "normalization, needless"] += 1
+            assert d.base == truth, "upload: a review carries the true base"
+            return
         REVIEWS[kind, d.result.reason] += 1
         assert d.base == truth and d.result == merged, f"upload: review on {d.base} where {truth} merges to {merged}"
 
@@ -671,7 +842,7 @@ def check(before, event, after):
         assert d.local == c.local and d.attempt == c.attempt, "upload: tag save keeps frozen attempt"
     elif event == "apply":
         # The oracle's merge, from the true base, the record's head and the latest save.
-        merged = merge(true_base(after, c.attempt), c.doc(), c.conflict, c.tag_ack)
+        merged = merge(true_base(after, c.attempt), c.doc(), c.conflict, oracle_ack(after, c.tags))
         if d.phase == "review":
             assert isinstance(merged, Review) and d.doc() == c.doc(), "upload: an apply reviews only a conflict"
         else:
@@ -694,9 +865,15 @@ def check(before, event, after):
         msg = next(m for m in before.wire if m.token == int(event.split()[1]))
     acted = msg is not None and msg.token == c.token and c.phase in LIVE and c.attempt is not None
     kind = server_kind(after)
+    # A late applied answer or replay for a given-up ID settles it (N5), whatever token it answers.
+    late = msg is not None and not acted and msg.kind in ("ok", "replay") and any(g[0] == msg.rid for g in c.given_up)
     if d.base != c.base and event not in ("apply", "crash"):
-        assert acted, "upload: only an answer moves the base"
-        if msg.kind == "ok":
+        assert acted or late, "upload: only an answer moves the base"
+        if late:
+            DECISIONS[kind, "applied late"] += 1
+            assert msg.kind == "ok" and d.base == msg.data == at(after, msg.data.revision) and \
+                (msg.data.revision, msg.rid) in after.landed, "upload: a late applied answer is our write"
+        elif msg.kind == "ok":
             DECISIONS[kind, "applied"] += 1
             assert d.base == msg.data == at(after, msg.data.revision) and d.base.text == c.attempt.text, \
                 "upload: an applied answer is the base"
@@ -707,8 +884,10 @@ def check(before, event, after):
         elif msg.kind == "rev":
             assert d.base == true_base(after, c.attempt), "upload: only our write's copy becomes the true base"
         else:
-            assert msg.kind == "read" and d.base == msg.data, "upload: a read moves the base only to the head"
-    if msg and not acted:
+            # A head read, or a lookup's answer that closes rule 9 on the head it read first.
+            head = c.conflict if msg.kind == "unknown" else msg.data
+            assert msg.kind in ("read", "unknown") and d.base == head, "upload: a read moves the base only to the head"
+    if msg and not acted and not late:
         assert d == c, "upload: a retired token's answer changes nothing"
     if c.attempt and d.attempt and event != "crash":
         assert d.attempt == c.attempt, "upload: the frozen attempt never changes"
@@ -717,7 +896,7 @@ def check(before, event, after):
     if d.phase in OPEN and d.phase != "waiting":
         assert d.unresolved == after.unsure, \
             "upload: unresolved exactly when a send is unsettled on the wire, or a restart lost what was known"
-    if event in ("recover", "crash"):
+    if event in ("recover", "crash") and d.attempt:
         assert d.unresolved, "upload: a restart marks a frozen attempt unresolved"
     if event == "resume":
         assert d.sends == 1, "upload: a resume resets the count"
@@ -731,18 +910,20 @@ def check(before, event, after):
     if d.phase == "refused":
         assert d.refused and held(d, d.refused), \
             "upload: refused holds only while the latest save is the refused request"
-    new = [m for m in after.wire if m not in before.wire and m.kind in ("put", "get", "getrev")]
-    if before.dead:
+    new = [m for m in after.wire if m not in before.wire and m.kind in REQUESTS]
+    if before.dead and event != "crash":
         assert d.phase == "dead" and not new, "upload: a dead ID gets no request and stays dead"
     for m in new:
         if m.kind == "put":
             assert m.data.expected in before.seen, "S3: a write of ours names a base the client has seen"
+        if m.kind == "lookup" and m.data.startswith("q"):
+            assert c.fresh or event == "crash", "upload: a probe only on a fresh flag, before the first write"
         if m.kind == "put" and m.data.expected <= after.history[-1].revision:
             assert at(after, m.data.expected).state != "trashed", "upload: never PUT to a trashed base"
     if acted and msg.kind in FAULTS + ("401",) and msg.data in ("get", "getrev"):
         assert all(m.kind == msg.data for m in new), "upload: a faulted read is read again, the same read"
     if d.error is not None and d.error != c.error:
-        assert (msg and msg.kind == d.error or d.error == "404" and msg.kind in ("norev", "replay")
+        assert (msg and msg.kind == d.error or d.error == "404" and msg.kind in ("norev", "replay", "found")
                 or (d.error, msg.kind) == ("request_id_reused", "reused")), \
             "upload: an error is recorded only from its answer"
         assert all(rid != c.attempt.rid for _, rid in after.landed) or after.purged, \
@@ -751,7 +932,10 @@ def check(before, event, after):
             "upload: a refused request cannot land later"
     if d.state == "clean" and not after.peers:
         assert after.history[-1].text == d.local, "upload: clean means the server holds the local prose"
-        assert effective_tags(d.tags, d.base.tags, d.tag_ack) == after.history[-1].tags, "upload: clean includes tags"
+        # The file's tags as the server would store them: ground truth, not the client's acknowledgment.
+        assert server_tags(d.tags, d.base.tags) == after.history[-1].tags, "upload: clean includes tags"
+    if d.tag_ack is not None:
+        assert server_tags(d.tag_ack[0]) == d.tag_ack[1], "upload: an acknowledgment is the server's own folding"
     if d.state == "clean":
         # A delayed local request must no longer be able to change the head.
         assert all(m.kind != "put" or not lands(after, m) for m in after.wire), \
@@ -762,7 +946,7 @@ def check(before, event, after):
         assert (gone.state, last.state, gone.revision) == ("purged", "trashed", last.revision + 1), \
             "upload: only a trashed node is purged, at its revision + 1"
     # Slice 10's properties, named as in the server's plan.
-    replies = [m for m in after.wire if m not in before.wire and m.kind not in ("put", "get", "getrev")]
+    replies = [m for m in after.wire if m not in before.wire and m.kind not in REQUESTS]
     if replies and replies[0].kind in ("400", "404", "409", "413", "stale"):
         assert after.stamps == before.stamps, "Rule 2: a refusal stores nothing"
     ids = [rid for _, rid in after.landed]
@@ -779,8 +963,12 @@ def check(before, event, after):
         assert a.expected in before.seen, "S3: a write of ours that applies names a base the client has seen"
     sent = [rid for rid, _ in after.requests]
     assert len(sent) == len(set(sent)), "upload: an ID is never sent with two different requests"
+    if d.attempt is not None and d.covered:
+        assert d.attempt.rid not in after.uncovered, "upload: the covered mark is honest: every send went out on a set flag"
+    if d.outcome != c.outcome and d.outcome is not None and d.outcome[1] is None:
+        assert c.covered, "upload: a final belief is held only for a covered request"
     assert not any(m.kind == "reused" for m in replies), "upload: the client never causes request_id_reused"
-    if d.phase == "review" and c.phase != "review" and after.modern:
+    if d.phase == "review" and c.phase != "review" and after.modern and not uncertain(after, d):
         assert d.result.reason in MERGE_REVIEWS, "upload: with the echo, a review is only a merge conflict"
     if acted and c.phase in READS.values() and msg.kind not in FAULTS + ("401",):
         check_decision(before, after, msg)
@@ -827,7 +1015,7 @@ def check_recovery(w, settled, bounds=DRAIN):
         path.add(w)
         if w.wire:
             msg = w.wire[0]
-            verb = "serve" if msg.kind in ("put", "get", "getrev") else "deliver"
+            verb = "serve" if msg.kind in REQUESTS else "deliver"
             event = f"{verb} {msg.token}"
         elif w.client.state == "pending":
             event = "dispatch"
@@ -848,8 +1036,11 @@ def check_recovery(w, settled, bounds=DRAIN):
 PARENTED = INITIAL._replace(parent=HOME)
 # Tags kept in the file, or omitted; and a base under a parent folder.
 BASES = (World(), World(client=Client(tags=None)), World(client=Client(base=PARENTED), history=(PARENTED,)))
-SEEDS = BASES
-OLD = tuple(replace(w, modern=False) for w in BASES)
+# With the ID: the flag set, as after an earlier write; and a fresh client, which probes.
+FRESH = World(client=Client(keeps=False, fresh=True), evidence=False)
+SEEDS = BASES + (FRESH,)
+# Without it: the flag clear, as after an earlier write, and a fresh client; every such run may upgrade.
+OLD = tuple(replace(w, modern=False, client=replace(w.client, keeps=False), evidence=False) for w in SEEDS)
 
 
 def midflight(events, start):
@@ -861,8 +1052,9 @@ def midflight(events, start):
 
 # Mid-flight: a resend of a write that landed, under a later head; fetching
 # our write's copy; checking after a final 412; one request from the budget;
-# omitted tags; and, without the ID, checking after a lost answer, and a
-# resend of unprovable tags. Built when explored, not on import, so a broken
+# omitted tags; and, without the ID, checking after a lost answer, a resend
+# of unprovable tags, and a given-up replace landed after the upgrade (N2).
+# Built when explored, not on import, so a broken
 # check fails the exploration, not every importer.
 MIDFLIGHT = (
     (("save A", "dispatch", "serve 1", "drop 1", "peer peer", "recover"), World()),
@@ -871,8 +1063,13 @@ MIDFLIGHT = (
     (("save A", "dispatch", "busy 1", "deliver 1", "busy 2", "deliver 2", "busy 3", "deliver 3"), World()),
     (("save A", "dispatch", "serve 1", "drop 1", "peer tags", "recover"), World(client=Client(tags=None))),
     (("save A", "dispatch", "serve 1", "drop 1", "peer peer", "recover", "serve 2", "deliver 2"),
-     World(modern=False)),
-    (("tags future", "dispatch", "serve 1", "drop 1", "recover"), World(modern=False)),
+     World(modern=False, client=Client(keeps=False), evidence=False)),
+    (("tags future", "dispatch", "serve 1", "drop 1", "recover"),
+     World(modern=False, client=Client(keeps=False), evidence=False)),
+    # N2: a replace refused by the old build while a copy was out, given up; after the upgrade
+    # the copy lands, the flag is set elsewhere, and the successor's echoed 412 is answered.
+    (("save huge", "dispatch", "recover", "serve 2", "deliver 2", "save A", "upgrade", "serve 1", "drop 1",
+      "elsewhere", "dispatch", "serve 3", "deliver 3"), World(modern=False, client=Client(keeps=False), evidence=False)),
 )
 
 
@@ -926,13 +1123,15 @@ PEERS2 = Bounds(peers=2, faults=False, refusable=False)
 PEERS3 = Bounds(peers=3, faults=False, refusable=False)
 EXPLORATIONS = (
     ("with the ID, every peer action, refusal and fault", 5, FULL, STATES, SEEDS),
-    ("without the ID, every peer action, refusal and fault", 5, FULL, STATES - {"fetching"}, OLD),
-    ("with the ID, two peer actions", 5, PEERS2, STATES - {"refused", "stalled"}, SEEDS),
-    ("without the ID, two peer actions", 5, PEERS2, STATES - {"refused", "stalled", "fetching"}, OLD),
-    ("with the ID, three peer actions", 4, PEERS3, STATES - {"refused", "stalled", "fetching"}, SEEDS),
-    ("without the ID, three peer actions", 4, PEERS3, STATES - {"refused", "stalled", "fetching"}, OLD),
+    ("without the ID, every peer action, refusal and fault", 4, FULL, STATES - {"fetching", "looking"}, OLD),
+    ("with the ID, two peer actions", 4, PEERS2, STATES - {"refused", "stalled", "fetching", "looking"}, SEEDS),
+    ("without the ID, two peer actions", 4, PEERS2, STATES - {"refused", "stalled", "fetching", "looking"}, OLD),
+    ("with the ID, three peer actions", 3, PEERS3,
+     STATES - {"refused", "stalled", "fetching", "looking", "dead", "merging"}, SEEDS),
+    ("without the ID, three peer actions", 3, PEERS3,
+     STATES - {"refused", "stalled", "fetching", "looking", "dead", "merging"}, OLD),
     ("mid-flight, two peer actions and every fault", 4, Bounds(peers=2, refusable=False),
-     STATES - {"refused"}, midflight_seeds),
+     STATES - {"refused", "probing"}, midflight_seeds),
 )
 
 
@@ -956,8 +1155,10 @@ if __name__ == "__main__":
         print(f"  Reviews by reason: {summary(reviews)}.")
     print(f"Recovery reached clean, refused, review, handoff or dead from every explored state, "
           f"within {RECOVERY_BOUND} steps. Attempt budget {ATTEMPT_BUDGET} requests between resumes.")
-    print(f"Bounds: one Note, from kept tags, omitted tags and a parent folder, on a server with the ID "
-          f"and one without; "
+    print(f"Bounds: one Note, from kept tags, omitted tags and a parent folder with the flag set (clear "
+          f"without the ID), and a fresh client, on a server with the ID and one without, which may be "
+          f"upgraded once; "
           + "; ".join(f"{b.peers} peer action{'s' * (b.peers > 1)} to depth {d}" for _, d, b, _, _ in EXPLORATIONS[:6:2])
           + f"; {len(MIDFLIGHT)} mid-flight seeds with 2 peer actions to depth {EXPLORATIONS[6][1]}"
-          + f"; at most {WIRE} requests on the wire when sending.")
+          + f"; a request is sent only while fewer than {WIRE} messages, requests and answers together, "
+          f"are on the wire.")

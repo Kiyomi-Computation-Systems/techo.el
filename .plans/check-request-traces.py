@@ -91,17 +91,21 @@ class UploadServer:
             raise Missing(f"no peer {step['act']} of a {head.state} node on the upload side")
         self.w = actions[label]
 
+    def serve(self, msg):
+        return UPLOAD["serve"](self.w.history, msg, self.w.bare, self.w.purged, None, self.w.stamps,
+                               self.w.modern, self.w.upgraded)[1]
+
     def ask(self, rid):
         self.token += 1
-        _, reply = UPLOAD["serve"](self.w.history, UPLOAD["Message"]("lookup", self.token, rid), self.w.bare,
-                                   self.w.purged, None, self.w.stamps, self.w.modern)
-        return UPLOAD["answer"](reply)
+        return UPLOAD["answer"](self.serve(UPLOAD["Message"]("lookup", self.token, rid)))
 
     def read(self, name):
-        if self.w.purged:
-            return None
-        head = self.w.history[-1]
-        return {"revision": head.revision, "state": head.state}
+        self.token += 1
+        reply = self.serve(UPLOAD["Message"]("get", self.token))
+        return None if reply.kind == "404" else {"revision": reply.data.revision, "state": reply.data.state}
+
+    def upgrade(self):
+        self.w = dict(UPLOAD["edges"](self.w, PEERS))["upgrade"]
 
     def end(self):
         head = self.w.history[-1]
@@ -152,6 +156,10 @@ class CreateServer:
         _, reply = self.server.handle(self.message("lookup", rid=rid))
         return CREATE["answer"](reply)
 
+    def upgrade(self):
+        w = CREATE["World"](server=self.server, upgraded=False)
+        self.server = dict(CREATE["enabled"](w, CREATE["DRAIN"]))["upgrade"].server
+
     def read(self, name):
         _, reply = self.server.handle(self.message("get"))
         return None if reply.kind == "404" else {"revision": reply.data.revision, "state": reply.data.state}
@@ -175,8 +183,10 @@ def expected_end(trace, names):
 
 def replay(run, trace, modern):
     """Drive our server through one trace. Returns (compared, disagreements, missing)."""
+    modern = modern and run.get("mode", "new") != "old"  # an old build answers as v2 until the upgrade step
     server = (UploadServer if MODEL[run["scenario"]] == "upload" else CreateServer)(run["start"], modern)
     requests = {r["id"]: r for r in run["start"]["requests"]}
+    reused = {}
     compared, disagreements, missing = Counter(), [], []
     for i, step in enumerate(trace["steps"]):
         kind = step["step"]
@@ -185,17 +195,37 @@ def replay(run, trace, modern):
                 requests[step["successor"]["id"]] = step["successor"]
             elif kind in ("next", "merge"):
                 requests[step["request"]["id"]] = step["request"]
-            elif kind == "arrive":
-                ours = server.arrive(requests[step["id"]])
-                theirs = {f: step["answer"][f] for f in FIELDS}
+            elif kind in ("arrive", "arrive_reused"):
+                if kind == "arrive":
+                    request = requests[step["id"]]
+                elif step["how"] == "node":
+                    raise Missing("one node a model: a reused ID on another node is the two-node scenario's")
+                else:
+                    request = reused[step["id"], step["how"]]
+                ours = server.arrive(request)
+                fields = FIELDS + (("node_revision",) if "node_revision" in step["answer"] else ())
+                theirs = {f: step["answer"][f] for f in fields}
                 compared["arrivals"] += 1
-                if {f: ours[f] for f in FIELDS} != theirs:
-                    disagreements.append((i, f"arrive {step['id']}", theirs, ours))
+                if step["answer"]["replayed"] and "node_revision" not in step["answer"]:
+                    compared["not compared: node_revision absent"] += 1
+                if {f: ours[f] for f in fields} != theirs:
+                    disagreements.append((i, f"{kind} {step['id']}", theirs, ours))
+            elif kind == "reuse":
+                reused[step["id"], step["how"]] = step["request"]
+            elif kind == "upgrade":
+                server.upgrade()
+            elif kind == "probe":
+                ours = server.ask(f"probe-{i}")  # a fresh ID no request uses
+                theirs = {f: step["answer"][f] for f in ("status", "code", "revision")}
+                compared["probes"] += 1
+                if {f: ours[f] for f in theirs} != theirs:
+                    disagreements.append((i, "probe", theirs, ours))
             elif kind == "peer":
                 server.peer(step)
             elif kind == "ask":
                 ours = server.ask(step["id"])
-                theirs = {f: step["answer"][f] for f in ("status", "code", "revision")}
+                theirs = {f: step["answer"][f] for f in ("status", "code", "revision", "node_revision")
+                          if f in step["answer"]}
                 compared["lookups"] += 1
                 if {f: ours[f] for f in theirs} != theirs:
                     disagreements.append((i, f"ask {step['id']}", theirs, ours))
@@ -279,8 +309,10 @@ def main():
     print(f"Request traces: {files} files, {runs} runs, {traces} traces replayed "
           f"({totals['traces replayed whole']} whole, {totals['traces followed in part']} in part); "
           f"{totals['arrivals']} arrivals, {totals['lookups']} lookups, {totals['reads']} head reads and "
-          f"{totals['end nodes']} end nodes and {totals['stamps']} traces' stamps compared; "
-          f"every right and v2 trace agrees.")
+          f"{totals['end nodes']} end nodes, {totals['probes']} probes and {totals['stamps']} traces' stamps "
+          f"compared; every right and v2 trace agrees.")
+    if totals["not compared: node_revision absent"]:
+        print(f"  Not compared, {totals['not compared: node_revision absent']}: a replay's node_revision, absent.")
 
 
 if __name__ == "__main__":

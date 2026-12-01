@@ -1,7 +1,8 @@
 # One Note upload
 
-Status: **proposed**. Slice 0c of [M0](m0.md), revised after four reviews
-and rebuilt in round 5 around the server's request ID: closes the
+Status: **proposed**. Slice 0c of [M0](m0.md), revised after four reviews,
+rebuilt in round 5 around the server's request ID, and in round 8 for a
+server upgraded between copies: closes the
 [review's](reviews/2026-11-29/README.md) B2, B3, O1, V2 and T5 in design and
 model.
 
@@ -43,15 +44,44 @@ K7:
   answer without it comes from a server older than the slice, which ignored
   the header.
 - **Final answers.** An answer that applied, or a replay, is true on any
-  server. A refusal is final only with the echo (N5): a 412, and a 404 for a
-  node the client has seen (it holds a revision of it from a read, an echoed
-  answer or a feed item), no answer without the echo, a 404 included (L2).
-  Every other refusal says only "not at that moment". A 404 to a plain read
-  of a node we held still means the node is gone, but says nothing of
-  whether our request landed.
+  server, and for any ID the client still records. A 412, a refusal or a
+  lookup's `unknown_request` is final only for a **covered** request, and a
+  412 or refusal only with the echo (N5); no answer without the echo, a 404
+  included (L2). Every other refusal says only "not at that moment". A 404
+  says the node is gone, never whether our request landed.
 - **`409 request_id_reused`** is final for that ID and the client's own
   fault: the node stops, with the error recorded. The client never causes
   one, since each freeze takes a new ID.
+- **The lookup.** `GET /v1/requests/{id}` answers the change that ID made,
+  `revision` and the node as it is now (`null` once purged), or a 404 of its
+  own, `unknown_request`: "not so far" (the plan, J7 and K3). It takes no
+  header, so it has no echo: its own code is its proof (S5). A plain 404
+  (`not_found`, no such route) comes from an older server.
+
+### The flag, the probe and the covered rule
+
+A server can be upgraded between two copies of one request. The old build
+applies a copy and keeps no ID; the new build then answers the resend with
+an echoed 412, which would wrongly say "never". So:
+
+- **The flag**, durable per server: "this server keeps the contract". An
+  echo on a write's answer sets it, and so does a lookup's own answer
+  (`unknown_request`, or found). A write's answer without the echo, where
+  the route would carry one, clears it, and so does a lookup's plain 404. A
+  401, 500, 503 or 504 never changes it: no server echoes those.
+- **The probe.** On a fresh flag (a new client, or a new server: nothing
+  sent yet), before the first write, the client asks the lookup about a
+  fresh ID no request uses. `unknown_request` sets the flag; a plain 404
+  clears it. A fault asks again within the [budget](#attempt-budget); when
+  only one request is left, the client sends the write uncovered.
+- **Covered.** A request is covered only if the flag was set before its
+  first send and stayed set for every send. The mark is part of the durable
+  request record. An uncovered request's applied answer or replay is still
+  true, but its 412, 404 and `unknown_request` are never final: it takes the
+  [fallback](#an-uncovered-request).
+- **Given-up IDs.** A refused request's ID is given up whenever a copy may
+  still be out, echoed or not, covered or not. It is never sent again, and is
+  settled by [rule 9](#given-up-ids) before any merge.
 
 ## State diagram
 
@@ -61,23 +91,29 @@ The primary path, on a server that echoes the ID:
 stateDiagram-v2
     direction TB
     state "Awaiting response" as Waiting
+    state "Asking about a fresh ID" as Probing
     state "Reading our write" as Fetching
     state "Reading the head" as Checking
+    state "Asking about a given-up ID" as Looking
     state Compare <<choice>>
     state Decide <<choice>>
     [*] --> Clean
     Clean --> Compare: Save
     Pending --> Compare: Save
     Refused --> Compare: Save that differs from the refused request
+    Refused --> Compare: A late 200 or replay for a given-up ID
     Refused --> Waiting: Retry, with a new ID
     Compare --> Clean: Latest save equals base
     Compare --> Pending: Latest save differs
     Pending --> Waiting: Freeze with a new ID, send PUT with If-Match e
+    Pending --> Probing: Freeze with a new ID on a fresh flag
+    Probing --> Probing: 503, 500, 504, timeout or restart, ask again
+    Probing --> Waiting: unknown_request or a plain 404; or one request left
     Waiting --> Waiting: 503, 500, 504, timeout, restart or crash, the same request again
     Waiting --> Compare: 200, base is the answer
     Waiting --> Compare: Replay at the head, base is our write
     Waiting --> Fetching: Replay, the head moved on
-    Waiting --> Checking: 412, base e
+    Waiting --> Checking: 412, base e if final
     Waiting --> Refused: 400, 409, 413, latest save is the request
     Waiting --> Compare: 400, 409, 413, latest save differs
     Waiting --> Dead: 404, or a replay of a purged node
@@ -85,8 +121,14 @@ stateDiagram-v2
     Fetching --> Checking: Our write as stored is the base
     Fetching --> Dead: 404, purged
     Checking --> Checking: 503, 500, 504, timeout or restart, read again
+    Checking --> Looking: The head, given-up IDs to settle (rule 9)
     Checking --> Decide: The head
     Checking --> Dead: 404, purged
+    Looking --> Looking: Not so far, ask about the next; a fault, ask again
+    Looking --> Fetching: Found, that write landed at r
+    Looking --> Dead: Found, purged since
+    Looking --> Decide: None landed, each final
+    Looking --> Review: An outcome still unknown, or a plain 404
     Decide --> Handoff: State or parent changed
     Decide --> Compare: Merge equals latest save, rebase on the head
     Decide --> Merging: Merge changes the file
@@ -94,40 +136,49 @@ stateDiagram-v2
     Merging --> Compare: Apply, base is the head
     Merging --> Review: Apply meets a conflict
     Waiting --> Stalled: Budget spent, or 401
+    Probing --> Stalled: 401
     Fetching --> Stalled: Budget spent, or 401
     Checking --> Stalled: Budget spent, or 401
+    Looking --> Stalled: Budget spent, or 401
     Stalled --> Waiting: Resume, the same request
+    Stalled --> Probing: Resume, the same question
     Stalled --> Fetching: Resume, the same read
     Stalled --> Checking: Resume, the same read
+    Stalled --> Looking: Resume, the same question
     Waiting --> Stopped: 409 request_id_reused, the client's fault
     Dead --> Dead: Save, nothing sent
 ```
 
-`e` is the frozen request's expected revision, `r` the revision a replay
-names. Compare and Decide are choices, not states. Review, Handoff, Refused,
-Dead and Stopped are where this machine stops; Refused resumes on a save that
-differs or a retry; Dead waits for re-keying (slice 0h). A callback whose
-token was retired changes nothing. Without the echo, Checking decides
-differently: see [A server without the echo](#a-server-without-the-echo).
+`e` is the frozen request's expected revision, `r` the revision a replay or
+a lookup names. Compare and Decide are choices, not states. Review, Handoff,
+Refused, Dead and Stopped are where this machine stops; Refused resumes on a
+save that differs, a retry, or a late applied answer; Dead waits for
+re-keying (slice 0h). A callback whose token was retired changes nothing,
+unless it is an applied answer or a replay for a given-up ID. A 412 that is
+not final, for an uncovered request or without the echo, decides
+differently: see [An uncovered request](#an-uncovered-request).
 
 ## Durable state
 
-SQLite holds per node: the agreed base `(revision, prose, tags, title,
-state, parent)`; the latest save; the tag acknowledgment (raw set and
-canonical set); at most one frozen request **with its request ID**, written
-before the first send, and its request count; whether a send of it **may
-have landed** (used only without the echo); the refused request and the last
-refusal; a dead ID; and, for a recovery, its outcome (landed at `r`, or
-never) and the head. Merging, Review and Handoff are records: they keep the
-request, the head and the **true base**. A replace keeps no given-up IDs:
-no copy of a refused replace can land ([below](#refusals)).
+SQLite holds, per server, **the flag**: set, clear or fresh. Per node: the
+agreed base `(revision, prose, tags, title, state, parent)`; the latest save;
+the tag acknowledgment (raw set and canonical set); at most one frozen
+request **with its request ID and its covered mark**, written before the
+first send, and its request count; whether a send of it **may have landed**;
+the refused request and the last refusal; a dead ID; the **given-up IDs**,
+each with its `If-Match`, its covered mark and what is known of it (nothing
+yet, landed at `r`, or unknown); and, for a recovery, its outcome (landed at
+`r`, or never) and the head. Merging, Review and Handoff are records: they
+keep the request, the head and the **true base**.
 
 ## Transitions
 
 | State and event | Effect | Next |
 |---|---|---|
 | Clean, pending, refused; save | Record it. A save that differs from the refused request in any sent field frees the node. | Clean, pending or refused |
-| Pending, dispatch | Freeze prose, title, raw tags and `e` with a new ID; clear the last refusal; send `PUT` with `If-Match: e`. | Waiting |
+| Pending, dispatch | Freeze prose, title, raw tags and `e` with a new ID, covered while the flag is set; clear the last refusal. On a fresh flag, probe first; else send `PUT` with `If-Match: e`. | Probing or waiting |
+| Probing, `unknown_request` or a plain 404 | Set or clear the flag; send the `PUT`. | Waiting |
+| Probing, 503, 500, 504 | Ask again, while more than one request is left; else send the `PUT`, uncovered. | Probing or waiting |
 | Refused, retry | A user command: freeze a new request, with a new ID, from the latest save. | Waiting |
 | Waiting, 200 | Trust it: the base is the answer. Retire the request. | Clean or pending |
 | Waiting, 503, 500, 504 | Send the same request again, with the same ID. A 500 or 504 may have landed: the resend is replayed if so. | Waiting |
@@ -135,26 +186,31 @@ no copy of a refused replace can land ([below](#refusals)).
 | Waiting, replay, node at `r` | Our write is the head: adopt the node shown, with the prose we sent. | Clean or pending |
 | Waiting, replay, node past `r` | Our write landed at `r` and someone wrote after it. Read `GET /v1/nodes/{id}/revisions/{r}`. | Fetching |
 | Waiting, replay, node `null` | Our write landed; the node was purged since. | Dead |
-| Waiting, 412 | Final: this request did not land and no copy of it ever can. The base is `e`; read the head. | Checking |
-| Waiting, 400, 409, 413 | Record the refusal; retire the request. | Refused if the latest save is the request; else clean or pending |
+| Waiting, 412 | With the echo, for a covered request: final, this request did not land and no copy of it ever can; the base is `e`. Otherwise nothing is final. Read the head. | Checking |
+| Waiting, 400, 409, 413 | Record the refusal; retire the request. Give its ID up if a copy may still be out. | Refused if the latest save is the request; else clean or pending |
 | Waiting, 404 | The node is gone: the ID is dead. It says nothing of whether our write landed (L2). Retire the request. | Dead |
 | Waiting, 409 `request_id_reused` | The client's fault: stop, recording the error. Never met: each freeze takes a new ID. | Stopped |
 | Fetching, the copy | Our write as stored is the base: prose, title, stored tags; state and parent are `e`'s, which a replace keeps. | Checking |
 | Fetching or checking, 404 | A content write always keeps its copy, so either 404 is a purge. | Dead |
-| Any read, 503, 500, 504 | Nothing learned. Send the same read again; never a PUT. | The same |
+| Any read or lookup, 503, 500, 504 | Nothing learned. Send the same read again; never a `PUT`. | The same |
 | Any request, 401 | Not applied. Keep the request; record why. | Stalled |
+| Checking, the head, given-up IDs, the outcome known | Rule 9: one known to have landed: read its copy. Else ask the lookup about each in turn. | Fetching or looking |
 | Checking, the head | Decide on the true base: our write, or `e`. | Decide |
+| Looking, found | That write landed at `r`: read its copy, then the head. Drop the given-up IDs. Node `null`: dead. | Fetching or dead |
+| Looking, `unknown_request` | Asked after the head read, for a covered ID: never; drop it. For an uncovered ID: unknown; keep it. Ask about the next; after the last, decide on the head, or review `unresolved` while an outcome is unknown. | Looking, decide or review |
+| Looking, a plain 404 | An older server: nothing is final. | Review |
+| Any state, a late 200 or replay for a given-up ID | True whenever it arrives: a 200 with nothing frozen is the base; otherwise the ID is marked landed at `r`. Refused is left, the latest save pending. | Clean, pending or the same |
 | Dead, save | Keep the save. Nothing is sent; the node is never clean or pending. | Dead |
 | Decide, state or parent changed | Hand on the true base, the head, the request and the latest save. Never PUT. | Handoff |
 | Decide | Merge the true base, the latest save and the head. A conflict reviews. A merge equal to the latest save rebases: the head becomes the base, the save stays pending. Otherwise record the true base, the head and the merge. | Clean, pending, merging or review |
 | Merging, apply | Merge again the recorded true base, the latest save and the head; write it into the file, keeping an omitted tags property omitted; the head becomes the base. A save since Decide is merged in; a conflict reviews. | Clean, pending or review |
-| Stalled, resume | Reset the count; send again what was out. | Waiting, fetching or checking |
+| Stalled, resume | Reset the count; send again what was out. | Probing, waiting, fetching, checking or looking |
 
 ## The true merge base (B2)
 
-The server says it. A replay names the revision our write made, `r`; a 412
-says our write never landed, so the base is `e`. No content is compared and
-no copy is guessed at.
+The server says it. A replay or a lookup names the revision our write made,
+`r`; an echoed 412 to a covered request says our write never landed, so the
+base is `e`. No content is compared and no copy is guessed at.
 
 **Reading our write.** When the head has moved past `r`, the client reads
 `/revisions/{r}` for our write as stored. This is a choice: the prose and
@@ -173,23 +229,24 @@ reviews. A remote unchanged from the base merges to the latest save. Merging,
 Review and Handoff carry the true base, so the apply step and whoever
 resolves a review merge from it.
 
-## A server without the echo
+## An uncovered request
 
-An answer to a PUT that carries no echo comes from a server that ignored the
-header: it has no replay, and its 412 promises nothing. The client keeps the
-request ID on every request, and judges each answer by its echo. For such
-answers it keeps only:
+An answer to a PUT without the echo comes from a server that ignored the
+header: it has no replay, and its 412 promises nothing. An uncovered
+request's echoed 412 promises nothing either: a copy may have landed on the
+old build, unstamped. The client keeps the request ID on every request, and
+for such answers keeps only:
 
 - **"May have landed"**: a send with no answer, a 500, a 504, or any
   restart. A new freeze clears it.
-- **A 200** is trusted as today: that copy applied now.
+- **A 200 or a replay** is trusted: that copy applied.
 - **A 412** reads the head, then:
   - every send was answered "not applied": the base is `e`; merge as normal;
   - a send may have landed, the latest save is still the request, and the
     head equals the request on every sent field, provably, with the base's
     state and parent: adopt the head;
   - anything else: **Review**, reason `unresolved`, carrying `e` and the
-    head. No merge, no probe.
+    head. No merge.
 
 The adopt needs the latest save to still be the request: then the file and
 the head hold the same content, and the merge from either possible base is
@@ -218,10 +275,10 @@ in the job come 404, 412, the state, the kind, then the props
 | 200, replayed | | Our write landed at `r` (slice 10) | Adopt, or read `r` and the head | the plan, "A replay's answer" |
 | 400 | `invalid_request`, `invalid_json` | Not applied: judged before the job, or in it after 404, 412, `wrong_state` and `kind_fixed` for props only another kind takes | Refused | `node-routes.sls:89-105`, `node-routes.sls:522-525`, `api.md:1084-1098` |
 | 413 | `payload_too_large`, `props_too_large` | Not applied: before the job, or `props_too_large` in it after the same four | Refused | `node-routes.sls:89-105`, `node-routes.sls:522-525`, `api.md:1079-1080` |
-| 404 | `not_found` | Not applied: purged, or never this account's | Dead: nothing more is sent (O3) | `nodes.sls:425`, `node-routes.sls:165-167`, `api.md:294-295` |
+| 404 | `not_found` | The node is purged, or never this account's; nothing of whether our write landed (L2) | Dead: nothing more is sent (O3) | `nodes.sls:425`, `node-routes.sls:165-167`, `api.md:294-295` |
 | 409 | `wrong_state`, `kind_fixed`, `status_fixed` | Not applied; the revision matched | Refused | `nodes.sls:639`, `node-routes.sls:103-105`, `api.md:286-289`, `api.md:608-611` |
 | 409 | `request_id_reused` | The ID is on another change (slice 10) | Stop, recording the error: the client's fault, never met | the plan, "What the server does with it" |
-| 412 | `precondition_failed` | With the echo: did not land and never will. Without: this send only | Read the head | `nodes.sls:432`, `api.md:169-172`; the plan, rule 4 |
+| 412 | `precondition_failed` | With the echo, for a covered request: did not land and never will. Otherwise: this send only | Read the head | `nodes.sls:432`, `api.md:169-172`; the plan, rule 4 |
 | 401 | `unauthorized` | Not applied: the key is judged first | Stall; resume sends the same request | `node-routes.sls:78`, `node-routes.sls:101-102`, `api.md:1102-1103` |
 | 503 | `unavailable` | Not applied: the database refused before the job ran, or the worker's queue was full or it stopped before the job ran | Send the same request again | `transaction.sls:137-145`, `doorway.sls:594-629`, `app.sls:70-72`; circuit `src/circuit/worker/machine.sls:271-288`, `414-431`, `src/circuit/worker/shell.sls:655-677` |
 | 500 | `internal` | Maybe applied: the answer is built after the commit | Send the same request again | `app.sls:72`, `auth.sls:181-182`, `auth.sls:287`, `node-routes.sls:66-67`, `transaction.sls:159` |
@@ -245,26 +302,29 @@ as `kind_fixed`; the server answers `wrong_state`, judged first, for a
 replace of a trashed node at its If-Match, which the client never sends,
 because the base is never trashed.
 
-**Why a refused replace keeps no given-up ID.** A refusal is final for a
-replace, though the contract calls it "not at that moment", because every
-upload refusal is judged on the node at revision `e` alone, or is a purge.
-400 and 413 depend only on the request's content and the node's kind, which
-never changes, so every copy is refused alike. 409 `wrong_state`,
-`kind_fixed` and `status_fixed` are judged after the revision check
-(`node-routes.sls:102-105`), so the node is at `e` in that state; leaving it
-(untrash, a Task command) takes a revision (`api.md:158`), after which every
-copy is a 412. A 404 is a purge, which is final. No replace meets
-`invalid_parent`: a replace never carries a parent, and the parent is judged
-only for a create or a move (`nodes.sls:860-862`, `api.md:152`). Slice 10
-does not change this: its lookup finds nothing for a refused ID (rule 2),
-and the job runs as before. So the smallest sound rule is to drop a refused
-replace's ID at once; the model holds the client to it (S2: "never lands").
-So rule 9, which settles given-up IDs before any merge, has nothing to settle
-for a replace. Were a replace refusal ever to become acceptable with no new
-revision, rule 9's form for a replace would apply instead: keep the ID, and
-settle it by a lookup made after a head read above its `If-Match`. Creation
-is different: `invalid_parent` depends on another node (see
-[the create machine](note-create.md)).
+### Given-up IDs
+
+**Why a refused replace gives its ID up.** Every upload refusal is judged on
+the node at revision `e`, so on one build every copy is refused alike. But
+validation may loosen across builds: after an upgrade, a copy still in
+flight can land (the model's new build takes the body the old refused as
+too large). So a refused request's ID is **given up** whenever a copy may
+still be out, whatever its answer carried; if every send was answered, none
+landed, and it is dropped at once. It is never sent again.
+
+**Rule 9 settles it before a merge.** This is the server model's reference
+client's rule, adopted here. After the successor's echoed 412, the head is
+read; it is past the given-up `If-Match`, so no copy can land any more. Then
+the lookup is asked about each given-up ID. Found: our write landed, and
+that revision is the base (its copy is read). `unknown_request`, asked after
+that evidence, is "never" for a covered ID. For an uncovered ID it proves
+nothing, since an old build kept no ID: its outcome stays unknown, and the
+merge waits on it in **Review**, reason `unresolved`.
+
+**A late applied answer is the truth.** A 200 or a replay for any ID the
+client still records settles it at once: with nothing frozen, the 200 is the
+base; otherwise the ID is marked landed at `r`, for rule 9. Refused is left
+and the latest save is pending.
 
 **A dead ID.** A 404 to a replace or to a read of a node we held means it was
 purged (`api.md:294-295`): every later request to the ID is a 404. A replay
@@ -297,12 +357,14 @@ base, and no PUT goes to one (`nodes.sls:639`, `api.md:286`).
 
 ## Attempt budget
 
-At most **4 requests** for one frozen request between resumes: the first
-PUT, resends, reads of our write and head reads alike. The next request
-stalls instead, as does a 401. The request stays frozen, since a send may
-still land. A resume (a user command, re-authentication or a back-off, all
-the scheduler's or slice 0f's) resets the count and sends again what was
-out. The model's budget is small to reach Stalled; production picks its own.
+At most **4 requests** for one frozen request between resumes: the probe,
+the first PUT, resends, reads of our write, head reads and lookups alike.
+The next request stalls instead, as does a 401; a probe that cannot be
+answered leaves the last request to the write. The request stays frozen,
+since a send may still land. A resume (a user command, re-authentication or
+a back-off, all the scheduler's or slice 0f's) resets the count and sends
+again what was out. The model's budget is small to reach Stalled;
+production picks its own.
 
 ## Local pre-checks
 
@@ -333,43 +395,53 @@ replay needs a request that passes the checks before the job (the plan, rule
 Run `python3 -B .plans/check-note-upload.py`. The [model](check-note-upload.py)
 keeps a pure client apart from a server that judges as the pin does, with
 slice 10's request ID when the seed says so, and that records which request
-made each revision. It drops, reorders and fails requests freely, holds
-several copies of one request on the wire, and a crash can return the
-client to its state before its last request went out. It prints:
+made each revision. A server without the ID may be **upgraded** once, on the
+same data: the changes it made keep no ID, and the new build takes the body
+the old refused as too large. **Another Note's write** answered with the
+echo may set the flag at any time after the upgrade. The model drops,
+reorders and fails requests freely, holds several copies of one request on
+the wire, and a crash can return the client to its state before its last
+request went out. It prints:
 
 | Run | Depth | Explored |
 |---|---|---|
-| With the ID, every peer action, refusal and fault | 5 | 92,204 states, 252,382 transitions |
-| Without the ID, every peer action, refusal and fault | 5 | 92,204 states, 252,382 transitions |
-| With the ID, two peer actions | 5 | 65,699 states, 179,310 transitions |
-| Without the ID, two peer actions | 5 | 65,699 states, 179,310 transitions |
-| With the ID, three peer actions | 4 | 36,754 states, 87,120 transitions |
-| Without the ID, three peer actions | 4 | 36,754 states, 87,120 transitions |
-| Mid-flight, two peer actions and every fault | 4 | 94,799 states, 288,042 transitions |
+| With the ID, every peer action, refusal and fault | 5 | 135,384 states, 373,939 transitions |
+| Without the ID, every peer action, refusal and fault | 4 | 23,187 states, 67,097 transitions |
+| With the ID, two peer actions | 4 | 21,437 states, 60,156 transitions |
+| Without the ID, two peer actions | 4 | 27,125 states, 77,125 transitions |
+| With the ID, three peer actions | 3 | 9,527 states, 16,612 transitions |
+| Without the ID, three peer actions | 3 | 10,499 states, 18,821 transitions |
+| Mid-flight, two peer actions and every fault | 4 | 134,223 states, 396,739 transitions |
 
 All checks passed in every run, and recovery reached clean, refused, review,
 handoff or dead from every explored state within 32 steps. Attempt budget 4
-requests between resumes; at most 2 requests on the wire. The two server
-kinds give the same number of worlds: they differ in what each answer
-carries, not in how many there are. The run takes about two and a half
-minutes in the container. **Reviews by reason**, as printed:
+requests between resumes; a request is sent only while fewer than 2
+messages, requests and answers together, are on the wire. The run takes
+about two and a half minutes in the container. **Reviews by reason**, as
+printed ("with the ID" counts a server that keeps the contract, upgraded
+included):
 
 | Run | With the ID | Without it |
 |---|---|---|
-| Every peer action, refusal and fault | 3,680 prose, 737 title, 3,544 normalization | 2,954 prose, 602 title, 2,847 normalization, 1,734 unresolved, 9,361 unresolved and needless |
-| Two peer actions | 3,870 prose, 1,193 title, 3,965 normalization | 3,600 prose, 1,106 title, 3,602 normalization, 822 unresolved, 3,430 unresolved and needless |
-| Three peer actions | 2,238 prose, 726 title, 2,005 normalization | 2,229 prose, 723 title, 1,989 normalization, 28 unresolved, 235 unresolved and needless |
-| Mid-flight | 3,509 prose, 385 title, 1,963 normalization | 5,820 unresolved, 6,930 unresolved and needless |
+| Every peer action, refusal and fault | 4,812 prose, 978 title, 4,909 normalization | (with the ID after the upgrade: 182 prose, 32 title, 163 normalization, 2 unresolved and needless) 590 prose, 129 title, 610 normalization, 82 unresolved, 828 unresolved and needless |
+| Two peer actions | 1,314 prose, 385 title, 1,341 normalization | (after the upgrade: 258 prose, 84 title, 331 normalization) 1,302 prose, 381 title, 1,317 normalization, 40 unresolved, 285 unresolved and needless |
+| Three peer actions | 249 prose, 81 title, 315 normalization | (after the upgrade: 12 prose, 4 title, 24 normalization) 249 prose, 81 title, 315 normalization, 2 unresolved and needless |
+| Mid-flight | 7,336 prose, 583 title, 2,771 normalization, 1 normalization and needless, 639 unresolved, 3,221 unresolved and needless | 2,902 unresolved, 9,848 unresolved and needless |
 
 "Needless" means the merge from the true base would not have conflicted.
-With the ID no review is `unresolved`, and every decision is the oracle's:
-in the first run, 27,121 applied, 3,332 replayed, 8,623 rebase, 11,697
-merging, 6,304 handoff; without it, 25,310 applied, 613 adopted by the
-fallback, 6,674 rebase, 8,247 merging, 4,744 handoff.
+With the ID every `unresolved` review is of an uncovered request: one sent
+before the flag was set, here before the upgrade. Every decision is the
+oracle's: in the first run, 37,144 applied, 3,344 replayed, 11,277 rebase,
+15,386 merging, 8,322 handoff; without the ID, 6,467 applied, 176 adopted by
+the fallback, 1,393 rebase, 1,940 merging, 1,036 handoff.
 
 **Bounds.** Two servers: one that keeps slice 10's contract, one older that
-ignores the header. Local saves: prose `A`, `B` and the original, and
-stand-ins for an oversized body (413) and a replace naming another kind
+ignores the header and may be upgraded once. No downgrade: a set flag never
+meets an older server, so the rule that clears it is held by a spec, not
+explored. Seeds: tags kept, omitted, and a parent folder, each with the flag
+set (clear on the older server), and a fresh client on each server, which
+probes. Local saves: prose `A`, `B` and the original, and stand-ins for an
+oversized body (413 before the upgrade) and a replace naming another kind
 (409); title `Mine` and back; tags cleared, `Work Space`, a name the client
 cannot fold (`Server Future`), an emoji with U+FE0F (400), and the property
 dropped. Peer actions: the same edit, another edit, tag writes (`office`,
@@ -379,20 +451,29 @@ purge, a bulk tag rename. A peer purges only a trashed node, at its revision
 plus one (`docs/api.md:271`): a purge of an active node is a trash then a
 purge, two revisions. Answers to every request: 401, 503, a 500 not
 applied, a 504 (applied for a PUT); to a PUT also 200, a replay, 412, 400,
-404, 409 and 413. The runs with two and three peer actions have no faults
-and no refused saves. The mid-flight run starts from seven traces: a resend
-of a write that landed under a later head, reading our write, checking after
-a final 412, one request from its budget, omitted tags, and, without the
-ID, checking after a lost answer and a resend of tags it cannot fold. Depths
-are cut to keep the run near two minutes; seeds and actions are not.
+404, 409 and 413; to a lookup, found, not so far, or a plain 404. The runs
+with two and three peer actions have no faults and no refused saves. The
+mid-flight run starts from eight traces: a resend of a write that landed
+under a later head, reading our write, checking after a final 412, one
+request from its budget, omitted tags, and, without the ID, checking after a
+lost answer, a resend of tags it cannot fold, and N2: a replace refused by
+the old build while a copy was out, landed after the upgrade, its
+successor's echoed 412 answered. Depths are cut to keep the run near two and
+a half minutes; seeds and actions are not.
 
-**Ghosts.** The checks read the model's own record of the wire and the
-world, never the client's fields: the writes the server applied and the
-request ID of each, the requests sent under each ID, the IDs the client has
-concluded will never land, the revisions whose content reached the client,
-the requests counted since a freeze, resume or crash, the write tokens no
-"not applied" answer has settled while deliverable, whether a restart has
-happened since, and whether a purge was answered.
+**Ground truth, and where the checks read the client.** The oracle reads
+the model's own record of the wire and the world: the writes the server
+applied and the request ID of each, the requests sent under each ID, the IDs
+the client has concluded will never land, the revisions whose content
+reached the client, the requests counted since a freeze, resume or crash,
+the write tokens no "not applied" answer has settled while deliverable,
+whether a restart has happened since, whether a purge was answered, whether
+the server has shown it keeps the contract, and which IDs were sent before
+it had. The true base and the tag acknowledgment are computed from these,
+never from the client's fields. Where a check reads a client field, it is a
+check of that field: the path the client chose (its outcome and "may have
+landed"), held to the ghosts; its acknowledgment, held to the server's own
+folding; its covered mark, held to the IDs sent on a clear flag.
 
 **Slice 10's properties**, named as in the server's plan ("The protocol,
 modelled and verified"), on every transition:
@@ -402,55 +483,67 @@ modelled and verified"), on every transition:
 | S1 | At most once: no request changes the server twice; an ID is kept on the change it made. | V6, the ID on the wrong change |
 | S2 | A final belief is true: "landed at `r`" names the ID's change; an ID believed never to land never does. | V1, the lookup after the precondition; V6, the ID on no change |
 | S3 | No blind write: every write of ours that applies names a base whose content reached the client. | A request naming `e+1` |
-| S5 | The echo is the promise: a refusal or a 412 is a final belief only with the echo; an applied answer or a replay is true on any server (N5). | V2, a 412 trusted without the echo; an unechoed 404 taken as "never landed" |
+| S5 | The echo is the promise: a refusal or a 412 is a final belief only with the echo, a lookup's answer by its own code; an applied answer or a replay is true on any server (N5). | V2, a 412 trusted without the echo; an unechoed 404 taken as "never landed" |
+| Covered | A final belief is held only for a covered request. | An uncovered request's echoed 412 taken as final |
 | Rule 2 | A refusal stores nothing. | (create) V4, a refusal remembered |
+| Rule 9 | Every given-up ID is settled before a merge; an uncovered ID's not-so-far leaves it unknown, and the decision reviews. | The lookup skipped; a refused replace that gives nothing up |
 
 S4 is the create machine's. And ours: an ID is never sent with two different
-requests; with the echo, a review is only a merge conflict (prose, title,
-or the tag merge's own normalization and cap); without it, never a wrong
-merge. V3 (the echo only where an ID was kept) fails the second.
+requests; a probe only on a fresh flag; with the echo, for a covered
+request, a review is only a merge conflict (prose, title, or the tag merge's
+own normalization and cap); otherwise never a wrong merge; a covered request
+never falls back; the fallback adopts only within one lifecycle and parent.
+V3 (the echo only where an ID was kept) fails the trace check.
 
 **Safety, on every transition:** saves survive; the frozen request never
-changes; the base is in the server's history, never moves back and is never
-trashed; no PUT expects a trashed revision; between resumes no request makes
-more than 4 requests, counted on the wire, and a resume resets the count; a
-faulted read is sent again as the same read, never a PUT; only a 401 stalls
-for authentication; a restart or crash marks a frozen request as possibly
-landed, and while reading or stalled the client's record equals the
-ghost's; a refusal is recorded only from its answer and never for an applied
-request, unless the node was purged; Refused holds only while the latest
-save is the refused request; a dead ID gets no request and stays dead; apply
-writes the oracle's merge, takes the head and keeps an omitted tags
-property omitted; clean means the server agrees when no peer wrote, and
-never for a dead ID; and in clean, no PUT on the wire can still land.
+changes; the base is in the server's history, never moves back, and is
+never trashed; no PUT expects a trashed
+revision; between resumes no request makes more than 4 requests, counted on
+the wire, and a resume resets the count; a faulted read is sent again as the
+same read, never a PUT; only a 401 stalls for authentication; a restart or
+crash marks a frozen request as possibly landed, and while reading or
+stalled the client's record equals the ghost's; a refusal is recorded only
+from its answer and never for an applied request, unless the node was
+purged; Refused holds only while the latest save is the refused request; a
+dead ID gets no request and stays dead; apply writes the oracle's merge,
+takes the head and keeps an omitted tags property omitted; clean means the
+server agrees when no peer wrote, and never for a dead ID; and in clean, no
+PUT on the wire can still land.
 
 **Precision, on every recovery decision (V2 of the 2026-11-29 review).** The
 oracle is ground truth: the model's server records which request made each
-revision. The true base is the revision this request made, else `e`. With
-the echo the client must match it exactly, with no exception: a replay's
-base is our write, our copy is the true base, and adopt, rebase, merging,
-review and handoff each equal what the merge from the true base gives.
-Without the echo, a review `unresolved` is allowed while a send may have
-landed, and an adopt must still equal the merge from the true base.
-**The oracle finds no wrong merge at these bounds, and with the echo no
-needless review.**
+revision. The true base is the revision a request of ours with the same
+`If-Match` made, else `e`. For a covered request the client must match it
+exactly, with no exception: a replay's base is our write, our copy is the
+true base, and adopt, rebase, merging, review and handoff each equal what
+the merge from the true base gives. For an uncovered one, a review
+`unresolved` is allowed while a send may have landed, and an adopt must still
+equal the merge from the true base. **The oracle finds no wrong merge at
+these bounds, and for a covered request no needless review.**
 
 The server half is also held to the Techo server's own traces (its slice
 10 model, whose server steps are the server's pure functions):
-[check-request-traces.py](check-request-traces.py) replays them and compares
-each answer, lookup, end node and the request ID on each change; for it the
-upload model's server also answers the lookup, which its client never asks.
+[check-request-traces.py](check-request-traces.py) replays them, the
+upgrade, the probe and a wrong client's reused ID included, and compares
+each answer (with `node_revision`), lookup, head read, end node and the
+request ID on each change.
 
 The traces that broke earlier rounds are named regression cases in
 [check-tag-nodes.py](check-tag-nodes.py) (`OutgoingTests`), each also run on
 a server without the ID. They assert what the server and the file end with
 and what was sent. Mutants of this model run against the whole suite:
-[mutation record](tag-model-mutations.md), 185 mutants: 184 killed, 1 survived.
+[mutation record](tag-model-mutations.md), 217 mutants: 216 killed, 1 survived.
 
 ## Open
 
 - **The request ID is planned, not built.** The client's pin moves when
   slice 10 lands; until then the fallback is what runs.
+- **One upgrade, no downgrade.** The models upgrade once and never go back;
+  a set flag never meets an older server, so clearing it is held by specs
+  only. Validation only loosens across the model's upgrade. A build that
+  tightens it could refuse a copy of a request the old build applied
+  unstamped; the rule for that ID (not so far proves nothing, review) is
+  held by a spec, not explored.
 - **The echo on faults.** Whether a 401, 503, 500 or 504 carries the echo is
   not said; the client does not need it, and the model gives them none.
 - **A restore from a backup** undoes a "final" answer (the plan, rule 7). The

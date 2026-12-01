@@ -36,7 +36,7 @@ close-out under **Close-outs**, newest first.
   a 412 with the echo is final. Against a server without the echo the
   client reviews whenever an outcome is uncertain. Our model of the server
   agrees with the server's own protocol traces wherever the two are
-  compared (not yet: the node a replay shows, a reused ID)
+  compared (not: a restore from backup, links, moves, two nodes)
   ([check-request-traces.py](check-request-traces.py)).
 - **The build scaffolding is merged**, squashed from
   [PR #2](https://github.com/Kiyomi-Computation-Systems/techo.el/pull/2) on
@@ -83,10 +83,10 @@ close-out under **Close-outs**, newest first.
 
 ### M0 slice 0c: outgoing protocol, second version, PR #6 (2026-11-30)
 
-- **Delivers:** the create and upload designs and models rewritten; 80
-  more named specs in `check-tag-nodes.py` (64 to 144); the
+- **Delivers:** the create and upload designs and models rewritten; 102
+  more named specs in `check-tag-nodes.py` (64 to 166); the
   two survivors listed for this slice killed and new mutants of both
-  models added ([record](tag-model-mutations.md): 185 mutants: 184
+  models added ([record](tag-model-mutations.md): 217 mutants: 216
   killed, 1 survived, the equivalent one); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
@@ -116,11 +116,22 @@ close-out under **Close-outs**, newest first.
   properties (at most once; a final belief is true; no blind write; mine
   is mine; the echo is the promise). With the ID no review comes from
   uncertainty; without it the fallback never merges wrongly and counts
-  its needless reviews. The server's 1,461 traces replay against our
+  its needless reviews. The server's 1,472 traces replay against our
   server model with no disagreement in what is compared. This rebuild had its
   first adversarial review on 2026-12-01: a server upgraded between two
-  copies of one request breaks it, and the oracle read the client's own
-  tag acknowledgment. Both are being fixed.
+  copies of one request broke it, and the oracle read the client's own
+  tag acknowledgment. Both are fixed: a durable per-server flag, a probe
+  before the first write, and a request "covered" only if every send of it
+  went out with the flag set; an uncovered request's refusals are never
+  final. A refused replace's ID is now given up and settled by rule 9.
+- **Fifth review (2026-12-01), not yet fixed.** The covered rule and the
+  probe held. The upload's new given-up IDs did not: a tag
+  acknowledgment taken from a given-up request's copy, a base that moves
+  back when a given-up ID outlives it, a clean node whose refused copy
+  can still land after an upgrade, and a late answer while asking the
+  lookup. The model's own checks catch each once a seed reaches it; the
+  seeds and depths did not, and most of its fresh code changes went
+  uncaught.
 - **Changed from the plan:**
   - The plan's "read `/revisions/{expected+1}` to find the merge base" was
     built, reviewed three times and then replaced by the request ID. It
@@ -138,9 +149,9 @@ close-out under **Close-outs**, newest first.
   review when the remote changed (T1, 0g); re-keying after a 404 (0h);
   what the queue does with a hand-off (0d). An archived head hands off.
   A create's identity past revision 1 rests on a copy, which shows no
-  parent. Routine depths were cut to 6, 5 and 4 (upload) and 8 (create)
-  to keep the models near two minutes each; the full tag mutation run
-  takes about seven minutes.
+  parent. Routine depths were cut to 5, 4 and 3 (upload) and 7, 6 and 5 (create)
+  to keep the models near three minutes each; the full tag mutation run
+  takes about twelve minutes.
 
 ### M0 slice 0b: honest mutation runners, PR #5 (2026-11-30)
 
