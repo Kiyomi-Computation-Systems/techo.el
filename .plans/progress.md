@@ -134,12 +134,12 @@ close-out under **Close-outs**, newest first.
     records for slice 0i (I10).
 - **Evidence:** 111 named incoming specifications; nine explorations,
   every state drained; the [mutation record](feed-contract-mutations.md).
-  The review's five traces are named regression cases and its 20 mutants
-  are killed.
+  The review's five traces are named regression cases, and every mutant
+  the review wrote is killed.
 - **Review:** one bounded read-only review found three faults that lose
   data or stop a node (a wrong "confirmed" after a restore, our own write
-  taken for a peer's, a proxy's 404 killing a live node) and 12 surviving
-  blind mutants. One fix round took all.
+  taken for a peer's, a proxy's 404 killing a live node) and twelve blind
+  changes the suite missed. One fix round took all.
 - **Not done:** no production code. After a restore, a write of ours can
   land over another device's version unnoticed; the explorations count
   those ends, and Q3 asks the guide to close it. Re-key is not modelled.
