@@ -58,10 +58,10 @@ close-out under **Close-outs**, newest first.
 ## Next
 
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
-  review gap, ten owner decisions and five asks of the server. Decision 8
-  (link edges) is made, and 0d stays in M0; the other decisions are open. Slices 0a,
-  0b, 0c and 0d are done; 0e, the Org contract, is next. It needs owner
-  decisions 1 to 7.
+  review gap, ten owner decisions and five asks of the server. Decisions 1
+  to 8 are made, and 0d stays in M0; decision 9 is open. Slices 0a,
+  0b, 0c and 0d are done; 0e, the Org contract, is next. The owner made
+  decisions 1 to 7 on 2026-12-01, each as recommended.
 - **Move the server pin** to `2cc2c59`, where the request ID is merged, as
   its own step: the cited lines and both server probes are checked at the
   pin.
