@@ -60,10 +60,11 @@ close-out under **Close-outs**, newest first.
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
   review gap, ten owner decisions and five asks of the server. Decisions 1
   to 8 are made, and 0d stays in M0; decision 9 is open. Slices 0a,
-  0b, 0c, 0d and 0e are done; 0f, identity and credentials, is next. The
+  0b, 0c, 0d, 0e and 0f are done; 0g, tags corrected, is next. The
   owner made decisions 1 to 7 on 2026-12-01, each as recommended. The
   [Org contract](body-contract.md) flags product choices of its own, F1
-  to F10, each built as recommended and awaiting the owner.
+  to F10, and [identity.md](identity.md) flags I1 to I14; each is built
+  as recommended and awaits the owner.
 - **Move the server pin** to `2cc2c59`, where the request ID is merged, as
   its own step: the cited lines and both server probes are checked at the
   pin.
@@ -97,6 +98,40 @@ close-out under **Close-outs**, newest first.
   Slice 0i owns it.
 
 ## Close-outs
+
+### M0 slice 0f: identity, credentials and ownership, PR #9 (2026-12-02)
+
+- **Delivers:** [identity.md](identity.md), proposed; the state machine
+  `identity-machine.el` and the shell's decisions `identity-shell.el`; 55
+  identity ERT specifications in `make test`, which also check the
+  document's tables column by column; a 28-case two-process probe
+  `probe-owner-lock.el` in `make check-probes`; its own mutation runner
+  ([record](identity-mutations.md): 119 mutants: 118 killed, 1 survived,
+  which is equivalent); twelve traps, each reproduced.
+- **Closes:** D8, L13 and the production plan's lock question, in design,
+  prototype and probe.
+- **Checked:** `make check-all` in the container.
+- **Two locks, not one.** A scope lock in the data directory and a tree
+  lock, `.techo-lock`, in the Org tree: two Emacs with different data
+  directories could otherwise both own one tree (I13).
+- **Reviewed once, read-only, bounded.** Four serious defects, each
+  reproduced and repaired: reading the lock file from Lisp inside the
+  owner freed the lock; the lock did not cover the tree; a login answer
+  nobody awaited left a live key unrevoked; `auth-source-debug` printed
+  the secret. Thirteen lesser ones repaired too. The reviewer's blind
+  set of twelve mutants all survived the first 32 specifications; all
+  are in the runner now, adapted, and killed.
+- **What remains of the lock's weakness, stated in the design:** a
+  `call-process` given the lock file as input frees the scope lock, and
+  the owner notices only at its next check, by its session token; the
+  tree lock has no token.
+- **For 0i:** Emacs 30's `sqlite-execute` and `sqlite-select` return a
+  partial result with no error under a busy or corrupt database. The
+  store must read through a cursor; the earlier prototypes
+  (`incoming-write.el` among them) do not.
+- **Not done:** the owner's I1 to I14; three guide questions; Emacs 30.1
+  itself is not run (I10); the login UI, the transport's `http:` rule
+  (I9) and change detection for a second Emacs's edits (0i).
 
 ### M0 slice 0e: the Org contract, PR #8 (2026-12-02)
 

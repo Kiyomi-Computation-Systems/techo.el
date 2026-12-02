@@ -113,7 +113,7 @@ them with one account-wide upload state:
 | Running → credentials rejected | Retain operations; stop network dispatch; local saves/indexing continue | Awaiting credentials |
 | Awaiting credentials → replacement | Verify same account and invalidate old request tokens before resuming network work | Running |
 | Any enabled state → disable/reconfigure | Invalidate session first, cancel callbacks/timers, clean up reservations; retain ambiguous requests/intents | Disabled |
-| Enable → ownership failure | Open no competing writer; report owner/scope conflict | Disabled with ownership error |
+| Enable → ownership failure | Open no competing writer; report owner/scope conflict | Not owner, retrying ([identity.md](identity.md)) |
 
 Per-request backoff, deferred files, reviews and a blocked feed are work states
 inside Running. They must not suspend unrelated eligible work. Startup without
