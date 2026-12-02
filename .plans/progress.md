@@ -30,15 +30,25 @@ close-out under **Close-outs**, newest first.
 - **The outgoing protocol has a second version** (M0 slice 0c, 2026-11-30),
   design and model only: [note-create.md](note-create.md) and
   [note-upload.md](note-upload.md). It rests on a request ID the server
-  has planned as its slice 10 ([the ask and its history](server-ask-request-id.md));
-  that slice is not built and not at the pin. One ID per frozen request;
+  planned as its slice 10 ([the ask and its history](server-ask-request-id.md)).
+  Techo merged that slice on 2026-12-01 (`main` `2cc2c59`); our pin has not
+  moved yet. One ID per frozen request;
   recovery is "send it again"; a replay names the revision our write made;
   a 412 with the echo is final. Against a server without the echo the
   client reviews whenever an outcome is uncertain. Our model of the server
   agrees with the server's own protocol traces wherever the two are
   compared (not: a restore from backup, links, moves, two nodes).
-  The server has since built that slice on a branch; it is not merged
   ([check-request-traces.py](check-request-traces.py)).
+- **Everything outgoing has one queue** (M0 slice 0d, 2026-12-01), design
+  and model only: [operations.md](operations.md). Creates of every kind,
+  moves, Task commands, archive and trash, purge, links and bulk tag
+  commands are steps of one per-node queue that reuses slice 0c's machine;
+  a step waits on another node only through that node's base.
+- **The server's guide is the only contract** (the owner's rule,
+  2026-12-01): `docs/api.md` in the Techo repository. What the source, the
+  tests or the traces show is "what this build does". Where the guide is
+  silent the client is designed to be correct either way; a slice's
+  contract questions go to the owner as one list.
 - **The build scaffolding is merged**, squashed from
   [PR #2](https://github.com/Kiyomi-Computation-Systems/techo.el/pull/2) on
   2026-11-29: a Makefile, and a pinned Guix container sharing Techo's Guix
@@ -50,8 +60,11 @@ close-out under **Close-outs**, newest first.
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
   review gap, ten owner decisions and five asks of the server. Decision 8
   (link edges) is made, and 0d stays in M0; the other decisions are open. Slices 0a,
-  0b and 0c are done; 0d, the operation queue, is next. It shares owner
-  decision 8 with 0e.
+  0b, 0c and 0d are done; 0e, the Org contract, is next. It needs owner
+  decisions 1 to 7.
+- **Move the server pin** to `2cc2c59`, where the request ID is merged, as
+  its own step: the cited lines and both server probes are checked at the
+  pin.
 - **Act on the review before M1.** Decide the missing design (body contract,
   Task status, delete/archive, IDs, authentication, the operation queue),
   fix the stale merge base and the missing Refused state, and run a thin
@@ -82,6 +95,41 @@ close-out under **Close-outs**, newest first.
   Slice 0i owns it.
 
 ## Close-outs
+
+### M0 slice 0d: one operation queue (2026-12-01)
+
+- **Delivers:** [operations.md](operations.md); the model
+  `check-operations.py`, fifteen explorations each run to a fixpoint; 109
+  named operations specifications; its own mutation runner
+  ([record](operations-mutations.md): 100 mutants: 100 killed, 0
+  survived); the server-trace check extended to moves, links and two
+  nodes (2,706 traces replayed in all).
+- **Closes:** B1, D9, T3, the outgoing half of D6 and the dispatch half of
+  T4, in design and model.
+- **Checked:** `make check-all` in the container.
+- **The model corrected the design four times** before any review: a bulk
+  rename's sweep is owed while a call is out too; an untrash passes a
+  held step; a folder's children are re-checked after every
+  move-children answer; a parent is not ready while our own trash of it
+  is queued or out.
+- **Reviewed once, read-only, bounded.** Three reproduced traces, none
+  losing what the server held: a child queued into a folder we then
+  purged waited for ever; a purge passed a held step and skipped its own
+  emptying loop; a create cancelled from an `unresolved` or `settled`
+  review was forgotten though it had landed. All three are repaired and
+  are named specs. The review did not reach links, bulk rename or crash
+  atomicity, and ran no mutants of its own.
+- **Rebuilt on the guide alone.** Seven things the build does and the
+  guide does not say are labelled so; the model's server can behave the
+  other way for each, and the client is checked against both. The folder
+  purge was reordered (untrash, empty, trash, DELETE) so it no longer
+  needs move-children to work on a trashed folder.
+- **Not done:** the uncovered fallback, faulted reads and the upgrade are
+  0c's models' and are not repeated here; props beyond a Task's status;
+  the depth cap; the resolution UI for each review reason. 0e owns where
+  each step comes from in Org, 0g the bulk machine, 0h the feed's part
+  (edge IDs, a given-up carrier, a watched create, a dead parent's
+  children).
 
 ### M0 slice 0c: outgoing protocol, second version, PR #6 (2026-11-30)
 

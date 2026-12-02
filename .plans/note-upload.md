@@ -11,14 +11,15 @@ Edits to an existing Note's prose, tags and title. The model starts from a
 local file and a server node that agree at revision 7 with tag `work`: with
 the tags property in the file, without it, and with the Note under a parent
 folder. Creation has [its own machine](note-create.md). Moves, lifecycle
-commands and Task commands are slice 0d's operation queue; this machine only
-hands off to it.
+commands and Task commands are the [operation queue](operations.md)'s (slice
+0d); this machine's Handoff, for state and parent, is the queue's
+[rebase](operations.md#the-rebase-d).
 
 **Two kinds of server fact.** Facts cited by file and line hold at Techo
 `main` `eec26de`: paths are in the Techo repository (`docs/api.md`,
 `src/techo/*.sls`; `circuit` is the `vendor/circuit` submodule at
-`a39346c`). The request ID is the server's **planned slice 10**, not built
-and not at `eec26de`: its facts are cited from the plan,
+`a39346c`). The request ID is the server's **slice 10**, not at `eec26de`
+(Techo merged it on 2026-12-01 (`main` `2cc2c59`); the contract is its guide, `docs/api.md`, "Request IDs", and what the plan says beyond the guide is what that build does): its facts are cited from the plan,
 `techo/.plans/2026-11-30-slice-10-request-id.md` (2026-11-30), by section.
 Where the plan's text and its later reviews and rulings differ, the later
 ones are used.
@@ -250,7 +251,7 @@ ID's `If-Match` is the base's revision: none outlives a base advance (D2).
 | Looking, a late 200 or replay for a given-up ID | The lookup's found; the lookup's own answer is then stale (D5). | Fetching |
 | Waiting, checking, fetching or stalled, a late 200 or replay for a given-up ID | Marked landed at `r`; rule 9 uses it after the 412. Refused after it, the marked write is recovered at once, its request the one that landed (E2, G6), ending Refused while the latest save is still refused (G5). | The same, or fetching |
 | Merging, review or handoff, a late 200 or replay | The record learns: a 200, or a replay at `r` (with the body sent), is its true base; a replay past `r` keeps the landing, and that ID stays recorded, so its 200 still teaches the base (G4). A 200, or a replay at `r`, of a request it holds as sent gives the acknowledgment, as the live adopt does; holding none (a landing learnt before), it gives none (D4). A review `unresolved` becomes `settled`: the question that opened it is answered, nothing is decided (H1). It stays (E5). A review with a conflict's reason is reached only by Decide, with the true base known, so a late answer is no news to it. | The same |
-| Review `settled`, re-check | A command, the user's or slice 0d's: leave the review the ordinary way. Read our write's copy if only its landing is known, then the head; then Decide on the true base: rebase, merging, a review with its real reason, or a hand-off (H1). Never resolve a settled review without it. | Fetching or checking |
+| Review `settled`, re-check | A command: the [queue's](operations.md#the-re-check-i-and-a-child-waiting-on-a-review-j), as the node's next dispatch, or the user's: leave the review the ordinary way. Read our write's copy if only its landing is known, then the head; then Decide on the true base: rebase, merging, a review with its real reason, or a hand-off (H1). Never resolve a settled review without it. | Fetching or checking |
 | Any state but Dead and Stopped, a replay whose node is `null` | Purged: the ID is dead, whatever ID of ours it names (E3). | Dead |
 | Dead or Stopped, any late answer | Nothing (E5): 0h re-keys from the file, so no record is kept. | The same |
 | Any state, a late 200 or replay for an ID no longer recorded, or naming a revision at or below the base, or a landing already known | No news (D3). | The same |
@@ -451,7 +452,8 @@ request ID on the change. Its landed write is ours, never merged as a
 peer's.
 
 **A review's resolution or a hand-off drops the IDs.** Rule 9 read the head
-past `e`, so no copy can land later, and the human (or slice 0d) judges the
+past `e`, so no copy can land later, and the human (or the queue's
+[rebase](operations.md#the-rebase-d)) judges the
 content.
 
 **Assumptions.** The fallback's "every send answered not applied" trusts that
@@ -740,8 +742,8 @@ run against the whole suite: [mutation record](tag-model-mutations.md),
 
 ## Open
 
-- **The request ID is planned, not built.** The client's pin moves when
-  slice 10 lands; until then the fallback is what runs.
+- **The request ID is merged in Techo, not at our pin.** Moving the pin is
+  its own step; against a server without it the fallback is what runs.
 - **One upgrade, no downgrade.** The models upgrade once and never go back;
   a set flag never meets an older server, so clearing it is held by specs
   that build that state. Validation only loosens across the model's
@@ -753,8 +755,9 @@ run against the whole suite: [mutation record](tag-model-mutations.md),
   sent for it; the next write's rule 9, a late answer or the feed's request
   ID (slice 0h) settles it. Until then the mark stays visible.
 - **The re-check.** A review `settled` decides nothing until it is
-  re-checked; slice 0d decides who issues the re-check and when. The models
-  re-check every settled review recovery reaches.
+  re-checked; the [operation queue](operations.md#the-re-check-i-and-a-child-waiting-on-a-review-j)
+  issues it, as the node's next dispatch. The models re-check every settled
+  review recovery reaches.
 - **The echo on faults** is now said by the server's draft guide: none on a
   500, 503 or 504, the router's own 404 or 405, or a request unreadable or
   past the size limit; nothing is read from one on a 401. The models give
@@ -763,9 +766,9 @@ run against the whole suite: [mutation record](tag-model-mutations.md),
   feed's `410` tells the client; what it then does is the lineage ask's.
 - **O3, re-keying:** a 404 retires the request and records the dead ID. What
   happens to the Note and its links is slice 0h's.
-- **Handoff** goes to slice 0d (state, move) and slice 0h (incoming apply).
-  An archived head hands off too, though the server writes archived nodes;
-  0d may treat archived as the same lifecycle.
+- **Handoff**, for state and parent, is the operation queue's
+  [rebase](operations.md#the-rebase-d) (slice 0d); incoming apply is slice
+  0h's. The rebase takes an archived head and goes on writing.
 - **Props and the content type** are not modelled: a Note's `at`, and a
   peer's change of content type, which this machine would overwrite. Slice
   0e defines both.

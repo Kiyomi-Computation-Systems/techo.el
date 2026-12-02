@@ -1,0 +1,672 @@
+# The operation queue
+
+Status: **proposed**. Slice 0d of [M0](m0.md): closes the
+[review's](reviews/2026-11-29/README.md) B1, D9 and T3, the outgoing half of
+D6 and the dispatch half of T4, in design and model.
+
+Everything Emacs sends to Techo goes through one queue per node: a create, a
+content replace, a move, a Task command, archive and trash and their
+reverses, a purge, a folder's move-children, a link or an unlink. A bulk tag
+rename or removal is one entry for the whole account. The replace is [the
+upload](note-upload.md) and the create is [the create
+machine](note-create.md). This document reuses their rules and does not
+redesign them. It adds the order: which step goes next, what it waits for,
+and what a node's queue does after a 412.
+
+**The contract, and this build.** The server's guide, `docs/api.md`, is the
+only contract; it is cited by section. Slice 10, the request ID, is merged:
+Techo `main` is `2cc2c59`, whose code equals `32cf1a2`, so the guide's
+"Request IDs" section is contract. Our pin in `server_pin.py` has not moved
+yet: it is still `eec26de`. A fact read from the server's source, its tests
+or its traces is **what this build does**, not a promise. It is cited by file
+and line at the pin, labelled "this build", and the client must be correct
+whichever way a server behaves ([where the guide is
+silent](#this-build-where-the-guide-is-silent)). The server traces the model
+is held to were generated at `32cf1a2`.
+
+## What it closes
+
+- **B1.** A Note filed into a new local Project is created after the
+  Project. It never waits while the Project can be created: the Project's
+  create is a step like any other, and the child's create waits on it
+  ([dependencies](#dependencies-across-nodes-e)).
+- **D9.** Promotion records that the Note's next content step waits until
+  the Task's create is applied. A refused Task create leaves the Note unsent.
+- **T3.** A bulk rename waits for the node steps queued before it. It owes
+  one more call for any write of ours with the old name that lands where a
+  call could have missed it.
+- **D6, outgoing half.** `mentions` edges follow our own writes; `related`
+  and `blocks` follow their properties. Where each lives in Org is 0e's.
+- **T4, dispatch half.** Where a bulk command sits in the queue and what it
+  waits for. Its machine is 0g's.
+
+## The steps (A)
+
+| Step | Route | Precondition | Request ID | An applied answer makes the base | Copy at `/revisions/{r}` | Refused with |
+|---|---|---|---|---|---|---|
+| create | `PUT /v1/nodes/{id}` | `If-None-Match: *` | takes it | the answer, revision 1 | yes | 409 `invalid_parent`; 400, 413 |
+| replace | `PUT /v1/nodes/{id}` | `If-Match` | takes it | the answer: content, tags, title | yes | 409 `wrong_state`, `kind_fixed`, `status_fixed`; 400, 413 |
+| move | `POST …/move` | `If-Match` | takes it | the answer's revision and parent; prose the base's | no | 409 `wrong_state`, `invalid_parent`, `would_loop` |
+| Task command | `POST …/done`, `wontdo`, `reopen` | `If-Match` | takes it | the answer's revision, `status` and `closed`; prose the base's | yes | 409 `wrong_state`, `not_a_task`, `wrong_status` |
+| lifecycle | `POST …/archive`, `unarchive`, `trash`, `untrash` | `If-Match` | takes it | the answer's revision and state | no | 409 `wrong_state` |
+| purge | `DELETE /v1/nodes/{id}` | `If-Match` | takes it | none: Purged | no | 409 `wrong_state`, `has_children` (a folder purge's sends its loop back) |
+| move-children | `POST …/move-children` | the folder's `If-Match` | refuses it | none: each child moved gets a revision | no | 409 `invalid_parent`, `would_loop` |
+| link | `PUT …/links/{type}/{target}` | none | takes it | the edge present | not a revision | 409 `wrong_state`; 404 |
+| unlink | `DELETE …/links/{type}/{target}` | none | takes it | the edge absent | not a revision | none: a 404 means absent |
+| tag rename or removal | `POST /v1/tags/rename`, `…/remove` | none | refuses it | none: each carrier gets a revision | no | 400 |
+
+The routes are the guide's "Putting a node away", "Folders", "Links", "A
+Task" and "Rename or remove a tag". The guide judges every write in one
+order: 404, then 412, then `wrong_state`, then `kind_fixed`, then the props
+("What can go wrong with a node"). A link already there is a 200, trash or
+not ("Links"). move-children answers `{"moved", "left"}`; once `moved` is 0,
+what is left is trashed or of a kind the new parent cannot hold ("Deleting a
+folder"). The order of checks within a route is this build's, and the client
+does not depend on it ([below](#this-build-where-the-guide-is-silent)).
+
+## One step machine (B)
+
+Every step that takes a request ID is an instance of 0c's machine. These
+rules are the same for every class:
+
+- Frozen with a new ID, written before its first send, covered while the
+  flag is set. Sent again the same, with the same ID, after a fault, a
+  timeout or a crash. The server replays a copy whose ID is on the change it
+  made.
+- An echoed 412 to a covered request is final: it did not land and never
+  will.
+- A refusal gives its ID up, whatever was answered (D1). No given-up ID
+  outlives a base advance (D2). Rule 9 settles every ID given up at the base
+  before a Decide.
+- An applied answer or a replay, for the frozen request or a given-up one,
+  is taken whenever it arrives (E1 to E5).
+- A review `settled` is re-checked, never resolved without one (H1). A
+  refused step is never sent on its own (H2).
+- Dead, Stalled and the attempt budget are 0c's.
+
+What differs between classes is a parameter:
+
+| Answer | create | replace | move | Task command | lifecycle | purge |
+|---|---|---|---|---|---|---|
+| applied | 201: the base | 200: the base | 200: the base | 200: the base, our prose | 200: the base | 204: Purged |
+| replay at `r` | adopt, with our body | adopt, with our body | adopt | adopt | adopt | node `null`: Purged |
+| replay past `r` | read revision 1, then the head | read `/revisions/{r}`, then the head | compute the base moved, at `e+1`; read the head | read `/revisions/{r}`, then the head | compute the base's new state, at `e+1`; read the head | node `null`: Purged |
+| echoed 412 | rule 9's lookups; none found: review `identity` | read the head, Decide | read the head, Decide | read the head, Decide | read the head, Decide | read the head, Decide |
+| 404 | none | Dead | Dead | Dead | Dead | Purged |
+| 409 | Refused, ID given up | Refused | Refused | Refused | Refused | Refused |
+
+A move and a lifecycle command keep no copy (the guide, "`GET
+/v1/nodes/{id}/revisions`": "The numbers can skip"). Reading
+`/revisions/{r}` for one answers 404, which 0c reads as a purge. So their
+true base is computed locally: the old base with the command's own effect,
+at `e+1`. A Task command keeps a copy, and its `closed` is the server's, so
+the copy is read. A purge's 204, a replay of a purged node, and an echoed
+404 to a covered DELETE (the guide, "What you may rely on", 3) all end in
+**Purged**. Purged is an end of our own making, distinct from Dead: nothing
+is re-keyed.
+
+### Creates by kind
+
+Project, Journal, Task and Contact are instances of [the
+create](note-create.md): one machine, with these parameters.
+
+| Kind | Its parent may be | Props at create | Without the echo, the head is compared on | Local pre-checks |
+|---|---|---|---|---|
+| Note | a Project or a Journal | `at` | every field sent | note-create.md's list |
+| Project | a Project | none | every field sent | the same, and a parent that holds it |
+| Journal | a Project | none | every field sent | the same |
+| Task | a Project | `status`; `closed` for DONE or WONTDO; `deadline`, `scheduled` | every field sent, `status` `TODO` when not sent. A finished Task is sent with its `closed`: the server's own time cannot be previewed | the same, and `status` one of the three words |
+| Contact | a Project | JSContact | not the props: they cannot be previewed, so the fallback reviews | the same; the props size cannot be computed, so the server's 413 is the check |
+
+A Journal holds Notes only ("Folders"). A Task made finished keeps its
+`status`, and its `closed` when given, else the time it was made ("A Task").
+The model makes a Task DONE at its create.
+
+## The queue (C)
+
+Each node has an ordered list of the steps the user asked for, and one more:
+the **content slot**. The slot exists whenever the latest save differs from
+the projected content: the frozen replace's body while one is out, else the
+base's. It takes its place in the queue when the difference first appears,
+and leaves when the difference is gone. It freezes the latest save at its
+dispatch, as 0c's upload does. One step of a node is frozen at a time. Its
+`If-Match` is the base's revision, which is the previous answer's.
+
+- **Pre-checks at the command.** A step invalid in the projected state (the
+  base, then the frozen step, then the queue) is refused when the user gives
+  it, not queued. That covers a move after a queued trash, a Task command on
+  a node that is no Task or whose status forbids it, a move that makes a loop
+  in the projected tree, a parent that cannot hold the child's kind, a
+  self-link, anything after a queued purge, and a purge of a node another
+  node's step depends on (a create or a move into it, a move-children aimed
+  at it): the same rule cancel uses ([review 0d-1, T2](#what-the-model-showed)).
+- **Held.** A replace, a move, a move-children, a Task command, an archive or
+  a trash on a trashed base is held: shown, not sent, not refused. Nothing but
+  untrash and purge is ever sent to a trashed base. **An untrash passes a held
+  step**, so the untrash that releases it can be sent ([finding
+  2](#what-the-model-showed)); **a purge passes one only on a node with no
+  move-children step of its own ahead of it**, so it never skips its own loop
+  (review 0d-1, T1).
+- **No coalescing** in M0, but one: a create that never left, then a cancel,
+  drops both.
+- **A refused step blocks its own node** until the user retries or cancels
+  it. Nothing refused goes out on its own (H2). Cancelling a refused step
+  drops it with the rest of its compound ([cancel](#cancel-f)). The one
+  refusal that does not block is a folder purge's DELETE refused
+  `has_children` ([below](#dependencies-across-nodes-e)).
+
+## The rebase (D)
+
+After a final 412, or wherever 0c reads the head and would Decide, the
+node's queue is rebased onto the head, field by field. This replaces 0c's
+Handoff for state and parent.
+
+- **Content** (prose, title, tags): 0c's merge, unchanged.
+- **Each scalar a step targets** (the state, the parent, a Task's status):
+  the base is the true base's value, local is the value after the node's
+  steps on that field, and remote is the head's.
+  - Remote equals base: the steps stay.
+  - Remote equals local: the steps are done already, and are dropped.
+  - Otherwise: a review, its reason `state`, `parent` or `status`.
+  - With no step on the field, the head's value is taken.
+- An adopted trashed state holds the node's other steps (C). An archived head
+  is taken, and writes go on: an archived node takes them ("Putting a node
+  away").
+- The head is gone: Dead, as in 0c. But when a purge of ours was queued, the
+  node is **Purged**, since that purge's effect is reached.
+
+The base then becomes the head. Rule 9 settled every ID given up at the old
+base first.
+
+## Dependencies across nodes (E)
+
+A dependency is a condition on another node's base, checked at dispatch. It
+is never a link between steps.
+
+| Step | Waits until |
+|---|---|
+| a create with a parent P, a move to P | P's create is answered, P is not trashed in its base, and no trash of ours for P is queued or out ([finding 4](#what-the-model-showed)) |
+| a link or an unlink | both ends' creates are answered. A new link is held while an end is trashed in its base |
+| the source Note's next content step, in a promotion | the Task's create is applied. Promotion's finalisation records this, in the transaction that queues both |
+| a folder's move-children | the folder's own parent, where the children go, is ready, as for a move |
+| a trash of a folder P | no create, move or move-children of ours into P is out ([finding 4](#what-the-model-showed)) |
+
+A step whose condition is unmet **waits**, naming the node it waits on. It
+blocks the node's later steps, with one exception: a move waiting on its new
+parent lets later replaces and Task commands of the same node pass it.
+Nothing else passes a waiting step.
+
+**A folder purge** is one compound on the folder, and relies only on the
+guide: if the folder is trashed, untrash it first; then call move-children
+to the folder's own parent until an answer says `moved` 0; then trash it;
+then DELETE it. The guide says a trashed folder's children "can be moved
+out", not that move-children runs on one, so the client never sends it to a
+trashed folder. `left` above 0 when `moved` is 0 is a review `has_children`:
+what is left is trashed, or of a kind the new parent cannot hold ("Deleting
+a folder"). An answer names no child, and a lost answer cannot be replayed,
+since move-children takes no request ID. So **whatever a call answers, the
+queue re-checks each child it holds under the folder** ([finding
+3](#what-the-model-showed)): reads and the one Decide, which takes the
+child's new parent and revision. The DELETE goes only after `moved` 0 and
+`left` 0. A child that arrives after the loop makes it a 409 `has_children`:
+its ID is given up (D1), and **the loop goes back ahead of the DELETE**,
+untrash first, within the attempt budget; past it, the DELETE rests Refused.
+A purge is refused at the command while any step of ours depends on the
+folder (C), so a child of ours never arrives that way.
+
+A node that is Refused, in Review, Stalled or Dead blocks only the nodes
+whose steps wait on it. A child of a parent in review waits, naming the
+parent (J). **When a node others wait on is lost** (Purged, Dead, watched,
+or dropped by a cancel), each node whose step waits on it becomes
+**orphaned**: a review the user resolves by cancelling the step or pointing
+it elsewhere; and each edge with that end is moot. Waiting on a lost node is
+never an end ([review 0d-1, T2](#what-the-model-showed)). Cancelling a create
+that is queued or being sent is refused while another node's step depends on
+it, unless the user cancels those first; cancelling one in review orphans
+them.
+
+## Cancel (F)
+
+| A create that is | On cancel |
+|---|---|
+| never sent: no copy of any ID ever left | dropped; nothing is owed |
+| frozen, with a copy maybe out | it runs to its answer, and a `trash` is queued behind it (owner decision 2: removal trashes; purge is its own command) |
+| refused, or holding given-up IDs with nothing frozen | a **watch** keeps the given-up IDs. A late 201, a lookup's found, or the feed (0h) makes the node known, and the trash follows. `unknown_request` is never final here: no successor's evidence came first. The guide, "Giving a request up": "An ID you gave up and replaced with nothing is settled by no merge." |
+| in an `identity` review, not settled | dropped: rule 9 has run, and the node under our ID is not ours |
+| in an `unresolved` review, not settled | a **watch**, keeping the frozen and given-up IDs: a copy of ours may have made it ([review 0d-1, T3](#what-the-model-showed)) |
+| in a review `settled`, or any other | ours: the review ends as it would (the queue's re-check for `settled`), and the trash follows |
+
+Cancelling a create in review orphans the nodes that depend on it.
+
+**A refused step that is no create**, cancelled, is dropped with the rest of
+its compound; its given-up ID leaves the node 0c's Unsettled, until the next
+write's rule 9, a late answer or the feed settles it, and a late landing
+becomes the base. A cancelled folder purge drops its remaining loop, trash
+and DELETE, and nothing untrashes or trashes the folder on its own: it stays
+as the compound left it, active if the loop had begun with its children
+moved to its parent, or trashed if the trash was answered, and the user sees
+it there. **An orphaned step**, cancelled, is dropped.
+
+## Links (G)
+
+Owner decision 8. There is an **edge record** per source, type and target.
+It holds what is desired (present, absent, or no opinion), what was
+acknowledged, at most one frozen request, and the ID of every PUT and DELETE
+sent for the edge, kept for 0h.
+
+- **`mentions` intents** are born when a content write of ours becomes the
+  base, in the same transaction. From a create: every `id:` link in its
+  body. From a replace: the difference from the previous base. A head taken
+  from another client gives none. An edge Emacs never saw in a body has no
+  opinion and is left alone.
+- **`related` and `blocks`** live in Org properties and merge by set
+  membership, as tags do. Their intents are born at the save.
+- A link step has no `If-Match` and is not in the revision chain. It waits
+  for condition E. A PUT answered 201 or 200 means present; a DELETE answered
+  204 or 404 means absent. A 409 `wrong_state` holds the step until either
+  end's base state changes, or the user retries. A PUT's 404 means an end is
+  gone, and the edge is moot. A link's 404 is never final about our request
+  (the guide, "What you may rely on", 3).
+- The opposite request for an edge is frozen only once the current one is
+  answered.
+
+**The limit.** The server keeps an ID only on a change: a PUT answered 200,
+or a DELETE answered 404, keeps none (the guide, "What you may rely on", 4). So
+a late copy of an earlier request can undo a later one, and the client
+cannot prevent it. The edge record's IDs let the feed (0h) tell our late
+copy from another client's edge. The model reaches this end; its check
+accepts it only when the edge's last change carries one of the record's
+earlier IDs.
+
+## Bulk tag commands (H)
+
+T3. The machine itself is 0g's. A rename or a removal is one entry for the
+account, and these entries are serialised. Each refuses the request-ID
+header and takes no `If-Match` ("Rename or remove a tag").
+
+- Its loop starts once the node steps queued before it that can move have
+  been answered. It does not wait for a blocked step: refused, in review,
+  waiting or stalled. Steps queued after the command do not wait for it.
+- A **carrier** is any request of ours, frozen before the loop finished,
+  whose raw tags hold the old name. **A carrier's applied answer that
+  arrives while a call of the loop is out, or after the loop finished, owes
+  one more call: the final sweep.** That covers an answer live, replayed or
+  late, a given-up ID's, and a lookup's found. "While a call is out" is
+  [finding 1](#what-the-model-showed).
+- A given-up carrier whose copy lands with its answer lost is learnt only
+  from rule 9, a lookup or the feed (0h). The sweep is owed then.
+- A step queued before the command but frozen after its loop finished, such
+  as a refused create retried later, carries whatever the local save holds.
+  Rewriting local saves for a rename is 0g's.
+
+## The re-check (I) and a child waiting on a review (J)
+
+0c left open who issues the re-check of a review `settled`. The queue does,
+as the node's next dispatch, before any other step of that node: reads, then
+the one Decide. It needs no person, and a `settled` review is never shown as
+a human review. A child waiting on a parent in review waits visibly, naming
+the parent. The person's resolution of the parent releases it; the parent's
+cancel orphans it (E).
+
+## A queue entry's states
+
+```mermaid
+stateDiagram-v2
+    direction TB
+    state "In 0c's machine" as Frozen
+    [*] --> Queued: the user's command, or the content slot
+    Queued --> Waiting: a condition on another node unmet (E)
+    Waiting --> Queued: the other node's base meets it
+    Queued --> Held: the base is trashed
+    Held --> Queued: an untrash answered
+    Queued --> Frozen: dispatch, with a new ID
+    Frozen --> Done: applied, or a replay
+    Frozen --> Queued: a final 412, the steps kept (D)
+    Frozen --> Done: a final 412, the steps done already (D)
+    Frozen --> Review: a final 412, the field changed on both sides (D)
+    Frozen --> Refused: 409, its ID given up
+    Refused --> Queued: retry, with a new ID
+    Refused --> Done: a late applied answer for its ID
+    Refused --> [*]: cancel
+    Waiting --> Review: the node waited on is lost: orphaned
+    Review --> Queued: the person's resolution, or the queue's re-check of settled
+    Review --> [*]: cancel
+    Done --> [*]
+```
+
+| State | What the user sees |
+|---|---|
+| queued | it goes when its node's earlier steps are done |
+| waiting on X | the node it waits on; that node's own state says why. Never a node that is lost: then the step is orphaned |
+| held | the base is trashed |
+| frozen | in 0c's machine: out, reading, asking, or stalled |
+| refused | the error; retry or cancel |
+| review | `state`, `parent`, `status`, `prose`, `identity`, `has_children` or `orphaned`. `settled` is never shown: the queue re-checks it |
+| done | its effect is in the base |
+
+A node ends **Purged** (by our purge), **Dead** (purged elsewhere: 0h
+re-keys it), **Watch** (a cancelled create with given-up IDs), or Stopped
+(`request_id_reused`, which the client never causes).
+
+## This build, where the guide is silent
+
+What this build does, read from its source at the pin; the guide does not
+promise it. The client must be correct whichever way a server does it, and
+is, for these reasons. The model's server follows the build, which the traces
+hold; `Server.quirks` makes it behave the other way, and the specs in
+`Silent` and three explorations run the client against that server.
+
+1. **The order of a move's checks:** this build answers 404, 412,
+   `wrong_state`, then the new parent: missing, trashed, loop, kind, too deep
+   (`nodes.sls:756-775`, `nodes.sls:878-904`). The guide gives 404, 412,
+   `wrong_state` first ("What can go wrong with a node") and "too deep before
+   a loop", not the rest. *Either way:* any 409 to a move is Refused with its
+   ID given up, whatever its code; the client reads no code. Run against a
+   server that judges a loop first, in the loop exploration.
+2. **A link PUT to an end that does not exist** is a 404 before any 409 in
+   this build (`links.sls:149-164`); the guide says a link already there is a
+   200 "trash or not", but not where the 404 falls. *Either way:* a PUT's 404
+   makes the edge moot, its 409 holds it, its 200 or 201 makes it present;
+   each is a named end and nothing is sent again on its own. Run against a
+   server that judges a trashed end first, in the links exploration.
+3. **move-children on a trashed folder** runs in this build
+   (`nodes.sls:642`). The guide says only that a trashed folder's children
+   "can be moved out". *Either way:* the client never sends move-children to
+   a trashed folder: a folder purge untrashes first, and every transition
+   checks that nothing but untrash and purge goes to a trashed base. Run
+   against a server that refuses it, in the waits exploration, whose states
+   are the build's: the client never reaches where the two differ.
+4. **A Task command's order:** `wrong_state`, then `not_a_task`, then
+   `wrong_status` (`tasks.sls:99-123`). *Either way:* the client sends no
+   command to a trashed base, and refuses at the command one whose status
+   forbids it; any 409 it does meet is Refused.
+5. **A link's replay names the source's revision** when the link was made,
+   as the traces show; the guide says only "the revision your request made".
+   *Either way:* the client never reads a link replay's `revision`: a replay
+   is present or absent by its request's own op.
+6. **An echoed 404 to a DELETE** of a node seen: the guide's "What you may
+   rely on", 3, makes a 404 "on a node's own routes" final; whether a DELETE
+   is one of them it does not say. *Either way:* the client ends Purged, since
+   the purge's effect is reached, final or not.
+7. **move-children to a trashed or missing target** is `invalid_parent` in
+   this build (`node-routes.sls:687-705`); the guide says only that the
+   target cannot be the folder or anything inside it. *Either way:* the loop
+   waits until its target is ready, as a move does, and any 409 it meets is
+   Refused; cancelled, the rest of the folder purge goes with it.
+
+## What the model showed
+
+Four of the decided rules were unsound as first worded. Each repair stays
+within the rule's intent, and each trace is a named spec.
+
+1. **H: a sweep owed only after the loop finished misses a race.** X, a
+   create carrying `old`, is refused `invalid_parent` while its parent is
+   trashed, with a second copy still out. The loop does not wait for the
+   refused step. Its last call runs. The parent is untrashed and X's copy
+   lands. X's 201 arrives while the call's answer is still on its way, so the
+   loop has not finished. The call's answer (`left` 0) then ends the loop,
+   and X keeps `old`. Trace: `user make X`, `user rename old`, `peer trash
+   Q`, `dispatch X create`, `recover X`, `serve X1` (409), `peer untrash Q`,
+   `deliver X1 409`, `dispatch rename`, `serve rename`, `serve X1` (201),
+   `deliver X1 201`, `deliver rename`. The repair: a carrier's answer owes
+   the sweep while a call is out as well.
+2. **C: a held step blocks the untrash that releases it.** N's replace meets
+   a peer's trash, and the rebase takes the trashed head: the replace is
+   held. The user's untrash is queued behind it and is never sent. The
+   repair: an untrash, one of the two writes a trashed base takes, passes a
+   held step; a purge passes one only with no move-children of its own ahead
+   of it (review 0d-1, T1, below).
+3. **E: re-checking a folder's children only when the loop ends with
+   `left` 0 leaves stale bases.** A loop that ends in a `has_children`
+   review, after a call moved C1, never re-checks C1. A call whose answer is
+   lost moves C1 unseen. The repair: whatever a move-children call answers,
+   re-check each child held under the folder.
+4. **E: "not trashed in its base" lets a child race our own trash of its
+   parent.** With no peer at all: the user trashes G, then makes T in G. G's
+   trash goes out while G's base is still active, so T's create goes too;
+   the server applies the trash first and refuses T `invalid_parent`. Trace:
+   `user trash G`, `user make T`, `dispatch G trash`, `dispatch T create`.
+   Judging G's projected state is not enough: with an untrash queued behind
+   the trash, the projected state is active, and the window is still there.
+   The repair has two halves: a parent is ready only while no trash of ours
+   for it is queued or out; and a trash of a folder waits while a create,
+   move or move-children of ours into it is out, or the race runs the other
+   way.
+
+**Review 0d-1.** A review reproduced three more traces, each now a named
+spec that fails on the model before its repair:
+
+- **T1: a DELETE passed a held step and skipped its own loop.** F trashed by
+  the user, then saved (held), then purged as a folder: the DELETE passed the
+  held save, was refused `has_children`, and the folder was wedged. Repair:
+  the folder purge untrashes first (so held steps go in their order before
+  the loop), and a purge passes a held step only with no move-children of its
+  own ahead of it.
+- **T2: a child queued into a folder we then purge waited for ever.** Repair:
+  a purge is refused at the command while any step of ours depends on the
+  node; and a node waiting on one that becomes Purged, Dead, watched or gone
+  is orphaned, which the end check now requires: waiting on a lost node is
+  stranded, not an end.
+- **T3: cancelling a create in an `unresolved` review dropped a node of ours.**
+  Repair: only an `identity` review not settled is dropped; `unresolved` is
+  watched with its IDs; `settled` is ours, re-checked, then trashed.
+
+The owner then made the guide the only contract, and the folder purge was
+rebuilt on it ([dependencies](#dependencies-across-nodes-e)).
+
+Choices made by hand, not found: a head gone with a purge of ours queued is
+Purged, not Dead; an archive, unarchive or trash on a trashed base is held as
+well, since the server refuses each; a Task command whose status forbids it
+is refused at the command; a folder's move-children waits on its target as a
+move does; a create in review may be cancelled with dependants, which
+orphans them, while a queued or sending one may not; and a folder purge's
+DELETE refused `has_children` runs its loop again at most 4 times (the
+attempt budget) before it rests Refused.
+
+## Executable verification
+
+Run `python3 -B .plans/check-operations.py` (in `make check-models`), its
+named specs `python3 -B .plans/check-operations-specs.py` (in `make test`),
+and its mutants `python3 -B .plans/check-operations-mutations.py` (in `make
+check-mutations`). The [model](check-operations.py) keeps a pure client
+apart from a server of its own. The server holds nodes (kind, revision,
+state, parent, a content token with its `id:` links, tags, a Task's status),
+the revisions that keep a copy, the edges, and the request-ID table with its
+replay, `request_id_reused` and lookup; it judges in the pin's order. The
+client holds, per node, its base, latest save, queue, frozen request and
+given-up IDs; an edge record per edge; and a tag command's entry.
+
+Events: the user's commands, in a script's order; peer acts, each at most
+once; dispatch; a request served; an answer delivered; a message lost; a
+timeout that sends the frozen request again, also while a copy is still out
+(a slow link); a crash, which loses every answer on its way; a stall and a
+resume. Reads, lookups and re-checks are atomic. Every transition is a
+durable step, so a crash between two steps is a crash between events, and a
+crash between a send and its record is a send whose copy is still out: both
+are explored. From every state reached, a drain (no command, no peer, no
+loss) reaches a named end, every step checked. It prints:
+
+| Run | Explored | Drained nodes rest in |
+|---|---|---|
+| Tree: a Project made locally, a child made in it, a Note moved into it, trashed and untrashed | 517,109 states, 1,795,097 transitions | 473 dead, 3,537 done, 543 refused, 140 waiting |
+| Late copy: a move refused while its parent is trashed lands once it is untrashed | 24,517 states, 66,899 transitions | 1,371 done, 159 held, 181 refused, 143 review |
+| Waits: steps waiting on a parent not yet made or trashed by the user, steps behind them, and untrash | 66,243 states, 212,870 transitions | 170 done, 6 purged, 16 waiting |
+| Depended on: a create and a move into a folder, then the folder purged while they wait, and after | 3,093 states, 9,751 transitions | 53 done, 6 purged |
+| Orphans: steps waiting on a parent a peer purges, orphaned, then cancelled | 374 states, 772 transitions | 18 dead, 45 done, 18 review, 12 waiting |
+| Loop: a move into a parent a peer moves under it and trashes | 2,304 states, 5,611 transitions | 283 done, 97 refused |
+| Promotion and Task commands: the Note waits for its Task; done, reopen; peer status changes | 287,744 states, 1,004,402 transitions | 1,855 done, 83 refused, 188 review, 103 waiting |
+| Folder purge: move-children until moved is 0, trash, DELETE; a child trashed, one arriving late, the folder untrashed | 273,187 states, 905,674 transitions | 1,352 done, 156 purged, 172 review |
+| Links: mentions born from our writes, a related edge, the ends made and trashed | 147,864 states, 431,333 transitions | 1,213 done |
+| Bulk rename: an offline create carrying the old tag, refused, retried, landing late | 582,497 states, 1,737,114 transitions | 3,102 done, 519 refused |
+| Cancel: a create never sent, maybe landed, refused and watched | 1,450 states, 4,107 transitions | 111 done, 22 refused, 11 watch |
+| Reviews: a settled review re-checked by the queue; a child waiting on its parent's review | 110 states, 188 transitions | 29 done, 4 refused, 4 waiting |
+| Loop, against a server with loop-first | 2,106 states, 5,125 transitions | 271 done, 85 refused |
+| Waits, against a server with no-trashed-children | 66,243 states, 212,870 transitions | 170 done, 6 purged, 16 waiting |
+| Links, against a server with link-state-first | 145,194 states, 421,028 transitions | 1,205 done |
+
+What each run reached, as printed (a count per transition):
+
+| Run | Reached |
+|---|---|
+| Tree | 843 a late applied answer for a given-up ID taken at rest, 10,072 a replay past its revision: the effect computed, 8,860 dead, 3,423 rebase: parent steps kept, 4,563 rebase: parent steps satisfied, 300 rebase: state adopted from the head, 22,532 rebase: state steps kept, 33,150 refused invalid_parent, 2,731 stalled |
+| Late copy | 212 a given-up ID marked landed while a request is out, 113 a late applied answer for a given-up ID taken at rest, 538 a replay past its revision: the copy read, 383 a replay past its revision: the effect computed, 404 rebase: parent steps kept, 1,210 rebase: state adopted from the head, 1,473 refused invalid_parent, 655 review prose, 532 rule 9: a lookup settled a given-up ID |
+| Waits | 5,436 purged, 19,605 rebase: parent adopted from the head, 117,630 the queue re-checked a node |
+| Depended on | 288 purged, 1,848 rebase: parent adopted from the head, 7,536 the queue re-checked a node |
+| Orphans | 11 dead, 16 review orphaned |
+| Loop | 90 a given-up ID marked landed while a request is out, 55 a late applied answer for a given-up ID taken at rest, 328 refused invalid_parent, 260 refused would_loop, 80 rule 9: a lookup settled a given-up ID |
+| Promotion and Task commands | 41 a given-up ID marked landed while a request is out, 34 a late applied answer for a given-up ID taken at rest, 7,241 a replay past its revision: the copy read, 5,482 rebase: status adopted from the head, 24 rebase: status steps kept, 4,575 rebase: status steps satisfied, 528 refused invalid_parent, 6,654 review prose, 4,575 review status, 35 rule 9: a lookup settled a given-up ID, 1,231 stalled |
+| Folder purge | 1,802 a replay past its revision: the copy read, 1,776 a replay past its revision: the effect computed, 11,025 purged, 112,622 rebase: parent adopted from the head, 57,292 rebase: state adopted from the head, 6,794 review has_children, 7,230 review state, 606 rule 9: a lookup settled a given-up ID, 545,496 the queue re-checked a node |
+| Links | 34 (h) left to the feed: a late copy of an earlier request of ours undid a later one, 46 (h) left to the feed: a peer changed the edge after our answer, 10,741 an edge held, 654 rebase: state adopted from the head |
+| Bulk rename | 50 (g) left to the feed: a given-up carrier landed, its answer lost, 4,098 a given-up ID marked landed while a request is out, 8,104 a late applied answer for a given-up ID taken at rest, 12,999 a replay past its revision: the copy read, 57,992 a tag command owed the final sweep, 27,407 refused invalid_parent, 41,224 rule 9: a lookup settled a given-up ID, 2,768 stalled |
+| Cancel | 18 a late applied answer for a given-up ID taken at rest, 108 refused invalid_parent, 34 stalled, 35 watch invalid_parent |
+| Reviews | 4 a review learnt a late answer: settled, 1 rebase: state adopted from the head, 7 refused invalid_parent, 6 the queue re-checked a node |
+| Loop, against a server with loop-first | 90 a given-up ID marked landed while a request is out, 55 a late applied answer for a given-up ID taken at rest, 241 refused invalid_parent, 236 refused would_loop, 80 rule 9: a lookup settled a given-up ID |
+| Waits, against a server with no-trashed-children | 5,436 purged, 19,605 rebase: parent adopted from the head, 117,630 the queue re-checked a node |
+| Links, against a server with link-state-first | 34 (h) left to the feed: a late copy of an earlier request of ours undid a later one, 46 (h) left to the feed: a peer changed the edge after our answer, 11,237 an edge held, 654 rebase: state adopted from the head |
+
+All checks passed in every run. The fifteen run to a fixpoint, with no depth
+cut, in under four minutes in the container. The last three run the client
+against a server with a quirk, the other way from this build where the guide
+is silent ([above](#this-build-where-the-guide-is-silent)).
+
+**Checked on every transition.** (a) No request is sent before its
+dependency holds, judged at its first send against the client's base (the
+other node's create answered, not trashed, no trash of ours for it queued or
+out) and the server's real state (that node made). (c) The server's Note is
+never stripped while the Task does not exist on the server. (d) Nothing but
+untrash and purge is sent to a trashed base, move-children included; no
+create once the node is known; one frozen request per node and per edge. (e) No DELETE of a folder before a move-children answer
+the client took said `moved` 0 and `left` 0. And 0c's rules: a given-up ID
+is never sent again (D1); every given-up ID's `If-Match` is the base's (D2);
+a refused step is sent again only after a retry, judged from a ghost of the
+refusals (H2); a node is never taken as ours unless one of our creates made
+it, and never reviewed as not ours when one did (S4); the base is never
+ahead of the server, never moves back, and equals what the server kept at
+its revision; Dead and Purged only for a node the server deleted. Each
+Decide is held to the oracle: its true base is the write of ours that took
+`If-Match` to the next revision, else the base; each field's steps are
+kept, dropped or reviewed as D says; and the prose with its `id:` links by
+three values: a change on one side is taken, a change on both reviews, and a
+review is never needless.
+
+**Checked at every drained end.** (b, j) Every node rests in a named end:
+done, held, waiting on a node that is itself blocked (refused, in review,
+dead, purged, watched, trashed, or waiting itself), refused, review, dead,
+purged or watch; never stranded, and never waiting on a node that is lost
+(gone, Purged, Dead or watched): that waiter must have been orphaned. (i) No
+review rests `settled`. (e) A child
+move-children moved has that revision in its base, and the user's save is in
+a write of ours. (f) A cancelled create is gone with no create of ours ever
+landing, or watched, or trashed: never active and forgotten. (g) No node
+carries the old tag by a write of ours frozen before the loop finished, but
+a given-up carrier whose answer was lost, which is the feed's (0h). (h) The
+server's edge is the one desired where the client has an opinion, but where
+an earlier request's late copy or a peer changed it after our answer (0h);
+no request of ours touched an edge with no opinion; and a write of ours that
+is the base has, for each `id:` link in it, an edge record that wants it.
+(j) Where a person
+resolves every review, no review is left and the children waiting on them
+are released. With no peer act, nothing reviews, is refused or dies, and a
+step is held only behind a trash of ours queued before it.
+
+**Bounds.** A request is sent only while fewer than 2 messages are on the
+wire; 4 sends of one frozen request between resumes; move-children moves one
+child a call and a tag command changes one node a call, so each loops; a
+drain ends within 80 steps. The explorations, as `EXPLORATIONS` gives them:
+the tree (N exists; P made, C made in P, N moved into P, trashed and
+untrashed; two of: P trashed, untrashed, N edited, moved, purged; one loss,
+one crash, slow links); the late copy (N moved into P, saved, retried, then
+untrashed; up to three of: P trashed, untrashed, N edited, N trashed; one
+loss, slow links); the waits, with no peer (N, and F under G holding C; P
+made, N moved into P, saved and trashed; G trashed; T made in G and done; F
+purged; G untrashed; one loss); depended on, with no peer (G, F under G, N;
+C made in F, N moved into F, F purged twice: refused while they wait,
+accepted after; one loss); orphans (P, N; P trashed, C made in P, N moved
+into P, P untrashed, C and N cancelled; a peer's purge of P; one loss); the
+loop (A, P; A moved into P, a retry; up to three of: P moved under A,
+trashed, untrashed, moved back; one loss, slow links); promotion
+(S promoted into T under Q, T done and reopened, a retry; two of: Q trashed,
+untrashed, T done, S edited; one loss, one crash, slow links); the folder
+purge (F with C1 and C2, X at the top; F purged, C1 saved, the person
+resolving F; two of: C2 trashed, F untrashed, X moved into F; one loss);
+links (A exists; B made, A
+saved with an `id:` link to B and then without it, B related to A; two of: a
+peer's link and unlink of A to B, B trashed and untrashed; one loss, slow
+links); the bulk rename (Q and Y with `old`; X made under Q with `old`, the
+rename, Y saved with `old`, a retry; Q trashed and untrashed; one loss, one
+crash, slow links); cancel (X made under Q, then cancelled; Q trashed and
+untrashed; one loss, one crash, slow links); and the reviews (three seeds:
+N's replace landed uncovered, its 200 late, a peer's edit after it; P's
+create landed uncovered with C waiting on it, its 201 late or lost; a person
+resolves; one peer act, one loss); and the loop, the waits and the links
+again, against a server that judges a loop first, refuses move-children on a
+trashed folder, and judges a link's trashed end first. Each runs to a
+fixpoint, with no depth cut.
+
+**Named specs.** 109 named operations specifications in
+[check-operations-specs.py](check-operations-specs.py), each a trace with
+every step checked as the explorations check it, in groups: the answer rows
+of the tables (A, B), given-up IDs and rule 9, the queue (C), the rebase (D),
+dependencies with B1 and D9 (E), cancel (F), links (G), tag commands with T3
+(H), the re-check with J (I, J), and the points where the guide is silent.
+Each was watched failing: the mutation
+runner fails a run in which any named spec is failed by no mutant. The
+[mutation record](operations-mutations.md), 100 mutants: 100 killed, 0 survived, lists each mutant's
+first failing tests. Each group is failed by the mutants of its own rule:
+
+| Spec group | Failed by mutants of |
+|---|---|
+| answer rows (A, B) | the answers' (14), the queue's (4), the rebase's, the server's |
+| given-up IDs and rule 9 | the answers' (6: D1, D2, E1, E2, rule 9, H3) |
+| the queue (C) | the queue's (11), the answers' (3) |
+| the rebase (D) | the rebase's (7), the answers' (2) |
+| dependencies, B1, D9, review 0d-1's T1 and T2 (E) | the dependencies' (12), the review's (10), the answers' (6), the folder's (4), the queue's (4) |
+| cancel, review 0d-1's T3 (F) | cancel's (6), the answers' (5), the review's (3), the re-check's (2) |
+| links (G) | the links' (7) |
+| tag commands, T3 (H) | the tag commands' (7), the answers' (4) |
+| the re-check, J (I, J) | the re-check's (3) |
+| where the guide is silent | the answers' (5), the review's (3), the folder's (3), the queue's (3) |
+
+**The server, held to Techo's.** [check-request-traces.py](check-request-traces.py)
+drives this model's server through the Techo server's traces: 399 of a
+move, 331 of a link and 503 of two nodes, from `depth-move`, `depth-link`
+and `depth-two-nodes` and the named ones in `rule-9`, `upgrade`, `own` and
+`limits`. It drives the 0c models' servers through those for creates and
+replaces, as before. Every answer,
+lookup, head read, end node and stamped change agrees. The `v7` wrong
+server, which compares a link's revision when it judges the same request,
+disagrees, as it must. The traces were generated by the server's
+`scripts/request-traces.sps` at `32cf1a2`.
+
+## Open
+
+- **The pin has not moved.** Slice 10 is merged (`2cc2c59`), but
+  `server_pin.py` still names `eec26de`; it moves in one commit with the
+  records check-records reads. 0c's fallback still covers a server before
+  the request ID.
+- **Not modelled here:** 0c's uncovered fallback and the upgrade (0c's
+  models explore them; their servers and this one meet the same traces); tag
+  folding (0g); a replace refused for its content (0c); a restore from a
+  backup (lineage, 0h); the 64-folder depth cap (a move under a deep folder
+  is `invalid_parent`, refused like any other); props: a Contact's, a Task's
+  `closed`, `deadline` and `scheduled` (0e). Without `closed`, computing a
+  Task command's true base would give what reading its copy gives here; the
+  spec that the copy is read holds the rule.
+- **Reads are atomic.** A peer acts only before or after a read or a lookup.
+  0c's models explore faulted and racing reads.
+- **0e:** where each step comes from in Org. A TODO keyword change is a Task
+  command, `org-archive-subtree` an archive, a killed heading a trash after
+  review (decision 2), a refile a move, an `id:` link a `mentions` intent,
+  and properties carry `related` and `blocks`. How held, waiting, refused
+  and review show in the buffer.
+- **0g:** the bulk machine's internals on the feed's `tags` rows; rewriting
+  local saves for a rename, which decides what a step frozen after the loop
+  carries; the step budget.
+- **0h:** retiring an edge's IDs, and telling our late link copy from
+  another client's by the feed's `request`; settling a given-up carrier's or
+  a watched create's landing from the feed; re-keying a Dead node with its
+  links and its children's `TECHO_PARENT`; a peer's change after our answer,
+  which leaves the base stale until the feed brings it.
+- **The resolution UI** for each review reason, `orphaned` and
+  `has_children` among them, is open. The model's person takes the head.
+- **Coalescing** steps, beyond a never-sent create cancelled, is not in M0.

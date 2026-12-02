@@ -1,22 +1,27 @@
 """Server conformance: our models' servers against the Techo server's traces.
 
-Slice 0c, round 6. The server session's protocol model (its slice 10, layer
-1) prints traces whose server steps are the server's real pure functions:
-`request-traces/*.json`, format techo-request-traces/1, described in the
-header of techo's scripts/request-traces.sps. This check drives the server
-half of check-note-upload.py and check-note-create.py through the same
-server-side steps (each copy's arrival, the peer's acts, the lookups, rule
-9's head read) and holds our answer at each to the trace's: status, code,
-replayed, echo and the item's revision; and the node at the end, its
-revision and state. Client steps only say which request a later arrival
-carries; the reference client's beliefs are not ours to match.
+Slice 0c, round 6; slice 0d. The server session's protocol model (its slice
+10, layer 1) prints traces whose server steps are the server's real pure
+functions: `request-traces/*.json`, format techo-request-traces/1, described
+in the header of techo's scripts/request-traces.sps (generated at techo
+32cf1a2, whose code is techo main's 2cc2c59, slice 10 merged). What they
+show beyond the guide is what that build does. This check drives the server half of
+check-note-upload.py and check-note-create.py, and for moves, links and two
+nodes check-operations.py's, through the same server-side steps (each copy's
+arrival, the peer's acts, the lookups, rule 9's head read) and holds our
+answer at each to the trace's: status, code, replayed, echo and the item's
+revision; and the nodes at the end, their revision and state. Client steps
+only say which request a later arrival carries; the reference client's
+beliefs are not ours to match. Without check-operations.py beside it (a
+scratch copy of another suite), the operations scenarios are not compared,
+and it says so.
 
 Our servers start from the trace's own start: node A at the trace's
 revision (1, or not yet made), so revisions compare as they are, with no
 offset. A request is its ID, node, create or If-Match, and parent; the body
 is not judged, so each carries a body named after its ID.
 
-A wrong server (v1, v3, v4, v6-none, v6-wrong) must disagree with our model
+A wrong server (v1, v3, v4, v6-none, v6-wrong, v7) must disagree with our model
 somewhere in each of its traces: that is the check watching itself fail.
 Run with Python 3.10+: python3 -B .plans/check-request-traces.py [TRACES-DIRECTORY]
 """
@@ -32,15 +37,17 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 UPLOAD = run_path(str(HERE / "check-note-upload.py"))
 CREATE = run_path(str(HERE / "check-note-create.py"))
+OPS = run_path(str(HERE / "check-operations.py")) if (HERE / "check-operations.py").exists() else None
 # The traces are read-only data: a mutation suite running this check in a scratch
 # copy passes the original directory as the first argument.
 TRACES = sorted(Path(sys.argv[1] if len(sys.argv) > 1 else HERE / "request-traces").glob("*.json"))
 
-MODEL = {"replace": "upload", "replace-twice": "upload", "create": "create", "create-purged": "create"}
+MODEL = {"replace": "upload", "replace-twice": "upload", "create": "create", "create-purged": "create",
+         "move": "ops", "link": "ops", "two-nodes": "ops"}
 SERVERS = {"right": True, "v2": False}         # v2 is a server before slice 10: our old server
-WRONG = ("v1", "v3", "v4", "v6-none", "v6-wrong")
-OUT_OF_SCOPE = {"link": "links are slice 0d's", "move": "moves are slice 0d's", "two-nodes": "one node a model",
-                "v7": "a link's revision in same-request is slice 0d's"}
+WRONG = ("v1", "v3", "v4", "v6-none", "v6-wrong", "v7")
+NO_OPS = "the operations model, check-operations.py, is not beside this check"
+OUT_OF_SCOPE = {} if OPS else {"link": NO_OPS, "move": NO_OPS, "two-nodes": NO_OPS, "v7": NO_OPS}
 FIELDS = ("status", "code", "replayed", "echo", "revision")
 PEERS = UPLOAD["Bounds"](peers=10 ** 6)
 
@@ -173,6 +180,89 @@ class CreateServer:
         return set(self.server.stamps)
 
 
+class OpsServer:
+    """check-operations.py's server, slice 0d: every node of the trace, its links, moves and creates.
+    The body is not judged, so each request carries one named after its ID."""
+
+    full_end = True
+
+    def __init__(self, start, modern):
+        self.kinds = {n["node"]: n["kind"] for n in start["nodes"]}
+        self.names = tuple(n["node"] for n in start["nodes"])
+        nodes = {n["node"]: OPS["Node"](n["kind"], n["revision"], n["state"], n["parent"], "-".join(n["content"]))
+                 for n in start["nodes"] if n["revision"] is not None}
+        edges = frozenset((x["source"], x["type"], x["target"]) for x in start["links"])
+        self.s = OPS["Server"](nodes=tuple(sorted(nodes.items())), edges=edges, modern=modern)
+
+    def request(self, r):
+        body = (f"body of {r['id']}", frozenset(), frozenset())
+        if r["op"] == "put" and r["create"]:
+            return OPS["Req"](r["id"], r["node"], "create", None, (self.kinds[r["node"]], r["parent"], body, None))
+        if r["op"] == "put":
+            return OPS["Req"](r["id"], r["node"], "replace", r["if_match"], body)
+        if r["op"] == "move":
+            return OPS["Req"](r["id"], r["node"], "move", r["if_match"], r["parent"])
+        if r["op"] in ("link", "unlink"):
+            return OPS["Req"](r["id"], r["node"], r["op"], None, (r["link"]["type"], r["link"]["target"]))
+        raise Missing(f"no request {r['op']} in the operations model")
+
+    def arrive(self, request):
+        self.s, a = OPS["receive"](self.s, self.request(request))
+        # node_revision is a replay's: None on any other answer, as the 0c models' answers give it.
+        return {"status": a.status, "code": a.code, "replayed": a.replayed, "echo": a.echo, "revision": a.rev,
+                "node_revision": a.now.rev if a.replayed and a.now is not None else None}
+
+    def peer(self, step):
+        act, n = step["act"], step["node"]
+        if act == "write":
+            a = ("edit", n)
+        elif act == "move":
+            a = ("move", n, step["parent"])
+        elif act in ("link", "unlink"):
+            a = (act, n, step["type"], step["target"])
+        elif act == "create":
+            q = OPS["Req"](None, n, "create", None, (self.kinds[n], step["parent"], ("by the peer", frozenset(),
+                                                                                    frozenset()), None))
+            s2, a2, _ = OPS["work"](self.s, q, "peer")
+            assert a2.status == 201, f"the trace's peer made {n}; our server answers {a2.status}"
+            self.s = s2
+            return
+        else:
+            a = (act, n)
+        s2 = OPS["peer"](self.s, a)
+        assert s2 is not None, f"the trace's peer did {act} {n}; our server refuses it"
+        self.s = s2
+
+    def ask(self, rid):
+        if not self.s.modern:
+            return {"status": 404, "code": "not_found", "revision": None}
+        found = OPS["lookup"](self.s, rid)
+        if found is None:
+            return {"status": 404, "code": "unknown_request", "revision": None}
+        return {"status": 200, "code": None, "revision": found[0],
+                "node_revision": found[1].rev if found[1] is not None else None}
+
+    def read(self, name):
+        head = OPS["live"](self.s, name)
+        return None if head is None else {"revision": head.rev, "state": head.state}
+
+    def upgrade(self):
+        self.s = self.s._replace(modern=True)
+
+    def end(self):
+        out = {}
+        for n in self.names:
+            m = OPS["live"](self.s, n)
+            out[n] = (m.rev, m.state) if m is not None else (None, "purged" if n in self.s.purged else None)
+        return out
+
+    def stamps(self):
+        return {(rid, row[0], row[2]) for rid, row in self.s.ids}
+
+    def their_stamps(self, trace):
+        return {(c["request"], c["node"], c["revision"]) for c in trace["end"]["changes"] if c["request"] is not None}
+
+
 def expected_end(trace, names):
     out = {}
     for n in trace["end"]["nodes"]:
@@ -184,7 +274,9 @@ def expected_end(trace, names):
 def replay(run, trace, modern):
     """Drive our server through one trace. Returns (compared, disagreements, missing)."""
     modern = modern and run.get("mode", "new") != "old"  # an old build answers as v2 until the upgrade step
-    server = (UploadServer if MODEL[run["scenario"]] == "upload" else CreateServer)(run["start"], modern)
+    server = {"upload": UploadServer, "create": CreateServer, "ops": OpsServer}[MODEL[run["scenario"]]](
+        run["start"], modern)
+    names = getattr(server, "names", ("A", "P"))
     requests = {r["id"]: r for r in run["start"]["requests"]}
     reused = {}
     compared, disagreements, missing = Counter(), [], []
@@ -243,21 +335,26 @@ def replay(run, trace, modern):
                 continue  # a lookup changes nothing: the rest of the trace still compares
             # Followed in part: the rest of the steps, its end nodes and its stamps go uncompared.
             compared["part: steps not followed"] += len(trace["steps"]) - i
-            compared["part: end nodes not compared"] += len(expected_end(trace, ("A", "P")))
+            compared["part: end nodes not compared"] += len(expected_end(trace, names))
             compared["part: stamp sets not compared"] += 1
             return compared, disagreements, missing
-    ours, theirs = server.end(), expected_end(trace, ("A", "P"))
+    ours, theirs = server.end(), expected_end(trace, names)
     for name, (revision, state) in theirs.items():
         mine = ours.get(name)
         if mine is None:
             continue
         compared["end nodes"] += 1
         # P is a flag in the create model: its state is compared, its revision is not.
-        if (mine[0] if name == "A" else revision, mine[1]) != (revision, state):
+        full = name == "A" or getattr(server, "full_end", False)
+        if (mine[0] if full else revision, mine[1]) != (revision, state):
             disagreements.append((len(trace["steps"]), f"end {name}", (revision, state), mine))
-    # Which request ID is on which change of A: the server's own record.
-    theirs = {(c["request"], c["revision"]) for c in trace["end"]["changes"]
-              if c["node"] == "A" and c["request"] is not None}
+    # Which request ID is on which change: the server's own record (of A, but for the operations model's
+    # every node).
+    if hasattr(server, "their_stamps"):
+        theirs = server.their_stamps(trace)
+    else:
+        theirs = {(c["request"], c["revision"]) for c in trace["end"]["changes"]
+                  if c["node"] == "A" and c["request"] is not None}
     compared["stamps"] += 1
     if server.stamps() != theirs:
         disagreements.append((len(trace["steps"]), "end stamps", sorted(theirs), sorted(server.stamps())))

@@ -1,0 +1,895 @@
+"""Named specs of the operation queue (slice 0d). Run with Python 3.10+.
+
+Each spec drives check-operations.py through a named trace, every step
+checked as the explorations check it, and asserts what the server and the
+client end with and what was sent. Groups follow operations.md: the answer
+rows of the parameter tables (A, B), the queue (C), the rebase (D),
+dependencies (E), cancel (F), links (G), tag commands (H), the re-check (I)
+and a child waiting on a review (J); and the review's B1, D9 and T3.
+Every spec is watched failing by a mutant in check-operations-mutations.py.
+"""
+
+from pathlib import Path
+from runpy import run_path
+import unittest
+
+HERE = Path(__file__).resolve().parent
+M = run_path(str(HERE / "check-operations.py"))
+body, note, folder, seed, Config = M["body"], M["note"], M["folder"], M["seed"], M["Config"]
+Node, Req, Ans = M["Node"], M["Req"], M["Ans"]
+
+
+def task(rev=1, parent=None, status="TODO", text="t0"):
+    return Node("task", rev, "active", parent, text, status=status)
+
+
+class Run:
+    """A world stepped by label. A label names one enabled event: exactly, or as the start of one."""
+
+    def __init__(self, nodes, script=(), peer=(), start=None):
+        self.cfg = Config("spec", (), script=tuple(script), peer=tuple(peer), peers=len(peer), losses=9,
+                          crashes=9, resends=True, precise=False)
+        self.w = start or seed(nodes)
+        self.sent = []
+
+    def step(self, label):
+        found = [(lab, after) for lab, after in M["edges_of"](self.w, self.cfg)
+                 if lab == label or lab.startswith(label + " ")]
+        exact = [x for x in found if x[0] == label]
+        found = exact or found
+        if len(found) != 1:
+            raise AssertionError(f"{label!r} names {len(found)} enabled events: "
+                                 f"{[lab for lab, _ in M['edges_of'](self.w, self.cfg)]}")
+        lab, after = found[0]
+        M["check"](self.w, lab, after, self.cfg)
+        self.note_sent(after)
+        self.w = after._replace(decided=None)
+        return self
+
+    def do(self, *labels):
+        for label in labels:
+            self.step(label)
+        return self
+
+    def note_sent(self, after):
+        for m in dict.fromkeys(after.wire):
+            if isinstance(m, Req):
+                self.sent += [(m.node, m.op, m.rid)] * max(0, after.wire.count(m) - self.w.wire.count(m))
+
+    def drain(self, resolve=False):
+        cfg = self.cfg._replace(resolve=resolve)
+        for _ in range(M["DRAIN_BOUND"]):
+            label, after = M["drain_events"](self.w, cfg)
+            if label is None:
+                M["check_end"](self.w, cfg)
+                return self
+            M["check"](self.w, label, after, cfg)
+            self.note_sent(after)
+            self.w = after._replace(decided=None)
+        raise AssertionError("the drain did not end")
+
+    def rec(self, n):
+        return M["rec"](self.w.client, n)
+
+    def node(self, n):
+        return M["live"](self.w.server, n)
+
+    def end(self, n):
+        return M["node_end"](self.w.client, n)
+
+    def ops(self, n):
+        return [op for node, op, _ in self.sent if node == n]
+
+
+def make(n, kind="note", parent=None, text=None, **kw):
+    return ("make", n, kind, parent, body(text or f"{n.lower()}0", **kw), None)
+
+
+def quirky(nodes, *quirks):
+    """A seed whose server behaves, where the guide is silent, the other way from this build."""
+    w = seed(nodes)
+    return w._replace(server=w.server._replace(quirks=frozenset(quirks)))
+
+
+class AnswerRows(unittest.TestCase):
+    """A and B: each class's applied answer, replay, 412, 404 and refusal, as the tables say."""
+
+    def test_create_201_is_the_base(self):
+        r = Run({}, [make("P", "project")]).do("user make P", "dispatch P create", "serve P1 P",
+                                               "deliver P1 P 201")
+        self.assertEqual((r.rec("P").base, r.rec("P").ph), (r.node("P"), "idle"))
+
+    def test_replace_200_base_is_the_answer_and_the_slot_leaves(self):
+        r = Run({"N": note()}, [("save", "N", body("n1"))]).do("user save N", "dispatch N replace",
+                                                              "serve N1 N", "deliver N1 N 200")
+        self.assertEqual((r.rec("N").base.rev, r.rec("N").base.text, r.rec("N").queue), (2, "n1", ()))
+
+    def test_move_200_takes_parent_and_revision(self):
+        r = Run({"N": note(), "P": folder()}, [("move", "N", "P")]).do(
+            "user move N P", "dispatch N move", "serve N1 N", "deliver N1 N 200")
+        self.assertEqual((r.rec("N").base.parent, r.rec("N").base.rev), ("P", 2))
+
+    def test_task_command_200_takes_status_and_keeps_prose(self):
+        r = Run({"T": task()}, [("save", "T", body("t1")), ("done", "T")]).do(
+            "user save T", "user done T", "dispatch T replace", "serve T1 T", "deliver T1 T 200",
+            "dispatch T done", "serve T2 T", "deliver T2 T 200")
+        self.assertEqual((r.rec("T").base.status, r.rec("T").base.text, r.rec("T").base.rev), ("DONE", "t1", 3))
+
+    def test_archived_base_still_takes_writes(self):
+        r = Run({"N": note()}, [("archive", "N"), ("save", "N", body("n1"))]).do(
+            "user archive N", "user save N", "dispatch N archive", "serve N1 N", "deliver N1 N 200",
+            "dispatch N replace", "serve N2 N", "deliver N2 N 200")
+        self.assertEqual((r.node("N").state, r.node("N").text), ("archived", "n1"))
+
+    def test_purge_204_ends_purged(self):
+        r = Run({"N": note(state="trashed")}, [("purge", "N")]).do(
+            "user purge N", "dispatch N purge", "serve N1 N", "deliver N1 N 204")
+        self.assertEqual(r.rec("N").ph, "purged")
+
+    def test_purge_replay_of_a_purged_node_ends_purged(self):
+        r = Run({"N": note(state="trashed")}, [("purge", "N")]).do(
+            "user purge N", "dispatch N purge", "serve N1 N", "lose N1 N", "recover N", "serve N1 N",
+            "deliver N1 N 200")
+        self.assertEqual(r.rec("N").ph, "purged")
+
+    def test_purge_404_when_a_peer_purged_first_ends_purged_not_dead(self):
+        r = Run({"N": note(state="trashed")}, [("purge", "N")], [("purge", "N")]).do(
+            "user purge N", "dispatch N purge", "peer purge N", "serve N1 N", "deliver N1 N 404")
+        self.assertEqual(r.rec("N").ph, "purged")
+
+    def test_a_replace_404_is_dead(self):
+        r = Run({"N": note()}, [("save", "N", body("n1"))], [("trash", "N"), ("purge", "N")]).do(
+            "user save N", "dispatch N replace", "peer trash N", "peer purge N", "serve N1 N", "deliver N1 N 404")
+        self.assertEqual(r.rec("N").ph, "dead")
+
+    def test_replay_at_its_revision_adopts(self):
+        r = Run({"N": note(), "P": folder()}, [("move", "N", "P")]).do(
+            "user move N P", "dispatch N move", "serve N1 N", "lose N1 N", "recover N", "serve N1 N",
+            "deliver N1 N 200")
+        self.assertEqual((r.rec("N").base.parent, r.rec("N").base.rev, r.rec("N").ph), ("P", 2, "idle"))
+
+    def test_task_replay_past_its_revision_reads_the_copy(self):
+        r = Run({"T": task()}, [("done", "T")], [("edit", "T")]).do(
+            "user done T", "dispatch T done", "serve T1 T", "lose T1 T", "peer edit T", "recover T",
+            "serve T1 T", "deliver T1 T 200")
+        self.assertEqual((r.rec("T").ph, r.rec("T").copy), ("read", 2))
+        r.do("read T")
+        self.assertEqual((r.rec("T").base.rev, r.rec("T").base.status, r.rec("T").ph), (3, "DONE", "idle"))
+
+    def test_move_replay_past_its_revision_computes_its_effect(self):
+        r = Run({"N": note(), "P": folder()}, [("move", "N", "P")], [("edit", "N")]).do(
+            "user move N P", "dispatch N move", "serve N1 N", "lose N1 N", "peer edit N", "recover N",
+            "serve N1 N", "deliver N1 N 200")
+        tb = r.rec("N").tb
+        self.assertEqual((r.rec("N").copy, tb and tb.parent, tb and tb.rev), (None, "P", 2))
+        r.do("read N")
+        self.assertEqual((r.rec("N").base.rev, r.rec("N").base.parent, r.rec("N").ph), (3, "P", "idle"))
+
+    def test_lifecycle_replay_past_its_revision_computes_its_effect(self):
+        r = Run({"N": note()}, [("archive", "N")], [("edit", "N")]).do(
+            "user archive N", "dispatch N archive", "serve N1 N", "lose N1 N", "peer edit N", "recover N",
+            "serve N1 N", "deliver N1 N 200", "read N")
+        self.assertEqual((r.rec("N").base.state, r.rec("N").base.rev, r.rec("N").queue), ("archived", 3, ()))
+
+    def test_echoed_412_is_final_and_rebases(self):
+        r = Run({"N": note(), "P": folder()}, [("move", "N", "P")], [("edit", "N")]).do(
+            "user move N P", "peer edit N", "dispatch N move", "serve N1 N", "deliver N1 N 412", "read N")
+        self.assertEqual((r.rec("N").base.rev, r.rec("N").queue[0].op), (2, "move"))
+        r.do("dispatch N move", "serve N2 N", "deliver N2 N 200")
+        self.assertEqual((r.node("N").parent, r.node("N").text), ("P", "peer"))
+
+    def test_refusal_gives_its_id_up_and_sends_nothing_on_its_own(self):
+        r = Run({"N": note(), "P": folder(state="trashed")}, [("move", "N", "P")]).do(
+            "user move N P")
+        # P is trashed in its base: the move waits; untrash it on the server only, so the client's base
+        # is stale and the send is refused.
+        r.w = r.w._replace(client=M["setrec"](r.w.client, "P", r.rec("P")._replace(base=folder())))
+        r.do("dispatch N move", "serve N1 N", "deliver N1 N 409")
+        self.assertEqual((r.rec("N").ph, [g.rid for g in r.rec("N").given]), ("refused", ["N1"]))
+        r.drain()
+        self.assertEqual(r.ops("N"), ["move"])
+
+    def test_request_id_reused_stops(self):
+        r = Run({"N": note()}, [("save", "N", body("n1"))]).do("user save N", "dispatch N replace")
+        r.w = r.w._replace(server=r.w.server._replace(ids=(("N1", ("N", "update", 9, None, None)),)))
+        r.do("serve N1 N", "deliver N1 N 409")
+        self.assertEqual(r.rec("N").ph, "stopped")
+
+    def test_budget_stalls_and_resume_sends_the_same_request(self):
+        r = Run({"N": note()}, [("save", "N", body("n1"))]).do("user save N", "dispatch N replace")
+        for _ in range(M["BUDGET"] - 1):
+            r.do("lose N1 N", "recover N")
+        r.do("lose N1 N", "stall N")
+        self.assertEqual(r.rec("N").ph, "stalled")
+        r.do("resume N", "serve N1 N", "deliver N1 N 200")
+        self.assertEqual((r.rec("N").base.text, {rid for _, _, rid in r.sent}), ("n1", {"N1"}))
+
+    def test_create_kinds_and_their_parents(self):
+        r = Run({"J": folder(kind="journal")}, [make("T", "task", "J"), make("C", "contact", "J"),
+                                                 make("N", "note", "J")])
+        r.do("user make T", "user make C", "user make N")
+        self.assertEqual((r.rec("T"), r.rec("C"), r.rec("N").kind), (None, None, "note"))
+
+    def test_a_task_made_done(self):
+        r = Run({}, [("make", "T", "task", None, body("t0"), "DONE")]).drain()
+        r.do("user make T").drain()
+        self.assertEqual((r.node("T").status, r.rec("T").base.status), ("DONE", "DONE"))
+
+
+class GivenUp(unittest.TestCase):
+    """D1, D2, E1, E2 and rule 9, for a move refused while its parent is trashed."""
+
+    REFUSED = ("user move N P", "peer trash P", "dispatch N move", "recover N", "serve N1 N", "deliver N1 N 409")
+
+    def run_(self, *more, peer=(("trash", "P"), ("untrash", "P"))):
+        return Run({"N": note(), "P": folder()}, [("move", "N", "P"), ("retry", "N")], peer).do(
+            *self.REFUSED, *more)
+
+    def test_late_copy_lands_after_untrash_and_ends_the_refusal(self):
+        r = self.run_("peer untrash P", "serve N1 N", "deliver N1 N 200")
+        self.assertEqual((r.rec("N").ph, r.rec("N").base.parent, r.rec("N").given, r.rec("N").queue),
+                         ("idle", "P", (), ()))
+
+    def test_a_retry_takes_a_new_id_and_its_200_drops_the_given_up_one(self):
+        r = Run({"N": note(), "P": folder()}, [("move", "N", "P"), ("retry", "N")],
+                (("trash", "P"), ("untrash", "P"))).do(
+            "user move N P", "peer trash P", "dispatch N move", "serve N1 N", "deliver N1 N 409",
+            "peer untrash P", "user retry N", "dispatch N move", "serve N2 N", "deliver N2 N 200")
+        self.assertEqual((r.rec("N").given, r.rec("N").base.parent), ((), "P"))
+
+    def test_a_late_200_while_the_retry_is_out_is_marked_and_rule_9_uses_it(self):
+        r = self.run_("peer untrash P", "user retry N", "dispatch N move", "serve N1 N", "deliver N1 N 200")
+        self.assertEqual(r.rec("N").given[0].landed.parent, "P")
+        r.do("serve N2 N", "deliver N2 N 412", "read N", "look N")
+        self.assertEqual((r.rec("N").base.parent, r.rec("N").queue, r.ops("N")), ("P", (), ["move", "move", "move"]))
+
+    def test_rule_9_asks_the_lookup_after_the_head_read(self):
+        r = self.run_("peer untrash P", "serve N1 N", "user retry N", "dispatch N move", "serve N2 N",
+                      "deliver N2 N 412", "read N")
+        self.assertEqual(r.rec("N").ph, "look")
+        r.do("look N")
+        self.assertEqual((r.rec("N").base.parent, r.rec("N").given, r.rec("N").queue), ("P", (), ()))
+
+    def test_rule_9_unknown_request_is_never_after_the_head_read(self):
+        r = Run({"N": note(), "P": folder()}, [("move", "N", "P"), ("retry", "N")],
+                (("trash", "P"), ("untrash", "P"), ("edit", "N"))).do(
+            "user move N P", "peer trash P", "dispatch N move", "serve N1 N", "deliver N1 N 409",
+            "peer untrash P", "peer edit N", "user retry N", "dispatch N move", "serve N2 N",
+            "deliver N2 N 412", "read N", "look N")
+        self.assertEqual((r.rec("N").given, r.rec("N").base.rev, r.rec("N").queue[0].op), ((), 2, "move"))
+
+
+class Queue(unittest.TestCase):
+    """C: one queue per node, a content slot, pre-checks, held steps, If-Match from the last answer."""
+
+    def test_the_slot_takes_its_place_when_the_difference_appears(self):
+        r = Run({"N": note(), "P": folder()}, [("move", "N", "P"), ("save", "N", body("n1"))]).do(
+            "user move N P", "user save N")
+        self.assertEqual([st.op for st in r.rec("N").queue], ["move", "replace"])
+
+    def test_the_slot_leaves_when_the_save_is_the_base_again(self):
+        r = Run({"N": note()}, [("save", "N", body("n1")), ("save", "N", body("n0"))]).do(
+            "user save N", "user save N")
+        self.assertEqual(r.rec("N").queue, ())
+
+    def test_a_save_while_a_replace_is_out_freezes_the_latest_at_its_own_dispatch(self):
+        r = Run({"N": note()}, [("save", "N", body("n1")), ("save", "N", body("n2"))]).do(
+            "user save N", "dispatch N replace", "user save N", "serve N1 N", "deliver N1 N 200",
+            "dispatch N replace", "serve N2 N", "deliver N2 N 200")
+        self.assertEqual((r.node("N").text, r.node("N").rev), ("n2", 3))
+
+    def test_each_if_match_is_the_previous_answer_revision(self):
+        r = Run({"N": note(), "P": folder()}, [("move", "N", "P"), ("archive", "N")]).do(
+            "user move N P", "user archive N", "dispatch N move", "serve N1 N", "deliver N1 N 200",
+            "dispatch N archive")
+        self.assertEqual([m.pre for m in r.w.wire if isinstance(m, Req)], [2])
+
+    def test_precheck_refuses_a_move_after_a_queued_trash(self):
+        r = Run({"N": note(), "P": folder()}, [("trash", "N"), ("move", "N", "P")]).do("user trash N", "user move N")
+        self.assertEqual([st.op for st in r.rec("N").queue], ["trash"])
+
+    def test_precheck_refuses_a_command_on_a_non_task_or_one_its_status_forbids(self):
+        r = Run({"N": note(), "T": task(status="DONE")}, [("done", "N"), ("done", "T")]).do("user done N", "user done T")
+        self.assertEqual((r.rec("N").queue, r.rec("T").queue), ((), ()))
+
+    def test_precheck_refuses_a_loop_in_the_projected_tree(self):
+        r = Run({"A": folder(), "B": folder()}, [("move", "B", "A"), ("move", "A", "B")]).do(
+            "user move B A", "user move A B")
+        self.assertEqual((r.rec("A").queue, len(r.rec("B").queue)), ((), 1))
+
+    def test_precheck_refuses_a_parent_that_cannot_hold_the_kind(self):
+        r = Run({"T": task(), "J": folder(kind="journal")}, [("move", "T", "J")]).do("user move T J")
+        self.assertEqual(r.rec("T").queue, ())
+
+    def test_nothing_is_queued_after_a_purge(self):
+        r = Run({"N": note(state="trashed"), "P": folder()}, [("purge", "N"), ("move", "N", "P")]).do(
+            "user purge N", "user move N P")
+        self.assertEqual([st.op for st in r.rec("N").queue], ["purge"])
+
+    def test_a_step_on_a_trashed_base_is_held_and_untrash_releases_it(self):
+        r = Run({"N": note()}, [("save", "N", body("n1")), ("untrash", "N")], [("trash", "N")]).do(
+            "user save N", "peer trash N", "dispatch N replace", "serve N1 N", "deliver N1 N 412", "read N")
+        self.assertEqual((r.rec("N").base.state, r.end("N")), ("trashed", "held"))
+        r.drain()
+        self.assertEqual(r.ops("N"), ["replace"])
+        r.do("user untrash N").drain()
+        self.assertEqual((r.ops("N"), r.node("N").text, r.node("N").state), (["replace", "untrash", "replace"], "n1", "active"))
+
+    def test_a_refused_step_blocks_its_node_until_retry(self):
+        t = GivenUp()
+        r = t.run_()
+        r.drain()
+        self.assertEqual((r.end("N"), r.ops("N")), ("refused", ["move", "move"]))
+
+
+class Rebase(unittest.TestCase):
+    """D: after a final 412, each field by its three cases."""
+
+    def test_remote_equal_to_base_keeps_the_steps(self):
+        r = Run({"T": task()}, [("done", "T")], [("edit", "T")]).do(
+            "user done T", "peer edit T", "dispatch T done", "serve T1 T", "deliver T1 T 412", "read T")
+        self.assertEqual(([st.op for st in r.rec("T").queue], r.rec("T").base.text), (["done"], "peer"))
+
+    def test_remote_equal_to_local_drops_the_satisfied_steps(self):
+        r = Run({"T": task()}, [("done", "T")], [("done", "T")]).do(
+            "user done T", "peer done T", "dispatch T done", "serve T1 T", "deliver T1 T 412", "read T")
+        self.assertEqual((r.rec("T").queue, r.rec("T").base.status, r.rec("T").ph), ((), "DONE", "idle"))
+
+    def test_both_changed_reviews_with_the_field_as_reason(self):
+        r = Run({"T": task()}, [("done", "T")], [("wontdo", "T")]).do(
+            "user done T", "peer wontdo T", "dispatch T done", "serve T1 T", "deliver T1 T 412", "read T")
+        self.assertEqual((r.rec("T").ph, r.rec("T").why), ("review", "status"))
+
+    def test_a_parent_changed_on_both_sides_reviews(self):
+        r = Run({"N": note(), "P": folder(), "Q": folder()}, [("move", "N", "P")], [("move", "N", "Q")]).do(
+            "user move N P", "peer move N Q", "dispatch N move", "serve N1 N", "deliver N1 N 412", "read N")
+        self.assertEqual((r.rec("N").ph, r.rec("N").why), ("review", "parent"))
+
+    def test_a_field_with_no_step_adopts_the_head(self):
+        r = Run({"N": note(), "Q": folder()}, [("save", "N", body("n1"))], [("move", "N", "Q")]).do(
+            "user save N", "peer move N Q", "dispatch N replace", "serve N1 N", "deliver N1 N 412", "read N")
+        self.assertEqual((r.rec("N").base.parent, [st.op for st in r.rec("N").queue]), ("Q", ["replace"]))
+
+    def test_an_archived_head_is_adopted_and_writes_proceed(self):
+        r = Run({"N": note()}, [("save", "N", body("n1"))], [("archive", "N")]).do(
+            "user save N", "peer archive N", "dispatch N replace", "serve N1 N", "deliver N1 N 412", "read N")
+        r.drain()
+        self.assertEqual((r.node("N").state, r.node("N").text, r.end("N")), ("archived", "n1", "done"))
+
+    def test_purged_elsewhere_is_dead(self):
+        r = Run({"N": note()}, [("save", "N", body("n1"))], [("trash", "N"), ("purge", "N")]).do(
+            "user save N", "peer trash N", "dispatch N replace", "serve N1 N", "deliver N1 N 412",
+            "peer purge N", "read N")
+        self.assertEqual(r.rec("N").ph, "dead")
+
+    def test_purged_elsewhere_with_our_purge_queued_is_purged(self):
+        r = Run({"N": note(state="trashed")}, [("purge", "N")], [("untrash", "N"), ("trash", "N"), ("purge", "N")]).do(
+            "user purge N", "peer untrash N", "peer trash N", "dispatch N purge", "serve N1 N",
+            "deliver N1 N 412", "peer purge N", "read N")
+        self.assertEqual(r.rec("N").ph, "purged")
+
+    def test_a_prose_conflict_reviews(self):
+        r = Run({"N": note()}, [("save", "N", body("n1"))], [("edit", "N")]).do(
+            "user save N", "peer edit N", "dispatch N replace", "serve N1 N", "deliver N1 N 412", "read N")
+        self.assertEqual((r.rec("N").ph, r.rec("N").why), ("review", "prose"))
+
+
+class Dependencies(unittest.TestCase):
+    """E: conditions on another node's base, checked at dispatch; B1 and D9."""
+
+    def test_b1_a_note_filed_into_a_new_project_is_created_after_it(self):
+        r = Run({}, [make("P", "project"), make("C", "note", "P")]).do("user make P", "user make C")
+        self.assertEqual(M["eligible"](r.w.client, "C"), (None, "P"))
+        r.drain()
+        self.assertEqual([(n, op) for n, op, _ in r.sent], [("P", "create"), ("C", "create")])
+        self.assertEqual((r.node("C").parent, r.end("C"), r.end("P")), ("P", "done", "done"))
+
+    def test_b1_the_child_never_waits_while_its_parent_can_be_created(self):
+        r = Run({}, [make("P", "project"), make("C", "note", "P")]).do(
+            "user make P", "user make C", "dispatch P create", "serve P1 P", "lose P1 P").drain()
+        self.assertEqual((r.end("C"), r.node("C").parent), ("done", "P"))
+
+    def test_a_child_of_a_trashed_parent_waits_and_names_it(self):
+        r = Run({"P": folder(state="trashed")}, [make("C", "note", "P")]).do("user make C").drain()
+        self.assertEqual((M["eligible"](r.w.client, "C"), r.end("C"), r.sent), ((None, "P"), "waiting", []))
+
+    def test_a_child_waits_while_our_trash_of_its_parent_is_queued_or_out(self):
+        # Found by the model: G's trash out, its base still active, T's create raced it and was refused.
+        r = Run({"G": folder()}, [("trash", "G"), ("make", "T", "task", "G", body("t0"), "TODO"), ("untrash", "G")]).do(
+            "user trash G", "user make T", "user untrash G", "dispatch G trash")
+        self.assertEqual(M["eligible"](r.w.client, "T"), (None, "G"))
+        r.drain()
+        self.assertEqual((r.ops("T"), r.end("T"), r.node("T").parent), (["create"], "done", "G"))
+
+    def test_a_folder_trash_waits_for_our_create_into_it(self):
+        r = Run({"G": folder()}, [make("C", "note", "G"), ("trash", "G")]).do(
+            "user make C", "dispatch C create", "user trash G")
+        self.assertEqual(M["eligible"](r.w.client, "G"), (None, "C"))
+        r.drain()
+        self.assertEqual((r.end("C"), r.node("C").parent, r.node("G").state), ("done", "G", "trashed"))
+
+    def test_a_move_waiting_on_its_parent_lets_a_replace_pass(self):
+        r = Run({"N": note()}, [make("P", "project"), ("move", "N", "P"), ("save", "N", body("n1"))]).do(
+            "user make P", "user move N P", "user save N", "dispatch N replace")
+        self.assertEqual(r.rec("N").frozen.step.op, "replace")
+
+    def test_a_move_waiting_on_its_parent_lets_a_task_command_pass(self):
+        r = Run({"T": task()}, [make("P", "project"), ("move", "T", "P"), ("done", "T")]).do(
+            "user make P", "user move T P", "user done T", "dispatch T done")
+        self.assertEqual(r.rec("T").frozen.step.op, "done")
+
+    def test_nothing_else_passes_a_waiting_move(self):
+        r = Run({"N": note()}, [make("P", "project"), ("move", "N", "P"), ("trash", "N")]).do(
+            "user make P", "user move N P", "user trash N")
+        self.assertEqual(M["eligible"](r.w.client, "N"), (None, "P"))
+        r.drain()
+        self.assertEqual((r.ops("N"), r.node("N").parent, r.node("N").state), (["move", "trash"], "P", "trashed"))
+
+    def test_d9_a_refused_task_create_keeps_the_note_unsent(self):
+        r = Run({"S": note(text="s0"), "Q": folder()},
+                [("promote", "S", "T", "Q", body("s1", mentions=("T",)), body("t0"))], [("trash", "Q")]).do(
+            "peer trash Q", "user promote S").drain()
+        self.assertEqual((r.end("T"), r.end("S"), r.ops("S"), r.node("S").text), ("refused", "waiting", [], "s0"))
+
+    def test_promotion_sends_the_note_once_the_task_exists(self):
+        r = Run({"S": note(text="s0"), "Q": folder()},
+                [("promote", "S", "T", "Q", body("s1", mentions=("T",)), body("t0"))]).do("user promote S")
+        self.assertEqual(M["eligible"](r.w.client, "S"), (None, "T"))
+        r.drain()
+        self.assertEqual(([(n, op) for n, op, _ in r.sent][:2], r.node("S").text), ([("T", "create"), ("S", "replace")], "s1"))
+
+    def test_a_refusal_never_strands_a_node_that_does_not_depend_on_it(self):
+        r = Run({"N": note(), "Q": folder()}, [make("X", "note", "Q"), ("save", "N", body("n1"))],
+                [("trash", "Q")]).do("user make X", "user save N", "peer trash Q")
+        r.w = r.w._replace(client=M["setrec"](r.w.client, "Q", r.rec("Q")))
+        r.drain()
+        self.assertEqual((r.end("N"), r.node("N").text), ("done", "n1"))
+
+    def test_the_folder_purge_moves_every_child_out_before_the_delete(self):
+        r = Run({"F": folder(), "C1": note(parent="F"), "C2": note(parent="F")}, [("folder-purge", "F")]).do(
+            "user folder-purge F").drain()
+        self.assertEqual(r.ops("F"), ["children", "children", "children", "trash", "purge"])
+        self.assertEqual((r.rec("F").ph, r.node("C1").parent, r.rec("C1").base.parent, r.rec("C2").base.rev),
+                         ("purged", None, None, 2))
+
+    def test_the_folder_purge_reviews_has_children_when_a_trashed_child_is_left(self):
+        r = Run({"F": folder(), "C1": note(parent="F", state="trashed")}, [("folder-purge", "F")]).do(
+            "user folder-purge F").drain()
+        self.assertEqual((r.rec("F").ph, r.rec("F").why, "purge" in r.ops("F")), ("review", "has_children", False))
+
+    def test_the_folder_purge_waits_while_the_folder_parent_is_trashed(self):
+        r = Run({"G": folder(state="trashed"), "F": folder(parent="G"), "C1": note(parent="F")},
+                [("folder-purge", "F")]).do("user folder-purge F").drain()
+        self.assertEqual((r.ops("F"), r.end("F"), M["eligible"](r.w.client, "F")), ([], "waiting", (None, "G")))
+
+    def test_t1_a_folder_purge_on_a_trashed_folder_untrashes_first_and_its_held_save_goes_in_order(self):
+        # Review 0d-1, T1: F trashed by the user, then saved (held), then purged as a folder. The DELETE
+        # passed the held save and skipped its own loop. Now the untrash goes first, the save in its order,
+        # then the loop, the trash and the DELETE.
+        r = Run({"F": folder(), "C1": note(parent="F")}, [("trash", "F"), ("save", "F", body("f1")), ("folder-purge", "F")])
+        r.do("user trash F", "dispatch F trash", "serve F1 F", "deliver F1 F 200", "user save F", "user folder-purge F")
+        self.assertEqual((M["eligible"](r.w.client, "F")[0].op, [st.op for st in r.rec("F").queue]),
+                         ("untrash", ["replace", "untrash", "children", "trash", "purge"]))
+        r.drain()
+        self.assertEqual((r.ops("F"), r.rec("F").ph, r.node("C1").parent, r.rec("C1").base.parent),
+                         (["trash", "untrash", "replace", "children", "children", "trash", "purge"], "purged", None, None))
+
+    def test_t1_a_peer_trash_under_a_queued_save_then_a_folder_purge(self):
+        # Review 0d-1, T1's variant: the rebase takes a peer's trash, the save is held, the user purges.
+        r = Run({"F": folder(), "C1": note(parent="F")}, [("save", "F", body("f1")), ("folder-purge", "F")], [("trash", "F")])
+        r.do("user save F", "peer trash F", "dispatch F replace", "serve F1 F", "deliver F1 F 412", "read F",
+             "user folder-purge F").drain()
+        self.assertEqual((r.ops("F"), r.rec("F").ph), (["replace", "untrash", "replace", "children", "children",
+                                                         "trash", "purge"], "purged"))
+
+    def test_t2_a_folder_purge_is_refused_while_a_create_into_it_waits(self):
+        # Review 0d-1, T2a: C queued into F, then F purged as a folder: C waited for ever on a Purged F.
+        r = Run({"G": folder(), "F": folder(parent="G")}, [make("C", "note", "F", text="my unsent note"),
+                                                            ("folder-purge", "F")]).do("user make C", "user folder-purge F")
+        self.assertEqual((r.rec("F").queue, M["precheck"](r.w.client, "F", "folder-purge")), ((), "depended on"))
+        r.drain()
+        self.assertEqual((r.end("C"), r.node("C").parent, r.node("C").text), ("done", "F", "my unsent note"))
+
+    def test_t2_a_folder_purge_is_refused_while_a_move_into_it_waits(self):
+        # Review 0d-1, T2b: N's move into F queued, a save behind it, then F purged as a folder.
+        r = Run({"G": folder(), "F": folder(parent="G"), "N": note(text="n0")},
+                [("move", "N", "F"), ("save", "N", body("n1")), ("folder-purge", "F")]).do(
+            "user move N", "user save N", "user folder-purge F").drain()
+        self.assertEqual((r.rec("F").queue, r.end("N"), r.node("N").parent, r.node("N").text), ((), "done", "F", "n1"))
+
+    def test_a_purge_does_not_pass_a_held_step_with_its_own_loop_ahead(self):
+        # A guard: were a folder purge's loop ever behind a held step, its DELETE must not pass the step and
+        # skip the loop (review 0d-1, T1). The untrash-first order keeps the queue from reaching this.
+        r = Run({"F": folder(state="trashed"), "C1": note(parent="F")}, [])
+        q = (M["Step"]("replace"), M["Step"]("children", None, grp=0), M["Step"]("trash", grp=0), M["Step"]("purge", None, grp=0))
+        r.w = r.w._replace(client=M["setrec"](r.w.client, "F", r.rec("F")._replace(queue=q, save=body("f1"))))
+        self.assertEqual(M["eligible"](r.w.client, "F"), (None, "held"))
+
+    def test_a_waiter_on_a_parent_purged_elsewhere_is_orphaned(self):
+        # C made in P and N moved into P while P is in our trash; a peer purges P; our untrash finds it gone:
+        # P is Dead, and each node waiting on it becomes an orphaned review the user can cancel.
+        r = Run({"P": folder(), "N": note()}, [("trash", "P"), make("C", "note", "P"), ("move", "N", "P"),
+                                                ("untrash", "P"), ("cancel", "C"), ("cancel", "N")], [("purge", "P")])
+        r.do("user trash P", "dispatch P trash", "serve P1 P", "deliver P1 P 200", "user make C", "user move N P",
+             "peer purge P", "user untrash P", "dispatch P untrash", "serve P2 P", "deliver P2 P 404")
+        self.assertEqual((r.rec("P").ph, r.rec("C").why, r.rec("N").why), ("dead", "orphaned", "orphaned"))
+        r.drain()
+        r.do("user cancel C", "user cancel N").drain()
+        self.assertEqual((r.rec("C"), r.end("N"), r.rec("N").queue), (None, "done", ()))
+
+    def test_waiting_on_a_lost_node_is_stranded_not_an_end(self):
+        r = Run({"P": folder()}, [make("C", "note", "P")]).do("user make C")
+        r.w = r.w._replace(client=M["setrec"](r.w.client, "P", r.rec("P")._replace(ph="purged")))
+        self.assertEqual((M["eligible"](r.w.client, "C"), r.end("C")), ((None, "P"), None))
+        with self.assertRaises(AssertionError):
+            M["check_end"](r.w, r.cfg)
+
+    def test_a_delete_refused_has_children_runs_the_loop_again(self):
+        # A child arrives after the loop, before the trash: the DELETE's has_children puts the loop back
+        # ahead of it, untrash first; the node never rests Refused.
+        r = Run({"F": folder(), "C1": note(parent="F"), "X": note()}, [("folder-purge", "F")], [("move", "X", "F")])
+        r.do("user folder-purge F", "dispatch F children", "serve children F", "deliver children F 200",
+             "dispatch F children", "serve children F", "deliver children F 200", "peer move X F",
+             "dispatch F trash", "serve F1 F", "deliver F1 F 200", "dispatch F purge", "serve F2 F", "deliver F2 F 409")
+        self.assertEqual((r.rec("F").ph, [st.op for st in r.rec("F").queue], r.rec("F").loops),
+                         ("idle", ["untrash", "children", "trash", "purge"], 1))
+        r.drain()
+        self.assertEqual((r.rec("F").ph, r.node("X").parent), ("purged", None))
+
+    def test_cancelling_a_refused_folder_loop_drops_the_rest_of_its_purge(self):
+        # The loop's target G is trashed by a peer: move-children is refused. Cancelled, the folder purge's
+        # loop, trash and DELETE go; nothing trashes F on its own; F stays active where the user sees it.
+        # Which 409 this build answers (invalid_parent) is the build's, not the guide's: any 409 is Refused.
+        r = Run({"G": folder(), "F": folder(parent="G"), "C1": note(parent="F")}, [("folder-purge", "F"), ("cancel", "F")],
+                [("trash", "G")]).do("user folder-purge F", "peer trash G", "dispatch F children", "serve children F",
+                                     "deliver children F 409")
+        self.assertEqual(r.rec("F").ph, "refused")
+        r.do("user cancel F").drain()
+        self.assertEqual((r.rec("F").ph, r.rec("F").queue, r.node("F").state, r.ops("F")), ("idle", (), "active", ["children"]))
+
+    def test_a_waiting_create_holds_every_later_step_of_its_node(self):
+        r = Run({}, [make("P", "project"), ("make", "T", "task", "P", body("t0"), "TODO"), ("done", "T")]).do(
+            "user make P", "user make T", "user done T")
+        self.assertEqual(M["eligible"](r.w.client, "T"), (None, "P"))
+
+    def test_a_lost_move_children_answer_still_re_checks_the_child(self):
+        r = Run({"F": folder(), "C1": note(parent="F"), "C2": note(parent="F", state="trashed")},
+                [("folder-purge", "F")]).do(
+            "user folder-purge F", "dispatch F children", "serve children F", "lose children F").drain()
+        self.assertEqual((r.rec("F").why, r.rec("C1").base.parent, r.rec("C1").base.rev), ("has_children", None, 2))
+
+    def test_a_link_waits_for_both_ends(self):
+        r = Run({"A": note()}, [make("B"), ("save", "A", body("a1", mentions=("B",)))]).do(
+            "user make B", "user save A", "dispatch A replace", "serve A1 A", "deliver A1 A 200")
+        e = M["get"](r.w.client.edges, ("A", "mentions", "B"))
+        self.assertIsNotNone(e)
+        self.assertEqual(M["edge_next"](r.w.client, ("A", "mentions", "B"), e), None)
+        r.drain()
+        self.assertEqual(([(n, op) for n, op, _ in r.sent][-1], ("A", "mentions", "B") in r.w.server.edges),
+                         (("A", "link"), True))
+
+
+class Cancel(unittest.TestCase):
+    """F: cancelling a create that never left, may have landed, or was refused."""
+
+    def test_a_create_that_never_left_is_dropped_with_nothing_owed(self):
+        r = Run({}, [make("X"), ("cancel", "X")]).do("user make X", "user cancel X").drain()
+        self.assertEqual((r.rec("X"), r.node("X"), r.sent), (None, None, []))
+
+    def test_a_create_with_a_copy_out_runs_to_its_answer_then_trashes(self):
+        r = Run({}, [make("X"), ("cancel", "X")]).do("user make X", "dispatch X create", "user cancel X").drain()
+        self.assertEqual((r.ops("X"), r.node("X").state), (["create", "trash"], "trashed"))
+
+    def test_a_refused_create_is_watched_and_a_late_201_trashes_it(self):
+        r = Run({"Q": folder()}, [make("X", "note", "Q"), ("cancel", "X")], [("trash", "Q"), ("untrash", "Q")]).do(
+            "user make X", "peer trash Q", "dispatch X create", "recover X", "serve X1 X", "deliver X1 X 409",
+            "user cancel X")
+        self.assertEqual(r.rec("X").ph, "watch")
+        r.do("peer untrash Q").drain()
+        self.assertEqual((r.node("X").state, r.end("X")), ("trashed", "done"))
+
+    def test_a_watched_create_with_nothing_landed_stays_watched(self):
+        r = Run({"Q": folder()}, [make("X", "note", "Q"), ("cancel", "X")], [("trash", "Q")]).do(
+            "user make X", "peer trash Q", "dispatch X create", "serve X1 X", "deliver X1 X 409",
+            "user cancel X").drain()
+        self.assertEqual((r.end("X"), r.node("X")), ("watch", None))
+
+    def test_a_watched_create_asks_the_lookup_and_unknown_is_not_final(self):
+        r = Run({"Q": folder()}, [make("X", "note", "Q"), ("cancel", "X")], [("trash", "Q"), ("untrash", "Q")]).do(
+            "user make X", "peer trash Q", "dispatch X create", "recover X", "serve X1 X", "deliver X1 X 409",
+            "user cancel X")
+        self.assertNotIn("ask X", [lab for lab, _ in M["edges_of"](r.w, r.cfg)])
+        r.do("peer untrash Q", "serve X1 X", "lose X1 X", "ask X").drain()
+        self.assertEqual((r.node("X").state, r.end("X")), ("trashed", "done"))
+
+    def test_a_create_others_depend_on_cannot_be_cancelled(self):
+        r = Run({}, [make("P", "project"), make("C", "note", "P"), ("cancel", "P")]).do(
+            "user make P", "user make C", "user cancel P")
+        self.assertIsNotNone(r.rec("P"))
+        self.assertEqual([st.op for st in r.rec("P").queue], ["create"])
+
+    def test_t3_cancelling_an_unresolved_create_watches_it_and_orphans_its_dependant(self):
+        # Review 0d-1, T3a: P's create landed uncovered (no answer on the wire), its review unresolved; C waits
+        # on P. Cancelled, P was dropped, a node of ours forgotten. Now P is watched with its IDs, and C is
+        # orphaned; the drain holds check (f).
+        w = M["review_seeds"]()[2]
+        r = Run({}, [("cancel", "P")], start=w).do("user cancel P")
+        self.assertEqual((r.rec("P") and r.rec("P").ph, [g.rid for g in r.rec("P").given] if r.rec("P") else None,
+                          r.rec("C").ph, r.rec("C").why), ("watch", ["P1"], "review", "orphaned"))
+        r.drain()
+        self.assertEqual(r.end("P"), "watch")
+
+    def test_t3_cancelling_an_unresolved_create_with_its_201_on_the_wire_trashes_it(self):
+        # Review 0d-1, T3b: P's create landed uncovered, its 201 still on the wire; C (never left) and P are
+        # cancelled. P was dropped. Now P is watched; its 201 makes it known and the trash follows.
+        r = Run({}, [("cancel", "C"), ("cancel", "P")], start=M["review_seeds"]()[1]).do("user cancel C", "user cancel P")
+        self.assertEqual((r.rec("C"), r.rec("P") and r.rec("P").ph), (None, "watch"))
+        r.drain()
+        self.assertEqual((r.node("P").state, r.end("P")), ("trashed", "done"))
+
+    def test_t3_cancelling_a_settled_create_rechecks_then_trashes_it(self):
+        # Review 0d-1, T3': the late 201 settled P's review; the user cancels C, then P, before the re-check.
+        r = Run({}, [("cancel", "C"), ("cancel", "P")], start=M["review_seeds"]()[1]).do("deliver P1 P 201")
+        self.assertTrue(r.rec("P").settled)
+        r.do("user cancel C", "user cancel P")
+        self.assertEqual((r.rec("P") and r.rec("P").ph, r.rec("P") and r.rec("P").cancelled), ("review", True))
+        r.drain()
+        self.assertEqual((r.node("P").state, r.end("P")), ("trashed", "done"))
+
+    def test_cancelling_a_settled_create_orphans_a_child_still_waiting(self):
+        # P is ours (settled) and will be trashed: C, still waiting to be made in it, is orphaned at once.
+        r = Run({}, [("cancel", "P")], start=M["review_seeds"]()[1]).do("deliver P1 P 201", "user cancel P")
+        self.assertEqual((r.rec("C").ph, r.rec("C").why), ("review", "orphaned"))
+
+    def test_cancelling_an_identity_review_drops_it(self):
+        # Our create's echoed 412 with no given-up ID: the node under our ID is not ours. Cancelled, dropped.
+        w = seed({})
+        w = w._replace(server=w.server._replace(nodes=(("X", Node("note", 1, "active", None, "theirs")),)))
+        r = Run({}, [make("X"), ("cancel", "X")], start=w).do("user make X", "dispatch X create", "serve X1 X",
+                                                               "deliver X1 X 412")
+        self.assertEqual((r.rec("X").ph, r.rec("X").why), ("review", "identity"))
+        r.do("user cancel X").drain()
+        self.assertEqual((r.rec("X"), r.node("X").text), (None, "theirs"))
+
+    def test_a_cancelled_move_with_a_given_up_id_takes_its_late_landing(self):
+        r = GivenUp().run_()
+        r.w = r.w._replace(client=M["setrec"](r.w.client, "N", r.rec("N")._replace(ph="idle", queue=())))
+        r.do("peer untrash P", "serve N1 N", "deliver N1 N 200")
+        self.assertEqual((r.rec("N").base.parent, r.rec("N").given), ("P", ()))
+
+
+    def test_a_late_landing_of_a_cancelled_step_leaves_another_refusal_standing(self):
+        # N's move was refused and given up; the user cancelled it, and another step, standing in here for
+        # any, was refused in its place. The move's copy lands late: the base takes it, the other refusal
+        # stands, and nothing is sent on its own (H2).
+        r = GivenUp().run_()
+        r.w = r.w._replace(client=M["setrec"](r.w.client, "N", r.rec("N")._replace(queue=(M["Step"]("archive"),))))
+        r.do("peer untrash P", "serve N1 N", "deliver N1 N 200").drain()
+        self.assertEqual((r.rec("N").ph, r.rec("N").base.parent, r.ops("N")), ("refused", "P", ["move", "move"]))
+
+
+class Silent(unittest.TestCase):
+    """Where the guide is silent, the client is correct whichever way the server behaves: each spec runs
+    against a server with a quirk, the other way from this build."""
+
+    def test_any_409_on_a_move_is_refused_whatever_its_code(self):
+        # P is trashed and under N: this build answers invalid_parent, a loop-first server would_loop.
+        for quirks in ((), ("loop-first",)):
+            w = quirky({"N": folder(), "P": folder(parent="N", state="trashed")}, *quirks)
+            w = w._replace(client=M["setrec"](w.client, "P", M["rec"](w.client, "P")._replace(base=folder(parent="N"))))
+            r = Run({}, [("move", "N", "P")], start=w)
+            r.w = r.w._replace(client=M["setrec"](r.w.client, "N", r.rec("N")._replace(queue=(M["Step"]("move", "P"),))))
+            r.do("dispatch N move", "serve N1 N", "deliver N1 N 409")
+            self.assertEqual((r.rec("N").ph, [g.rid for g in r.rec("N").given]), ("refused", ["N1"]))
+
+    def test_a_link_to_a_trashed_end_is_held_or_present_whichever_is_judged_first(self):
+        # The edge is there and B is trashed: this build keeps it (200, present); a state-first server
+        # refuses it (409, held). Either is a named end, and nothing is sent again on its own.
+        ends = []
+        for quirks in ((), ("link-state-first",)):
+            w = quirky({"A": note(), "B": note(state="trashed")}, *quirks)
+            w = w._replace(server=w.server._replace(edges=frozenset({("A", "related", "B")})),
+                           client=M["setrec"](w.client, "B", M["rec"](w.client, "B")._replace(base=note())))
+            r = Run({}, [("relate", "A", "B", "present")], start=w).do("user relate A").drain()
+            e = M["get"](r.w.client.edges, ("A", "related", "B"))
+            ends.append((e.ack, e.ph, r.ops("A")))
+        self.assertEqual(ends, [("present", "idle", ["link"]), (None, "held", ["link"])])
+
+    def test_move_children_never_goes_to_a_trashed_folder(self):
+        # T1 against a server that refuses move-children on a trashed folder: the same end, since the client
+        # untrashes first.
+        r = Run({}, [("trash", "F"), ("save", "F", body("f1")), ("folder-purge", "F")],
+                start=quirky({"F": folder(), "C1": note(parent="F")}, "no-trashed-children"))
+        r.do("user trash F", "dispatch F trash", "serve F1 F", "deliver F1 F 200", "user save F",
+             "user folder-purge F").drain()
+        self.assertEqual((r.rec("F").ph, r.node("C1").parent), ("purged", None))
+
+    def test_a_link_replay_revision_is_not_read(self):
+        # A link's replay names some revision; the client reads only that it was replayed.
+        for rev in (1, 999):
+            r = Run({"A": note(), "B": note()}, [("relate", "A", "B", "present")]).do("user relate A", "dispatch A>B link")
+            a = Ans("A>B1", "A", "link", 200, replayed=True, rev=rev, now=note(), arg=("related", "B"))
+            c = M["on_answer"](r.w.client, a)
+            self.assertEqual(M["get"](c.edges, ("A", "related", "B")).ack, "present")
+
+    def test_an_echoed_404_to_a_delete_ends_purged_final_or_not(self):
+        # Whether the guide makes this 404 final or not, the purge's effect is reached: Purged.
+        r = Run({"N": note(state="trashed")}, [("purge", "N")], [("purge", "N")]).do(
+            "user purge N", "dispatch N purge", "peer purge N", "serve N1 N")
+        a = [m for m in r.w.wire if isinstance(m, Ans)][0]
+        for echo in (True, False):
+            c = M["on_answer"](r.w.client, a._replace(echo=echo))
+            self.assertEqual(M["rec"](c, "N").ph, "purged")
+
+    def test_a_task_command_on_a_trashed_task_is_never_sent(self):
+        # This build answers wrong_state first, a kind-first server wrong_status: the client never asks, since
+        # nothing but untrash and purge goes to a trashed base; any 409 would be Refused.
+        r = Run({}, [("done", "T")], start=quirky({"T": task(status="DONE")}, "task-kind-first"))
+        r.w = r.w._replace(client=M["setrec"](r.w.client, "T", r.rec("T")._replace(base=task(status="TODO")._replace(state="trashed"),
+                                                                                   queue=(M["Step"]("done"),))))
+        r.drain()
+        self.assertEqual((r.ops("T"), r.end("T")), ([], "held"))
+
+
+class Links(unittest.TestCase):
+    """G: edge records, intents born from our writes, answers, the late-copy limit."""
+
+    def test_mentions_are_born_from_our_create(self):
+        r = Run({"B": note()}, [make("A", mentions=("B",))]).do("user make A").drain()
+        e = M["get"](r.w.client.edges, ("A", "mentions", "B"))
+        self.assertEqual((e and e.ack, ("A", "mentions", "B") in r.w.server.edges), ("present", True))
+
+    def test_a_replace_that_drops_a_link_queues_the_unlink(self):
+        r = Run({"A": note(mentions=("B",)), "B": note()}, [("save", "A", body("a1"))]).do("user save A").drain()
+        self.assertEqual((r.ops("A"), M["get"](r.w.client.edges, ("A", "mentions", "B")).ack), (["replace", "unlink"], "absent"))
+
+    def test_a_head_adopted_from_another_client_gives_no_intents(self):
+        w = seed({"A": note(), "B": note()})
+        s = w.server._replace(nodes=M["put"](w.server.nodes, "A", note(rev=2, text="peer", mentions=("B",))))
+        r = Run({}, [("archive", "A")], start=w._replace(server=s)).do(
+            "user archive A", "dispatch A archive", "serve A1 A", "deliver A1 A 412", "read A")
+        self.assertEqual((r.w.client.edges, r.rec("A").ph, r.rec("A").base.mentions), ((), "idle", frozenset({"B"})))
+
+    def test_a_link_already_there_is_present_and_an_unlink_404_is_absent(self):
+        w = seed({"A": note(), "B": note()})
+        w = w._replace(server=w.server._replace(edges=frozenset({("A", "related", "B")})))
+        r = Run({}, [("relate", "A", "B", "present"), ("relate", "A", "B", "absent")],
+                [("unlink", "A", "related", "B")], start=w).do("user relate A", "dispatch A>B link", "serve A>B1 A",
+                                                               "deliver A>B1 A 200")
+        self.assertEqual(M["get"](r.w.client.edges, ("A", "related", "B")).ack, "present")
+        r.do("user relate A", "peer unlink A", "dispatch A>B unlink", "serve A>B2 A", "deliver A>B2 A 404")
+        self.assertEqual(M["get"](r.w.client.edges, ("A", "related", "B")).ack, "absent")
+
+    def test_a_link_refused_wrong_state_is_held_until_an_end_changes(self):
+        r = Run({"A": note(), "B": note()}, [("relate", "A", "B", "present")], [("trash", "B")]).do(
+            "user relate A", "peer trash B", "dispatch A>B link", "serve A>B1 A", "deliver A>B1 A 409")
+        e = M["get"](r.w.client.edges, ("A", "related", "B"))
+        self.assertEqual((e.ph, M["edge_next"](r.w.client, ("A", "related", "B"), e)), ("held", None))
+        c = M["setrec"](r.w.client, "B", r.rec("B")._replace(base=note(rev=4)))
+        self.assertEqual(M["edge_next"](c, ("A", "related", "B"), e), "link")
+
+    def test_a_new_link_to_a_trashed_base_is_held(self):
+        r = Run({"A": note(), "B": note()}, [("trash", "B"), ("relate", "A", "B", "present")]).do(
+            "user trash B", "dispatch B trash", "serve B1 B", "deliver B1 B 200", "user relate A").drain()
+        self.assertEqual((r.ops("A"), M["edge_end"](r.w.client, ("A", "related", "B"),
+                                                    M["get"](r.w.client.edges, ("A", "related", "B")))), ([], "held"))
+
+    def test_an_edge_to_a_lost_end_is_moot(self):
+        # B's create was cancelled from its unresolved review: B is watched, and A's link to it is moot,
+        # not waiting for ever.
+        w = M["review_seeds"]()[1]
+        w = w._replace(server=w.server._replace(nodes=M["put"](w.server.nodes, "A", note())),
+                       client=M["setrec"](w.client, "A", M["Rec"]("note", base=note(), save=M["content"](note()))))
+        r = Run({}, [("cancel", "C"), ("relate", "A", "P", "present"), ("cancel", "P")], start=w).do(
+            "user cancel C", "user relate A", "user cancel P")
+        self.assertEqual((r.rec("P").ph, M["get"](r.w.client.edges, ("A", "related", "P")).ph), ("watch", "moot"))
+        r.do("lose P1 P").drain()
+
+    def test_a_link_404_makes_the_edge_moot(self):
+        r = Run({"A": note(), "B": note(state="trashed")}, [("relate", "A", "B", "present")], [("purge", "B")])
+        r.w = r.w._replace(client=M["setrec"](r.w.client, "B", r.rec("B")._replace(base=note())))
+        r.do("user relate A", "peer purge B", "dispatch A>B link", "serve A>B1 A", "deliver A>B1 A 404")
+        self.assertEqual(M["get"](r.w.client.edges, ("A", "related", "B")).ph, "moot")
+
+    def test_the_opposite_request_waits_for_the_answer(self):
+        r = Run({"A": note(), "B": note()}, [("relate", "A", "B", "present"), ("relate", "A", "B", "absent")]).do(
+            "user relate A", "dispatch A>B link", "user relate A")
+        self.assertEqual([lab for lab, _ in M["edges_of"](r.w, r.cfg) if lab.startswith("dispatch")], [])
+        r.drain()
+        self.assertEqual(r.ops("A"), ["link", "unlink"])
+
+    def test_a_late_copy_can_undo_a_later_request_and_its_id_is_recorded(self):
+        r = Run({"A": note(), "B": note()}, [("relate", "A", "B", "present"), ("relate", "A", "B", "absent")],
+                [("link", "A", "related", "B"), ("unlink", "A", "related", "B")]).do(
+            "user relate A", "peer link A", "dispatch A>B link", "recover A>B", "serve A>B1 A",
+            "deliver A>B1 A 200", "user relate A", "dispatch A>B unlink", "serve A>B2 A", "deliver A>B2 A 204")
+        r.drain()
+        e = M["get"](r.w.client.edges, ("A", "related", "B"))
+        self.assertEqual((("A", "related", "B") in r.w.server.edges, M["get"](r.w.server.edge_by, ("A", "related", "B")), e.rids),
+                         (True, "A>B1", ("A>B1", "A>B2")))
+
+    def test_related_is_born_at_the_save_and_a_self_link_is_refused(self):
+        r = Run({"A": note()}, [("relate", "A", "A", "present")]).do("user relate A")
+        self.assertEqual(r.w.client.edges, ())
+
+
+class Bulk(unittest.TestCase):
+    """H: a tag command queued behind node steps; carriers and the final sweep; T3."""
+
+    T3 = ("user make X", "user rename old", "peer trash Q", "dispatch X create", "recover X", "serve X1 X",
+          "peer untrash Q", "deliver X1 X 409", "dispatch rename", "serve rename *", "serve X1 X")
+
+    def bulk(self, peer=(("trash", "Q"), ("untrash", "Q"))):
+        return Run({"Q": folder(), "Y": note(tags=("old",))},
+                   [("make", "X", "note", "Q", body("x0", tags=("old",)), None), ("rename", "old", "new"),
+                    ("retry", "X")], peer)
+
+    def test_t3_an_offline_create_with_the_old_tag_lands_after_the_loop_and_a_sweep_is_sent(self):
+        r = self.bulk().do(*self.T3, "deliver X1 X 201")
+        self.assertTrue(r.w.client.bulk.owed)
+        r.drain()
+        self.assertEqual(([op for n, op, _ in r.sent if n == "*"], r.node("X").tags), (["rename", "rename"], frozenset({"new"})))
+
+    def test_t3_the_carrier_answer_after_the_loop_finished_owes_the_sweep(self):
+        r = self.bulk().do(*self.T3, "deliver rename *")
+        self.assertTrue(r.w.client.bulk.finished)
+        r.do("deliver X1 X 201")
+        self.assertEqual((r.w.client.bulk.owed, r.w.client.bulk.finished), (True, False))
+        r.drain()
+        self.assertEqual(r.node("X").tags, frozenset({"new"}))
+
+    def test_the_loop_waits_for_a_step_queued_before_it_that_can_move(self):
+        r = self.bulk(peer=()).do("user make X", "user rename old")
+        self.assertEqual([lab for lab, _ in M["edges_of"](r.w, r.cfg) if lab.startswith("dispatch")], ["dispatch X create"])
+        r.drain()
+        self.assertEqual(([(n, op) for n, op, _ in r.sent][0], r.node("X").tags), (("X", "create"), frozenset({"new"})))
+
+    def test_the_loop_does_not_wait_for_a_blocked_step(self):
+        r = self.bulk().do("user make X", "user rename old", "peer trash Q", "dispatch X create", "serve X1 X",
+                           "deliver X1 X 409")
+        self.assertIn("dispatch rename", [lab for lab, _ in M["edges_of"](r.w, r.cfg)])
+
+    def test_steps_queued_after_the_command_do_not_wait(self):
+        r = Run({"Y": note(tags=("old",))}, [("rename", "old", "new"), ("save", "Y", body("y1", tags=("old",)))]).do(
+            "user rename old", "user save Y", "dispatch Y replace", "dispatch rename")
+        self.assertEqual((r.rec("Y").frozen.step.op, r.w.client.bulk.out), ("replace", True))
+
+    def test_a_given_up_carrier_learnt_by_rule_9_owes_the_sweep(self):
+        r = self.bulk().do(*self.T3, "lose X1 X", "deliver rename *", "user retry X")
+        self.assertEqual(r.w.client.bulk.finished, True)
+        r.do("dispatch X create", "serve X2 X", "deliver X2 X 412", "look X")
+        self.assertTrue(r.w.client.bulk.owed)
+
+
+class Recheck(unittest.TestCase):
+    """I and J: the queue re-checks a settled review itself; a child waits on its parent's review."""
+
+    def test_a_settled_review_is_re_checked_with_no_user_event(self):
+        # N1 landed at 2, uncovered, and a peer wrote on top of it at 3: once N1's late 200 settles the
+        # review, the re-check rebases onto 3 with no conflict.
+        r = Run({}, start=M["review_seeds"]()[0]).do("deliver N1 N 200")
+        self.assertEqual((r.rec("N").ph, r.rec("N").settled), ("review", True))
+        self.assertEqual(r.end("N"), None)
+        r.drain()
+        self.assertEqual((r.rec("N").ph, r.rec("N").base.rev, r.rec("N").save[0], r.sent), ("idle", 3, "peer", []))
+
+    def test_the_re_check_decides_on_the_learnt_true_base(self):
+        # N1 landed at 2, uncovered, and nothing was written after it: the re-check adopts our write.
+        w = seed({"N": note()})
+        sent = M["Sent"]("N1", M["Step"]("replace"), 1, body("n1"))
+        s, a = M["receive"](w.server, M["req_of"]("N", M["rec"](w.client, "N"), sent))
+        rn = M["rec"](w.client, "N")._replace(ph="review", why="unresolved", frozen=sent, save=body("n1"), k=1)
+        r = Run({}, start=M["World"](s, M["setrec"](w.client, "N", rn), wire=(a,))).do("deliver N1 N 200").drain()
+        self.assertEqual((r.rec("N").ph, r.rec("N").base.rev, r.rec("N").base.text, r.sent), ("idle", 2, "n1", []))
+
+    def test_j_a_child_waiting_on_a_parent_in_review_is_done_after_the_resolution(self):
+        r = Run({}, [("resolve", "P")], start=M["review_seeds"]()[2]).drain()
+        self.assertEqual((r.end("C"), r.end("P")), ("waiting", "review"))
+        r.do("user resolve P").drain()
+        self.assertEqual((r.end("C"), r.node("C").parent), ("done", "P"))
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Run without -O so model assertions are enabled.")
+    unittest.main()

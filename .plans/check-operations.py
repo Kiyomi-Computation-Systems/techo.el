@@ -1,0 +1,2072 @@
+"""Executable design model for the operation queue (slice 0d). Run with Python 3.10+.
+
+Every outgoing step, in one queue per node: create, replace, move, Task
+command, lifecycle, purge, move-children, link and unlink; and a bulk tag
+rename as an account-wide entry. Dependencies across nodes are conditions on
+another node's base, checked at dispatch. Each step that takes a request ID
+is an instance of slice 0c's machine (note-upload.md, note-create.md): one ID
+per frozen request, sent again the same after a fault and replayed by the
+server; an echoed 412 is final; a refusal gives its ID up; no given-up ID
+outlives a base advance; a late applied answer is taken.
+
+The server's guide, docs/api.md, is the only contract. Where this server
+follows what the Techo build does and the guide does not say, a comment
+says "this build", cites the source at the pin, and the client is shown
+correct either way: Server.quirks makes this server behave the other way.
+
+What 0c's own models explore is abstracted: the server here always keeps the
+request-ID contract (every request is covered), tags are stored as sent, and
+a replace is never refused for its content. Reads and lookups are atomic,
+served and answered in one event. Writes are messages: lost, sent again,
+several copies in flight, a crash losing every answer on its way. The server
+is this file's own; the Techo server's traces drive it in
+check-request-traces.py. See operations.md.
+"""
+
+from collections import Counter, deque
+from typing import NamedTuple
+
+WIRE = 2          # a request is sent only while fewer messages than this are on the wire
+BUDGET = 4        # sends of one frozen request between resumes (0c's attempt budget)
+CHILD_CAP = 1     # move-children moves at most this many a call (the server's 1,000)
+TAG_CAP = 1       # a tag rename changes at most this many nodes a call (the server's 500)
+DRAIN_BOUND = 80  # steps a drain may take
+
+FOLDERS = ("project", "journal")
+HOLDS = {"project": ("project", "journal", "note", "task", "contact"), "journal": ("note",),
+         "note": (), "task": (), "contact": ()}
+TASK = ("done", "wontdo", "reopen")
+LIFE = ("archive", "unarchive", "trash", "untrash")
+LIFE_TABLE = {("active", "archive"): "archived", ("archived", "unarchive"): "active",
+              ("active", "trash"): "trashed", ("archived", "trash"): "trashed",
+              ("trashed", "untrash"): "active"}
+TASK_TABLE = {("TODO", "done"): "DONE", ("WONTDO", "done"): "DONE", ("TODO", "wontdo"): "WONTDO",
+              ("DONE", "wontdo"): "WONTDO", ("DONE", "reopen"): "TODO", ("WONTDO", "reopen"): "TODO"}
+TARGET = {"done": "DONE", "wontdo": "WONTDO", "reopen": "TODO", "archive": "archived",
+          "unarchive": "active", "trash": "trashed", "untrash": "active", "purge": "purged"}
+FIELD = dict([("move", "parent")] + [(op, "status") for op in TASK]
+             + [(op, "state") for op in LIFE + ("purge",)])
+COPIES = ("create", "replace") + TASK      # keep a copy at /revisions/{r}
+ROW_OP = {"create": "create", "replace": "update"}
+HELD = ("replace", "move", "children") + TASK + ("archive", "unarchive", "trash")   # never sent to a trashed base
+PASSES = ("replace",) + TASK               # may pass a move waiting on its new parent (E)
+APPLIED = (200, 201, 204)
+OPEN = ("out", "read", "look", "stalled")  # the node's own request or recovery is under way
+OWN_ENDS = ("refused", "review", "dead", "purged", "watch", "stopped")
+
+
+def get(pairs, key, default=None):
+    for k, v in pairs:
+        if k == key:
+            return v
+    return default
+
+
+def put(pairs, key, value):
+    """A sorted tuple of pairs with KEY set to VALUE, or removed when VALUE is None."""
+    out = tuple(kv for kv in pairs if kv[0] != key)
+    if value is not None:
+        out = tuple(sorted(out + ((key, value),), key=lambda kv: kv[0]))
+    return out
+
+
+# ------------------------------------------------------------------ the server
+
+
+class Node(NamedTuple):
+    kind: str
+    rev: int
+    state: str                 # active, archived or trashed; a purged node is in Server.purged
+    parent: str | None = None
+    text: str = ""             # prose and title, one token
+    mentions: frozenset = frozenset()   # the id: links in the body
+    tags: frozenset = frozenset()
+    status: str | None = None  # a Task's
+
+
+def content(n):
+    return (n.text, n.mentions, n.tags)
+
+
+class Server(NamedTuple):
+    nodes: tuple = ()          # ((id, Node)): the live nodes
+    purged: frozenset = frozenset()     # ids deleted: in use for ever
+    copies: frozenset = frozenset()     # ((id, revision), Node): what a revision kept
+    edges: frozenset = frozenset()      # (source, type, target)
+    ids: tuple = ()            # ((request ID, (node, op, revision, type, target))): the change an ID made
+    modern: bool = True        # keeps the request-ID contract; False answers as a server before it
+    # Where the guide is silent the client must be correct whichever way a server behaves. A quirk makes
+    # this server behave the other way: "loop-first" judges a move's loop before a trashed parent;
+    # "no-trashed-children" refuses move-children on a trashed folder, 409 wrong_state; "link-state-first"
+    # judges a trashed end before a missing target or a link already there; "task-kind-first" judges
+    # not_a_task and wrong_status before wrong_state. None is the build's, which the traces hold.
+    quirks: frozenset = frozenset()
+    # Ghosts, for the checks: never read by the client.
+    ours: tuple = ()           # (((id, revision), Node)): what each write of ours made
+    edge_by: tuple = ()        # ((edge, maker)): who made each edge's last change, an ID or "peer"
+    tag_by: tuple = ()         # ((id, maker)): whose write last set the node's tags
+    text_by: tuple = ()        # ((id, maker)): whose write last set the node's body, its id: links included
+    moved_by: tuple = ()       # ((id, revision)): what a move-children of ours made of each child
+
+
+class Req(NamedTuple):
+    rid: str | None            # Techo-Request-Id; None for move-children and a tag command
+    node: str                  # a link's source; "*" for a tag command
+    op: str
+    pre: int | None            # If-Match; None for a create, a link and a tag command
+    arg: object = None
+
+
+class Ans(NamedTuple):
+    rid: str | None
+    node: str
+    op: str
+    status: int
+    code: str | None = None
+    replayed: bool = False
+    rev: int | None = None     # the revision the write made, or a replay's item's
+    now: Node | None = None    # the node after an applied write; a replay's node now, None once purged
+    extra: tuple | None = None  # (moved, left) or (renamed, left)
+    arg: object = None         # the request's, to name a link's edge, a target or a tag command
+    echo: bool = True
+
+
+def live(s, n):
+    return get(s.nodes, n)
+
+
+def made(s, n):
+    return live(s, n) is not None or n in s.purged
+
+
+def ancestors(s, n):
+    out, m = [], live(s, n)
+    p = m.parent if m else None
+    while p is not None and p not in out:
+        out.append(p)
+        m = live(s, p)
+        p = m.parent if m else None
+    return out
+
+
+def verdict(s, parent, kind, keep_out):
+    """A new parent's verdict. This build's order (nodes.sls:756-775 at the pin; the guide gives none):
+    missing, trashed, loop, kind. Every verdict but ok is a 409, which the client takes alike."""
+    if parent is None:
+        return "ok"
+    p = live(s, parent)
+    if p is None:
+        return "missing"
+    loop = parent == keep_out or keep_out in ancestors(s, parent)
+    if loop and "loop-first" in s.quirks:
+        return "loop"
+    if p.state == "trashed":
+        return "trashed"
+    if loop:
+        return "loop"
+    if (kind not in HOLDS[p.kind]) if kind else p.kind not in FOLDERS:
+        return "wrong-kind"
+    return "ok"
+
+
+REFUSE = {"missing": "invalid_parent", "trashed": "invalid_parent", "loop": "would_loop",
+          "wrong-kind": "invalid_parent"}
+
+
+def write(s, n, node, copy=False, maker=None):
+    s = s._replace(nodes=put(s.nodes, n, node))
+    if copy:
+        s = s._replace(copies=s.copies | {((n, node.rev), node)})
+    if maker is not None:
+        s = s._replace(tag_by=put(s.tag_by, n, maker))
+    return s
+
+
+def kids(s, n):
+    return [i for i, m in s.nodes if m.parent == n]
+
+
+def work(s, q, maker):
+    """The route's work, no ID asked: (server, answer, the change row it made, or None). A write is judged
+    404, then 412, then the state, then the route's own (the guide, "What can go wrong with a node"). Within
+    a route the order is this build's (node-command, nodes.sls:878-904; task-command, tasks.sls:99-123;
+    link-command, links.sls:149-164; all at the pin), which the guide does not promise."""
+    n = live(s, q.node)
+
+    def ans(status, code=None, **kw):
+        return Ans(q.rid, q.node, q.op, status, code, arg=q.arg, echo=s.modern and q.rid is not None, **kw)
+
+    if q.op == "create":
+        kind, parent, body, status = q.arg
+        if n is not None or q.node in s.purged:
+            return s, ans(412, "precondition_failed"), None
+        v = verdict(s, parent, kind, q.node)
+        if v != "ok":
+            return s, ans(409, REFUSE[v]), None
+        node = Node(kind, 1, "active", parent, *body, status=status)
+        s = s._replace(text_by=put(s.text_by, q.node, maker))
+        return (write(s, q.node, node, copy=True, maker=maker), ans(201, rev=1, now=node),
+                (q.node, "create", 1, None, None))
+    if q.op in ("link", "unlink"):
+        typ, target = q.arg
+        edge = (q.node, typ, target)
+        if n is not None and q.op == "link" and "link-state-first" in s.quirks and (
+                n.state == "trashed" or (live(s, target) is not None and live(s, target).state == "trashed")):
+            return s, ans(409, "wrong_state"), None
+        if n is None or (q.op == "link" and live(s, target) is None):
+            return s, ans(404, "not_found"), None
+        there = edge in s.edges
+        if q.op == "link" and there:
+            # Kept: no change, so no ID kept (the guide, "What you may rely on", 4). That a link already
+            # there is a 200 before either end's state is asked is this build's (links.sls:149-164).
+            return s, ans(200), None
+        if q.op == "unlink" and not there:
+            return s, ans(404, "not_found"), None
+        if q.op == "link" and "trashed" in (n.state, live(s, target).state):
+            return s, ans(409, "wrong_state"), None
+        s = s._replace(edges=(s.edges | {edge}) if q.op == "link" else (s.edges - {edge}),
+                       edge_by=put(s.edge_by, edge, maker))
+        return s, ans(201 if q.op == "link" else 204), (q.node, q.op, n.rev, typ, target)
+    if q.op == "rename":
+        old, new = q.arg
+        carriers = [i for i, m in s.nodes if old in m.tags]
+        for i in carriers[:TAG_CAP]:
+            m = live(s, i)
+            s = write(s, i, m._replace(rev=m.rev + 1, tags=(m.tags - {old}) | {new}), maker="rename")
+        done = min(TAG_CAP, len(carriers))
+        return s, ans(200, extra=(done, len(carriers) - done)), None
+    if n is None:
+        return s, ans(404, "not_found"), None
+    if n.rev != q.pre:
+        return s, ans(412, "precondition_failed"), None
+    if q.op == "children":
+        # This build runs move-children on a trashed folder (nodes.sls:642 at the pin); the guide says only
+        # that children may be moved out of one. The client never sends it to a trashed folder.
+        if n.state == "trashed" and "no-trashed-children" in s.quirks:
+            return s, ans(409, "wrong_state"), None
+        v = verdict(s, q.arg, None, q.node)
+        if v != "ok":
+            return s, ans(409, REFUSE[v]), None
+        target = live(s, q.arg)
+        movable = [i for i in kids(s, q.node) if live(s, i).state != "trashed"
+                   and (target is None or live(s, i).kind in HOLDS[target.kind])][:CHILD_CAP]
+        for i in movable:
+            m = live(s, i)
+            s = write(s, i, m._replace(rev=m.rev + 1, parent=q.arg))
+            s = s._replace(moved_by=put(s.moved_by, i, m.rev + 1))
+        return s, ans(200, extra=(len(movable), len(kids(s, q.node)))), None
+    if q.op == "purge":
+        if n.state != "trashed":
+            return s, ans(409, "wrong_state"), None
+        if kids(s, q.node):
+            return s, ans(409, "has_children"), None
+        s = s._replace(nodes=put(s.nodes, q.node, None), purged=s.purged | {q.node},
+                       edges=frozenset(e for e in s.edges if q.node not in (e[0], e[2])))
+        return s, ans(204), (q.node, "purge", n.rev + 1, None, None)
+    if q.op in LIFE:
+        nxt = LIFE_TABLE.get((n.state, q.op))
+        if nxt is None:
+            return s, ans(409, "wrong_state"), None
+        node = n._replace(rev=n.rev + 1, state=nxt)
+        return write(s, q.node, node), ans(200, rev=node.rev, now=node), (q.node, q.op, node.rev, None, None)
+    # A Task command's order, wrong_state then not_a_task then wrong_status, is this build's
+    # (tasks.sls:99-123 at the pin); the guide names the codes only.
+    if q.op in TASK and "task-kind-first" in s.quirks and (n.kind != "task" or TASK_TABLE.get((n.status, q.op)) is None):
+        return s, ans(409, "not_a_task" if n.kind != "task" else "wrong_status"), None
+    if n.state == "trashed":
+        return s, ans(409, "wrong_state"), None
+    if q.op == "replace":
+        node = n._replace(rev=n.rev + 1, text=q.arg[0], mentions=q.arg[1], tags=q.arg[2])
+        s = s._replace(text_by=put(s.text_by, q.node, maker))
+        return (write(s, q.node, node, copy=True, maker=maker), ans(200, rev=node.rev, now=node),
+                (q.node, "update", node.rev, None, None))
+    if q.op == "move":
+        v = verdict(s, q.arg, n.kind, q.node)
+        if v != "ok":
+            return s, ans(409, REFUSE[v]), None
+        node = n._replace(rev=n.rev + 1, parent=q.arg)
+        return write(s, q.node, node), ans(200, rev=node.rev, now=node), (q.node, "move", node.rev, None, None)
+    assert q.op in TASK, q.op
+    if n.kind != "task":
+        return s, ans(409, "not_a_task"), None
+    nxt = TASK_TABLE.get((n.status, q.op))
+    if nxt is None:
+        return s, ans(409, "wrong_status"), None
+    node = n._replace(rev=n.rev + 1, status=nxt)
+    return (write(s, q.node, node, copy=True), ans(200, rev=node.rev, now=node),
+            (q.node, q.op, node.rev, None, None))
+
+
+def same_request(row, q):
+    """The guide, "What comes back": the change this request made is judged by the node, the kind of write
+    and the If-Match; for a link, by its type and target. Not the body, nor a move's parent."""
+    node, op, rev, typ, target = row
+    if node != q.node or op != ROW_OP.get(q.op, q.op):
+        return False
+    if q.op in ("link", "unlink"):
+        return (typ, target) == tuple(q.arg)
+    return rev == (1 if q.op == "create" else q.pre + 1)
+
+
+def receive(s, q, maker=None):
+    """A copy of Q in its job: the ID's lookup first, then the work, then the ID kept on the change."""
+    if q.rid is not None and s.modern:
+        row = get(s.ids, q.rid)
+        if row is not None:
+            if same_request(row, q):
+                return s, Ans(q.rid, q.node, q.op, 200, replayed=True, rev=row[2], now=live(s, q.node),
+                              arg=q.arg)
+            return s, Ans(q.rid, q.node, q.op, 409, "request_id_reused", arg=q.arg)
+    s2, a, row = work(s, q, q.rid if maker is None else maker)
+    if row is not None and q.rid is not None and s.modern:
+        s2 = s2._replace(ids=put(s2.ids, q.rid, row))
+        if row[1] not in ("link", "unlink", "purge"):
+            s2 = s2._replace(ours=put(s2.ours, (q.node, row[2]), live(s2, q.node)))
+    return s2, a
+
+
+def lookup(s, rid):
+    """GET /v1/requests/{id}: (revision, the node now or None once purged), or None: unknown_request."""
+    row = get(s.ids, rid)
+    return None if row is None else (row[2], live(s, row[0]))
+
+
+def peer(s, act):
+    """Another device's act at the head, through the same work; None when the server would refuse it."""
+    what, n = act[0], act[1]
+    m = live(s, n)
+    if m is None:
+        return None
+    if what == "edit":
+        if m.state == "trashed":
+            return None
+        s = s._replace(text_by=put(s.text_by, n, "peer"))
+        return write(s, n, m._replace(rev=m.rev + 1, text="peer"), copy=True, maker="peer")
+    if what == "tag":
+        if m.state == "trashed" or act[2] in m.tags:
+            return None
+        return write(s, n, m._replace(rev=m.rev + 1, tags=m.tags | {act[2]}), copy=True, maker="peer")
+    if what in ("link", "unlink"):
+        q = Req(None, n, what, None, (act[2], act[3]))
+    elif what == "move":
+        q = Req(None, n, "move", m.rev, act[2])
+    else:
+        q = Req(None, n, what, m.rev)
+    s2, a, _ = work(s, q, "peer")
+    return s2 if a.status in APPLIED else None
+
+
+# ------------------------------------------------------------------ the client
+
+
+class Step(NamedTuple):
+    op: str                    # create replace move done wontdo reopen archive unarchive trash untrash
+    arg: object = None         # purge children recheck; a create's or move's parent, children's target
+    seq: int = 0               # its place among every entry queued (a tag command reads it)
+    grp: int | None = None     # the compound it belongs to: a folder purge's steps share one
+
+
+class Sent(NamedTuple):
+    """A request as sent: the frozen one, or one given up (D1)."""
+    rid: str | None
+    step: Step
+    e: int | None              # If-Match; None for a create
+    body: tuple | None = None  # a create's or replace's (text, mentions, tags)
+    landed: Node | None = None  # a given-up ID's: the node its late applied answer showed
+    carrier: bool = False      # marked when a tag command's loop finished while this was recorded (H)
+
+
+class Rec(NamedTuple):
+    kind: str
+    base: Node | None = None   # None until the create is answered
+    save: tuple | None = None  # the latest save: (text, mentions, tags)
+    queue: tuple = ()          # Steps; the content slot is the one with op "replace"
+    ph: str = "idle"           # idle out read look stalled refused review dead purged watch stopped
+    frozen: Sent | None = None  # out or stalled; a review's request, as sent
+    sends: int = 0
+    given: tuple = ()          # Sent records given up
+    why: str | None = None     # a refusal's code, or a review's reason
+    tb: Node | None = None     # a recovery's true base
+    head: object = None        # a recovery's head, once read: a Node, or "gone"
+    copy: int | None = None    # a revision whose copy is still to read
+    k: int = 0                 # freezes so far: the next request ID is the node's name and k + 1
+    dep: str | None = None     # promotion: the content step waits for this node's create (E)
+    status0: str | None = None  # a Task create's status
+    cancelled: bool = False
+    settled: bool = False      # a review whose question a late answer answered (H1)
+    loops: int = 0             # a folder purge's loops run again after a DELETE refused has_children
+
+
+class Edge(NamedTuple):
+    want: str | None = None    # present, absent, or None: no opinion
+    ack: str | None = None
+    out: tuple | None = None   # (op, ID): the frozen request
+    ph: str = "idle"           # idle, held (409 wrong_state), moot (an end gone)
+    rids: tuple = ()           # every ID sent for the edge, for the feed to tell ours (0h)
+    seen: tuple = ()           # the ends' (state, revision) when it was held
+
+
+class Bulk(NamedTuple):
+    old: str
+    new: str
+    seq: int
+    started: bool = False
+    out: bool = False          # a call is frozen (no request ID: a lost one is simply sent again)
+    finished: bool = False     # an answer said left 0, with nothing owed
+    owed: bool = False         # the final sweep
+
+
+class Client(NamedTuple):
+    recs: tuple = ()           # ((id, Rec))
+    edges: tuple = ()          # ((edge, Edge))
+    bulk: Bulk | None = None
+    seq: int = 0
+    script: int = 0            # user events done
+
+
+def rec(c, n):
+    return get(c.recs, n)
+
+
+def setrec(c, n, r):
+    return c._replace(recs=put(c.recs, n, r))
+
+
+def effect(node, st):
+    """The base after ST, on the field it targets."""
+    if st.op == "create":
+        return node._replace(state="active", parent=st.arg)
+    if st.op == "move":
+        return node._replace(parent=st.arg)
+    if st.op in TARGET:
+        return node._replace(**{FIELD[st.op]: TARGET[st.op]})
+    return node
+
+
+def steps(r):
+    """The node's steps still to do: its frozen one, then its queue."""
+    return ((r.frozen.step,) if r.frozen is not None and r.ph in ("out", "stalled") else ()) + r.queue
+
+
+def projected(c, n):
+    r = rec(c, n)
+    node = r.base or Node(r.kind, 0, "active", status=r.status0)
+    for st in steps(r):
+        node = effect(node, st)
+    return node
+
+
+def projected_content(r):
+    if r.frozen is not None and r.ph in ("out", "stalled") and r.frozen.step.op in ("create", "replace"):
+        return r.frozen.body
+    return content(r.base) if r.base is not None else None
+
+
+def with_slot(c, n):
+    """C: the content slot exists whenever the latest save differs from the projected content. It takes
+    its place when the difference first appears, and leaves when the difference is gone."""
+    r = rec(c, n)
+    if r is None or r.ph in ("dead", "purged", "watch", "stopped"):
+        return c
+    has = any(st.op == "replace" for st in r.queue)
+    pc = projected_content(r)
+    want = pc is not None and r.save is not None and r.save != pc and not r.cancelled
+    if want and not has:
+        return setrec(c, n, r._replace(queue=r.queue + (Step("replace", seq=c.seq),)))._replace(seq=c.seq + 1)
+    if has and not want:
+        return setrec(c, n, r._replace(queue=tuple(st for st in r.queue if st.op != "replace")))
+    return c
+
+
+def known(c, n):
+    r = rec(c, n)
+    return r is not None and r.base is not None and r.ph not in ("dead", "purged")
+
+
+def ready(c, p):
+    """E: P's create is answered, and P is not trashed in its base, nor about to be: no trash of ours for P
+    is queued or out (None is the top level)."""
+    return p is None or (known(c, p) and rec(c, p).base.state != "trashed"
+                         and not any(st.op == "trash" for st in steps(rec(c, p))))
+
+
+def sent_into(c, p):
+    """A node with a create, move or move-children of ours into P out: P's trash waits for its answer (E)."""
+    for i, m in c.recs:
+        if i != p and m.frozen is not None and m.ph in ("out", "stalled") \
+                and m.frozen.step.op in ("create", "move", "children") and m.frozen.step.arg == p:
+            return i
+    return None
+
+
+def condition(c, n, st):
+    """"go", "held", or the node the step waits on (E)."""
+    r = rec(c, n)
+    if st.op == "recheck":
+        return "go"
+    if r.base is None:
+        return "go" if ready(c, st.arg) else st.arg
+    if r.base.state == "trashed" and st.op in HELD:
+        return "held"
+    if st.op in ("move", "children") and not ready(c, st.arg):
+        return st.arg
+    if st.op == "trash" and sent_into(c, n) is not None:
+        return sent_into(c, n)
+    if st.op == "replace" and r.dep is not None and not known(c, r.dep):
+        return r.dep
+    return "go"
+
+
+def eligible(c, n):
+    """(the step to dispatch, None), or (None, why). A step that waits or is held blocks the steps behind
+    it, with two exceptions: a move waiting on its new parent lets later replaces and Task commands pass;
+    and a held step lets the untrash behind it pass, and a purge with no move-children of its node's own
+    ahead of it: the only writes a trashed base takes, so the untrash that releases it can be sent."""
+    r = rec(c, n)
+    if r.ph != "idle":
+        return None, r.ph
+    for i, st in enumerate(r.queue):
+        why = condition(c, n, st)
+        if why == "go":
+            return st, None
+        if st.op == "move" and why != "held":
+            for later in r.queue[i + 1:]:
+                if later.op not in PASSES:
+                    break
+                if condition(c, n, later) == "go":
+                    return later, None
+                break
+        if why == "held":
+            loop_ahead = any(x.op == "children" for x in r.queue[:i + 1])
+            for later in r.queue[i + 1:]:
+                if later.op == "children":
+                    loop_ahead = True
+                if later.op == "untrash" or (later.op == "purge" and not loop_ahead):
+                    return later, None
+        return None, why
+    return None, "done"
+
+
+def req_of(n, r, sent):
+    if sent.step.op == "create":
+        return Req(sent.rid, n, "create", None, (r.kind, sent.step.arg, sent.body, r.status0))
+    if sent.step.op == "replace":
+        return Req(sent.rid, n, "replace", sent.e, sent.body)
+    return Req(sent.rid, n, sent.step.op, sent.e, sent.step.arg)
+
+
+def freeze(c, n, st):
+    """Freeze ST with a new ID, written before the first send; (client, the request)."""
+    r = rec(c, n)
+    rid = None if st.op == "children" else f"{n}{r.k + 1}"
+    body = r.save if st.op in ("create", "replace") else None
+    sent = Sent(rid, st, r.base.rev if r.base is not None else None, body)
+    q = tuple(x for x in r.queue if x is not st)
+    r = r._replace(ph="out", frozen=sent, sends=1, queue=q, k=r.k + (rid is not None), why=None)
+    return setrec(c, n, r), req_of(n, r, sent)
+
+
+# ---- answers
+
+
+def drop_given(r, e):
+    """D2: every ID given up at E is settled once a write of ours takes E to E + 1."""
+    return r._replace(given=tuple(g for g in r.given if g.e != e))
+
+
+def want(c, edge, value):
+    e = get(c.edges, edge, Edge())
+    return c._replace(edges=put(c.edges, edge, e._replace(want=value)))
+
+
+def born(c, n, before, after):
+    """G: mentions intents are born when a content write of ours becomes the base."""
+    for t in sorted(after - before):
+        c = want(c, (n, "mentions", t), "present")
+    for t in sorted(before - after):
+        c = want(c, (n, "mentions", t), "absent")
+    return c
+
+
+def carries_old(c, sent):
+    b = c.bulk
+    return b is not None and sent.body is not None and b.old in sent.body[2]
+
+
+def owe(c, sent):
+    """H: a carrier's applied answer that arrives once a call of the loop may have run without it owes
+    one more call: while a call is out, or after the loop finished."""
+    b = c.bulk
+    if b is not None and carries_old(c, sent) and (b.out or (b.finished and sent.carrier)):
+        return c._replace(bulk=b._replace(owed=True, finished=False))
+    return c
+
+
+def learnt(c, n, sent):
+    """Our write landed: intents are born from its body, and a carrier owes a sweep."""
+    r = rec(c, n)
+    if sent.step.op in ("create", "replace"):
+        before = r.base.mentions if r.base is not None else frozenset()
+        c = born(c, n, before, sent.body[1])
+    return owe(c, sent)
+
+
+def settle(c, n):
+    """Back to idle; the cancelled create's trash queued; the slot made whole."""
+    r = rec(c, n)
+    r = r._replace(ph="idle", frozen=None, sends=0, tb=None, head=None, copy=None, why=None, settled=False)
+    if r.cancelled and r.base is not None and r.base.state != "trashed" \
+            and not any(st.op in ("trash", "purge") for st in r.queue):
+        r = r._replace(queue=r.queue + (Step("trash", seq=c.seq),))
+        c = c._replace(seq=c.seq + 1)
+    return with_slot(setrec(c, n, r), n)
+
+
+def adopt(c, n, node, sent):
+    """Our write is the base: NODE as the answer shows it, with the body we sent."""
+    c = learnt(c, n, sent)
+    r = rec(c, n)
+    if sent.body is not None:
+        node = node._replace(text=sent.body[0], mentions=sent.body[1])
+    return setrec(c, n, drop_given(r, sent.e)._replace(base=node))
+
+
+def gone(c, n):
+    """A 404 or a replay of a purged node: purged, if a purge of ours was queued; else dead (0c)."""
+    r = rec(c, n)
+    ph = "purged" if any(st.op == "purge" for st in steps(r)) else "dead"
+    return setrec(c, n, r._replace(ph=ph, frozen=None, queue=(), why=None))
+
+
+def recover(c, n, sent, rev):
+    """Our write landed at REV and the head is past it: its copy, or its effect, is the true base."""
+    r = drop_given(rec(c, n), sent.e)
+    c = learnt(c, n, sent)
+    if sent.step.op in COPIES:
+        r = r._replace(ph="read", copy=rev, tb=None, head=None)
+    else:
+        # A move or a lifecycle command keeps no copy (api.md, "Putting a node away", "Folders"):
+        # the old base with the command's own effect, at e + 1.
+        r = r._replace(ph="read", tb=effect(r.base, sent.step)._replace(rev=rev), head=None, copy=None)
+    return setrec(c, n, r._replace(frozen=None, sends=0, why=None))
+
+
+def on_answer(c, a):
+    if a.op == "rename":
+        return on_bulk(c, a)
+    if a.op in ("link", "unlink"):
+        return on_edge(c, a)
+    n = a.node
+    r = rec(c, n)
+    if r is None or r.ph in ("dead", "purged", "stopped"):
+        return c                                  # E5: nothing more
+    applied = a.status in APPLIED or a.replayed
+    if r.frozen is not None and r.frozen.rid == a.rid and r.ph in ("out", "stalled"):
+        if a.op == "children":
+            return on_children(c, n, a)
+        return on_live(c, n, a)
+    if not applied or a.rid is None:
+        return c                                  # a retired ID's refusal or 412 is no news
+    if r.ph == "review" and r.frozen is not None and r.frozen.rid == a.rid:
+        return learn_review(c, n, a, r.frozen)
+    mine = [g for g in r.given if g.rid == a.rid]
+    if mine:
+        return on_late(c, n, a, mine[0])
+    return c
+
+
+def on_live(c, n, a):
+    r = rec(c, n)
+    sent = r.frozen
+    if a.status == 409 and a.code == "request_id_reused":
+        return setrec(c, n, r._replace(ph="stopped", why=a.code, frozen=None))
+    if a.replayed and a.now is None:
+        return gone(c, n)
+    if a.status in APPLIED or a.replayed:
+        if a.op == "purge":
+            return setrec(c, n, r._replace(ph="purged", frozen=None, queue=()))
+        if a.replayed and a.now.rev != a.rev:
+            return recover(c, n, sent, a.rev)
+        return settle(adopt(c, n, a.now, sent), n)
+    if a.status == 412:
+        # Echoed, to a covered request: final. It did not land and never will.
+        r = r._replace(frozen=None, sends=0, queue=(sent.step,) + r.queue)
+        if sent.step.op == "create":
+            # The ID is in use: rule 9 asks about every given-up ID, with no head read first.
+            return setrec(c, n, r._replace(ph="look" if r.given else "review", why=None if r.given else "identity"))
+        return setrec(c, n, r._replace(ph="read", tb=r.base, head=None))
+    if a.status == 404:
+        return gone(c, n)
+    if a.status == 409 and a.code == "has_children" and sent.step.grp is not None and r.loops < BUDGET:
+        # A folder purge's DELETE refused: a child arrived after the loop. Its ID is given up (D1), and the
+        # loop goes back ahead of it, untrash first, within the attempt budget; the node does not rest Refused.
+        g = sent.step.grp
+        again = (Step("untrash", grp=g), Step("children", sent.step.arg, grp=g), Step("trash", grp=g))
+        r = r._replace(ph="idle", frozen=None, sends=0, queue=again + (sent.step,) + r.queue,
+                       given=r.given + ((sent,) if sent.rid is not None else ()), loops=r.loops + 1)
+        return with_slot(setrec(c, n, r), n)
+    if a.status == 409:
+        r = r._replace(ph="refused", why=a.code, frozen=None, sends=0, queue=(sent.step,) + r.queue,
+                       given=r.given + ((sent,) if sent.rid is not None else ()))
+        return with_slot(setrec(c, n, r), n)
+    raise AssertionError(f"no rule for {a}")
+
+
+def learn_review(c, n, a, sent):
+    """A review learns from a late answer and stays: unresolved becomes settled (H1)."""
+    r = rec(c, n)
+    if a.replayed and a.now is None:
+        return gone(c, n)
+    c = learnt(c, n, sent)
+    tb = a.now if not a.replayed or a.now.rev == a.rev else None
+    if tb is not None and sent.body is not None:
+        tb = tb._replace(text=sent.body[0], mentions=sent.body[1])
+    copy = a.rev if tb is None and sent.step.op in COPIES else None
+    if tb is None and copy is None:
+        tb = effect(r.base, sent.step)._replace(rev=a.rev)
+    queue = tuple(st for st in r.queue if st != sent.step)
+    return setrec(c, n, r._replace(settled=r.why == "unresolved" or r.settled, tb=tb, copy=copy,
+                                   queue=queue, frozen=None))
+
+
+def on_late(c, n, a, g):
+    """A late applied answer or replay for a given-up ID (E1, E2)."""
+    r = rec(c, n)
+    if a.replayed and a.now is None:
+        return gone(c, n)
+    if r.ph in OPEN:
+        # Marked landed; rule 9 uses it after the frozen request's 412.
+        node = a.now if not a.replayed or a.now.rev == a.rev else None
+        mark = node if node is not None else effect(r.base, g.step)._replace(rev=a.rev) if r.base else None
+        given = tuple(x._replace(landed=mark or x.landed) if x.rid == g.rid else x for x in r.given)
+        return owe(setrec(c, n, r._replace(given=given)), g)
+    if r.ph == "review":
+        return setrec(c, n, r._replace(settled=r.why in ("unresolved", "identity") or r.settled))
+    # At rest: idle, refused, watch. That write is the base; the refused step's own landing ends it (H3).
+    # Another step's refusal stands (H2): a cancelled step's ID landing late does not free it.
+    own = bool(r.queue) and r.queue[0] == g.step
+    stays = r.ph == "refused" and not own
+    if stays and a.replayed and a.now.rev != a.rev:
+        # Marked landed, as while a request is out: the retry's 412 and rule 9 recover it.
+        given = tuple(x._replace(landed=effect(r.base, g.step)._replace(rev=a.rev)) if x.rid == g.rid else x
+                      for x in r.given)
+        return owe(setrec(c, n, r._replace(given=given)), g)
+    queue = r.queue[1:] if own else r.queue
+    if r.base is None:
+        queue = tuple(st for st in queue if st.op != "create")
+    c = setrec(c, n, r._replace(queue=queue, ph="idle", why=None, given=() if r.base is None else r.given))
+    if a.replayed and a.now.rev != a.rev:
+        return recover(c, n, g, a.rev)
+    c = settle(adopt(c, n, a.now, g), n)
+    return setrec(c, n, rec(c, n)._replace(ph="refused", why=r.why)) if stays else c
+
+
+def on_children(c, n, a):
+    # The answer names no child, and an earlier call's answer may have been lost with no request ID to
+    # replay it: whatever it answers, the queue re-checks every child it holds under the folder (E, I).
+    for i, m in c.recs:
+        if m.base is not None and m.base.parent == n and m.ph not in ("dead", "purged", "watch") \
+                and not any(x.op == "recheck" for x in m.queue):
+            c = setrec(c, i, m._replace(queue=(Step("recheck"),) + m.queue))
+    r = rec(c, n)
+    st = r.frozen.step
+    if a.status == 200:
+        moved, left = a.extra
+        r = r._replace(ph="idle", frozen=None, sends=0)
+        if moved > 0:
+            return setrec(c, n, r._replace(queue=(st,) + r.queue))   # call until moved is 0
+        if left > 0:
+            return setrec(c, n, r._replace(ph="review", why="has_children", queue=(st,) + r.queue))
+        return setrec(c, n, r)
+    return on_live(c, n, a)
+
+
+# ---- reads, lookups and Decide
+
+
+def unsettled(r):
+    e = r.base.rev if r.base is not None else None
+    return [g for g in r.given if g.e == e]
+
+
+def read(w, n):
+    """Atomic: read our write's copy if it is still to read, then the head."""
+    c, s = w.client, w.server
+    r = rec(c, n)
+    if r.copy is not None:
+        got = get(s.copies, (n, r.copy)) if live(s, n) is not None else None
+        if got is None:
+            return gone(c, n)                      # a content write always keeps its copy: purged
+        r = r._replace(tb=got, copy=None)
+    head = live(s, n)
+    r = r._replace(head=head if head is not None else "gone")
+    c = setrec(c, n, r)
+    if head is not None and r.tb is not None and unsettled(r) and r.tb.rev == (r.base.rev if r.base else 0):
+        return setrec(c, n, r._replace(ph="look"))
+    return decide(c, n)
+
+
+def look(w, n):
+    """Rule 9, one lookup: about the first given-up ID at the base still unsettled."""
+    c, s = w.client, w.server
+    r = rec(c, n)
+    g = unsettled(r)[0]
+    found = (g.landed.rev if g.landed is not None else 1, None) if g.landed is not None else lookup(s, g.rid)
+    if found is None:
+        r = r._replace(given=tuple(x for x in r.given if x.rid != g.rid))   # covered, asked after: never
+        c = setrec(c, n, r)
+        if unsettled(r):
+            return c
+        if r.base is None:
+            return setrec(c, n, r._replace(ph="review", why="identity"))
+        return decide(c, n)
+    rev = found[0]
+    queue = r.queue[1:] if r.queue and r.queue[0] == g.step else r.queue
+    if r.base is None:
+        # A given-up create made the node: ours. Read revision 1, then the head.
+        r = r._replace(given=(), ph="read", copy=1, head=None, queue=tuple(x for x in queue if x.op != "create"))
+        return learnt(setrec(c, n, r), n, g)
+    c = learnt(c, n, g)
+    r = drop_given(rec(c, n), g.e)._replace(queue=queue)
+    if g.step.op in COPIES:
+        got = get(s.copies, (n, rev))
+        if got is None:
+            return gone(setrec(c, n, r), n)
+        tb = got
+    else:
+        tb = effect(r.base, g.step)._replace(rev=rev)
+    return decide(setrec(c, n, r._replace(tb=tb)), n)
+
+
+def project_field(tb, sts, f):
+    node = tb
+    for st in sts:
+        node = effect(node, st)
+    return getattr(node, f)
+
+
+def scalar(base, local, remote):
+    if local == base:
+        return remote
+    if remote == base or local == remote:
+        return local
+    return None
+
+
+def merge_tags(base, local, remote):
+    """Set membership, one name at a time: changed on one side wins."""
+    return frozenset(t for t in base | local | remote
+                     if ((t in local) if (t in local) != (t in base) else (t in remote)))
+
+
+STATS = Counter()  # what the explorations reach, printed
+ENDS = Counter()   # the named ends drained nodes rest in
+DECIDED = []     # (node, true base, head, queue) of each Decide, for the checks: never read by the client
+
+
+def decide(c, n):
+    """D: the rebase of the queue onto the head, field by field; the content by 0c's merge."""
+    r = rec(c, n)
+    tb, h = r.tb, r.head
+    DECIDED.append((n, tb, h, r.queue))
+    if h == "gone":
+        return gone(c, n)
+    keep = list(r.queue)
+    for f in ("state", "parent", "status"):
+        on = [st for st in keep if FIELD.get(st.op) == f]
+        if not on:
+            continue                               # the head's value is adopted
+        if getattr(h, f) == getattr(tb, f):
+            continue                               # the steps are kept
+        if getattr(h, f) == project_field(tb, on, f):
+            keep = [st for st in keep if st not in on]   # the steps are satisfied
+            continue
+        return setrec(c, n, r._replace(ph="review", why=f, settled=False))
+    save = r.save
+    if save is not None:
+        text = scalar((tb.text, tb.mentions), save[:2], (h.text, h.mentions))
+        if text is None:
+            return setrec(c, n, r._replace(ph="review", why="prose", settled=False))
+        save = (text[0], text[1], merge_tags(tb.tags, save[2], h.tags))
+    r = r._replace(base=h, save=save, queue=tuple(keep), given=())
+    return settle(setrec(c, n, r), n)
+
+
+# ---- links
+
+
+def base_state(c, n):
+    r = rec(c, n)
+    return r.base.state if r is not None and r.base is not None else None
+
+
+def edge_condition(c, edge, e):
+    """go, held, or the end waited on (E)."""
+    src, _, tgt = edge
+    for x in (src, tgt):
+        if not known(c, x):
+            return x
+    if e.want == "present" and "trashed" in (base_state(c, src), base_state(c, tgt)):
+        return "held"                              # a new link on a trashed base
+    return "go"
+
+
+def ends_now(c, edge):
+    return tuple((rec(c, x).base.state, rec(c, x).base.rev) if known(c, x) else None for x in (edge[0], edge[2]))
+
+
+def edge_next(c, edge, e):
+    """The request to freeze for the edge, or None."""
+    if e.out is not None or e.want is None or e.want == e.ack or e.ph == "moot":
+        return None
+    if e.ph == "held" and ends_now(c, edge) == e.seen:
+        return None                                # 409 wrong_state: held until either end's state changes
+    if edge_condition(c, edge, e) != "go":
+        return None
+    return "link" if e.want == "present" else "unlink"
+
+
+def freeze_edge(c, edge, op):
+    e = get(c.edges, edge)
+    rid = f"{edge[0]}>{edge[2]}{len(e.rids) + 1}"
+    e = e._replace(out=(op, rid), ph="idle", rids=e.rids + (rid,), seen=())
+    return c._replace(edges=put(c.edges, edge, e)), Req(rid, edge[0], op, None, (edge[1], edge[2]))
+
+
+def on_edge(c, a):
+    edge = (a.node, a.arg[0], a.arg[1])
+    e = get(c.edges, edge)
+    if e is None or e.out is None or e.out[1] != a.rid:
+        return c                                   # a late copy: the record keeps its ID for 0h
+    op = e.out[0]
+    if a.status in APPLIED or a.replayed or (a.status == 404 and op == "unlink"):
+        e = e._replace(out=None, ack="present" if op == "link" else "absent")
+    elif a.status == 404:
+        e = e._replace(out=None, ph="moot")        # an end is gone: the edge is moot
+    elif a.status == 409 and a.code == "wrong_state":
+        e = e._replace(out=None, ph="held", seen=ends_now(c, edge))
+    else:
+        raise AssertionError(f"no rule for {a}")
+    return c._replace(edges=put(c.edges, edge, e))
+
+
+# ---- bulk tag commands
+
+
+def barrier(c):
+    """H: the node steps queued before the command that can move. A blocked one does not hold it."""
+    b = c.bulk
+    for n, r in c.recs:
+        before = [st for st in steps(r) if st.seq < b.seq and st.op not in ("recheck",)]
+        if not before:
+            continue
+        if r.ph in ("out", "read", "look"):
+            return n
+        if r.ph == "idle" and eligible(c, n)[0] is not None:
+            return n
+    return None
+
+
+def bulk_next(c):
+    b = c.bulk
+    if b is None or b.out or (b.finished and not b.owed):
+        return False
+    return b.started or barrier(c) is None
+
+
+def on_bulk(c, a):
+    b = c.bulk
+    if b is None or not b.out:
+        return c
+    _, left = a.extra
+    if left > 0 or b.owed:
+        return c._replace(bulk=b._replace(out=False, owed=False))
+    b = b._replace(out=False, finished=True)
+    c = c._replace(bulk=b)
+    for n, r in c.recs:                            # mark what was recorded before the loop finished
+        def mark(x):
+            return x._replace(carrier=True) if carries_old(c, x) else x
+        r = r._replace(frozen=mark(r.frozen) if r.frozen else None, given=tuple(mark(g) for g in r.given))
+        c = setrec(c, n, r)
+    return c
+
+
+# ------------------------------------------------------------------ user commands
+
+
+def body(text, mentions=(), tags=()):
+    return (text, frozenset(mentions), frozenset(tags))
+
+
+def holds_purge(r):
+    return any(st.op == "purge" for st in steps(r))
+
+
+def dependants(c, n):
+    """Other nodes whose queued steps depend on N (E), and edges that wait on it."""
+    out = []
+    for i, r in c.recs:
+        if i == n:
+            continue
+        for st in steps(r):
+            if st.op in ("create", "move", "children") and st.arg == n:
+                out.append(i)
+        if r.dep == n and any(st.op == "replace" for st in r.queue):
+            out.append(i)
+    return out
+
+
+def precheck(c, n, op, arg=None):
+    """A step invalid in the projected state is refused at the command, not queued (C). The reason, or
+    None."""
+    r = rec(c, n)
+    if r is None or r.ph in ("dead", "purged", "watch", "stopped"):
+        return "no node"
+    if holds_purge(r):
+        return "a purge is queued"
+    p = projected(c, n)
+    if op == "move":
+        if p.state == "trashed":
+            return "trashed"
+        if arg is not None:
+            if rec(c, arg) is None or holds_purge(rec(c, arg)):
+                return "no parent"
+            q = projected(c, arg)
+            if n not in HOLDS[q.kind] and r.kind not in HOLDS[q.kind]:
+                return "kind"
+            x, seen = arg, set()
+            while x is not None and x not in seen:
+                if x == n:
+                    return "loop"
+                seen.add(x)
+                x = projected(c, x).parent if rec(c, x) else None
+        return None
+    if op in TASK:
+        if r.kind != "task":
+            return "not a Task"
+        if p.state == "trashed":
+            return "trashed"
+        return None if TASK_TABLE.get((p.status, op)) else "status"
+    if op in LIFE:
+        return None if LIFE_TABLE.get((p.state, op)) else "state"
+    if op in ("purge", "folder-purge") and dependants(c, n):
+        return "depended on"                       # T2: the same rule cancel uses
+    if op == "purge":
+        return None if p.state == "trashed" else "state"
+    if op == "folder-purge":
+        return None if r.kind in FOLDERS else "kind"
+    return None
+
+
+def queue_step(c, n, st):
+    r = rec(c, n)
+    c = setrec(c, n, r._replace(queue=r.queue + (st._replace(seq=c.seq),)))
+    return c._replace(seq=c.seq + 1)
+
+
+def user(c, ev):
+    """A user command; None when it cannot be given in this state. A command the projected state refuses
+    is given and changes nothing (it is refused at the command)."""
+    what = ev[0]
+    if what == "make":
+        _, n, kind, parent, b, status = ev
+        if parent is not None:
+            pr = rec(c, parent)
+            if pr is None or kind not in HOLDS[pr.kind] or holds_purge(pr):
+                return c
+        c = setrec(c, n, Rec(kind, save=b, status0=status))
+        return queue_step(c, n, Step("create", parent))
+    if what == "save":
+        _, n, b = ev
+        r = rec(c, n)
+        if r is None or r.ph in ("dead", "purged", "watch", "stopped") or r.cancelled:
+            return None
+        c = setrec(c, n, r._replace(save=b))
+        for t in sorted(b[1]):                     # related lives in a property: born at the save (G)
+            pass
+        return with_slot(c, n)
+    if what == "relate":
+        _, a, b, value = ev
+        if a == b:
+            return c                               # a self-link is refused at the command
+        return want(c, (a, "related", b), value)
+    if what == "promote":
+        # One transaction: the Task's create queued, the Note's stripped save, and the dependency.
+        _, s, t, parent, sbody, tbody = ev
+        c = setrec(c, t, Rec("task", save=tbody, status0="TODO"))
+        c = queue_step(c, t, Step("create", parent))
+        r = rec(c, s)
+        c = setrec(c, s, r._replace(save=sbody, dep=t))
+        return with_slot(c, s)
+    if what in ("move",) + TASK + LIFE + ("purge",):
+        n = ev[1]
+        arg = ev[2] if what == "move" else None
+        if precheck(c, n, what, arg) is not None:
+            return c
+        return queue_step(c, n, Step(what, arg))
+    if what == "folder-purge":
+        # On the guide alone: untrash first if trashed, then move-children until moved is 0, then trash,
+        # then DELETE. The guide says children may be moved out of a trashed folder, not that move-children
+        # runs on one. The purge step keeps the loop's target, should its DELETE send the loop back.
+        n = ev[1]
+        if precheck(c, n, what) is not None:
+            return c
+        p, g = projected(c, n), c.seq
+        if p.state == "trashed":
+            c = queue_step(c, n, Step("untrash", grp=g))
+        c = queue_step(c, n, Step("children", p.parent, grp=g))
+        c = queue_step(c, n, Step("trash", grp=g))
+        return queue_step(c, n, Step("purge", p.parent, grp=g))
+    if what == "cancel":
+        return cancel(c, ev[1])
+    if what == "retry":
+        r = rec(c, ev[1])
+        if r is None or r.ph != "refused":
+            return None
+        return setrec(c, ev[1], r._replace(ph="idle", why=None))
+    if what == "resolve":
+        return None                                # needs the server: see resolve()
+    if what == "rename":
+        _, old, new = ev
+        return c._replace(bulk=Bulk(old, new, c.seq), seq=c.seq + 1)
+    raise AssertionError(f"no user command {ev}")
+
+
+def cancel(c, n):
+    """F: the user cancels a create, a refused step, or an orphaned one."""
+    r = rec(c, n)
+    if r is None or r.cancelled:
+        return None
+    if r.ph == "refused" and r.queue and r.queue[0].op != "create":
+        # A refused step that is no create: dropped, with the rest of its compound. Its given-up ID stays,
+        # the node Unsettled until a late answer, rule 9 or the feed settles it. A folder purge's remaining
+        # loop, trash and DELETE go with it, and nothing untrashes or trashes the folder on its own: it stays
+        # as the compound left it, which the user sees.
+        head = r.queue[0]
+        rest = tuple(st for st in r.queue[1:] if head.grp is None or st.grp != head.grp)
+        return with_slot(setrec(c, n, r._replace(ph="idle", why=None, queue=rest)), n)
+    if r.ph == "review" and r.why == "orphaned" and r.base is not None:
+        rest = tuple(st for st in r.queue if not lost(c, depends(r, st)))
+        return with_slot(setrec(c, n, r._replace(ph="idle", why=None, queue=rest)), n)
+    if r.base is not None:
+        return None
+    if r.ph == "review":
+        return cancel_review(c, n)
+    if dependants(c, n):
+        return c                                   # refused while another node's step depends on it
+    if r.ph == "idle" and r.frozen is None and not r.given and r.k == 0:
+        return c._replace(recs=put(c.recs, n, None))   # never left: nothing is owed
+    if r.ph in ("refused", "idle") and r.frozen is None:
+        return setrec(c, n, r._replace(ph="watch", queue=(), cancelled=True, save=None))
+    return setrec(c, n, r._replace(cancelled=True, queue=tuple(st for st in r.queue if st.op != "replace")))
+
+
+def cancel_review(c, n):
+    """F, a create in review. Never sent: dropped. `identity`, not settled: the node is not ours, dropped.
+    `unresolved`, not settled: a copy of ours may have made it, so a watch keeps the frozen and given-up IDs.
+    Anything else is ours: the review ends as it would, by the queue's re-check if settled, and the trash
+    follows. Its dependants are orphaned in every case."""
+    r = rec(c, n)
+    deps = dependants_on(c, n)
+    if r.k == 0 and r.frozen is None and not r.given:
+        c = c._replace(recs=put(c.recs, n, None))
+    elif r.why == "identity" and not r.settled:
+        c = c._replace(recs=put(c.recs, n, None))
+    elif r.why == "unresolved" and not r.settled:
+        given = r.given + ((r.frozen,) if r.frozen is not None else ())
+        c = setrec(c, n, r._replace(ph="watch", given=given, frozen=None, queue=(), cancelled=True, save=None))
+    else:
+        c = setrec(c, n, r._replace(cancelled=True, queue=tuple(st for st in r.queue if st.op != "replace")))
+    return orphan(c, deps)
+
+
+def orphan(c, nodes):
+    for i in sorted(set(nodes)):
+        if rec(c, i) is not None and rec(c, i).ph == "idle":
+            c = setrec(c, i, rec(c, i)._replace(ph="review", why="orphaned"))
+    return c
+
+
+def depends(r, st):
+    """The node a step waits on by E, or None."""
+    if st.op in ("create", "move", "children"):
+        return st.arg
+    return r.dep if st.op == "replace" else None
+
+
+def lost(c, x):
+    """A node others may wait on that will never meet a condition: gone, Purged, Dead or watched."""
+    if x is None:
+        return False
+    r = rec(c, x)
+    return r is None or r.ph in ("purged", "dead", "watch")
+
+
+def orphan_waiters(c):
+    """When a node others wait on is lost, each waiter becomes an orphaned review, which the user resolves
+    by cancelling or re-pointing it; and each edge with that end is moot."""
+    for n, r in c.recs:
+        if r.ph == "idle" and any(lost(c, depends(r, st)) for st in r.queue):
+            c = setrec(c, n, r._replace(ph="review", why="orphaned"))
+    for edge, e in c.edges:
+        if e.ph != "moot" and e.out is None and (lost(c, edge[0]) or lost(c, edge[2])):
+            c = c._replace(edges=put(c.edges, edge, e._replace(ph="moot")))
+    return c
+
+
+def dependants_on(c, n):
+    out = []
+    for i, r in c.recs:
+        if any(st.op in ("create", "move", "children") and st.arg == n for st in steps(r)) or r.dep == n:
+            out.append(i)
+    return out
+
+
+def resolve(w, n):
+    """J: the person resolves a review, taking the head as it is now: the steps on the field in question
+    are dropped, the others kept."""
+    c, s = w.client, w.server
+    r = rec(c, n)
+    if r is None or r.ph != "review" or r.settled:
+        return None
+    head = live(s, n)
+    if head is None:
+        return gone(c, n)
+    if r.why == "orphaned":
+        return None
+    if r.why == "has_children":
+        return setrec(c, n, r._replace(ph="idle", why=None))
+    queue = tuple(st for st in r.queue if FIELD.get(st.op) != r.why and st.op != "create")
+    save = r.save if r.why != "prose" else content(head)
+    r = r._replace(base=head, queue=queue, save=save, given=(), frozen=None, tb=None, head=None, why=None)
+    return settle(setrec(c, n, r), n)
+
+
+# ------------------------------------------------------------------ the world
+
+
+class World(NamedTuple):
+    server: Server
+    client: Client
+    wire: tuple = ()           # messages, a multiset in canonical order
+    peered: tuple = ()         # peer acts done
+    losses: int = 0
+    crashes: int = 0
+    # Ghosts, for the checks.
+    swept: tuple = ()          # ((folder, (moved, left))): the last move-children answer taken
+    old_frozen: frozenset = frozenset()    # IDs frozen with the old tag in their raw tags
+    fin: frozenset | None = None           # those, when the loop finished: the carriers
+    decided: tuple | None = None           # (node, If-Match, what Decide used) of a Decide this step
+    refused: frozenset = frozenset()       # (node, step) refused, with no retry since: never sent on its own
+    trashed_at: tuple = ()                 # ((node, the place of our trash step that the server applied))
+
+
+def order(msgs):
+    return tuple(sorted(msgs, key=repr))
+
+
+def add(wire, m):
+    return order(wire + (m,))
+
+
+def remove(wire, m):
+    out = list(wire)
+    out.remove(m)
+    return tuple(out)
+
+
+class Config(NamedTuple):
+    name: str
+    seeds: tuple               # Worlds
+    script: tuple = ()         # user commands, in order
+    peer: tuple = ()           # peer acts, each at most once
+    peers: int = 0
+    losses: int = 0
+    crashes: int = 0
+    resends: bool = False      # a timeout while a copy is still out
+    depth: int | None = None   # None: to a fixpoint
+    resolve: bool = False      # the drain may resolve a review, as a person would (J)
+    precise: bool = True       # the seeds agree with the server: with no peer act, nothing may review
+
+
+def out_for(w, rid):
+    return any(m.rid == rid for m in w.wire)
+
+
+def dispatches(w):
+    """Every dispatch the queue may make now: (label, world)."""
+    c = w.client
+    room = len(w.wire) < WIRE
+    for n, r in c.recs:
+        if r.ph == "review" and r.settled:
+            # I: a settled review decides nothing; the queue re-checks it, before any other step.
+            nr = r._replace(ph="read", head=None, why=None)
+            if nr.tb is None and nr.copy is None:
+                nr = nr._replace(tb=r.base)
+            yield f"recheck {n}", w._replace(client=setrec(c, n, nr))
+            continue
+        if r.ph != "idle":
+            continue
+        st, _ = eligible(c, n)
+        if st is None:
+            continue
+        if st.op == "recheck":
+            nr = r._replace(ph="read", tb=r.base, head=None, queue=tuple(x for x in r.queue if x is not st))
+            yield f"recheck {n}", w._replace(client=setrec(c, n, nr))
+            continue
+        if not room:
+            continue
+        c2, q = freeze(c, n, st)
+        old = w.old_frozen
+        if q.op in ("create", "replace") and c.bulk is not None and c.bulk.old in rec(c2, n).frozen.body[2]:
+            old = old | {q.rid}
+        yield f"dispatch {n} {st.op}", w._replace(client=c2, wire=add(w.wire, q), old_frozen=old)
+    if room:
+        for edge, e in c.edges:
+            op = edge_next(c, edge, e)
+            if op is not None:
+                c2, q = freeze_edge(c, edge, op)
+                yield f"dispatch {edge[0]}>{edge[2]} {op}", w._replace(client=c2, wire=add(w.wire, q))
+        if bulk_next(c):
+            b = c.bulk._replace(out=True, started=True)
+            q = Req(None, "*", "rename", None, (b.old, b.new))
+            yield "dispatch rename", w._replace(client=c._replace(bulk=b), wire=add(w.wire, q))
+
+
+def resends(w, cfg, drain=False):
+    """Timeouts: the same request again, with the same ID."""
+    c = w.client
+    if len(w.wire) >= WIRE:
+        return
+    for n, r in c.recs:
+        if r.ph == "out" and (cfg.resends and not drain or not out_for_node(w, n, r.frozen)):
+            if r.sends >= BUDGET:
+                yield f"stall {n}", w._replace(client=setrec(c, n, r._replace(ph="stalled")))
+            else:
+                q = req_of(n, r, r.frozen)
+                yield f"recover {n}", w._replace(client=setrec(c, n, r._replace(sends=r.sends + 1)),
+                                                 wire=add(w.wire, q))
+        if r.ph == "stalled":
+            q = req_of(n, r, r.frozen)
+            yield f"resume {n}", w._replace(client=setrec(c, n, r._replace(ph="out", sends=1)),
+                                            wire=add(w.wire, q))
+    for edge, e in c.edges:
+        if e.out is not None and (cfg.resends and not drain or not any(m.rid == e.out[1] for m in w.wire)):
+            q = Req(e.out[1], edge[0], e.out[0], None, (edge[1], edge[2]))
+            yield f"recover {edge[0]}>{edge[2]}", w._replace(wire=add(w.wire, q))
+    b = c.bulk
+    if b is not None and b.out and not any(m.op == "rename" for m in w.wire):
+        yield "recover rename", w._replace(wire=add(w.wire, Req(None, "*", "rename", None, (b.old, b.new))))
+
+
+def out_for_node(w, n, sent):
+    if sent.rid is not None:
+        return any(m.rid == sent.rid for m in w.wire)
+    return any(m.node == n and m.op == sent.step.op for m in w.wire)
+
+
+def serve(w, m):
+    s, a = receive(w.server, m)
+    return w._replace(server=s, wire=add(remove(w.wire, m), a))
+
+
+def deliver(w, m):
+    r = rec(w.client, m.node) if m.node != "*" else None
+    live_ = r is not None and r.ph in ("out", "stalled") and r.frozen is not None and r.frozen.rid == m.rid
+    taken = live_ and m.op == "children" and m.status == 200 and r.frozen.step.op == "children"
+    c = orphan_waiters(on_answer(w.client, m))
+    w = w._replace(client=c, wire=remove(w.wire, m))
+    if live_ and m.status == 409 and m.code != "request_id_reused" and rec(c, m.node).ph == "refused":
+        w = w._replace(refused=w.refused | {(m.node, r.frozen.step)})
+    if live_ and r.frozen.step.op == "trash" and (m.status in APPLIED or m.replayed):
+        w = w._replace(trashed_at=put(w.trashed_at, m.node, r.frozen.step.seq))
+    if taken:
+        w = w._replace(swept=put(w.swept, m.node, m.extra))
+    if c.bulk is not None and c.bulk.finished and w.fin is None:
+        w = w._replace(fin=w.old_frozen)
+    return w
+
+
+def watch(w, n):
+    """F: ask the lookup about a watched create's given-up IDs. Found: the node is ours, and the trash
+    follows. unknown_request is never final here: no successor's evidence came first."""
+    c, s = w.client, w.server
+    r = rec(c, n)
+    for g in r.given:
+        found = lookup(s, g.rid)
+        if found is not None and found[1] is not None:
+            c = setrec(c, n, r._replace(ph="idle", given=(), queue=()))
+            c = adopt(c, n, found[1], g)
+            return settle(c, n)
+        if found is not None:
+            return setrec(c, n, r._replace(ph="dead", given=()))   # made, and purged since
+    return c
+
+
+def internal(w, drain=False):
+    """Reads, lookups and re-checks: atomic, no wire."""
+    c = w.client
+    for n, r in c.recs:
+        if r.ph == "watch" and not drain:
+            c2 = watch(w, n)
+            if c2 != c:
+                yield f"ask {n}", w._replace(client=orphan_waiters(c2))
+    for n, r in c.recs:
+        if r.ph in ("read", "look"):
+            DECIDED.clear()
+            c2 = orphan_waiters(read(w, n) if r.ph == "read" else look(w, n))
+            used = DECIDED[-1] if DECIDED else None
+            yield f"{r.ph} {n}", w._replace(client=c2, decided=(n, r.base.rev if r.base else None, used))
+
+
+def edges_of(w, cfg):
+    """Every event enabled in W: (label, world)."""
+    w = w._replace(decided=None)
+    c = w.client
+    if c.script < len(cfg.script):
+        ev = cfg.script[c.script]
+        if ev[0] == "resolve":
+            c2 = resolve(w, ev[1])
+        else:
+            c2 = user(c, ev)
+        if c2 is not None:
+            refused = frozenset(x for x in w.refused if not (ev[0] == "retry" and x[0] == ev[1]))
+            yield (f"user {' '.join(map(str, ev[:3]))}",
+                   w._replace(client=orphan_waiters(c2)._replace(script=c.script + 1), refused=refused))
+    if len(w.peered) < cfg.peers:
+        for act in cfg.peer:
+            if act not in w.peered:
+                s2 = peer(w.server, act)
+                if s2 is not None:
+                    yield f"peer {' '.join(map(str, act))}", w._replace(server=s2, peered=w.peered + (act,))
+    yield from internal(w)
+    yield from dispatches(w)
+    yield from resends(w, cfg)
+    for m in dict.fromkeys(w.wire):
+        if isinstance(m, Req):
+            yield f"serve {m.rid or m.op} {m.node}", serve(w, m)
+        else:
+            yield f"deliver {m.rid or m.op} {m.node} {m.status}", deliver(w, m)
+        if w.losses < cfg.losses:
+            yield f"lose {m.rid or m.op} {m.node}", w._replace(wire=remove(w.wire, m), losses=w.losses + 1)
+    if w.crashes < cfg.crashes and any(isinstance(m, Ans) for m in w.wire):
+        wire = tuple(m for m in w.wire if isinstance(m, Req))
+        yield "crash", w._replace(wire=wire, crashes=w.crashes + 1)
+
+
+# ------------------------------------------------------------------ checks
+
+
+class Broken(AssertionError):
+    pass
+
+
+def ours(n, rid):
+    return rid is not None and rid[:len(n)] == n and rid[len(n):].isdigit()
+
+
+def oracle_tb(s, n, e, tb):
+    """The true base: the write of ours that took E to E + 1, else the base at E."""
+    for rid, row in s.ids:
+        if row[0] == n and ours(n, rid) and row[2] == (1 if e is None else e + 1) and row[1] not in ("link", "unlink"):
+            return get(s.ours, (n, row[2]))
+    return None
+
+
+def check(before, label, after, cfg):
+    """Every transition: the slice's safety properties (a), (c), (d), (e) and 0c's rules."""
+    cb, ca, s = before.client, after.client, after.server
+    sent = [m for m in after.wire if isinstance(m, Req) and after.wire.count(m) > before.wire.count(m)]
+    first = label.startswith("dispatch")
+    for q in sent:
+        r = rec(cb, q.node) if q.node != "*" else None
+        if q.op in ("link", "unlink"):
+            e = get(cb.edges, (q.node, q.arg[0], q.arg[1]))
+            for x in (q.node, q.arg[1]):
+                if first and not (known(cb, x) and made(before.server, x)):
+                    raise Broken(f"(a) {q.op} sent before {x} is known to exist")
+                if first and q.op == "link" and rec(cb, x).base.state == "trashed":
+                    raise Broken(f"(d) a new link sent to a trashed base {x}")
+            if e.out is not None and e.out[1] != q.rid and label.startswith("dispatch"):
+                raise Broken("(d) two frozen requests for one edge")
+            continue
+        if q.op == "rename":
+            continue
+        if q.rid is not None and any(g.rid == q.rid for g in r.given):
+            raise Broken(f"D1: given-up {q.rid} sent again")
+        if label.startswith("dispatch") and (r.frozen is not None and r.ph in ("out", "stalled")):
+            raise Broken(f"(d) two frozen requests for {q.node}")
+        if r.ph == "refused":
+            raise Broken(f"H2: {q.node} sent a request while refused")
+        if q.op == "create":
+            if r.base is not None:
+                raise Broken(f"(d) a create of {q.node} sent once it exists")
+            parent = q.arg[1]
+            if first and parent is not None and not (ready(cb, parent) and made(before.server, parent)):
+                raise Broken(f"(a) {q.node}'s create sent before its parent {parent}")
+            continue
+        if r.base is None:
+            raise Broken(f"(d) a write to {q.node} before its create is answered")
+        if r.base.state == "trashed" and q.op not in ("untrash", "purge"):
+            raise Broken(f"(d) {q.op} sent to {q.node}'s trashed base")
+        if first and q.op in ("move", "children") and q.arg is not None \
+                and not (ready(cb, q.arg) and made(before.server, q.arg)):
+            raise Broken(f"(a) {q.op} of {q.node} sent before {q.arg} is ready")
+        if first and q.op == "replace" and r.dep is not None and not (known(cb, r.dep) and made(before.server, r.dep)):
+            raise Broken(f"(a) {q.node}'s content sent before {r.dep} exists")
+        if q.op == "purge" and label.startswith("dispatch") and q.node in dict(cfg_folders(cfg)) \
+                and get(before.swept, q.node) != (0, 0):
+            raise Broken(f"(e) {q.node}'s DELETE sent before move-children answered moved 0, left 0")
+    for q in sent:
+        if first and q.node != "*" and q.op not in ("link", "unlink"):
+            st = rec(ca, q.node).frozen.step if rec(ca, q.node).frozen is not None else None
+            if (q.node, st) in before.refused:
+                raise Broken(f"H2: {q.node}'s refused {st.op} sent again with no retry")
+    for n, r in ca.recs:
+        rb = rec(cb, n)
+        if r.ph == "review" and r.why == "identity" and oracle_tb(s, n, None, None) is not None:
+            raise Broken(f"S4: {n} reviewed as not ours, though a create of ours made it")
+        if r.base is not None and (rb is None or rb.base is None) and not label.startswith("user resolve") \
+                and oracle_tb(s, n, None, None) is None:
+            raise Broken(f"S4: {n} taken as ours, though no create of ours made it")
+        if r.base is not None and r.ph not in ("dead", "purged"):
+            kept = get(s.copies, (n, r.base.rev))
+            if kept is not None and (kept.text, kept.mentions, kept.tags) != (r.base.text, r.base.mentions, r.base.tags):
+                raise Broken(f"{n}'s base at {r.base.rev} is not what the server kept there")
+            for g in r.given:
+                if g.e != r.base.rev:
+                    raise Broken(f"D2: {n}'s given-up {g.rid} at {g.e}, the base at {r.base.rev}")
+            m = live(s, n)
+            if m is not None and r.base.rev > m.rev:
+                raise Broken(f"{n}'s base is ahead of the server")
+        rb = rec(cb, n)
+        if rb is not None and rb.base is not None and r.base is not None and r.base.rev < rb.base.rev:
+            raise Broken(f"{n}'s base moved back")
+        if r.ph == "dead" and n not in s.purged:
+            raise Broken(f"{n} dead, but the server holds it")
+        if r.ph == "purged" and n not in s.purged:
+            raise Broken(f"{n} purged, but the server holds it")
+    promote = cfg_promotion(cfg)
+    if promote:
+        src, task, stripped = promote
+        m = live(s, src)
+        if m is not None and m.text == stripped and live(s, task) is None:
+            raise Broken(f"(c) {src} stripped on the server while {task} does not exist")
+    if after.decided is not None:
+        check_decision(before, after)
+    if len(after.wire) > WIRE + 1:
+        raise Broken("more on the wire than the bound")
+
+
+def check_decision(before, after):
+    """The rebase, held to the oracle (D): the true base is the write of ours that took the If-Match to
+    the next revision, else the base; and each field's three cases."""
+    n, e, used = after.decided
+    ra = rec(after.client, n)
+    if ra is not None and ra.ph == "review" and ra.why == "identity" and rec(before.client, n).base is None:
+        if oracle_tb(after.server, n, None, None) is not None:
+            raise Broken(f"S4: {n} reviewed as not ours, though a create of ours made it")
+    if used is None:
+        return
+    _, tb, h, queue = used
+    if h == "gone":
+        return
+    landed = oracle_tb(before.server, n, e, None)
+    if landed is not None:
+        if (tb.rev, tb.state, tb.parent, tb.status, tb.text, tb.mentions) != \
+                (landed.rev, landed.state, landed.parent, landed.status, landed.text, landed.mentions):
+            raise Broken(f"D6: {n}'s true base {tb} is not the write of ours that landed, {landed}")
+    elif e is not None and tb.rev != e:
+        raise Broken(f"{n}'s true base names a write of ours that never landed")
+    rb = rec(before.client, n)
+    if rb.save is not None and (ra.ph != "review" or ra.why == "prose"):
+        # The prose (with its id: links) by three values, held independently of the merge's code.
+        b, mine, theirs = (tb.text, tb.mentions), rb.save[:2], (h.text, h.mentions)
+        both = mine != b and theirs != b and mine != theirs
+        if ra.ph == "review" and not both:
+            raise Broken(f"{n} reviewed for prose, though only one side changed it")
+        if ra.ph != "review" and both:
+            raise Broken(f"{n}'s prose changed on both sides and was merged with no review")
+        if ra.ph != "review" and ra.save[:2] != (theirs if mine == b else mine):
+            raise Broken(f"{n}'s prose after the rebase is neither side's change")
+    if ra.ph == "review":
+        return
+    for f in ("state", "parent", "status"):
+        on = [st for st in queue if FIELD.get(st.op) == f]
+        kept = [st for st in on if st in ra.queue or (ra.frozen is not None and ra.frozen.step == st)]
+        if not on:
+            if getattr(ra.base, f) != getattr(h, f):
+                raise Broken(f"D: {n}'s {f} with no step of ours is not the head's")
+        elif getattr(h, f) == getattr(tb, f):
+            if len(kept) != len(on):
+                raise Broken(f"D: {n}'s {f} steps dropped though the head did not change it")
+        elif getattr(h, f) == project_field(tb, on, f):
+            if kept:
+                raise Broken(f"D: {n}'s {f} steps kept though the head already has their effect")
+        else:
+            raise Broken(f"D: {n}'s {f} changed on both sides, and no review")
+
+
+def cfg_folders(cfg):
+    return tuple((ev[1], True) for ev in cfg.script if ev[0] == "folder-purge")
+
+
+def cfg_promotion(cfg):
+    for ev in cfg.script:
+        if ev[0] == "promote":
+            return ev[1], ev[2], ev[4][0]
+    return None
+
+
+# ---- ends
+
+
+def node_end(c, n, seen=()):
+    """The named end a drained node rests in, or None when it is stranded."""
+    r = rec(c, n)
+    if r is None:
+        return "gone"
+    if r.ph in OWN_ENDS:
+        if r.ph == "review" and r.settled:
+            return None                            # (i): a settled review is re-checked by the queue
+        return r.ph
+    if r.ph != "idle":
+        return None
+    st, why = eligible(c, n)
+    if st is not None:
+        return None
+    if why == "done":
+        return "done"
+    if why == "held":
+        return "held"
+    # Waiting on another node: it must itself be blocked, visibly, and not lost: a node waiting on one that
+    # is gone, Purged, Dead or watched waits for ever, and should have been orphaned.
+    if why in seen or lost(c, why):
+        return None
+    x = rec(c, why)
+    if x.base is not None and x.base.state == "trashed":
+        return "waiting"
+    end = node_end(c, why, seen + (n,))
+    return "waiting" if end not in (None, "done") else None
+
+
+def edge_end(c, edge, e):
+    if e.out is not None:
+        return None
+    if e.want is None or e.want == e.ack or e.ph == "moot":
+        return "done"
+    if e.ph == "held":
+        return "held"
+    cond = edge_condition(c, edge, e)
+    if cond == "held":
+        return "held"
+    if cond != "go":
+        if lost(c, cond):
+            return None                            # its end is gone: it should have been made moot
+        end = node_end(c, cond)
+        return "waiting" if end not in (None, "done") else None
+    return None
+
+
+def check_end(w, cfg):
+    """A drained world: (b), (f), (g), (h), (i), (j)."""
+    c, s = w.client, w.server
+    if w.wire:
+        raise Broken("drained with messages on the wire")
+    for n, r in c.recs:
+        end = node_end(c, n)
+        if end is None:
+            raise Broken(f"(b, j) {n} stranded in {r.ph} {r.why or ''} {eligible(c, n)}")
+    for edge, e in c.edges:
+        if edge_end(c, edge, e) is None:
+            raise Broken(f"(h) edge {edge} stranded: {e}")
+    b = c.bulk
+    if b is not None and (b.out or b.owed or not b.finished):
+        raise Broken("(g) the tag command never finished")
+    cancelled = {ev[1] for ev in cfg.script[:c.script] if ev[0] == "cancel"}
+    for n in cancelled:
+        r = rec(c, n)
+        m = live(s, n)
+        if r is None:
+            if any(ours(n, rid) for rid, _ in s.ids) or m is not None and get(s.tag_by, n, "").startswith(n):
+                raise Broken(f"(f) {n} cancelled and forgotten, though a create of ours made it")
+        elif r.ph == "watch":
+            pass
+        elif m is not None and m.state != "trashed" and r.cancelled and node_end(c, n) == "done":
+            raise Broken(f"(f) {n} cancelled, active on the server, and forgotten")
+    # (g): no node carries the old tag by a write of ours frozen before the loop finished, unless its ID
+    # is one the client gave up and was never told landed: the feed (0h) or a lookup settles that.
+    if b is not None and w.fin is not None:
+        for n, m in s.nodes:
+            maker = get(s.tag_by, n)
+            if b.old in m.tags and maker in w.fin:
+                r = rec(c, n)
+                if r is not None and any(g.rid == maker for g in r.given):
+                    STATS["(g) left to the feed: a given-up carrier landed, its answer lost"] += 1
+                    continue
+                raise Broken(f"(g) {n} carries {b.old} by {maker}, frozen before the loop finished")
+    # (e): a child move-children moved ends with that move in its base, and the user's save in a write
+    # of ours.
+    saves = {ev[1]: ev[2] for ev in cfg.script[:c.script] if ev[0] == "save"}
+    for n, moved in s.moved_by:
+        r, m = rec(c, n), live(s, n)
+        if r is None or m is None or node_end(c, n) != "done":
+            continue
+        if r.base.rev < moved and r.base.parent != m.parent:
+            # A child the client held under the folder must learn its move. One a peer moved in unseen keeps
+            # the parent it had, and its revision is the feed's (0h).
+            raise Broken(f"(e) {n} was moved by move-children at {moved}; its base still says {r.base.parent}")
+        if n in saves and not any(k[0] == n and v.text == saves[n][0] for k, v in s.ours):
+            raise Broken(f"(e) {n} done, but its save {saves[n][0]} is not in a write of ours")
+    # (h): the server's edge is the desired one where the client has an opinion, unless a late copy of an
+    # earlier request of ours, or a peer, changed it after our answer: the feed tells those (0h), and the
+    # edge record keeps every ID it sent so that it can.
+    for edge, e in c.edges:
+        if e.want is None or e.ph in ("moot", "held") or edge_end(c, edge, e) != "done":
+            continue
+        if not (known(c, edge[0]) and known(c, edge[2])):
+            continue
+        there = edge in s.edges
+        if there != (e.want == "present"):
+            maker = get(s.edge_by, edge)
+            if maker in e.rids[:-1]:
+                STATS["(h) left to the feed: a late copy of an earlier request of ours undid a later one"] += 1
+                continue
+            if maker == "peer":
+                STATS["(h) left to the feed: a peer changed the edge after our answer"] += 1
+                continue
+            raise Broken(f"(h) edge {edge}: the server has {there}, the client wants {e.want}, by {maker}")
+    # ... and a body of ours that is the base has, for each id: link in it, an edge record that wants it.
+    for n, r in c.recs:
+        m = live(s, n)
+        if r.base is None or m is None or node_end(c, n) != "done" or not ours(n, get(s.text_by, n)):
+            continue
+        if (m.text, m.mentions) != (r.base.text, r.base.mentions):
+            continue
+        for t in sorted(r.base.mentions):
+            e = get(c.edges, (n, "mentions", t))
+            if e is None or e.want != "present":
+                raise Broken(f"(h) {n}'s write of ours links {t}, and no edge record wants it")
+    # ... and an edge Emacs never had an opinion on is touched by no request of ours.
+    for edge in s.edges | {k for k, _ in s.edge_by}:
+        e = get(c.edges, edge)
+        maker = get(s.edge_by, edge, "peer")
+        if maker != "peer" and (e is None or maker not in e.rids):
+            raise Broken(f"(h) edge {edge} was changed by {maker}, which no edge record sent")
+    if cfg.resolve:
+        # J: once a person has resolved each review, a child that waited on its parent's is released.
+        for n, r in c.recs:
+            if r.ph == "review" and r.why != "orphaned":
+                raise Broken(f"(j) {n} still in review {r.why} after the person's resolution")
+    if cfg.precise and not w.peered:
+        # Precision: with no peer, nothing reviews, is refused or dies, and a step is held only when the
+        # user queued it after the trash of ours that holds it: no step passed that trash.
+        for n, r in c.recs:
+            if r.ph in ("review", "refused", "dead", "stopped"):
+                raise Broken(f"precision: {n} in {r.ph} {r.why} with no peer act")
+            at = get(w.trashed_at, n)
+            if at is not None and node_end(c, n) == "held":
+                early = [st.op for st in r.queue if st.op in HELD and st.seq < at]
+                if early:
+                    raise Broken(f"precision: {n}'s {early} queued before its trash, held behind it")
+
+
+def observe(before, label, after):
+    """Count what a transition reached, for the printout."""
+    cb, ca = before.client, after.client
+    for n, ra in ca.recs:
+        rb = rec(cb, n)
+        if rb is None:
+            continue
+        if ra.ph != rb.ph and ra.ph in ("refused", "review", "dead", "purged", "watch", "stalled"):
+            STATS[f"{ra.ph} {ra.why or ''}".strip()] += 1
+        if label.startswith("deliver") and len(ra.given) < len(rb.given) and ra.ph == "idle" \
+                and rb.ph in ("idle", "refused", "watch"):
+            STATS["a late applied answer for a given-up ID taken at rest"] += 1
+        if label.startswith("deliver") and any(g.landed for g in ra.given) and not any(g.landed for g in rb.given):
+            STATS["a given-up ID marked landed while a request is out"] += 1
+        if rb.ph == "look" and len(ra.given) < len(rb.given):
+            STATS["rule 9: a lookup settled a given-up ID"] += 1
+        if ra.ph == "review" and ra.settled and not rb.settled:
+            STATS["a review learnt a late answer: settled"] += 1
+        if label.startswith("recheck"):
+            STATS["the queue re-checked a node"] += 1
+        if ra.ph == "read" and rb.ph in ("out", "idle", "refused") and (ra.copy is not None or ra.tb is not None) \
+                and ra.tb != ra.base:
+            STATS["a replay past its revision: " + ("the copy read" if ra.copy is not None else "the effect computed")] += 1
+    if after.decided is not None and after.decided[2] is not None:
+        n, _, (_, tb, h, queue) = after.decided
+        ra = rec(ca, n)
+        if h != "gone" and ra is not None and ra.ph == "idle":
+            for f in ("state", "parent", "status"):
+                on = [st for st in queue if FIELD.get(st.op) == f]
+                if on:
+                    case = "kept" if getattr(h, f) == getattr(tb, f) else "satisfied"
+                    STATS[f"rebase: {f} steps {case}"] += 1
+                elif getattr(h, f) != getattr(tb, f):
+                    STATS[f"rebase: {f} adopted from the head"] += 1
+    b0, b1 = cb.bulk, ca.bulk
+    if b1 is not None and b1.owed and not (b0 is not None and b0.owed):
+        STATS["a tag command owed the final sweep"] += 1
+    for edge, e in ca.edges:
+        e0 = get(cb.edges, edge)
+        if e.ph != (e0.ph if e0 else "idle") and e.ph in ("held", "moot"):
+            STATS[f"an edge {e.ph}"] += 1
+
+
+def drain_events(w, cfg):
+    """The drain: no user command, no peer, no loss. Wire first, then the node's own work."""
+    c = w.client
+    if w.wire:
+        m = w.wire[0]
+        return ("serve" if isinstance(m, Req) else "deliver"), (serve(w, m) if isinstance(m, Req) else deliver(w, m))
+    for label, w2 in internal(w, drain=True):
+        return label, w2
+    for label, w2 in dispatches(w):
+        return label, w2
+    for label, w2 in resends(w, cfg, drain=True):
+        return label, w2
+    if cfg.resolve:
+        for n, r in c.recs:
+            if r.ph == "review" and not r.settled and r.why != "orphaned":
+                c2 = resolve(w, n)
+                if c2 is not None:
+                    return f"resolve {n}", w._replace(client=orphan_waiters(c2))
+    return None, None
+
+
+def drain(w, cfg, settled):
+    """From W, drain to an end, checking every step; then the end's properties."""
+    path = []
+    while w not in settled:
+        path.append(w)
+        if len(path) > DRAIN_BOUND:
+            raise Broken(f"drain exceeded {DRAIN_BOUND} steps")
+        label, w2 = drain_events(w._replace(decided=None), cfg)
+        if label is None:
+            check_end(w, cfg)
+            for n, _ in w.client.recs:
+                ENDS[node_end(w.client, n)] += 1
+            break
+        check(w, label, w2, cfg)
+        w = w2._replace(decided=None)
+    settled.update(path)
+    return w
+
+
+def explore(cfg):
+    """Breadth first from the seeds, every event checked, then a drain from every state."""
+    seeds = cfg.seeds
+    parents = {s: None for s in seeds}
+    queue = deque((s, 0) for s in seeds)
+    transitions = 0
+    STATS.clear()
+    ENDS.clear()
+    while queue:
+        w, level = queue.popleft()
+        if cfg.depth is not None and level >= cfg.depth:
+            continue
+        for label, after in edges_of(w, cfg):
+            transitions += 1
+            try:
+                check(w, label, after, cfg)
+            except AssertionError as error:
+                raise AssertionError(f"{cfg.name}: {error}, after: {' -> '.join(path_to(parents, w) + [label])}")
+            observe(w, label, after)
+            after = after._replace(decided=None)
+            if after not in parents:
+                parents[after] = (w, label)
+                queue.append((after, level + 1))
+    settled = set()
+    for w in parents:
+        try:
+            drain(w, cfg, settled)
+        except AssertionError as error:
+            raise AssertionError(f"{cfg.name}: {error}, drained from: {' -> '.join(path_to(parents, w))}")
+    return len(parents), transitions
+
+
+def path_to(parents, w):
+    path = []
+    while parents.get(w) is not None:
+        w, label = parents[w]
+        path.append(label)
+    return list(reversed(path))
+
+
+# ------------------------------------------------------------------ seeds and explorations
+
+
+def seed(nodes, script_state=None, modern=True):
+    """A server holding NODES, a client that agrees with it on each."""
+    s = Server(nodes=tuple(sorted(nodes.items())), modern=modern)
+    c = Client(recs=tuple(sorted((n, Rec(m.kind, base=m, save=content(m))) for n, m in nodes.items())))
+    return World(s, c)
+
+
+def note(rev=1, parent=None, text="n0", tags=(), mentions=(), state="active"):
+    return Node("note", rev, state, parent, text, frozenset(mentions), frozenset(tags))
+
+
+def folder(rev=1, parent=None, kind="project", state="active"):
+    return Node(kind, rev, state, parent)
+
+
+# Two nodes and a parent: a local Project P, a Note C to be made in it, and N, a Note that exists.
+TREE = Config(
+    "tree: a Project made locally, a child made in it, a Note moved into it, trashed and untrashed",
+    seeds=(seed({"N": note()}),),
+    script=(("make", "P", "project", None, body("p0"), None), ("make", "C", "note", "P", body("c0"), None),
+            ("move", "N", "P"), ("trash", "N"), ("untrash", "N")),
+    peer=(("trash", "P"), ("untrash", "P"), ("edit", "N"), ("move", "N", "P"), ("purge", "N")), peers=2,
+    losses=1, crashes=1, resends=True)
+
+# A move refused invalid_parent while its parent is trashed, then untrashed: its copy lands late.
+LATE_MOVE = Config(
+    "late copy: a move refused while its parent is trashed lands once it is untrashed",
+    seeds=(seed({"N": note(), "P": folder()}),),
+    script=(("move", "N", "P"), ("save", "N", body("n1")), ("retry", "N"), ("untrash", "N")),
+    peer=(("trash", "P"), ("untrash", "P"), ("edit", "N"), ("trash", "N")), peers=3, losses=1, resends=True)
+
+# Waiting and holding on the client's own bases, with no peer: a move waiting on a Project still to be made,
+# with a save and a trash behind it; a Task made in a folder the user trashed, with a command behind it; a
+# folder's purge whose children's target the user trashed; then untrash.
+WAITS = Config(
+    "waits: steps waiting on a parent not yet made or trashed by the user, steps behind them, and untrash",
+    seeds=(seed({"N": note(), "G": folder(), "F": folder(parent="G"), "C": note(parent="F")}),),
+    script=(("make", "P", "project", None, body("p0"), None), ("move", "N", "P"), ("save", "N", body("n1")),
+            ("trash", "N"), ("trash", "G"), ("make", "T", "task", "G", body("t0"), "TODO"), ("done", "T"),
+            ("folder-purge", "F"), ("untrash", "G")),
+    losses=1)
+
+# A create and a move queued into F, then F purged as a folder, twice: refused at the command while either
+# waits on F, accepted once both are answered; then its loop moves them out.
+DEPENDED = Config(
+    "depended on: a create and a move into a folder, then the folder purged while they wait, and after",
+    seeds=(seed({"G": folder(), "F": folder(parent="G"), "N": note()}),),
+    script=(("make", "C", "note", "F", body("c0"), None), ("move", "N", "F"), ("folder-purge", "F"),
+            ("folder-purge", "F")),
+    losses=1)
+
+# The parent purged elsewhere: C made in P and N moved into P while P is in our trash; a peer purges P;
+# our untrash finds it gone, and each waiter is orphaned; the user cancels both.
+ORPHANS = Config(
+    "orphans: steps waiting on a parent a peer purges, orphaned, then cancelled",
+    seeds=(seed({"P": folder(), "N": note()}),),
+    script=(("trash", "P"), ("make", "C", "note", "P", body("c0"), None), ("move", "N", "P"), ("untrash", "P"),
+            ("cancel", "C"), ("cancel", "N")),
+    peer=(("purge", "P"),), peers=1, losses=1)
+
+# A move into P while a peer moves P under the moved node (a loop) and trashes it: the build answers
+# invalid_parent, a loop-first server would_loop; the client takes any 409 alike.
+LOOP = Config(
+    "loop: a move into a parent a peer moves under it and trashes",
+    seeds=(seed({"A": folder(), "P": folder()}),),
+    script=(("move", "A", "P"), ("retry", "A")),
+    peer=(("move", "P", "A"), ("trash", "P"), ("untrash", "P"), ("move", "P", None)), peers=3, losses=1,
+    resends=True)
+
+STRIPPED = "s1"
+# Promotion: the Task's create, then the Note's stripped save; Task commands; the Task's parent may be trashed.
+TASKS = Config(
+    "promotion and Task commands: the Note waits for its Task; done, reopen; peer status changes",
+    seeds=(seed({"S": note(text="s0"), "Q": folder()}),),
+    script=(("promote", "S", "T", "Q", body(STRIPPED, mentions=("T",)), body("t0")), ("done", "T"),
+            ("reopen", "T"), ("retry", "T")),
+    peer=(("trash", "Q"), ("untrash", "Q"), ("done", "T"), ("edit", "S")), peers=2, losses=1, crashes=1,
+    resends=True)
+
+# A folder purge: trash, move-children to the folder's parent until moved is 0, then DELETE.
+FOLDER = Config(
+    "folder purge: move-children until moved is 0, trash, DELETE; a child trashed, one arriving late, the folder untrashed",
+    seeds=(seed({"F": folder(), "C1": note(parent="F", text="a0"), "C2": note(parent="F", text="b0"), "X": note()}),),
+    script=(("folder-purge", "F"), ("save", "C1", body("a1")), ("resolve", "F")),
+    peer=(("trash", "C2"), ("untrash", "F"), ("move", "X", "F")), peers=2, losses=1)
+
+# Links: mentions born from our writes; a related edge from a property; peers link, unlink and trash.
+LINKS = Config(
+    "links: mentions born from our writes, a related edge, the ends made and trashed",
+    seeds=(seed({"A": note(text="a0")}),),
+    script=(("make", "B", "note", None, body("b0"), None), ("save", "A", body("a1", mentions=("B",))),
+            ("relate", "B", "A", "present"), ("save", "A", body("a2"))),
+    peer=(("link", "A", "mentions", "B"), ("unlink", "A", "mentions", "B"), ("trash", "B"), ("untrash", "B")),
+    peers=2, losses=1, resends=True)
+
+# A bulk rename queued behind an offline create carrying the old tag, whose parent may be trashed.
+BULK = Config(
+    "bulk rename: an offline create carrying the old tag, refused, retried, landing late",
+    seeds=(seed({"Q": folder(), "Y": note(tags=("old",))}),),
+    script=(("make", "X", "note", "Q", body("x0", tags=("old",)), None), ("rename", "old", "new"),
+            ("save", "Y", body("y1", tags=("old",))), ("retry", "X")),
+    peer=(("trash", "Q"), ("untrash", "Q")), peers=2, losses=1, crashes=1, resends=True)
+
+# Cancel: a create never sent, one with a copy out, one refused with its copy still on its way.
+CANCEL = Config(
+    "cancel: a create never sent, maybe landed, refused and watched",
+    seeds=(seed({"Q": folder()}),),
+    script=(("make", "X", "note", "Q", body("x0"), None), ("cancel", "X")),
+    peer=(("trash", "Q"), ("untrash", "Q")), peers=2, losses=1, crashes=1, resends=True)
+
+
+def review_seeds():
+    """I and J: a review unresolved (0c's uncovered fallback, abstracted) whose request's late answer is on
+    its way; and a parent's create in such a review, with a child waiting on it."""
+    out = []
+    # N's replace landed at 2 uncovered; its answer is late; a peer wrote after it.
+    w = seed({"N": note()})
+    sent = Sent("N1", Step("replace"), 1, body("n1"))
+    s = w.server
+    s, a = receive(s, req_of("N", rec(w.client, "N"), sent))
+    s = peer(s, ("edit", "N"))
+    r = rec(w.client, "N")._replace(ph="review", why="unresolved", frozen=sent, save=body("n1"), k=1)
+    out.append(World(s, setrec(w.client, "N", r), wire=(a,)))
+    # P's create landed uncovered; its 201 lost; the review waits for a person; C waits on P.
+    w = seed({})
+    c = user(w.client, ("make", "P", "project", None, body("p0"), None))
+    c = user(c, ("make", "C", "note", "P", body("c0"), None))
+    p = rec(c, "P")
+    sent = Sent("P1", p.queue[0], None, body("p0"))
+    s, a = receive(w.server, req_of("P", p, sent))
+    c = setrec(c, "P", p._replace(ph="review", why="unresolved", frozen=sent, queue=(), k=1))
+    out.append(World(s, c, wire=(a,)))
+    out.append(World(s, c))
+    return tuple(out)
+
+
+REVIEWS = Config(
+    "reviews: a settled review re-checked by the queue; a child waiting on its parent's review",
+    seeds=review_seeds(), script=(("resolve", "P"),), peer=(("edit", "N"), ("trash", "P")), peers=1,
+    losses=1, resolve=True, precise=False)
+
+
+def against(cfg, *quirks):
+    """CFG against a server that behaves, where the guide is silent, the other way from this build."""
+    seeds = tuple(w._replace(server=w.server._replace(quirks=frozenset(quirks))) for w in cfg.seeds)
+    return cfg._replace(name=f"{cfg.name.split(':')[0]}, against a server with {', '.join(quirks)}", seeds=seeds)
+
+
+EXPLORATIONS = (TREE, LATE_MOVE, WAITS, DEPENDED, ORPHANS, LOOP, TASKS, FOLDER, LINKS, BULK, CANCEL, REVIEWS,
+                against(LOOP, "loop-first"), against(WAITS, "no-trashed-children"),
+                against(LINKS, "link-state-first"))
+
+
+def counts(counter):
+    return ", ".join(f"{n:,} {what}" for what, n in sorted(counter.items())) or "none"
+
+
+def main():
+    print(f"Bounds: a request is sent only while fewer than {WIRE} messages are on the wire; {BUDGET} sends of one "
+          f"frozen request between resumes; move-children moves {CHILD_CAP} child a call, a tag command changes "
+          f"{TAG_CAP} node a call; every state drained to a named end within {DRAIN_BOUND} steps, each step checked.")
+    for cfg in EXPLORATIONS:
+        states, transitions = explore(cfg)
+        print(f"{cfg.name[0].upper() + cfg.name[1:]}: {states:,} distinct states, {transitions:,} transitions; "
+              f"all checks passed.")
+        print(f"  Reached: {counts(STATS)}.")
+        print(f"  Drained nodes rest in: {counts(ENDS)}.")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Run without -O so assertions are enabled.")
+    main()
