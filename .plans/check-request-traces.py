@@ -12,9 +12,20 @@ arrival, the peer's acts, the lookups, rule 9's head read) and holds our
 answer at each to the trace's: status, code, replayed, echo and the item's
 revision; and the nodes at the end, their revision and state. Client steps
 only say which request a later arrival carries; the reference client's
-beliefs are not ours to match. Without check-operations.py beside it (a
-scratch copy of another suite), the operations scenarios are not compared,
-and it says so.
+beliefs are not ours to match, nor is a request's guessed flag (its If-Match
+no answer gave), which is the client's. Without check-operations.py beside
+it (a scratch copy of another suite), the operations scenarios are not
+compared, and it says so.
+
+Where the operations model's server is driven, the end is compared whole:
+each node's parent too, and the edges against the trace's end links. A later
+export, from the server session's branch, adds end links, the guessed flag
+and two scenarios, both driven through check-operations.py's server:
+trash-purge, and create-replace, whose client (pipeline) sends a replace
+before its create is answered. Ours never does, so create-replace is server
+conformance only: our server answers what this build answers to a client we
+are not. The check reads either export. Where a trace has no end links, the
+links are counted as not compared, and the summary says so.
 
 Our servers start from the trace's own start: node A at the trace's
 revision (1, or not yet made), so revisions compare as they are, with no
@@ -43,11 +54,13 @@ OPS = run_path(str(HERE / "check-operations.py")) if (HERE / "check-operations.p
 TRACES = sorted(Path(sys.argv[1] if len(sys.argv) > 1 else HERE / "request-traces").glob("*.json"))
 
 MODEL = {"replace": "upload", "replace-twice": "upload", "create": "create", "create-purged": "create",
-         "move": "ops", "link": "ops", "two-nodes": "ops"}
+         "move": "ops", "link": "ops", "two-nodes": "ops", "trash-purge": "ops", "create-replace": "ops"}
 SERVERS = {"right": True, "v2": False}         # v2 is a server before slice 10: our old server
 WRONG = ("v1", "v3", "v4", "v6-none", "v6-wrong", "v7")
 NO_OPS = "the operations model, check-operations.py, is not beside this check"
-OUT_OF_SCOPE = {} if OPS else {"link": NO_OPS, "move": NO_OPS, "two-nodes": NO_OPS, "v7": NO_OPS}
+OUT_OF_SCOPE = {} if OPS else {s: NO_OPS for s in ("link", "move", "two-nodes", "trash-purge", "create-replace", "v7")}
+# Client flags whose requests ours never sends: those runs are server conformance only.
+NOT_OUR_CLIENT = {"pipeline": "sends a replace before its create is answered; ours never does"}
 FIELDS = ("status", "code", "replayed", "echo", "revision")
 PEERS = UPLOAD["Bounds"](peers=10 ** 6)
 
@@ -181,8 +194,9 @@ class CreateServer:
 
 
 class OpsServer:
-    """check-operations.py's server, slice 0d: every node of the trace, its links, moves and creates.
-    The body is not judged, so each request carries one named after its ID."""
+    """check-operations.py's server, slice 0d: every node of the trace, its links, moves, creates,
+    replaces, trashes and purges. The body is not judged, so each request carries one named after its ID.
+    Its end is compared whole: each node's revision, state and parent, and the edges."""
 
     full_end = True
 
@@ -193,6 +207,7 @@ class OpsServer:
                  for n in start["nodes"] if n["revision"] is not None}
         edges = frozenset((x["source"], x["type"], x["target"]) for x in start["links"])
         self.s = OPS["Server"](nodes=tuple(sorted(nodes.items())), edges=edges, modern=modern)
+        self.gone = {}  # node: (the revision its purge's change row carries, the parent it had)
 
     def request(self, r):
         body = (f"body of {r['id']}", frozenset(), frozenset())
@@ -204,15 +219,32 @@ class OpsServer:
             return OPS["Req"](r["id"], r["node"], "move", r["if_match"], r["parent"])
         if r["op"] in ("link", "unlink"):
             return OPS["Req"](r["id"], r["node"], r["op"], None, (r["link"]["type"], r["link"]["target"]))
+        if r["op"] in ("trash", "purge"):
+            return OPS["Req"](r["id"], r["node"], r["op"], r["if_match"])
         raise Missing(f"no request {r['op']} in the operations model")
 
+    def keep_purged(self, before):
+        """Server.purged keeps a purged node's ID only. The trace's end keeps its revision, its purge
+        row's, and its parent: take them from the model's own purge of it in BEFORE."""
+        for n in self.s.purged - before.purged:
+            m = OPS["live"](before, n)
+            _, _, row = OPS["work"](before, OPS["Req"](None, n, "purge", m.rev), "peer")
+            self.gone[n] = (row[2], m.parent)
+
     def arrive(self, request):
+        before = self.s
         self.s, a = OPS["receive"](self.s, self.request(request))
+        self.keep_purged(before)
         # node_revision is a replay's: None on any other answer, as the 0c models' answers give it.
         return {"status": a.status, "code": a.code, "replayed": a.replayed, "echo": a.echo, "revision": a.rev,
                 "node_revision": a.now.rev if a.replayed and a.now is not None else None}
 
     def peer(self, step):
+        before = self.s
+        self.peer_act(step)
+        self.keep_purged(before)
+
+    def peer_act(self, step):
         act, n = step["act"], step["node"]
         if act == "write":
             a = ("edit", n)
@@ -250,11 +282,21 @@ class OpsServer:
         self.s = self.s._replace(modern=True)
 
     def end(self):
+        """Each node's (revision, state, parent); one never made is (None, None, None)."""
         out = {}
         for n in self.names:
             m = OPS["live"](self.s, n)
-            out[n] = (m.rev, m.state) if m is not None else (None, "purged" if n in self.s.purged else None)
+            if m is not None:
+                out[n] = (m.rev, m.state, m.parent)
+            elif n in self.s.purged:
+                revision, parent = self.gone[n]
+                out[n] = (revision, "purged", parent)
+            else:
+                out[n] = (None, None, None)
         return out
+
+    def edges(self):
+        return set(self.s.edges)
 
     def stamps(self):
         return {(rid, row[0], row[2]) for rid, row in self.s.ids}
@@ -267,8 +309,39 @@ def expected_end(trace, names):
     out = {}
     for n in trace["end"]["nodes"]:
         if n["node"] in names:
-            out[n["node"]] = (n["revision"], n["state"])
+            out[n["node"]] = (n["revision"], n["state"], n["parent"])
     return out
+
+
+def compare_end(server, trace, compared, disagreements):
+    """The end: each node's revision and state, and where the operations model's server is driven, its
+    parent and the edges, the trace's end links. What is not compared is counted, with why."""
+    at = len(trace["steps"])
+    ours, theirs = server.end(), expected_end(trace, getattr(server, "names", ("A", "P")))
+    for name, (revision, state, parent) in theirs.items():
+        mine = ours.get(name)
+        if mine is None:
+            continue
+        compared["end nodes"] += 1
+        # P is a flag in the create model: its state is compared, its revision is not.
+        full = name == "A" or getattr(server, "full_end", False)
+        if (mine[0] if full else revision, mine[1]) != (revision, state):
+            disagreements.append((at, f"end {name}", (revision, state), mine[:2]))
+        if not getattr(server, "full_end", False):
+            compared["not compared: end parents, not the operations model's"] += 1
+            continue
+        compared["end parents"] += 1
+        if mine[2] != parent:
+            disagreements.append((at, f"end {name}'s parent", parent, mine[2]))
+    if not hasattr(server, "edges"):
+        compared["not compared: end links, not the operations model's"] += 1
+    elif "links" not in trace["end"]:
+        compared["not compared: end links absent"] += 1
+    else:
+        theirs = {(x["source"], x["type"], x["target"]) for x in trace["end"]["links"]}
+        compared["end links"] += 1
+        if server.edges() != theirs:
+            disagreements.append((at, "end links", sorted(theirs), sorted(server.edges())))
 
 
 def replay(run, trace, modern):
@@ -336,18 +409,10 @@ def replay(run, trace, modern):
             # Followed in part: the rest of the steps, its end nodes and its stamps go uncompared.
             compared["part: steps not followed"] += len(trace["steps"]) - i
             compared["part: end nodes not compared"] += len(expected_end(trace, names))
+            compared["part: end links not compared"] += "links" in trace["end"]
             compared["part: stamp sets not compared"] += 1
             return compared, disagreements, missing
-    ours, theirs = server.end(), expected_end(trace, names)
-    for name, (revision, state) in theirs.items():
-        mine = ours.get(name)
-        if mine is None:
-            continue
-        compared["end nodes"] += 1
-        # P is a flag in the create model: its state is compared, its revision is not.
-        full = name == "A" or getattr(server, "full_end", False)
-        if (mine[0] if full else revision, mine[1]) != (revision, state):
-            disagreements.append((len(trace["steps"]), f"end {name}", (revision, state), mine))
+    compare_end(server, trace, compared, disagreements)
     # Which request ID is on which change: the server's own record (of A, but for the operations model's
     # every node).
     if hasattr(server, "their_stamps"):
@@ -363,6 +428,7 @@ def replay(run, trace, modern):
 
 def main():
     totals, skipped, partial, found, findings, agreed = Counter(), Counter(), Counter(), [], [], []
+    conformance_only = Counter()
     files = runs = traces = 0
     for path in TRACES:
         doc = json.loads(path.read_text())
@@ -376,6 +442,9 @@ def main():
                 skipped[f"{scenario} on {server}: {reason or 'no model'}"] += len(run["traces"])
                 continue
             wrong = server in WRONG
+            for flag in set(run["client"]) & set(NOT_OUR_CLIENT):
+                conformance_only[f"{scenario} on {server}, whose client ({flag}) {NOT_OUR_CLIENT[flag]}"] += \
+                    len(run["traces"])
             for trace in run["traces"]:
                 compared, disagreements, missing = replay(run, trace, SERVERS.get(server, True))
                 totals.update(compared)
@@ -407,17 +476,30 @@ def main():
         print(f"  Followed in part, {n} traces, up to a step our model cannot take: {why}.")
     for why, n in sorted(skipped.items()):
         print(f"  Not compared, {n}: {why}.")
+    for what, n in sorted(conformance_only.items()):
+        print(f"  Server conformance only, {n} traces: {what}.")
     print(f"Request traces: {files} files, {runs} runs, {traces} traces replayed "
           f"({totals['traces replayed whole']} whole, {totals['traces followed in part']} in part); "
           f"{totals['arrivals']} arrivals, {totals['lookups']} lookups, {totals['reads']} head reads and "
-          f"{totals['end nodes']} end nodes, {totals['probes']} probes and {totals['stamps']} traces' stamps "
-          f"compared; every right and v2 trace agrees.")
+          f"{totals['end nodes']} end nodes, {totals['end parents']} end parents, {totals['end links']} traces' "
+          f"end links, {totals['probes']} probes and {totals['stamps']} traces' stamps compared; every right and "
+          f"v2 trace agrees.")
     if totals["traces followed in part"]:
+        links = totals["part: end links not compared"]
+        links = f", {links} traces' end links" if links else ""
         print(f"  In the {totals['traces followed in part']} traces followed in part, not compared: "
-              f"{totals['part: steps not followed']} steps, {totals['part: end nodes not compared']} end nodes "
-              f"and {totals['part: stamp sets not compared']} traces' stamps.")
+              f"{totals['part: steps not followed']} steps, {totals['part: end nodes not compared']} end nodes"
+              f"{links} and {totals['part: stamp sets not compared']} traces' stamps.")
     if totals["not compared: node_revision absent"]:
         print(f"  Not compared, {totals['not compared: node_revision absent']}: a replay's node_revision, absent.")
+    parents = totals["not compared: end parents, not the operations model's"]
+    links = totals["not compared: end links, not the operations model's"]
+    if parents or links:
+        print(f"  Not compared, {parents} end parents and {links} traces' end links: the upload and create "
+              f"models' traces; parents and links are compared on the operations model's server only.")
+    if totals["not compared: end links absent"]:
+        print(f"  Not compared, {totals['not compared: end links absent']} traces' end links: the operations "
+              f"model's traces, from an export without end links.")
 
 
 if __name__ == "__main__":

@@ -96,7 +96,7 @@ close-out under **Close-outs**, newest first.
 
 ## Close-outs
 
-### M0 slice 0d: one operation queue (2026-12-01)
+### M0 slice 0d: one operation queue, PR #7 (2026-12-01)
 
 - **Delivers:** [operations.md](operations.md); the model
   `check-operations.py`, fifteen explorations each run to a fixpoint; 109
