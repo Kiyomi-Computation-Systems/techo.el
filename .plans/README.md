@@ -25,7 +25,7 @@ gaps before M1; the steps below predate it.
    tests against production modules.
 
 Techo merged slice 8, the change feed, on 2026-11-29. The server pin is
-`eec26de` ([server_pin.py](server_pin.py)); the [contract record](feed-contract.md)
+`453cf48` ([server_pin.py](server_pin.py)), moved from `eec26de` in M0 slice 0g; the [contract record](feed-contract.md)
 holds what the client relies on. The recorded HTTP result below was rerun at
 the pin but does not read the feed. A client run against the real feed is
 [M0](m0.md) slice 0k.
@@ -41,7 +41,7 @@ This index describes existing files; update it when adding new ones.
 |---|---|
 | [org-format.md](org-format.md) | Managed files/headings, IDs, references, parents, tags and node kinds |
 | [sync.md](sync.md) | Offline saves, merge rules, missing-local records, trash and shared-file deferral |
-| [tags.md](tags.md) | Accepted tag representation/merge decisions and proposed durable bulk operations |
+| [tags.md](tags.md) | Accepted tag representation/merge decisions; slice 0g's proposed sections: proven, refused and unproven words, when a tag difference goes to review, and the bulk rename/remove command |
 | [note-create.md](note-create.md) | Frozen offline creation, occupied IDs, refusals, and lost-response recovery from revision 1 |
 | [note-upload.md](note-upload.md) | Existing Note uploads: refusals, the attempt budget, the true merge base from `/revisions`, lifecycle hand-off |
 | [body-contract.md](body-contract.md) | The Org contract: what a node is in an Org file, byte for byte, per kind; local-only text, status, dates, non-Org bodies, prose merge and where each queue step comes from |
@@ -77,10 +77,11 @@ modules. All commands in this index run from the **repository root**.
 | [tag_model.py](tag_model.py), [check-tag-nodes.py](check-tag-nodes.py) | Symbolic tag fixtures, pure merge decisions and named protocol specifications |
 | [check-tag-mutations.py](check-tag-mutations.py) | Mutates the Python models in scratch copies and checks named failures/restored passes |
 | [org-tags.el](org-tags.el), [check-org-tags.el](check-org-tags.el) | Direct tag-property parser, guarded buffer writer and ERT specifications |
-| [tag-normalize.el](tag-normalize.el) | Restricted ASCII preview, known canonical words and an untrusted Unicode candidate |
+| [tag-normalize.el](tag-normalize.el) | Restricted ASCII preview, known canonical words, the provably-refused lists, the U+FE0F strip, the three-way classifier, and an untrusted Unicode candidate |
+| [check-tag-bulk.py](check-tag-bulk.py), [check-tag-bulk-specs.py](check-tag-bulk-specs.py), [check-tag-bulk-mutations.py](check-tag-bulk-mutations.py) | The bulk rename/remove command's model, its named traces and its mutation runner |
 | [check-org-tag-mutations.py](check-org-tag-mutations.py) | Scratch mutation replay for the Org tag boundary and its persistence guards |
 | [probe-tag-format.el](probe-tag-format.el) | Exploratory printout of native Org tags versus direct JSON tag properties |
-| [check-tag-normalization.py](check-tag-normalization.py), [tag-oracle.sps](tag-oracle.sps) | Compare Emacs normalization with Techo's actual Chez tag library |
+| [check-tag-normalization.py](check-tag-normalization.py), [tag-oracle.sps](tag-oracle.sps) | Compare Emacs normalization and the refused lists with Techo's actual Chez tag library (`make check-tag-normalization`, host) |
 | [probe-save-recovery.el](probe-save-recovery.el) | SIGKILL after local saves/around SQLite commits, followed by reopened-database rescans |
 | [probe-owner-lock.el](probe-owner-lock.el) | Two-process owner lock: a second owner refused, the lock free after SIGKILL, a busy store never failing a save, one winner of a bind race; part of `make check-probes` |
 | [probe-task-promotion.el](probe-task-promotion.el), [probe-promotion-hooks.el](probe-promotion-hooks.el) | Two-file promotion recovery, sibling edits and save-hook reservation checks |
@@ -116,13 +117,14 @@ Read their bounds before extending a claim.
 
 | Record | Evidence |
 |---|---|
-| [tag-verification.md](tag-verification.md) | 231 named tag specifications and four bounded model explorations |
-| [tag-model-mutations.md](tag-model-mutations.md) | 294 mutants: 293 killed, 1 survived (it is equivalent) |
+| [tag-verification.md](tag-verification.md) | 244 named tag specifications and four bounded model explorations |
+| [tag-model-mutations.md](tag-model-mutations.md) | 311 mutants: 310 killed, 1 survived (it is equivalent) |
+| [tags.md](tags.md), [tag-bulk-mutations.md](tag-bulk-mutations.md) | 29 named bulk specifications and five explorations run to a fixpoint; 36 mutants: 36 killed, 0 survived |
 | [operations.md](operations.md), [operations-mutations.md](operations-mutations.md) | 109 named operations specifications and fifteen explorations run to a fixpoint; 100 mutants: 100 killed, 0 survived |
 | [body-contract.md](body-contract.md), [body-contract-mutations.md](body-contract-mutations.md) | 75 body-contract ERT specifications, a seeded fuzz with Org as oracle; 158 mutants: 158 killed, 0 survived |
 | [identity.md](identity.md), [identity-mutations.md](identity-mutations.md) | 55 identity ERT specifications, a 28-case two-process probe; 119 mutants: 118 killed, 1 survived (it is equivalent) |
-| [org-tag-boundary.md](org-tag-boundary.md) | 56 ERT specifications, local-save/promotion probes and normalization findings |
-| [org-tag-mutations.md](org-tag-mutations.md) | 77 mutants: 77 killed, 0 survived |
+| [org-tag-boundary.md](org-tag-boundary.md) | 70 ERT specifications, local-save/promotion probes and normalization findings |
+| [org-tag-mutations.md](org-tag-mutations.md) | 105 mutants: 105 killed, 0 survived |
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |
 | [incoming-write-verification.md](incoming-write-verification.md) | 44 ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 65 mutants: 65 killed, 0 survived |
@@ -163,6 +165,7 @@ scripts/guix-env make check-mutations  # every mutant against its whole suite
 scripts/guix-env make check-records    # the records against pin, versions and counts
 scripts/guix-env make check-all        # all of the above
 make check-server                      # (host) both probes against a real Techo server
+make check-tag-normalization          # (host) the refused lists and the fold against the server's tag library
 ```
 
 The container shares only this directory, so the server-dependent probes at

@@ -15,11 +15,14 @@ commands and Task commands are the [operation queue](operations.md)'s (slice
 0d); this machine's Handoff, for state and parent, is the queue's
 [rebase](operations.md#the-rebase-d).
 
-**Two kinds of server fact.** Facts cited by file and line hold at Techo
-`main` `eec26de`: paths are in the Techo repository (`docs/api.md`,
-`src/techo/*.sls`; `circuit` is the `vendor/circuit` submodule at
-`a39346c`). The request ID is the server's **slice 10**, not at `eec26de`
-(Techo merged it on 2026-12-01 (`main` `2cc2c59`); the contract is its guide, `docs/api.md`, "Request IDs", and what the plan says beyond the guide is what that build does): its facts are cited from the plan,
+**Two kinds of server fact.** Facts cited by file and line hold at the
+pin, Techo `main` `453cf48`: paths are in the Techo repository
+(`docs/api.md`, `src/techo/*.sls`; `circuit` is the `vendor/circuit`
+submodule at `a39346c`). They were first read at `eec26de`; slice 0g
+moved the pin and re-checked each line there. The request ID, the server's
+**slice 10**, is at the pin: its contract is the guide, `docs/api.md`,
+"Request IDs", and what its plan says beyond the guide is what this build
+does. Those facts are cited from the plan,
 `techo/.plans/2026-11-30-slice-10-request-id.md` (2026-11-30), by section.
 Where the plan's text and its later reviews and rulings differ, the later
 ones are used.
@@ -274,8 +277,8 @@ title are what we sent, but the tags are the server's folding, which the
 client cannot always predict (`Server Future`). Reading the copy gives the
 exact stored tags, so the merge needs no "unprovable" case, and the tag
 acknowledgment for the raw tags we sent is set from it. A content write
-always keeps a copy (`api.md:240-243`), so a 404 there means purged
-(`node-routes.sls:846-851`). When the replay's node is at `r`, nothing is
+always keeps a copy (`api.md:242-245`), so a 404 there means purged
+(`node-routes.sls:978-983`). When the replay's node is at `r`, nothing is
 read: the node shown is what our request made, and its body is ours (the
 plan, "A replay's answer").
 
@@ -323,26 +326,26 @@ counts them.
 
 ## Answers
 
-The key comes first (`api.md:1102-1103`). The body is judged before the job;
+The key comes first (`api.md:1293-1294`). The body is judged before the job;
 in the job come 404, 412, the state, the kind, then the props
-(`node-routes.sls:76-108`). A refusal in the job rolls it back
-(`node-routes.sls:119-122`). Slice 10 puts the request ID's lookup before
+(`node-routes.sls:79-117`). A refusal in the job rolls it back
+(`node-routes.sls:128-131`). Slice 10 puts the request ID's lookup before
 404 (the plan, "What the server does with it").
 
 | Answer | Codes | What it proves | Client | Server |
 |---|---|---|---|---|
-| 200 | | Applied, at `e+1` | Trust; base is the answer | `node-routes.sls:546-552` |
+| 200 | | Applied, at `e+1` | Trust; base is the answer | `node-routes.sls:678-684` |
 | 200, replayed | | Our write landed at `r` (slice 10) | Adopt, or read `r` and the head | the plan, "A replay's answer" |
-| 400 | `invalid_request`, `invalid_json` | Not applied: judged before the job, or in it after 404, 412, `wrong_state` and `kind_fixed` for props only another kind takes | Refused | `node-routes.sls:89-105`, `node-routes.sls:522-525`, `api.md:1084-1098` |
-| 413 | `payload_too_large`, `props_too_large` | Not applied: before the job, or `props_too_large` in it after the same four | Refused | `node-routes.sls:89-105`, `node-routes.sls:522-525`, `api.md:1079-1080` |
-| 404 | `not_found` | The node is purged, or never this account's; nothing of whether our write landed (L2) | Dead: nothing more is sent (O3) | `nodes.sls:425`, `node-routes.sls:165-167`, `api.md:294-295` |
-| 409 | `wrong_state`, `kind_fixed`, `status_fixed` | Not applied; the revision matched | Refused | `nodes.sls:639`, `node-routes.sls:103-105`, `api.md:286-289`, `api.md:608-611` |
+| 400 | `invalid_request`, `invalid_json` | Not applied: judged before the job, or in it after 404, 412, `wrong_state` and `kind_fixed` for props only another kind takes | Refused | `node-routes.sls:96-114`, `node-routes.sls:654-657`, `api.md:1269-1285` |
+| 413 | `payload_too_large`, `props_too_large` | Not applied: before the job, or `props_too_large` in it after the same four | Refused | `node-routes.sls:96-114`, `node-routes.sls:654-657`, `api.md:1264-1265` |
+| 404 | `not_found` | The node is purged, or never this account's; nothing of whether our write landed (L2) | Dead: nothing more is sent (O3) | `nodes.sls:425`, `node-routes.sls:174-176`, `api.md:296-297` |
+| 409 | `wrong_state`, `kind_fixed`, `status_fixed` | Not applied; the revision matched | Refused | `nodes.sls:640`, `node-routes.sls:112-114`, `api.md:288-291`, `api.md:623-626` |
 | 409 | `request_id_reused` | The ID is on another change (slice 10) | Stop, recording the error: the client's fault, never met | the plan, "What the server does with it" |
 | 412 | `precondition_failed` | With the echo, for a covered request: did not land and never will. Otherwise: this send only | Read the head | `nodes.sls:432`, `api.md:169-172`; the plan, rule 4 |
-| 401 | `unauthorized` | Not applied: the key is judged first | Stall; resume sends the same request | `node-routes.sls:78`, `node-routes.sls:101-102`, `api.md:1102-1103` |
+| 401 | `unauthorized` | Not applied: the key is judged first | Stall; resume sends the same request | `node-routes.sls:81`, `node-routes.sls:108-109`, `api.md:1293-1294` |
 | 503 | `unavailable` | Not applied: the database refused before the job ran, or the worker's queue was full or it stopped before the job ran | Send the same request again | `transaction.sls:137-145`, `doorway.sls:594-629`, `app.sls:70-72`; circuit `src/circuit/worker/machine.sls:271-288`, `414-431`, `src/circuit/worker/shell.sls:655-677` |
-| 500 | `internal` | Maybe applied: the answer is built after the commit | Send the same request again | `app.sls:72`, `auth.sls:181-182`, `auth.sls:287`, `node-routes.sls:66-67`, `transaction.sls:159` |
-| 504 | `timeout` | Maybe applied: a running write is never interrupted | Send the same request again | `app.sls:23-26`, `app.sls:73`, `doorway.sls:29-30`, `api.md:1108` |
+| 500 | `internal` | Maybe applied: the answer is built after the commit | Send the same request again | `app.sls:72`, `auth.sls:181-182`, `auth.sls:287`, `node-routes.sls:69-70`, `transaction.sls:159` |
+| 504 | `timeout` | Maybe applied: a running write is never interrupted | Send the same request again | `app.sls:23-26`, `app.sls:73`, `doorway.sls:29-30`, `api.md:1299` |
 
 The ID commits with the write, so after a 500, a 504 or no answer the resend
 is replayed if the first copy landed (the plan, rule 1). A read that answers
@@ -462,7 +465,7 @@ the lookup's answers carry `Cache-Control: no-store`, a promise of the
 server's draft guide (`docs/api.md`, "Request IDs", unmerged).
 
 **A dead ID.** A 404 to a replace or to a read of a node we held means it was
-purged (`api.md:294-295`): every later request to the ID is a 404. A replay
+purged (`api.md:296-297`): every later request to the ID is a 404. A replay
 whose node is `null` says the same. The node goes to Dead: nothing more is
 sent, whatever is saved; it is never clean or pending, and waits for
 re-keying (slice 0h).
@@ -476,7 +479,7 @@ re-keying (slice 0h).
 - **Without the echo, a head is compared on the fields sent:** prose and
   title always; tags when sent, the preview of the raw set equal to the
   server's set. Omitted tags are the base's: the server keeps them
-  (`api.md:210-211`). Tags the client cannot fold never agree.
+  (`api.md:212-213`). Tags the client cannot fold never agree.
 - **Tags are sets.** Raw lists compare as sets too, so reordering or
   repeating a name is not an edit and sends nothing (T5,
   `tag_model.same_raw`).
@@ -488,7 +491,7 @@ adopted or merged only when its state and parent equal the base's. Otherwise
 the machine first learns the true base, so the handoff carries it with the
 head, the request and the latest save. Both machines decide in one order:
 state and parent first (hand off), then the merge. A trashed node is never a
-base, and no PUT goes to one (`nodes.sls:639`, `api.md:286`).
+base, and no PUT goes to one (`nodes.sls:640`, `api.md:288`).
 
 ## Attempt budget
 
@@ -511,17 +514,24 @@ Refuse these before freezing, with the error shown on the save. No code yet.
 | Request ID | A lower-case UUID, one per frozen request | the plan, "The header" |
 | Title | At most 1,000 characters | `nodes.sls:77-79`, `nodes.sls:330`, `api.md:153` |
 | Body | At most 1,048,576 bytes of UTF-8 | `nodes.sls:69-71`, `nodes.sls:335-342`, `api.md:154` |
-| Whole request | At most 2,097,152 bytes of JSON | `nodes.sls:73-75`, `api.md:1079`, `api.md:1105-1107` |
+| Whole request | At most 2,097,152 bytes of JSON | `nodes.sls:73-75`, `api.md:1264`, `api.md:1296-1298` |
 | U+0000 | Not in the title or the body | `nodes.sls:240-245`, `nodes.sls:331`, `nodes.sls:336`, `api.md:161` |
 | Content type | 1 to 255 of U+0020-U+007E, with a `/` | `nodes.sls:214`, `nodes.sls:247-257`, `api.md:155` |
-| Props | At most 4,096 bytes of the client's own canonical text, for kinds whose form it knows | `props.sls:23-28`, `props.sls:47-50`, `api.md:504` |
-| Tag count | At most 50, counted as sent | `tags.sls:52-55`, `api.md:742` |
-| Tag length | At most 256 characters as sent; 64 once stored | `tags.sls:56-64`, `api.md:735` |
+| Props | At most 4,096 bytes of the client's own canonical text, for kinds whose form it knows | `props.sls:23-28`, `props.sls:47-50`, `api.md:517` |
+| Tag count | At most 50, counted as sent | `tags.sls:52-55`, `api.md:757` |
+| Tag length | At most 256 characters as sent; 64 once stored | `tags.sls:56-64`, `api.md:750` |
+| Tag characters | None of the server's written-out lists (controls, line breaks, noncharacters, invisible, private use), and not empty or only spaces; slice 0g, [tags.md](tags.md#proven-refused-unproven) | `chars.sls:26-38`, `chars.sls:53-63`, `chars.sls:65-98`, `chars.sls:100-107`; the guide, "Tags" |
 
 The cap is on the server's stored text (`props.sls:23-28`), which the client
 cannot compute for a Contact; there the server's 413 is the check. The stored
-tag length and the fixed lists of refused characters, U+FE0F among them
-(`chars.sls:88`, `api.md:748-750`), need the server's folding: slice 0g. A
+tag length needs the server's folding. The fixed lists of refused
+characters, U+FE0F among them (`chars.sls:88`, `api.md:763-765`), do not:
+folding keeps every listed character, so slice 0g checks them on the raw
+word. Since a later Techo may take what this one refuses (the guide, "What
+can go wrong with a node"), that check never decides alone: "send anyway"
+marks that word of that node, durably, and while the word stays in the
+node's tags freezes and resends skip the lists for it
+([tags.md](tags.md#proven-refused-unproven), G1). A
 replay needs a request that passes the checks before the job (the plan, rule
 3): the frozen request already passed them once.
 
@@ -546,7 +556,7 @@ request went out. It prints:
 | Without the ID, two peer actions | 4 | 27,125 states, 77,125 transitions |
 | With the ID, three peer actions | 3 | 9,527 states, 16,612 transitions |
 | Without the ID, three peer actions | 3 | 10,499 states, 18,821 transitions |
-| Mid-flight, two peer actions and every fault | 4 | 136,598 states, 401,365 transitions |
+| Mid-flight, two peer actions and every fault | 4 | 136,599 states, 401,366 transitions |
 | Given-up IDs mid-flight, two peer actions and every fault | 3 | 74,122 states, 179,125 transitions |
 
 All checks passed in every run, and recovery reached clean, unsettled,
@@ -559,11 +569,11 @@ server that keeps the contract, upgraded included):
 
 | Run | With the ID | Without it |
 |---|---|---|
-| Every peer action, refusal and fault | 4,894 prose, 978 title, 4,796 normalization | (with the ID after the upgrade: 182 prose, 32 title, 163 normalization, 2 unresolved and needless) 570 prose, 129 title, 586 normalization, 82 unresolved, 673 unresolved and needless, 231 an earlier request unknown |
-| Two peer actions | 1,314 prose, 385 title, 1,341 normalization | (after the upgrade: 258 prose, 84 title, 331 normalization) 1,302 prose, 381 title, 1,317 normalization, 40 unresolved, 179 unresolved and needless |
-| Three peer actions | 249 prose, 81 title, 315 normalization | (after the upgrade: 12 prose, 4 title, 24 normalization) 249 prose, 81 title, 315 normalization |
-| Mid-flight | 7,313 prose, 581 title, 2,751 normalization, 1 normalization and needless, 639 unresolved, 3,221 unresolved and needless | 2,902 unresolved, 9,848 unresolved and needless |
-| Given-up IDs | 6,163 prose, 699 title, 1,989 normalization, 416 unresolved, 64 unresolved and needless, 1,177 an earlier request unknown, 347 learnt and settled | 1,101 an earlier request unknown, 7 unresolved and needless, 2,308 learnt and settled; then, re-checked: 415 prose, 20 title, 83 normalization |
+| Every peer action, refusal and fault | 4,894 prose, 1,147 title, 2,768 normalization | (with the ID after the upgrade: 182 prose, 35 title, 92 normalization, 2 unresolved and needless) 570 prose, 151 title, 336 normalization, 62 unresolved, 693 unresolved and needless, 231 an earlier request unknown |
+| Two peer actions | 1,314 prose, 425 title, 900 normalization | (after the upgrade: 258 prose, 87 title, 212 normalization) 1,302 prose, 421 title, 888 normalization, 28 unresolved, 191 unresolved and needless |
+| Three peer actions | 249 prose, 84 title, 204 normalization | (after the upgrade: 12 prose, 4 title, 12 normalization) 249 prose, 84 title, 204 normalization |
+| Mid-flight | 7,313 prose, 623 title, 1,756 normalization, 1 normalization and needless, 544 unresolved, 3,316 unresolved and needless | 2,611 unresolved, 10,139 unresolved and needless |
+| Given-up IDs | 6,163 prose, 762 title, 1,184 normalization, 413 unresolved, 67 unresolved and needless, 1,177 an earlier request unknown, 347 learnt and settled | 1,101 an earlier request unknown, 7 unresolved and needless, 2,308 learnt and settled; then, re-checked: 415 prose, 21 title, 60 normalization |
 
 "Needless" means the merge from the true base would not have conflicted.
 "An earlier request unknown" is rule 9's review: an uncovered given-up ID
@@ -572,12 +582,14 @@ the lookup cannot settle (on an older server, any refusal followed by a
 `settled` (H1), and recovery re-checks each settled review it reaches, the
 decision held to the oracle like any other. With the ID every `unresolved`
 review is of an uncovered request: one sent before the flag was set, here
-before the upgrade. Every decision is the oracle's: in the first run, 37,076
+before the upgrade. Every decision is the oracle's: in the first run, 38,431
 applied, 1,614 replayed, 2,925 applied late (an earlier copy's answer, E1),
-11,241 rebase, 15,318 merging, 8,292 handoff; without the ID, 6,378 applied,
+11,241 rebase, 17,177 merging, 8,292 handoff; without the ID, 6,571 applied,
 271 applied late, 105 adopted by the
-fallback, 1,347 rebase, 1,841 merging, 994 handoff; in the given-up run,
-16,512 and 2,308 late applied answers that moved the base.
+fallback, 1,347 rebase, 2,069 merging, 994 handoff; in the given-up run,
+16,512 and 2,308 late applied answers that moved the base. Slice 0g's
+[review rule](tags.md#when-a-tag-difference-goes-to-review) turned
+normalization reviews into merges: the first run had 4,796 before it.
 
 **Bounds.** Two servers: one that keeps slice 10's contract, one older that
 ignores the header and may be upgraded once. No downgrade: a set flag never
@@ -593,7 +605,7 @@ an emoji with U+FE0F (400), and the property dropped. Peer actions: the same
 edit, another edit, tag writes (`office`, and the client's own `work-space`
 and cleared), title writes (`Theirs`, and the client's own `Mine`), a revert,
 a restore of revision 7, trash, move, purge, a bulk tag rename. A peer
-purges only a trashed node, at its revision plus one (`docs/api.md:271`;
+purges only a trashed node, at its revision plus one (`docs/api.md:273`;
 every change of state takes a revision, `docs/api.md:158`): a purge of an
 active node is a trash then a purge, two revisions. Answers to every request:
 401, 503, a 500 not applied, a 504 (applied for a PUT); to a PUT also 200, a
@@ -738,12 +750,12 @@ The traces that broke earlier rounds are named regression cases in
 a server without the ID; so are the fifth review's scripts. They assert what
 the server and the file end with and what was sent. Mutants of this model
 run against the whole suite: [mutation record](tag-model-mutations.md),
-294 mutants: 293 killed, 1 survived.
+311 mutants: 310 killed, 1 survived.
 
 ## Open
 
-- **The request ID is merged in Techo, not at our pin.** Moving the pin is
-  its own step; against a server without it the fallback is what runs.
+- **The request ID is at our pin,** `453cf48` (moved in slice 0g). Against
+  an older server, one without it, the fallback is what runs.
 - **One upgrade, no downgrade.** The models upgrade once and never go back;
   a set flag never meets an older server, so clearing it is held by specs
   that build that state. Validation only loosens across the model's
@@ -772,7 +784,7 @@ run against the whole suite: [mutation record](tag-model-mutations.md),
 - **Props and the content type** are not modelled: a Note's `at`, and a
   peer's change of content type, which this machine would overwrite. Slice
   0e defines both.
-- **Unverifiable tags** still review when a merge needs them and the remote
-  changed the node (T1, slice 0g). After our own write the stored copy
-  settles them.
+- **Unverifiable tags** review only where the remote removed a base tag
+  ([tags.md](tags.md#when-a-tag-difference-goes-to-review), slice 0g's
+  rule 5). After our own write the stored copy settles them.
 - **Authentication** (what resumes after a 401) is slice 0f's.

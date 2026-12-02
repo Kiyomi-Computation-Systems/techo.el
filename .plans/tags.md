@@ -8,9 +8,22 @@ probes](org-tag-boundary.md) are checked; full Unicode normalization parity
 does not hold on the measured runtimes. Earlier results retain their original,
 narrower bounds. The production client is still pending.
 
+Slice 0g of [M0](m0.md), 2026-12-02, corrects three parts. Each is marked
+**proposed** where it stands, and the accepted text it refines says so:
+[proven, refused, unproven](#proven-refused-unproven) and the U+FE0F strip
+(B3's tag half); [when a tag difference goes to
+review](#when-a-tag-difference-goes-to-review) (T1); [the bulk
+command](#the-bulk-command) (T4), which replaces the account-wide workflow
+first proposed here, before the feed. Its [product choices](#product-choices)
+G1 to G5 and its [questions for the guide](#questions-for-the-guide) follow
+the bulk command.
+
 Server snapshot read: `8db1085` on `slice-7a-tags`, with a clean working tree
 (historical: that commit is on no branch now). The normalization probe was
-rerun at the server pin, `eec26de`, on 2026-11-30.
+rerun at the server pin, `453cf48`, on 2026-12-02; the server's `tags.sls`
+and `chars.sls` there are byte for byte those at `eec26de`, where it ran on
+2026-11-30. Server citations below are at the pin, and are what this build
+does; the contract is the guide, `docs/api.md`, cited by section.
 
 Read with [Org format](org-format.md), [sync](sync.md),
 [creation](note-create.md), [upload](note-upload.md),
@@ -115,6 +128,7 @@ only new ASCII words, using rules independent of a buffer's case table.
 Unproven non-ASCII words stay `unverified`, not refused. An exact canonical
 word from an agreed server representation is reusable without folding. This
 keeps the recovery rule below conservative while permitting Unicode input.
+Slice 0g sharpens this into [three classes](#proven-refused-unproven).
 
 A matching successful response is authoritative: record its returned node,
 including tags and revision, as the base. If normalization changes the local
@@ -152,6 +166,9 @@ Never truncate a merged set. A result above 50 requires review. Validate the
 whole outgoing result and use the reviewed remote revision for its PUT. A
 new 412 starts reconciliation again and preserves the accepted local result.
 
+Local tags the client cannot fold no longer review by themselves: slice
+0g's [rule](#when-a-tag-difference-goes-to-review) says when they can.
+
 ## Node machine amendments
 
 | Machine | Change to data, guards and effects |
@@ -175,43 +192,369 @@ agreed representation locally. Restoring a historical snapshot can reintroduce
 old tags; the client must display the restored tags, not reapply an earlier
 rename as a permanent rule.
 
-## Account-wide command workflow
+## Proven, refused, unproven
 
-Scope each durable command to its original server and account. Freeze its
-identity, rename/remove kind, exact request, canonical name(s), phase and
-request token before dispatch. A credential or configuration change must not
-retarget it to another account. Changing its names starts a separate command.
+Status: **proposed**, slice 0g, 2026-12-02. It refines [canonical
+identity](#canonical-identity-and-acknowledgments).
 
-| State/event | Effect and next state |
+Each raw word of a tag set is one of three, judged in this order
+(`techo-tag-classify` in [tag-normalize.el](tag-normalize.el)):
+
+1. **Proven:** the client knows its stored form. It equals a stored tag the
+   client holds from the server: in the node's base or remote head, or in
+   any node head of the account (the feed's `node.tags`, `GET /v1/tags`).
+   Techo stores a stored tag as itself: this build says so
+   (`tags.sls:28-30`), and the probe finds every stored form in its corpus
+   folds to itself. Or it is ASCII and the restricted preview folds it, or
+   an acknowledgment from our own write's answer maps it (both accepted).
+2. **Provably refused:** it holds a character from the server's lists,
+   which its source writes out code point by code point: a control
+   character (U+0000 to U+001F, U+007F to U+009F), a line or paragraph
+   separator, a noncharacter, one of 4,196 invisible characters or a
+   private-use character (`chars.sls:26-38`, `65-98`, `100-107`). Or it is
+   empty or only the server's 17 spaces (`chars.sls:53-63`), over 256
+   characters as typed, or ASCII whose stored form is over 64. Folding maps
+   each listed character to itself, or to another listed one (U+3164 and
+   U+FFA0 to U+1160), and none composes with a neighbour, so the word is
+   refused whatever it folds to (`tags.sls:120-129`). That rests on
+   Emacs's Unicode data, 15.1 in the pinned container, which
+   `techo-tags-refused-characters-survive-folding` reads in `make test`
+   (no listed character in any canonical decomposition, none a Hangul jamo
+   that composes, each folding inside the lists), and on the probe's
+   contexts below, which ask the server's own folding. The guide names the
+   classes ("Tags": a control character, a line break, an invisible
+   character from a fixed list, a private-use character, only spaces), not
+   the code points.
+3. **Unproven:** anything else. It is sent raw, and the server's answer
+   is authoritative, as accepted.
+
+**What the probe pins.** `make check-tag-normalization` (host) runs
+[check-tag-normalization.py](check-tag-normalization.py) against the
+server's own `(techo tags)` and `(techo chars)` at the pin. The client's
+lists equal the server's, code point by code point. Each of the 141,797
+refused code points, in eight folding contexts (between letters, between a
+letter and a combining mark, between two Hangul jamo that compose, beside
+a capital, between spaces), is refused by the real `normalise-tag`:
+1,134,376 strings, none taken. So are all 307 strings of one or two spaces
+and the empty one. No corpus word the client calls refused is taken by the
+server (of 33,010 words, the client proves 9,418 of the server's
+refusals and leaves 5,038 to it). Every stored form in the corpus is a
+fixed point. The run fails if `tags.sls` or `chars.sls` differ from the
+hashes in [tag-normalization-results.json](tag-normalization-results.json)
+until a new record is written with `--report`. The record keeps the
+server's lists as ranges, and `make test` holds tag-normalize.el's lists to
+them (`techo-tags-refused-lists-match-the-recorded-server`), so an edit of
+the lists fails without the server at hand.
+
+**A server that refuses more** (an unassigned code point, a combining mark
+first once stored, a stored form over 64 characters): the word goes, and
+the server's 400 is [0c's Refused state](note-upload.md#refusals). It
+holds the request, durable, until a save differs.
+
+**A server that takes more.** The guide says "A later Techo may accept
+what this one refuses" ("What can go wrong with a node"). A false "refused"
+would block a tag the server takes, so the lists never decide alone (G1):
+
+- In the tag editor a refused word is not added. The editor names the
+  character and its class; "add as typed" adds it anyway, for the server
+  to judge.
+- A refused word in the file (typed by hand, pasted, synced) blocks the
+  node's freeze with a local error naming the character, like the other
+  [pre-checks](note-upload.md#local-pre-checks). "Send anyway" puts a
+  durable mark on that word of that node. While the word stays in the
+  node's tags, freezes and resends skip the lists for it, and rules 1 to 5
+  below treat it as unproven. The mark goes when the word leaves the tags.
+- A word equal to a stored tag is proven before the lists are asked:
+  whatever a server stored, Emacs takes again.
+
+### The U+FE0F strip
+
+`techo-tag-strip-fe0f` is pure: a word holding U+FE0F, without it, when the
+classifier refuses it no more; else nil (65 letters and U+FE0F offer
+nothing: 65 letters store as more than 64). Emacs's emoji picker inserts `❤️`,
+U+2764 and U+FE0F; Techo refuses U+FE0F and takes `❤` (B3, reproduced: the
+preview called `❤️` unverified and sent it; the server answers invalid).
+The tag editor shows both, `❤️ → ❤`, says why, and takes the stripped word
+only when the person accepts. It never strips silently, and never rewrites
+the file behind the person. Nothing else is stripped: U+FE0E, a joiner
+(👨‍👩‍👧) or tag characters (the flags of England, Scotland, Wales) keep the
+word refused, as the guide says they cannot be tags. A keycap, `#️⃣` to `#⃣`,
+is offered; the guide warns some screens draw it as `#`. Every U+FE0F
+goes, not only the first. A refused word in the file offers the strip
+as a command beside "send anyway". The tag editor is where `C-c C-q` goes in
+a managed node ([body-contract.md](body-contract.md), F7).
+
+## When a tag difference goes to review
+
+Status: **proposed**, slice 0g, 2026-12-02. It refines
+[reconciliation](#reconciliation).
+
+T1, checked before the change: `reconcile` reviewed whenever a local word
+was unproven, even when the remote never touched tags. In the upload model,
+`Server Future` (the model's word the client cannot fold, as `日本` is for
+the real client) added offline, then a peer's prose edit, a 412 and a head
+read, ended in `Review("normalization")` with the server's tags unchanged.
+
+The rule, [`tag_model.reconcile`](tag_model.py), from base B and remote R
+(stored forms), local L (raw words, or the property omitted) and the stored
+tags the client knows:
+
+1. **L omitted:** nothing local to merge. The PUT omits `tags` and the server
+   keeps its own: the result is R, the property stays omitted. This holds
+   with B unknown too.
+2. **B unknown, L given:** review; there is no merge without a base.
+3. **Every word of L proven:** the accepted per-name merge on stored forms.
+   Over 50 reviews.
+4. **A word unproven, and every base name still on the remote** (B ⊆ R: the
+   remote left the tags alone, or only added): send each proven word as its
+   stored form, once, each unproven word as typed, and R's additions. Each
+   local word stays whatever it is stored as, so this is the per-name merge
+   under every folding. The server counts entries as sent: the cap counts
+   this list, and over 50 reviews.
+5. **A word unproven, and the remote removed a base name:** review. The
+   word may be stored as that name, and then it decides whether the name
+   comes back.
+
+A named spec checks the rule against every folding the server could give:
+every base and remote over three names and every local set over five raw
+words, two of them unprovable. Every merge, folded, is the per-name result
+under every folding. Every review is one where no list the client could
+send, drawn from its raw words, the stored names and the stored forms its
+unprovable words might take, folds to the per-name result under every
+folding. The rule before 0g makes 504 needless reviews there, which the
+spec fails; this one makes none. The
+case 0g's "done when" names, `日本` added offline with the remote's tags
+unchanged, syncs without review (`test_upload_nihon_added_offline_syncs_without_review_when_remote_tags_are_unchanged`).
+In the explorations, normalization reviews with the ID fall from 4,796 to
+2,768 in the upload's first run and from 171 to 6 in the create's. What is
+left is rule 5: a peer removed a tag from the same node while it held a new
+word the client cannot fold. It ends when the word is stored anywhere in the
+account, or when the server offers a pure normalise route ([M0](m0.md)'s
+ask). G5 is the alternative.
+
+## The bulk command
+
+Status: **proposed**, slice 0g, 2026-12-02. It replaces the account-wide
+workflow first proposed here, which assumed no feed, a refresh pass per step
+and frozen canonical names the client cannot compute (T4: the preview calls
+any non-ASCII name unverified, and the full candidate folds U+1680 Σ to `ς`
+where Techo stores `σ`). The queue's part is [operations.md
+H](operations.md#bulk-tag-commands-h) and is not restated.
+
+**What the guide says** ("Rename or remove a tag", "Request IDs",
+"Changes"). `POST /v1/tags/rename` with `{"from","to"}`, `/v1/tags/remove`
+with `{"tag"}`, answers 200 `{"renamed"` or `"removed": n, "left": m}`. A
+call changes at most 500 nodes, fewer when their bodies are large, always
+one; call again until `left` is 0; `left` can grow. Sending it twice is
+safe; a tag no node carries answers `left` 0. No `If-Match` (400), and the
+request ID is refused (400). A `from` and `to` that are one tag stored are a
+400; a body over 16 KiB a 413. Each changed node gets a revision and no
+copy, in every state. This build writes one feed item per changed node, op
+`tags`, with `request` null (`node-store.sls:1336-1351`), and folds `from`
+and `to` as a node's tags (`tags.sls:218-233`).
+
+**The record.** One durable entry for the account (0f's scope), queued as
+H says. It holds the kind; the names, frozen raw at issue (`from` as chosen,
+`to` as typed) and sent byte for byte on every call; the phase; the live
+call's token; the calls since the person last resumed; the sweep owed;
+whether the saves were rewritten; the last answer, shown and never summed;
+the error. Other names are another command. The sweep owed need not be
+durable: a restart retires the live call, and the next call, sent after
+every landing the client knew of, is the sweep.
+
+**Issue.** A `to` that is provably refused is not issued (G1's "as typed"
+applies). Two names both proven and one stored tag are not issued. The
+client never folds a name to send it. Nothing local changes yet.
+
+**The rewrite** (G2) happens in the same local transaction that records
+the command's first live 200: the server has then taken the names. Every
+local save whose tags add a word proven to be `from`, one its base lacks,
+as an unsent addition or a create, has it replaced by `to` as typed, or
+dropped for a removal. The transaction changes the stored local save. A
+node whose buffer is modified at that moment gets a durable "rewrite owed"
+mark; when that buffer is next saved, the same replacement is applied to
+its tags before the save is recorded, and the mark is cleared. Until the
+first 200 nothing local is rewritten: a step frozen before it holds `from`
+and is a carrier (H). So a 400 leaves no rewritten save. A frozen request
+is never rewritten. A save that holds `from` where its base does too is
+left: the server's change bumps that node, so a write from it gets a 412
+and the per-node merge takes the new name.
+
+**The loop.**
+
+| Phase, event | Next |
 |---|---|
-| Queued, dispatch | Persist Awaiting and a fresh token; POST the frozen command without node preconditions. |
-| Awaiting, matching 200 with `left > 0` | Persist the observation, schedule a refresh pass for known nodes, return to Queued. Yield between steps. |
-| Awaiting, matching 200 with `left = 0` | Persist server completion and a refresh obligation atomically; retire the token. |
-| Awaiting, timeout, restart or ambiguous failure | Keep the frozen command; retry with a fresh token and backoff. An earlier request can still execute. |
-| Definite refusal | Preserve the command and error; wait for credentials, corrected input or explicit cancellation as appropriate. Do not spin on a permanent refusal. |
-| Late callback with retired token | Ignore it. It cannot overwrite a later observation or revive a completed command. |
-| Stop requested | Stop dispatching steps. An in-flight step may still land; retain a refresh obligation. No rollback is implied. |
+| Waiting, a node step queued before it can still move (H) | Waiting |
+| Waiting or ready, dispatch | Calling: the frozen names, a new token, the count up |
+| Calling, the live call's first 200 | The rewrite, in the transaction that records it; then as the next two rows |
+| Calling, the live call's 200 with `left` above 0, or a sweep owed | Ready |
+| Calling, the live call's 200 with `left` 0, nothing owed | Finished; every request of ours recorded now that may carry `from` is a carrier |
+| Calling, a timeout, a lost reply, a 500 or 504 | Ready: the call may have run; the same call again is safe |
+| Calling, a 503 | Ready, after a back-off; the count stands |
+| Calling, a 400 (or a 413, which no valid command meets) | Refused: the error kept; nothing more is sent. Saves an earlier 200 rewrote stay rewritten, as after cancel |
+| Calling, a 401 | Stalled for credentials (0f) |
+| Calling, a 404 or 405 (a Techo without these routes), or another unexpected status (409, 415, another 4xx) | Stalled, the status shown; nothing is sent until the person resumes |
+| Any, a retired call's answer | Nothing: only the live call's answer moves the record |
+| Calling, a carrier's applied answer (H) | The sweep is owed: this call's answer cannot finish the loop; the next call, sent once the landing is known, is the sweep |
+| Finished, a carrier's applied answer, or its landing learnt (H) | Ready: one more call |
+| Ready, the count at the budget | Stalled, "budget", shown with the last answer |
+| Stalled, the person's resume | Ready, the count reset |
+| Any but refused, cancel | Cancelled: nothing more is sent; a call out may still land |
+| Any, a restart | The record kept, its phase and its count too; a call that was out is called again |
 
-Do not sum returned counts as an exact total: a lost response hides completed
-work. `left` is a server observation, not a monotonic progress counter. Another
-client can add the source tag between steps. Completion means no carriers
-were left when that response's transaction ran, not that the name is reserved
-or cannot return. Serialize locally initiated bulk commands per account.
+**The step budget.** At most N calls between the person's resumes, every
+call counted: a resend after a timeout, a lost reply, a 500 and a 503 too,
+as 0c's attempt budget. A `left` that never reaches 0 (another device adding
+the tag as fast as it goes, or a server fault) stalls where the person sees
+it, not in an unseen loop. Only the person's resume resets the count; a
+back-off, the scheduler and a restart never do. The model's N is 3, to
+reach the stall. Production's N is at least the calls `GET /v1/tags`'s count
+asks for (500 a call; a count of 1,000 means more) and a margin, but that
+is a floor, not a promise: a call may change fewer than 500, so a stall can
+meet a healthy loop, and the person's resume continues it (G4).
 
-Retries do not provide exactly-once execution. A delayed request may affect
-nodes tagged after the first request, including after an observed completion.
-Local serialization cannot fence that request at the server. Stronger ordering
-would need a server operation identity/status contract; do not promise it in
-the UI or use count responses as proof of an atomic global rename.
+**What the client learns.** The command reads no node. Each changed node
+comes as a feed item, op `tags`, whose `node` head carries the stored tags;
+incoming (0h) applies it as a remote tag change through the per-node merge,
+B holding `from` and R the new name. A node with unsent edits gets a 412 on
+its next write and merges the same way (0c). After the last answer the
+client reads `GET /v1/changes/latest`; the command is done locally once the
+feed is applied through that `seq`. Counts are shown, never summed: a lost
+reply hides work done.
 
-The response names no affected nodes. Do not rewrite every local tag set from
-its counts. Refresh known nodes through normal reconciliation, preserving dirty
-buffers and offline edits. With no usable change feed yet, use a durable pass
-over the local index; once the feed exists, reconcile its per-node obligations
-too. A command with an unknown outcome requires conservative refresh of known
-nodes. Newly discovered nodes arrive through ordinary bootstrap/incoming sync.
-Track server completion separately from local freshness, and show a pending
-refresh if it is offline. Never advance the feed cursor from a POST response.
+**What finished promises.** The client relies on the guide's "call it
+again until `left` is 0". What this build does beyond it: a step's `left`
+is the count of the name's rows read in the same transaction, after its
+changes (`node-store.sls:1353-1375`, `node-store.sls:672`), so when the
+last call answered `left` 0, no node carried `from` in that call's
+transaction. No request of ours recorded before then lands `from` after it
+without one more call. The name can come back: another device adds it
+later; restoring a revision from before the command brings it back (the
+guide); a word of ours the client could not prove is `from` lands after
+the loop finished; a save from a buffer with no "rewrite owed" mark that
+adds `from` after the rewrite is the person's new word and goes as typed.
+Cancel promises nothing of the server: what was changed stays changed, and
+rewritten saves stay rewritten (G3).
+
+**Retiring the record.** A finished record is kept until every carrier's
+request ID is settled: its answer known, or its landing known through an
+answer or a feed item carrying that request. A given-up carrier whose
+landing is never learnt keeps the record, finished and watching, without
+limit: one row.
+
+**Carriers.** H's carrier holds the old name in its raw tags. A raw word
+the client cannot prove is not `from`, an unproven one, may be stored as
+it, so it makes a carrier too: a needless call is cheaper than the name
+left behind, and calling twice is safe.
+
+**H's open items, settled.** What a step frozen after the loop finished
+carries: its local save, rewritten with the first live 200. The step
+budget: above.
+
+### The model
+
+[check-tag-bulk.py](check-tag-bulk.py) explores the command against three
+nodes, one changed a call, a peer who adds the name back or takes it off, a
+wire that loses and reorders messages and holds late copies, a 500, 503,
+401 or 404, a crash, resume and cancel. Two steps of ours were queued
+before the command, each adding the name, each request with its own ID: X,
+sent with it, perhaps with a second copy out; Y, refused before the
+command. The person may retry a refused step at any time, while an old
+copy may still be in flight: the retry freezes a new request from the save
+as it is then, rewritten or not, and the old one is a given-up ID that may
+land yet. Only one request of a step lands (they share an `If-Match`); the
+other's copy meets a 412 and rule 9 finds which landed. Every transition is
+checked: the frozen names on every call, the budget, the barrier, finishing
+only on the live call's `left` 0 with nothing owed, a retired call's
+answer changing nothing, a refused or cancelled command sending nothing,
+the count falling only at the person's resume, a resume only from a stall,
+a restart keeping the phase, the rewrite only with a live 200, and on the
+refusing server no save holding `to`. Every state is drained, with no more
+interference, to an end, and every settled end is sound: the name is left
+only where the peer gave it after the last call. Settled is a drain
+criterion that uses what only the model knows (which request landed, what
+is on the wire), not the client's rule for retiring the record, which is
+above. Each exploration runs to a fixpoint:
+
+| Run | Explored |
+|---|---|
+| Rename; a peer, a loss, a 500, 503 or 401, a crash | 2,728,931 distinct states, 12,170,104 transitions |
+| Removal; a peer, a loss | 130,866 distinct states, 494,522 transitions |
+| Rename, X's second copy out, one refused, retried while the copy is out; a peer, a loss, a resend racing a copy | 1,292,266 distinct states, 4,713,191 transitions |
+| Rename on a server that refuses the names; a loss, a crash, cancel | 48,974 distinct states, 202,929 transitions |
+| Rename, cancelled at any point; a peer, a loss, a 404 | 1,063,760 distinct states, 4,497,054 transitions |
+
+Each run retries a refused step once, at any time. The five take about
+thirteen minutes and 3 GB.
+
+[check-tag-bulk-specs.py](check-tag-bulk-specs.py) names the traces:
+29 named bulk specifications, among them operations.md's finding 1 (a
+carrier's answer while a call is out), a carrier learnt after the loop
+finished, a `left` that grows from 1 to 2, a retry while the old copy is out
+(the old lands, the new meets a 412, rule 9 learns which), a retry before
+the first 200 carrying `from` and one after the loop carrying the rewritten
+save, a refused command that rewrites nothing, only the first call waiting
+at the barrier, a 503 keeping the count, and a restart keeping a stall. Each was watched
+failing. [tag-bulk-mutations.md](tag-bulk-mutations.md) records 36 mutants:
+36 killed, 0 survived. Applying every copy of a write, a mistake of the
+model's first version, is caught by a named spec now, not by the
+exploration alone.
+
+Bounds, not modelled: saves after the rewrite (the "rewrite owed" mark);
+a server refusing `to` in a node write; a server that takes the names on
+one call and refuses them on a later one (the table's 400 row holds there
+too: Refused, rewrites stay, as after cancel); the record's end, which
+waits on 0h's feed; more than three messages on the wire at once; a
+resend while a copy of the same request is still out, more than once. Our
+writes apply when served, so the server's change never bumps a node we
+then write and no 412 of that kind arises; 0c's merge after it is the tag
+model's. The old name is one symbol: no unproven word stands for it. The
+feed and the local freshness read are not modelled (0h).
+
+## Product choices
+
+Each is recommended, with its alternative. None is decided.
+
+| # | Choice | Recommendation | Alternative |
+|---|---|---|---|
+| G1 | A provably refused word | Never decided by the lists alone: refused at entry with "add as typed"; in the file, a local error with "send anyway"; a word equal to a stored tag always taken | A hard block: wrong if a later server takes more, as the guide says it may. Or advisory only: the 400 then refuses the node's whole write, prose included (B3) |
+| G2 | Local saves holding the old name | Rewritten with the first live 200, where they add it (base without it, or a create), and a modified buffer marked to be rewritten at its next save; agreed carriers left to the server's change and the 412 | Rewrite every save holding it: an upload per carrier, racing the server, up to thousands of needless writes. Rewrite none: a step frozen after the loop finishes lands the old name again (T3). Rewrite at issue: a refused command leaves saves holding a name the server refused |
+| G3 | Cancel | Stops calls only; the server's changes and the rewritten saves stay | Revert the rewritten saves: they would then differ from the nodes the server changed. The person can issue the reverse command |
+| G4 | The step budget | A stall the person sees, resumed by them only; production's N from `GET /v1/tags`'s count with a margin, a floor and not a promise | No budget: an unseen loop when `left` never reaches 0. Or an automatic resume after a long back-off |
+| G5 | An unproven word and a remote removal on one node | Review (rule 5) | Send, then correct: write the raw words, and if the answer brings back the removed name, write again without it. No review, but a wrong state other devices may see, and a second write that must survive a crash |
+
+## Questions for the guide
+
+Where the client needs more than the guide says. Each: the sentence to add,
+why the client needs it, and what the client does today.
+
+1. **"A stored tag, sent again, is stored as it is."** The client proves a
+   word equal to a stored tag without folding it; the review rule and every
+   agreement check rest on it. Today: this build says so (`tags.sls:28-30`)
+   and the probe finds it on its corpus; the client relies on it.
+2. **"These lists are fixed: a later Techo may take more of these
+   characters, never refuse more", with the code points** (the invisible
+   characters, the controls, U+2028 and U+2029, the noncharacters, private
+   use). The client refuses a word at entry only where it can prove the
+   server will; the guide names classes, not code points, and says a later
+   Techo may accept what this one refuses. Today: the lists come from this
+   build's `chars.sls`, pinned by the probe, and the person can always send
+   a word anyway (G1).
+3. **"A rename's `from` and `to` are folded as a node's tags are."** The
+   guide implies it ("a `from` and `to` that are one tag once stored are a
+   400", "Techo keeps one form of each tag") and says it outright only of
+   `?tag=`; the ask is to say it of a rename's names. The client sends `to`
+   as typed and never computes its stored form. Today: this build folds both
+   (`tags.sls:218-233`), and the client relies on the guide's implication.
+4. **"Each node a rename or removal changes has a `tags` item in the
+   feed."** The client reads no node after a command; the feed is how it
+   learns what changed. Today: the guide lists the op `tags` and says a
+   rename raises a node's revision; this build writes one item per node
+   (`node-store.sls:1336-1351`).
+**An ask, not needed for correctness: a pure normalise route** (M0's ask).
+"`POST /v1/tags/normalise` answers each sent tag's stored form, or why it is
+refused, and stores nothing." The client could then prove every word, and
+rule 5's review would go. Today: the review, or G5.
 
 ## Implementation and verification backlog
 
@@ -244,10 +587,10 @@ normalization remains disabled.
    of the modeled file/SQLite acknowledgment. Actual local-save recovery and
    promotion probes now carry tags. Remote incoming write/ack persistence is
    checked in the combined probe, with its projection and concurrency limits.
-5. After node tag support, model bulk commands: lost step replies,
-   duplicate/late requests, restart, growing `left`, account changes and
-   completion before local refresh.
-   Verify cancellation preserves possible server effects and refresh work.
+5. Done in slice 0g's [bulk model](#the-model): lost replies, late copies,
+   restart, a growing `left`, the queue's barrier and sweep, cancel. Account
+   changes are 0f's scope rule; local freshness after completion is the
+   feed's (0h).
 6. For each new assertion, break the specific property in a scratch copy,
    observe that named assertion fail for that reason, restore and rerun.
    Record mutants and bounds alongside the new results. Old state counts are

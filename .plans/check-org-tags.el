@@ -362,6 +362,197 @@ Return the outcome, the text, the field read back and the changes seen."
                            inputs)
                    expected))))
 
+;;; Slice 0g: provably refused words, the U+FE0F strip, classification.
+;; The server's lists are written out again here, from src/techo/chars.sls
+;; at the pin, not read from tag-normalize.el's constant.
+
+(defconst techo-org-test-refused-edges
+  '((control #x0 #x1f) (control #x7f #x9f) (line-break #x2028 #x2029)
+    (noncharacter #xfdd0 #xfdef) (noncharacter #xfffe #xffff) (noncharacter #x10fffe #x10ffff)
+    (invisible #xad #xad) (invisible #x34f #x34f) (invisible #x61c #x61c) (invisible #x115f #x1160)
+    (invisible #x17b4 #x17b5) (invisible #x180b #x180f) (invisible #x200b #x200f)
+    (invisible #x202a #x202e) (invisible #x2060 #x206f) (invisible #x3164 #x3164)
+    (invisible #xfe00 #xfe0f) (invisible #xfeff #xfeff) (invisible #xffa0 #xffa0)
+    (invisible #xfff0 #xfffb) (invisible #x1bca0 #x1bca3) (invisible #x1d173 #x1d17a)
+    (invisible #xe0000 #xe0fff) (invisible #x13430 #x1343f) (invisible #x2800 #x2800)
+    (invisible #x16fe4 #x16fe4) (invisible #x1d159 #x1d159)
+    (private-use #xe000 #xf8ff) (private-use #xf0000 #xffffd) (private-use #x100000 #x10fffd))
+  "Each run of the server's refused lists, as (CLASS FIRST LAST).")
+
+(ert-deftest techo-tags-refused-emoji-variation-selector ()
+  (should (equal (techo-tag-refusal "\u2764\uFE0F") '(:reason invisible :char #xfe0f :index 1))))
+
+(ert-deftest techo-tags-refused-list-edges ()
+  ;; Each run's ends are refused as its class; the code point either side
+  ;; is refused only when it starts or ends another run.
+  ;; The last two code points of every plane are noncharacters: the
+  ;; server's rule is (= (bitwise-and n #xFFFE) #xFFFE).
+  (let* ((planes (mapcar (lambda (p) (list 'noncharacter (+ (* p #x10000) #xfffe) (+ (* p #x10000) #xffff)))
+                         (number-sequence 0 16)))
+         (runs (append techo-org-test-refused-edges planes))
+         (class-of (lambda (c) (car (cl-find-if (lambda (run) (<= (nth 1 run) c (nth 2 run))) runs)))))
+    (dolist (run runs)
+      (pcase-let ((`(,class ,first ,last) run))
+        (dolist (c (list first last))
+          (should (equal (list c (techo-tag-refused-char c)) (list c class))))
+        (dolist (c (list (1- first) (1+ last)))
+          (unless (or (< c 0) (<= #xd800 c #xdfff) (> c #x10ffff))
+            (should (equal (list c (techo-tag-refused-char c)) (list c (funcall class-of c))))))))))
+
+(ert-deftest techo-tags-refused-anywhere-in-the-word ()
+  (dolist (c '(#x0 #x9f #x2028 #xfdd0 #x10ffff #xad #xfe0f #xe01ef #xe000 #x10fffd #x2800))
+    (let ((class (techo-tag-refused-char c)))
+      (should class)
+      (dolist (case (list (list (string c) 0) (list (string ?a c) 1) (list (string c ?a) 0)
+                          (list (string ?日 ?本 c ?b) 2)))
+        (should (equal (techo-tag-refusal (car case)) (list :reason class :char c :index (cadr case))))))))
+
+(ert-deftest techo-tags-refused-blank ()
+  (should (equal (mapcar #'techo-tag-refusal '("" " " "\u3000\u00A0\u1680" "\u2000\u200A\u202F\u205F"))
+                 '((:reason blank) (:reason blank) (:reason blank) (:reason blank))))
+  (should (equal (mapcar #'techo-tag-refusal '("a\u3000" "\u3000a" "-"))
+                 '(nil nil nil))))
+
+(ert-deftest techo-tags-refused-raw-cap ()
+  (should (equal (mapcar #'techo-tag-refusal (list (make-string 256 ?日) (make-string 257 ?日)))
+                 '(nil (:reason too-long)))))
+
+(ert-deftest techo-tags-refused-claims-nothing-it-cannot-prove ()
+  ;; The server refuses the last three, by its Unicode tables or after
+  ;; folding: no written list proves it, so the server judges them.
+  (should (equal (mapcar #'techo-tag-refusal
+                         '("日本" "\u2764" "c++" "a:b" "#\u20E3" "e\u0301" "Straße" "\u0301" "\u0378" "\uFDD0x"))
+                 '(nil nil nil nil nil nil nil nil nil (:reason noncharacter :char #xfdd0 :index 0)))))
+
+(ert-deftest techo-tags-refused-counts-match-the-server ()
+  ;; The server's own counts: 4,196 invisible and 137,468 private-use
+  ;; code points (src/techo/chars.sls:66 and 101 at the pin).
+  (should (equal (mapcar (lambda (class)
+                           (cons (car class)
+                                 (apply #'+ (mapcar (lambda (r) (1+ (- (cdr r) (car r)))) (cdr class)))))
+                         techo-tag-refused-lists)
+                 '((control . 65) (line-break . 2) (noncharacter . 66) (invisible . 4196)
+                   (private-use . 137468)))))
+
+(ert-deftest techo-tags-strip-fe0f-offer ()
+  (should (equal (mapcar #'techo-tag-strip-fe0f
+                         '("\u2764\uFE0F" "#\uFE0F\u20E3" "\uFE0F" "work" "\u2764"
+                           "\U0001F468\u200D\U0001F469\u200D\U0001F467" "a\uFE0F\u200Bb" "\u2764\uFE0F\uFE0E"))
+                 '("\u2764" "#\u20E3" nil nil nil nil nil nil))))
+
+(ert-deftest techo-tags-classify-stored-first-then-refused ()
+  (should (equal (list (techo-tag-classify "\u2764\uFE0F" '("\u2764\uFE0F"))
+                       (techo-tag-classify "\u2764\uFE0F" nil)
+                       (techo-tag-classify "日本" '("日本"))
+                       (techo-tag-classify "日本" nil)
+                       (techo-tag-classify " Work " nil)
+                       (techo-tag-classify (make-string 65 ?a) nil)
+                       (techo-tag-classify "a\tb" nil))
+                 (list '(proven . "\u2764\uFE0F")
+                       '(refused :reason invisible :char #xfe0f :index 1)
+                       '(proven . "日本") '(unproven . "日本") '(proven . "work")
+                       '(refused :reason stored-too-long)
+                       '(refused :reason control :char 9 :index 1)))))
+
+;;; The fix round of slice 0g.
+
+(ert-deftest techo-tags-strip-offers-nothing-the-classifier-refuses ()
+  ;; The stripped word is classified as any other: 65 letters store as
+  ;; more than 64, a tab is a control, a space alone is blank.
+  (should (equal (mapcar #'techo-tag-strip-fe0f
+                         (list (concat (make-string 65 ?a) "\uFE0F") "a\tb\uFE0F" " \uFE0F"
+                               "\u2764\uFE0F\u2764\uFE0F"))
+                 (list nil nil nil "\u2764\u2764"))))
+
+(ert-deftest techo-tags-only-words-are-judged ()
+  ;; A non-string, nil among them, and a unibyte string of non-ASCII bytes
+  ;; are no word; a unibyte ASCII string is one.
+  (dolist (judge (list #'techo-tag-refusal (lambda (w) (techo-tag-classify w nil)) #'techo-tag-strip-fe0f))
+    (dolist (bad (list nil 5 (encode-coding-string "日本" 'utf-8) (encode-coding-string "\u00A0" 'utf-8)))
+      (should (eq (car (should-error (funcall judge bad) :type 'wrong-type-argument)) 'wrong-type-argument))))
+  (should (equal (list (techo-tag-refusal (string-to-unibyte "work"))
+                       (techo-tag-classify (string-to-unibyte "Work") nil))
+                 '(nil (proven . "work")))))
+
+(ert-deftest techo-tags-known-words-match-exactly ()
+  ;; Work is not a stored work by equality; the ASCII fold proves it as
+  ;; work. A capital sigma is no stored small sigma.
+  (should (equal (list (techo-tag-classify "Work" '("work")) (techo-tag-classify "\u03A3" '("\u03C3")))
+                 '((proven . "work") (unproven . "\u03A3")))))
+
+(defun techo-org-test--runs (runs)
+  "RUNS, each (FIRST . LAST) or [FIRST LAST] or one code point, sorted and joined."
+  (let (out)
+    (dolist (r (sort (mapcar (lambda (r) (cond ((vectorp r) (cons (aref r 0) (aref r 1)))
+                                               ((and (consp r) (consp (cdr r))) (cons (car r) (cadr r)))
+                                               ((consp r) (cons (car r) (cdr r)))
+                                               (t (cons r r))))
+                             runs)
+                     (lambda (a b) (< (car a) (car b)))))
+      (if (and out (<= (car r) (1+ (cdar out))))
+          (setcdr (car out) (max (cdar out) (cdr r)))
+        (push (cons (car r) (cdr r)) out)))
+    (nreverse out)))
+
+(ert-deftest techo-tags-refused-lists-match-the-recorded-server ()
+  ;; tag-normalization-results.json holds the server's lists as the host
+  ;; probe read them from (techo chars) at the pin (make check-tag-normalization).
+  (let* ((file (expand-file-name "tag-normalization-results.json"
+                                 (file-name-directory (symbol-file 'techo-org-test--runs))))
+         (record (with-temp-buffer
+                   (insert-file-contents file)
+                   (json-parse-buffer :object-type 'alist :array-type 'list)))
+         (server (alist-get 'server_ranges record))
+         (ours (lambda (&rest classes)
+                 (techo-org-test--runs (apply #'append (mapcar (lambda (c) (alist-get c techo-tag-refused-lists))
+                                                               classes))))))
+    (should server)
+    (should (equal (list (funcall ours 'control 'line-break 'noncharacter) (funcall ours 'invisible)
+                         (funcall ours 'private-use) (techo-org-test--runs techo-tag-space-chars))
+                   (mapcar (lambda (k) (techo-org-test--runs (alist-get k server)))
+                           '(not_allowed invisible private_use space))))))
+
+(defun techo-org-test--refused-table ()
+  "A char-table holding t for each code point of `techo-tag-refused-lists'."
+  (let ((table (make-char-table 'techo-org-test-refused)))
+    (dolist (class techo-tag-refused-lists table)
+      (dolist (range (cdr class))
+        (set-char-table-range table range t)))))
+
+(defun techo-org-test--folding-escapes (table)
+  "What Emacs's Unicode data says could take a refused code point in TABLE
+out of a folded word: a canonical decomposition holding one, which
+composition would undo; a Hangul jamo that composes; a fold (NFKC,
+downcase, NFKC) that leaves the lists. Nil when there is none."
+  (let (escapes)
+    (dotimes (c #x110000)
+      (unless (<= #xd800 c #xdfff)
+        (let ((d (get-char-code-property c 'decomposition)))
+          (when (and (consp d) (integerp (car d)) (not (equal d (list c))))
+            (dolist (x d)
+              (when (aref table x) (push (list 'in-decomposition-of c x) escapes)))))))
+    (map-char-table
+     (lambda (range v)
+       (when v
+         (let ((first (if (consp range) (car range) range)) (last (if (consp range) (cdr range) range)))
+           (cl-loop for c from first to last
+                    do (when (or (<= #x1100 c #x1112) (<= #x1161 c #x1175) (<= #x11a8 c #x11c2))
+                         (push (list 'composing-jamo c) escapes))
+                    unless (and (equal (get-char-code-property c 'decomposition) (list c)) (eq (downcase c) c))
+                    do (let ((f (ucs-normalize-NFKC-string (downcase (ucs-normalize-NFKC-string (string c))))))
+                         (unless (and (> (length f) 0) (cl-every (lambda (x) (aref table x)) f))
+                           (push (list 'folds c f) escapes)))))))
+     table)
+    escapes))
+
+(ert-deftest techo-tags-refused-characters-survive-folding ()
+  ;; tags.md, "Proven, refused, unproven", from Emacs's own Unicode data
+  ;; (15.1 in the pinned container): every refused code point folds to
+  ;; itself or another, none is in a canonical decomposition, none is a
+  ;; Hangul jamo that composes. The host probe adds the server's own folds.
+  (byte-compile 'techo-org-test--folding-escapes)
+  (should (equal (techo-org-test--folding-escapes (techo-org-test--refused-table)) nil)))
+
 (defun techo-org-probe-observe (thunk)
   "Turn a failed protocol check into a distinct value for an ERT assertion."
   (condition-case err (progn (funcall thunk) 'confirmed)

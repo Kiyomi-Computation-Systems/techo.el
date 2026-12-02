@@ -21,8 +21,14 @@ protocol evidence, not an end-to-end client test.
 - A recovery read must agree on tags too. `Server Future` is a deliberate
   fixture with no provable client equivalence: success can acknowledge it,
   but an unattributed recovery read cannot establish agreement automatically.
+  Slice 0g adds `日本`, which the server stores as itself and the client
+  cannot fold, so the model's words are provable only where the real
+  client's are; a word equal to a stored tag is proven.
 - Reconciliation returns `Content` or a `Review` reason. It uses an existing
-  normalization correspondence when supplied. Both concurrent renames are
+  normalization correspondence when supplied. Since slice 0g it reviews an
+  unproven local word only where the remote removed a base name, and
+  otherwise sends each proven word as its stored form and each unproven
+  one as typed ([tags.md](tags.md#when-a-tag-difference-goes-to-review)). Both concurrent renames are
   retained as additions; a union over 50 needs review. Competing prose is
   handed to review. The caller still owns the remote revision and Org write.
 - Incoming stores full-node targets and agreed bases, including canonical
@@ -61,10 +67,10 @@ python3 -B .plans/check-bootstrap.py
 
 | Check | Result |
 |---|---|
-| Named tag specifications | 231 named tag specifications pass, including all eight membership truth-table rows |
-| Mutation check, [recorded](tag-model-mutations.md) | 294 mutants: 293 killed, 1 survived. The survivor is equivalent (the merge is symmetric in local and remote) |
+| Named tag specifications | 244 named tag specifications pass, including all eight membership truth-table rows and slice 0g's review rule, sound and precise against every folding of a small universe |
+| Mutation check, [recorded](tag-model-mutations.md) | 311 mutants: 310 killed, 1 survived. The survivor is equivalent (the merge is symmetric in local and remote) |
 | Create exploration | Depth 7 with the request ID: 152,684 states, 532,046 transitions; depth 6 without it: 46,687 states, 181,736 transitions; mid-flight seeds, depth 5: 340,116 states, 1,273,114 transitions; answers late, depth 4: 146,527 states, 564,929 transitions; FIFO recovery passed; the authorship oracle agreed with every decision |
-| Upload exploration | With the request ID, depth 5: 135,399 distinct states, 373,939 transitions; without it, depth 4: 23,187 distinct states, 67,097 transitions; mid-flight seeds, depth 4: 136,598 distinct states, 401,365 transitions; given-up IDs mid-flight, depth 3: 74,122 distinct states, 179,125 transitions; two peer actions, depth 4: 21,437 and 27,125 distinct states, 60,156 and 77,125 transitions; three peer actions, depth 3: 9,527 and 10,499 distinct states, 16,612 and 18,821 transitions; recovery passed; the oracle agreed with every recovery decision |
+| Upload exploration | With the request ID, depth 5: 135,399 distinct states, 373,939 transitions; without it, depth 4: 23,187 distinct states, 67,097 transitions; mid-flight seeds, depth 4: 136,599 distinct states, 401,366 transitions; given-up IDs mid-flight, depth 3: 74,122 distinct states, 179,125 transitions; two peer actions, depth 4: 21,437 and 27,125 distinct states, 60,156 and 77,125 transitions; three peer actions, depth 3: 9,527 and 10,499 distinct states, 16,612 and 18,821 transitions; recovery passed; the oracle agreed with every recovery decision |
 | Incoming exploration (historical model) | Depth 10: 37,863 states, 160,853 transitions; recovery passed |
 | Bootstrap exploration (historical model) | Depth 16: 4,759 states, 9,740 transitions; offline-copy drain passed |
 

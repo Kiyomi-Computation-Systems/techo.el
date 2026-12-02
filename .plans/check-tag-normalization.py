@@ -1,4 +1,14 @@
-"""Probe the candidate against Techo's actual library; report Unicode drift."""
+"""Probe the candidate against Techo's actual library; report Unicode drift.
+
+Slice 0g adds the provable refusals: tag-normalize.el's lists of refused
+characters must equal the server's own, code point by code point; every
+refused code point must stay refused in folding contexts; no corpus word the
+client calls refused may be one the server takes; and every stored form must
+fold to itself, which "a word equal to a stored tag is proven" relies on.
+The run is pinned to the server's tags.sls and chars.sls as recorded in
+tag-normalization-results.json: a change there fails it until a new record
+is written with --report and read.
+"""
 
 import argparse
 import hashlib
@@ -15,6 +25,21 @@ import unicodedata
 from server_pin import SERVER_PIN
 
 HERE = Path(__file__).resolve().parent
+RECORD = HERE / 'tag-normalization-results.json'
+# What the client claims, by class, against the server's predicates.
+CLIENT_CLASSES = {'not_allowed': ('control', 'line-break', 'noncharacter'), 'invisible': ('invisible',),
+                  'private_use': ('private-use',), 'space': ('space',)}
+
+
+def merged(runs):
+    """Runs [first, last] as one sorted list, adjacent and overlapping runs joined."""
+    out = []
+    for first, last in sorted(runs):
+        if out and first <= out[-1][1] + 1:
+            out[-1][1] = max(out[-1][1], last)
+        else:
+            out.append([first, last])
+    return out
 
 
 def snapshot(server, revision, destination):
@@ -31,7 +56,7 @@ def snapshot(server, revision, destination):
 
 def corpus():
     values = ['Work Space', ' work  space ', 'ＷＯＲＫ', 'a––b', 'Straße', 'STRASSE',
-              'ΟΣ', 'ΟΣΑ', 'İ', 'I\u0307', 'e\u0301', '日本', '❤', '❤️',
+              'ΟΣ', 'ΟΣΑ', 'İ', 'I\u0307', 'e\u0301', '日本', '❤', '\u2764\ufe0f',
               '', ' ', '\t', 'a\nb', '\u0301', 'कः', 'c++', 'a:b', 'ﷺ' * 4]
     values += [chr(n) for n in range(128)]
     values += [chr(a) + chr(b) for a in range(128) for b in range(128)]
@@ -91,13 +116,14 @@ def main():
         libdirs = ':'.join([str(source / 'src')] + [str(server / p) for p in
                            ('vendor/akku-trees/jsonparse/src', 'vendor/akku-trees/byte-machine/src')])
         subprocess.run([chez, '--libdirs', libdirs, '--program', str(HERE / 'tag-oracle.sps'),
-                        str(input_path), str(directory / 'chez.json')], check=True, timeout=60)
+                        str(input_path), str(directory / 'chez.json')], check=True, timeout=600)
         expression = f'(techo-tag-normalization-batch {json.dumps(str(input_path))} {json.dumps(str(directory / "emacs.json"))})'
         subprocess.run([emacs, '-Q', '--batch', '-l', str(HERE / 'tag-normalize.el'),
-                        '--eval', expression], check=True, timeout=60)
+                        '--eval', expression], check=True, timeout=600)
         oracle = json.loads((directory / 'chez.json').read_text())
         candidate = json.loads((directory / 'emacs.json').read_text())
-    if any(len(rows) != len(values) for rows in (oracle['results'], candidate['results'], candidate['safe_results'])):
+    if any(len(rows) != len(values) for rows in (oracle['results'], oracle['refold'], candidate['results'],
+                                                  candidate['safe_results'], candidate['refusals'])):
         raise SystemExit('Oracle or candidate lost corpus rows.')
     # Independent known outputs hold both the invocation and direction of comparison.
     for sent, expected in [('Work Space', ['ok', 'work-space']), ('ＷＯＲＫ', ['ok', 'work']),
@@ -110,6 +136,15 @@ def main():
                               if s.isascii() and a != b]
     unsafe_claims = [(s, b) for s, b in zip(values, candidate['safe_results'])
                      if not s.isascii() and b != ['unverified', '']]
+    # Slice 0g: the provable refusals.
+    lists = {name: merged(oracle['ranges'][name]) ==
+             merged(r for c in classes for r in candidate['refused_ranges'][c])
+             for name, classes in CLIENT_CLASSES.items()}
+    false_refusals = [(s, why) for s, why, a in zip(values, candidate['refusals'], oracle['results'])
+                      if why is not None and a[0] == 'ok']
+    caught = sum(why is not None and a[0] == 'invalid' for why, a in zip(candidate['refusals'], oracle['results']))
+    refused = sum(a[0] == 'invalid' for a in oracle['results'])
+    not_fixed = [(a[1], b) for a, b in zip(oracle['results'], oracle['refold']) if a[0] == 'ok' and b != a]
     kinds = {}
     for _, a, b in differences:
         key = f'{a[0]} -> {b[0]}'
@@ -124,12 +159,34 @@ def main():
                'unsafe_nonascii_claims': len(unsafe_claims),
                'unicode_mismatches': len(differences), 'mismatch_kinds': kinds,
                'examples': differences[:30],
-               'different_spellings': [row for row in differences if row[1][0] == row[2][0] == 'ok'][:10]}
+               'different_spellings': [row for row in differences if row[1][0] == row[2][0] == 'ok'][:10],
+               'refused_lists_match': lists,
+               'refused_contexts_checked': oracle['contexts_checked'],
+               'refused_contexts_taken': oracle['contexts_taken'],
+               'blank_strings_checked': oracle['blanks_checked'],
+               'blank_strings_taken': oracle['blanks_taken'],
+               'false_refusals': len(false_refusals),
+               'refusals_caught': caught, 'refusals_left_to_the_server': refused - caught,
+               'stored_forms_not_fixed_points': len(not_fixed),
+               # The server's own lists, for check-org-tags.el to hold tag-normalize.el to in make test.
+               'server_ranges': {name: [list(r) for r in merged(oracle['ranges'][name])] for name in CLIENT_CLASSES}}
     if args.report:
         args.report.write_text(json.dumps(summary, ensure_ascii=True, indent=2) + '\n')
-    print(json.dumps({k: v for k, v in summary.items() if k not in ('examples', 'different_spellings')}, indent=2))
+    print(json.dumps({k: v for k, v in summary.items() if k not in ('examples', 'different_spellings', 'server_ranges')},
+                     indent=2))
     if ascii_differences or safe_ascii_differences or unsafe_claims:
         raise SystemExit('ASCII preview disagrees with the actual server; do not enable it.')
+    if not all(lists.values()):
+        raise SystemExit(f'tag-normalize.el\'s refused lists differ from the server\'s: {lists}')
+    if oracle['contexts_taken'] or oracle['blanks_taken'] or false_refusals:
+        raise SystemExit('A word the client calls refused is one the server takes: '
+                         f"{oracle['contexts_examples'] or oracle['blanks_examples'] or false_refusals[:10]}")
+    if not_fixed:
+        raise SystemExit(f'A stored form folds to another: {not_fixed[:10]}; a stored tag proves nothing')
+    recorded = json.loads(RECORD.read_text()).get('source_sha256')
+    if recorded != pins and args.report is None:
+        raise SystemExit(f'The server\'s tag rules changed since {RECORD.name}: {pins} is not {recorded}. '
+                         'Read the change, then write a new record with --report.')
 
 
 if __name__ == '__main__':

@@ -4,13 +4,18 @@ from dataclasses import replace
 from pathlib import Path
 from runpy import run_path
 import unittest
-from tag_model import UNVERIFIED, Content, Review, merge_tags, preview, reconcile
+from tag_model import UNVERIFIED, Content, Review, effective_tags, merge_tags, preview, reconcile
 
 HERE = Path(__file__).resolve().parent
 CREATE = run_path(str(HERE / "check-note-create.py"))
 UPLOAD = run_path(str(HERE / "check-note-upload.py"))
 INCOMING = run_path(str(HERE / "check-incoming.py"))
 BOOTSTRAP = run_path(str(HERE / "check-bootstrap.py"))
+
+
+def subsets(xs):
+    """Every sub-tuple of XS, in order."""
+    return [tuple(x for i, x in enumerate(xs) if bits >> i & 1) for bits in range(1 << len(xs))]
 
 
 class NodeTagTests(unittest.TestCase):
@@ -339,11 +344,101 @@ class NodeTagTests(unittest.TestCase):
                            Content("original", ("office",)))
         self.assertEqual(result, Review("normalization"))
 
-    def test_reconcile_unverified_tags_requires_review_with_unchanged_remote_tags(self):
+    # Slice 0g, T1: review only when it can matter.
+    def test_reconcile_unproven_word_with_unchanged_remote_tags_is_sent_raw(self):
         result = reconcile(Content("original", ("work",)),
                            Content("original", ("Server Future", "work")),
                            Content("peer", ("work",)))
+        self.assertEqual(result, Content("peer", ("Server Future", "work")))
+
+    def test_reconcile_nihon_added_offline_with_remote_prose_is_sent_raw(self):
+        result = reconcile(Content("original", ("work",)), Content("original", ("work", "日本")),
+                           Content("peer", ("work",)))
+        self.assertEqual(result, Content("peer", ("work", "日本")))
+
+    def test_reconcile_unproven_word_with_remote_additions_keeps_both(self):
+        result = reconcile(Content("original", ("work",)), Content("original", ("work", "日本")),
+                           Content("original", ("office", "work")))
+        self.assertEqual(result, Content("original", ("office", "work", "日本")))
+
+    def test_reconcile_unproven_word_with_remote_removal_reviews(self):
+        # 日本 might be stored as office, which the remote removed: it decides the result.
+        result = reconcile(Content("original", ("office", "work")), Content("original", ("office", "work", "日本")),
+                           Content("original", ("work",)))
         self.assertEqual(result, Review("normalization"))
+
+    def test_reconcile_word_equal_to_a_stored_tag_is_proven(self):
+        base, local = Content("original", ("office", "work")), Content("original", ("office", "work", "日本"))
+        self.assertEqual((reconcile(base, local, Content("original", ("work", "日本"))),
+                          reconcile(base, local, Content("original", ("work",)), known=("日本",))),
+                         (Content("original", ("work", "日本")), Content("original", ("work", "日本"))))
+
+    def test_reconcile_raw_words_count_as_sent_against_the_cap(self):
+        tags = tuple(f"t{i:02}" for i in range(50))
+        local = Content("original", tags[:49] + ("日本",))
+        self.assertEqual((reconcile(Content("original", tags[:49]), local, Content("peer", tags[:49])),
+                          reconcile(Content("original", tags[:49]), local, Content("original", tags))),
+                         (Content("peer", tags[:49] + ("日本",)), Review("tag-cap")))
+        # WORK and work go as one stored form: 50 entries sent, not 51.
+        base = tags[:47] + ("work",)
+        local = Content("original", tags[:47] + ("WORK", "work", "日本"))
+        self.assertEqual(reconcile(Content("original", base), local, Content("original", base + ("t47",))),
+                         Content("original", tags[:48] + ("work", "日本")))
+
+    def test_reconcile_sends_a_proven_word_as_its_stored_form(self):
+        # Rule 4: WORK goes as work; 日本, unproven, as typed.
+        result = reconcile(Content("original", ("work",)), Content("original", ("WORK", "日本")),
+                           Content("peer", ("work",)))
+        self.assertEqual(result, Content("peer", ("work", "日本")))
+
+    def test_reconcile_uses_an_acknowledgment_only_for_its_own_raw_set(self):
+        # The person took work off after Server Future and work were acknowledged together.
+        result = reconcile(Content("original", ("server-future", "work")), Content("original", ("Server Future",)),
+                           Content("peer", ("server-future", "work")),
+                           correspondence=(("Server Future", "work"), ("server-future", "work")))
+        self.assertEqual(result, Content("peer", ("Server Future",)))
+
+    def test_reconcile_is_sound_and_precise_over_small_sets(self):
+        # Every base, remote and local set over a small universe, against every folding the server
+        # could give the words the client cannot prove (a stored tag folds to itself). Sound: a merge,
+        # folded, is the accepted per-name result under every folding. Precise: it reviews only where
+        # no list of words the client could send (the raw words, the stored names, and the unprovable
+        # words' possible stored forms) folds to that result under every folding. (A comment, not a
+        # docstring: the mutation runner reads each test's verbose line whole.)
+        names = ("office", "work", "日本")
+        raws = ("work", "WORK", "office", "Server Future", "日本")
+        sendable = subsets(tuple(dict.fromkeys(raws + names + ("server-future", "nihon"))))
+
+        def truth(b, l, r):  # per name: a base name stays only if both sides keep it; any addition stays
+            return frozenset(n for n in set(b) | l | set(r) if ((n in l and n in r) if n in b else True))
+
+        for b in subsets(names):
+            for r in subsets(names):
+                stored = set(b) | set(r)
+                foldings = [{"WORK": "work", "Server Future": sf, "日本": nihon}
+                            for sf in names + ("server-future",)
+                            for nihon in (("日本",) if "日本" in stored else names + ("nihon",))]
+                for l in subsets(raws):
+                    result = reconcile(Content("o", b), Content("o", l), Content("p", r))
+                    truths = [truth(b, frozenset(f.get(x, x) for x in l), r) for f in foldings]
+                    with self.subTest(base=b, local=l, remote=r):
+                        if result == Review("normalization"):
+                            needless = next((s for s in sendable
+                                             if all(frozenset(f.get(x, x) for x in s) == want
+                                                    for f, want in zip(foldings, truths))), None)
+                            self.assertIsNone(needless, f"a needless review: {needless} would do")
+                        else:
+                            self.assertIsInstance(result, Content)
+                            for f in foldings:
+                                self.assertEqual(frozenset(f.get(x, x) for x in result.tags),
+                                                 truth(b, frozenset(f.get(x, x) for x in l), r))
+
+    def test_preview_proves_a_word_equal_to_a_stored_tag(self):
+        self.assertEqual((preview(("日本",), ("日本",)), preview(("日本",)), preview(("Server Future",), ("server-future",))),
+                         (("日本",), UNVERIFIED, UNVERIFIED))
+
+    def test_effective_tags_proves_words_stored_in_the_base(self):
+        self.assertEqual(effective_tags(("日本", "work"), ("work", "日本")), ("work", "日本"))
 
     def test_reconcile_uses_acknowledged_raw_spelling(self):
         result = reconcile(Content("original", ("server-future",)),
@@ -352,8 +447,14 @@ class NodeTagTests(unittest.TestCase):
                            correspondence=(("Server Future",), ("server-future",)))
         self.assertEqual(result, Content("peer", ("server-future",)))
 
-    def test_reconcile_unknown_base_requires_review(self):
+    def test_reconcile_unknown_base_with_omitted_tags_keeps_the_remote(self):
+        # Omitted local tags say nothing to merge: the PUT omits them and the server keeps its own.
         result = reconcile(Content("original", None), Content("A", None),
+                           Content("original", ("office",)))
+        self.assertEqual(result, Content("A", ("office",)))
+
+    def test_reconcile_unknown_base_with_local_tags_reviews(self):
+        result = reconcile(Content("original", None), Content("A", ("work",)),
                            Content("original", ("office",)))
         self.assertEqual(result, Review("normalization"))
 
@@ -375,7 +476,7 @@ class NodeTagTests(unittest.TestCase):
 
 
 class OutgoingTests(unittest.TestCase):
-    """Slice 0c, round 5: the request ID (the server's planned slice 10). The
+    """Slice 0c, round 5: the request ID (the server's slice 10, at the pin). The
     traces that broke earlier rounds, now settled by replay or by a lookup,
     and the same traces on a server without the ID, which must end in a
     review, never a wrong merge. Outcomes: what the server and the file end
@@ -474,6 +575,20 @@ class OutgoingTests(unittest.TestCase):
         w = self.drain(UPLOAD["trace"]("tags future", "dispatch", "serve 1", "drop 1", "peer peer"))
         self.assertEqual(self.ends(w),
                          (("peer", ("server-future",), "Note"), ("peer", ("server-future",), "Note"), "clean"))
+
+    def test_upload_nihon_added_offline_syncs_without_review_when_remote_tags_are_unchanged(self):
+        # Slice 0g's "done when": 日本 added offline; a peer changed the prose, not the tags.
+        for raw, stored in ((("work", "日本"), ("work", "日本")), (("Server Future", "work"), ("server-future", "work"))):
+            start = UPLOAD["World"](client=UPLOAD["Client"](tags=raw))
+            w = self.drain(UPLOAD["trace"]("peer peer", "dispatch", "serve 1", "deliver 1", start=start))
+            with self.subTest(raw=raw):
+                self.assertEqual((w.history[-1].text, w.history[-1].tags, w.client.local, w.client.state),
+                                 ("peer", stored, "peer", "clean"))
+
+    def test_upload_unproven_word_and_a_remote_tag_removal_review(self):
+        start = UPLOAD["World"](client=UPLOAD["Client"](tags=("work", "日本")))
+        w = self.drain(UPLOAD["trace"]("peer tags clear", "dispatch", "serve 1", "deliver 1", start=start))
+        self.assertEqual((w.client.state, w.client.result, w.history[-1].tags), ("review", Review("normalization"), ()))
 
     def test_upload_crash_after_a_resend_went_out_keeps_a_peer_revert(self):
         # The resend's 200 (token 2) outlives the crash: it is this request's own answer, taken as

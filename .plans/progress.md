@@ -11,7 +11,8 @@ close-out under **Close-outs**, newest first.
   The [plan map](README.md) indexes them and states their bounds.
 - **The change-feed contract is decided** (2026-11-29) and recorded in
   [feed-contract.md](feed-contract.md). Techo merged slice 8 the same day.
-  The server pin is `eec26de` ([server_pin.py](server_pin.py)). Both server
+  The server pin is `453cf48` ([server_pin.py](server_pin.py)), moved from
+  `eec26de` in M0 slice 0g. Both server
   probes pass there (`make check-server`); neither reads the feed, so no
   client run against the real feed exists yet.
 - **The plans were reviewed adversarially** (2026-11-29):
@@ -31,8 +32,8 @@ close-out under **Close-outs**, newest first.
   design and model only: [note-create.md](note-create.md) and
   [note-upload.md](note-upload.md). It rests on a request ID the server
   planned as its slice 10 ([the ask and its history](server-ask-request-id.md)).
-  Techo merged that slice on 2026-12-01 (`main` `2cc2c59`); our pin has not
-  moved yet. One ID per frozen request;
+  Techo merged that slice on 2026-12-01 (`main` `2cc2c59`); the pin holds
+  it since slice 0g. One ID per frozen request;
   recovery is "send it again"; a replay names the revision our write made;
   a 412 with the echo is final. Against a server without the echo the
   client reviews whenever an outcome is uncertain. Our model of the server
@@ -49,7 +50,12 @@ close-out under **Close-outs**, newest first.
   replayed, with end parents and end links compared), and the guide now
   says six of the seven things [operations.md](operations.md) had read
   from the build, and all seven of the Org contract's guide questions.
-  The pin has not moved.
+  The pin moved there in slice 0g.
+- **Tags are corrected** (M0 slice 0g, 2026-12-02), design, prototype and
+  model only: [tags.md](tags.md). A tag word is proven, provably refused
+  or unproven; a tag difference goes to review only when an unproven word
+  meets a remote removal; the account-wide rename and removal run on the
+  server's routes and the feed's `tags` items.
 - **The server's guide is the only contract** (the owner's rule,
   2026-12-01): `docs/api.md` in the Techo repository. What the source, the
   tests or the traces show is "what this build does". Where the guide is
@@ -66,15 +72,15 @@ close-out under **Close-outs**, newest first.
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
   review gap, ten owner decisions and five asks of the server. Decisions 1
   to 9 are made, and 0d stays in M0; none is open. Slices 0a,
-  0b, 0c, 0d, 0e and 0f are done; 0g, tags corrected, is next. The
+  0b, 0c, 0d, 0e, 0f and 0g are done; 0h, incoming and the feed, is next. The
   owner made decisions 1 to 7 on 2026-12-01, each as recommended. The
   [Org contract](body-contract.md) flags product choices of its own, F1
   to F10, and [identity.md](identity.md) flags I1 to I14. On 2026-12-02
   the owner took every recommendation: F1 to F10, I1 to I14 and
   decision 9.
-- **Move the server pin** to `453cf48` in slice 0g (the owner's call,
-  2026-12-02): the cited lines and both server probes are checked at the
-  pin.
+- **Product choices G1 to G5** in [tags.md](tags.md) are recommended, not
+  decided. Slice 0h corrects [feed-contract.md](feed-contract.md)'s cursor
+  length (the guide now says 64 hex digits, not 48).
 - **Act on the review before M1.** Decide the missing design (body contract,
   Task status, delete/archive, IDs, authentication, the operation queue),
   fix the stale merge base and the missing Refused state, and run a thin
@@ -105,6 +111,34 @@ close-out under **Close-outs**, newest first.
   Slice 0i owns it.
 
 ## Close-outs
+
+### M0 slice 0g: tags, corrected, PR #11 (2026-12-02)
+
+- **Delivers:** three sections of [tags.md](tags.md), each proposed:
+  - **Proven, refused, unproven.** `techo-tag-classify` in
+    [tag-normalize.el](tag-normalize.el). The server's refused lists are
+    ported and held to the server's own, code point by code point, by the
+    host probe and by an ERT against its record. The U+FE0F strip is
+    offered, never silent.
+  - **When a tag difference goes to review.** Five rules. `日本` added
+    offline with the remote's tags unchanged syncs without review (T1).
+  - **The bulk command.** Names frozen as typed, the rewrite at the first
+    accepted answer, a step budget only the person resets, and a model:
+    29 named bulk specifications and five explorations run to a fixpoint.
+- **The server pin moved** from `eec26de` to `453cf48`: 69 citations
+  re-checked, both server probes rerun on the host.
+- **Evidence:** 244 named tag specifications; 70 org-tag ERT specifications;
+  mutation records for [the tag models](tag-model-mutations.md),
+  [the Org boundary](org-tag-mutations.md) and
+  [the bulk command](tag-bulk-mutations.md).
+- **Review:** one bounded read-only review found no fault in the review
+  rule and 19 findings elsewhere, 8 of them real gaps; one fix round took
+  all. Its blind mutants that survived are now in the runners.
+- **Not done:** no production code. Not modelled, and listed as bounds in
+  tags.md: saves after the rewrite, a server refusing the new name in a
+  node write, the record's end. Product choices G1 to G5 and four guide
+  questions wait on the owner.
+- **Traps:** four, in [traps.md](traps.md).
 
 ### M0 slice 0f: identity, credentials and ownership, PR #9 (2026-12-02)
 
@@ -215,7 +249,7 @@ close-out under **Close-outs**, newest first.
 - **Delivers:** the create and upload designs and models rewritten; 167
   more named specs in `check-tag-nodes.py` (64 to 231); the
   two survivors listed for this slice killed and new mutants of both
-  models added ([record](tag-model-mutations.md): 294 mutants: 293
+  models added ([record](tag-model-mutations.md): 311 mutants: 310
   killed, 1 survived, the equivalent one); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
