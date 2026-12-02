@@ -44,6 +44,12 @@ close-out under **Close-outs**, newest first.
   moves, Task commands, archive and trash, purge, links and bulk tag
   commands are steps of one per-node queue that reuses slice 0c's machine;
   a step waits on another node only through that node's base.
+- **The server's trace export and guide moved on** (2026-12-02): Techo
+  `main` is `453cf48`, whose code is `f0122af`'s. The 21 trace files are adopted (3,193 traces
+  replayed, with end parents and end links compared), and the guide now
+  says six of the seven things [operations.md](operations.md) had read
+  from the build, and all seven of the Org contract's guide questions.
+  The pin has not moved.
 - **The server's guide is the only contract** (the owner's rule,
   2026-12-01): `docs/api.md` in the Techo repository. What the source, the
   tests or the traces show is "what this build does". Where the guide is
@@ -59,14 +65,15 @@ close-out under **Close-outs**, newest first.
 
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
   review gap, ten owner decisions and five asks of the server. Decisions 1
-  to 8 are made, and 0d stays in M0; decision 9 is open. Slices 0a,
+  to 9 are made, and 0d stays in M0; none is open. Slices 0a,
   0b, 0c, 0d, 0e and 0f are done; 0g, tags corrected, is next. The
   owner made decisions 1 to 7 on 2026-12-01, each as recommended. The
   [Org contract](body-contract.md) flags product choices of its own, F1
-  to F10, and [identity.md](identity.md) flags I1 to I14; each is built
-  as recommended and awaits the owner.
-- **Move the server pin** to `2cc2c59`, where the request ID is merged, as
-  its own step: the cited lines and both server probes are checked at the
+  to F10, and [identity.md](identity.md) flags I1 to I14. On 2026-12-02
+  the owner took every recommendation: F1 to F10, I1 to I14 and
+  decision 9.
+- **Move the server pin** to `453cf48` in slice 0g (the owner's call,
+  2026-12-02): the cited lines and both server probes are checked at the
   pin.
 - **Act on the review before M1.** Decide the missing design (body contract,
   Task status, delete/archive, IDs, authentication, the operation queue),

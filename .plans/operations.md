@@ -14,15 +14,15 @@ redesign them. It adds the order: which step goes next, what it waits for,
 and what a node's queue does after a 412.
 
 **The contract, and this build.** The server's guide, `docs/api.md`, is the
-only contract; it is cited by section. Slice 10, the request ID, is merged:
-Techo `main` is `2cc2c59`, whose code equals `32cf1a2`, so the guide's
-"Request IDs" section is contract. Our pin in `server_pin.py` has not moved
-yet: it is still `eec26de`. A fact read from the server's source, its tests
+only contract; it is cited by section. Slice 10, the request ID, is merged,
+and Techo `main` is `f0122af`, so the guide's "Request IDs" section is
+contract. Our pin in `server_pin.py` has not moved yet: it is still
+`eec26de`. A fact read from the server's source, its tests
 or its traces is **what this build does**, not a promise. It is cited by file
 and line at the pin, labelled "this build", and the client must be correct
 whichever way a server behaves ([where the guide is
 silent](#this-build-where-the-guide-is-silent)). The server traces the model
-is held to were generated at `32cf1a2`.
+is held to were generated at `f0122af`.
 
 ## What it closes
 
@@ -350,9 +350,11 @@ re-keys it), **Watch** (a cancelled create with given-up IDs), or Stopped
 
 ## This build, where the guide is silent
 
-What this build does, read from its source at the pin; the guide does not
-promise it. The client must be correct whichever way a server does it, and
-is, for these reasons. The model's server follows the build, which the traces
+Seven things this design first read from the build's source, where the
+guide said nothing. **The guide at `f0122af` now says six of them**; each
+point below ends with what is contract now. Point 1's full order is still
+only what this build does. The client was made correct whichever way a
+server does each, and stays so: nothing here leans on the new sentences. The model's server follows the build, which the traces
 hold; `Server.quirks` makes it behave the other way, and the specs in
 `Silent` and three explorations run the client against that server.
 
@@ -363,12 +365,17 @@ hold; `Server.quirks` makes it behave the other way, and the specs in
    a loop", not the rest. *Either way:* any 409 to a move is Refused with its
    ID given up, whatever its code; the client reads no code. Run against a
    server that judges a loop first, in the loop exploration.
+   *Now in the guide, in part:* "`would_loop` is answered only when the new
+   parent is there and not in the trash". The rest of the order is this
+   build's.
 2. **A link PUT to an end that does not exist** is a 404 before any 409 in
    this build (`links.sls:149-164`); the guide says a link already there is a
    200 "trash or not", but not where the 404 falls. *Either way:* a PUT's 404
    makes the edge moot, its 409 holds it, its 200 or 201 makes it present;
    each is a named end and nothing is sent again on its own. Run against a
    server that judges a trashed end first, in the links exploration.
+   *Now in the guide:* "A `404` comes before any `409`: when either end is
+   no node of yours."
 3. **move-children on a trashed folder** runs in this build
    (`nodes.sls:642`). The guide says only that a trashed folder's children
    "can be moved out". *Either way:* the client never sends move-children to
@@ -376,23 +383,32 @@ hold; `Server.quirks` makes it behave the other way, and the specs in
    checks that nothing but untrash and purge goes to a trashed base. Run
    against a server that refuses it, in the waits exploration, whose states
    are the build's: the client never reaches where the two differ.
+   *Now in the guide:* "`move-children` takes a trashed folder".
 4. **A Task command's order:** `wrong_state`, then `not_a_task`, then
    `wrong_status` (`tasks.sls:99-123`). *Either way:* the client sends no
    command to a trashed base, and refuses at the command one whose status
    forbids it; any 409 it does meet is Refused.
+   *Now in the guide:* a node in the trash takes none, "whatever its kind or
+   status".
 5. **A link's replay names the source's revision** when the link was made,
    as the traces show; the guide says only "the revision your request made".
    *Either way:* the client never reads a link replay's `revision`: a replay
    is present or absent by its request's own op.
+   *Now in the guide:* "For a link it is the source's revision when the link
+   was made or removed".
 6. **An echoed 404 to a DELETE** of a node seen: the guide's "What you may
    rely on", 3, makes a 404 "on a node's own routes" final; whether a DELETE
    is one of them it does not say. *Either way:* the client ends Purged, since
    the purge's effect is reached, final or not.
+   *Now in the guide:* "a `404` on a node's own routes, its `DELETE`
+   included".
 7. **move-children to a trashed or missing target** is `invalid_parent` in
    this build (`node-routes.sls:687-705`); the guide says only that the
    target cannot be the folder or anything inside it. *Either way:* the loop
    waits until its target is ready, as a move does, and any 409 it meets is
    Refused; cancelled, the rest of the folder purge goes with it.
+   *Now in the guide:* a target "that is missing, in the trash, or that
+   holds no children" is `invalid_parent`.
 
 ## What the model showed
 
@@ -628,19 +644,21 @@ first failing tests. Each group is failed by the mutants of its own rule:
 | where the guide is silent | the answers' (5), the review's (3), the folder's (3), the queue's (3) |
 
 **The server, held to Techo's.** [check-request-traces.py](check-request-traces.py)
-drives this model's server through the Techo server's traces: 399 of a
-move, 331 of a link and 503 of two nodes, from `depth-move`, `depth-link`
-and `depth-two-nodes` and the named ones in `rule-9`, `upgrade`, `own` and
-`limits`. It drives the 0c models' servers through those for creates and
+drives this model's server through the Techo server's traces of a move, a
+link, two nodes, a trash and purge, and a create and replace, from
+`depth-move`, `depth-link`, `depth-two-nodes`, `depth-trash-purge` and
+`depth-create-replace` and the named ones in `rule-9`, `upgrade`, `own` and
+`limits`: 3,193 traces replayed in all, with 3,841 end parents and 1,721
+traces' end links compared. It drives the 0c models' servers through those for creates and
 replaces, as before. Every answer,
 lookup, head read, end node and stamped change agrees. The `v7` wrong
 server, which compares a link's revision when it judges the same request,
 disagrees, as it must. The traces were generated by the server's
-`scripts/request-traces.sps` at `32cf1a2`.
+`scripts/request-traces.sps` at `f0122af`.
 
 ## Open
 
-- **The pin has not moved.** Slice 10 is merged (`2cc2c59`), but
+- **The pin has not moved.** Slice 10 is merged (`main` is `f0122af`), but
   `server_pin.py` still names `eec26de`; it moves in one commit with the
   records check-records reads. 0c's fallback still covers a server before
   the request ID.

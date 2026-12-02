@@ -806,9 +806,9 @@ byte-compile with no warning.
 
 ## Decisions flagged for the owner
 
+**Decided 2026-12-02: the owner took every recommendation, I1 to I14.**
 Each is built as recommended in the machine, the shell or the probe, where
-it can be; the specifications show it works, not that it is the right
-product.
+it can be.
 
 | # | Choice | Recommendation, built | The alternative |
 |---|---|---|---|
