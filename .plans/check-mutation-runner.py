@@ -169,6 +169,19 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('KILLED   only-script: explore.py', out)
 
+    def test_a_mutant_runs_against_its_named_checks_alone(self):
+        checks = (Check('check_toy.py', 'unittest', (sys.executable, '-B', '{dir}/check_toy.py'), prefix='test_'),
+                  Check('explore.py', 'script', (sys.executable, '-B', '{dir}/explore.py')))
+        alone = Mutant('alone', 'toy.py', 'n * 2', 'n * 3 + 1', checks=('explore.py',))
+        code, out = self.run_suite([WRONG, alone], checks=checks, argv=['--report', '{root}/report.md'])
+        self.assertEqual(code, 0)
+        self.assertIn('KILLED   alone: explore.py', out)
+        self.assertIn('| `alone` | `toy.py` | killed | explore.py: `(assertion)` (run against explore.py alone) |', out)
+
+    def test_unknown_check_name_stops_the_run(self):
+        code, _ = self.run_suite([Mutant('lost', 'toy.py', 'n * 2', 'n * 3', checks=('nowhere.py',))])
+        self.assertIn('lost: no check named nowhere.py', str(code))
+
     def test_script_error_is_not_evidence(self):
         checks = (Check('explore.py', 'script', (sys.executable, '-B', '{dir}/explore.py')),)
         code, _ = self.run_suite([CRASH], checks=checks)

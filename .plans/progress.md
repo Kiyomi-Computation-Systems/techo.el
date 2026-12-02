@@ -26,8 +26,8 @@ close-out under **Close-outs**, newest first.
   blind sets were adopted and killed by new specs in the incoming-write,
   Org boundary and tag suites. Of the second set, written after the first
   set's specs existed, 19 of 25 still survived, so a third would likely
-  find more: the suites are stronger, not finished. Listed survivors: 18
-  in the feed model for slice 0h and 1 equivalent.
+  find more: the suites are stronger, not finished. All 18 feed survivors were
+  killed in slice 0h; the survivors still listed are equivalents.
 - **The outgoing protocol has a second version** (M0 slice 0c, 2026-11-30),
   design and model only: [note-create.md](note-create.md) and
   [note-upload.md](note-upload.md). It rests on a request ID the server
@@ -72,15 +72,18 @@ close-out under **Close-outs**, newest first.
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
   review gap, ten owner decisions and five asks of the server. Decisions 1
   to 9 are made, and 0d stays in M0; none is open. Slices 0a,
-  0b, 0c, 0d, 0e, 0f and 0g are done; 0h, incoming and the feed, is next. The
+  0b, 0c, 0d, 0e, 0f, 0g and 0h are done; 0i, the local boundary, is next. The
   owner made decisions 1 to 7 on 2026-12-01, each as recommended. The
   [Org contract](body-contract.md) flags product choices of its own, F1
   to F10, and [identity.md](identity.md) flags I1 to I14. On 2026-12-02
   the owner took every recommendation: F1 to F10, I1 to I14 and
   decision 9.
-- **Product choices G1 to G5** in [tags.md](tags.md) are recommended, not
-  decided. Slice 0h corrects [feed-contract.md](feed-contract.md)'s cursor
-  length (the guide now says 64 hex digits, not 48).
+- **Product choices** G1 to G5 in [tags.md](tags.md) and H1 to H4 in
+  [incoming.md](incoming.md) are recommended, not decided.
+- **A window the client cannot close** (found in 0h): after a server
+  restore, a write of ours can land over another device's version and
+  nobody learns. incoming.md's Q3 asks the guide for a restore mark in
+  `If-Match`.
 - **Act on the review before M1.** Decide the missing design (body contract,
   Task status, delete/archive, IDs, authentication, the operation queue),
   fix the stale merge base and the missing Refused state, and run a thin
@@ -102,7 +105,9 @@ close-out under **Close-outs**, newest first.
   built slice-8 server.
 - The tag suite still runs mutants of the two historical models
   (`check-incoming.py`, `check-bootstrap.py`). Its record says so. They
-  show those models are checked, not that the design is current.
+  show those models are checked, not that the design is current. Slice 0h
+  kept them: they hold the tag-aware apply and acknowledgment rules the
+  tag specs and the incoming-write prototype use.
 - Gap L14, found in 0b: the incoming prototype's guards match a buffer by
   file name and miss one that visits through a symlink
   ([traps.md](traps.md)). Slice 0i owns it.
@@ -111,6 +116,34 @@ close-out under **Close-outs**, newest first.
   Slice 0i owns it.
 
 ## Close-outs
+
+### M0 slice 0h: incoming, corrected, PR #12 (2026-12-02)
+
+- **Delivers:** [incoming.md](incoming.md), [feed-contract.md](feed-contract.md)
+  and [bootstrap.md](bootstrap.md) rewritten, each proposed:
+  - **Cursor:** opaque text up to 65,536 bytes, never parsed (I2).
+  - **410:** a rebuild, then each node is settled by reads and request-ID
+    lookups; a new cursor format sends no pending edit to review (I1).
+  - **404:** a plain 404 on any read pauses that node's reads; only the
+    feed's purge row, an echoed answer or a replay makes it Dead (I3).
+  - **Rollback:** six proofs, the `(revision, updated)` fingerprint among
+    them; an own write is provisional until its row arrives (I4).
+  - **Purged with unsent edits:** a re-key operation, or keep local only
+    (I5, O3; the owner's choice, H1 and H3).
+  - **Heads, epoch, links fence, scan** (I6 to I9) and the durable
+    records for slice 0i (I10).
+- **Evidence:** 111 named incoming specifications; nine explorations,
+  every state drained; the [mutation record](feed-contract-mutations.md).
+  The review's five traces are named regression cases and its 20 mutants
+  are killed.
+- **Review:** one bounded read-only review found three faults that lose
+  data or stop a node (a wrong "confirmed" after a restore, our own write
+  taken for a peer's, a proxy's 404 killing a live node) and 12 surviving
+  blind mutants. One fix round took all.
+- **Not done:** no production code. After a restore, a write of ours can
+  land over another device's version unnoticed; the explorations count
+  those ends, and Q3 asks the guide to close it. Re-key is not modelled.
+- **Traps:** six, in [traps.md](traps.md).
 
 ### M0 slice 0g: tags, corrected, PR #11 (2026-12-02)
 

@@ -1,143 +1,92 @@
-# Techo slice 8: client contract and corrections
+# The change feed: what the client relies on
 
-Updated 2026-11-29 from [Techo's corrected comment](https://github.com/Kiyomi-Computation-Systems/techo/issues/21#issuecomment-7262730335)
-(updated 21:15:25 UTC) and the [slice 8 plan](https://github.com/Kiyomi-Computation-Systems/techo/blob/5649072919d574ed7b21eea53bfae8a5a97ac156/.plans/2026-11-29-slice-8-change-feed.md)
-at `5649072919d574ed7b21eea53bfae8a5a97ac156` (historical: that commit is on
-no branch now; the merged plan is in the server checkout at the pin). Its
-final decisions/review supersede its earlier examples: **48** hex digits, and
-page `latest` contains **seq only**.
+Status: **accepted** for the guide's facts below: the guide is the
+contract. The client's use of them is [incoming.md](incoming.md), proposed
+in slice 0h of [M0](m0.md), 2026-12-02.
 
-Status: **accepted**. Techo decided this contract and merged its implementation
-as slice 8 on 2026-11-29. The server pin has moved since, to `453cf48`
-([server_pin.py](server_pin.py)): at it a cursor is 64 characters, not the
-48 this record states (the guide, "Changes"), and a 48-character cursor from
-before gets one `410`. [M0](m0.md) slice 0h takes a cursor as an opaque
-string. No client run against the real feed exists yet: that is slice 0k.
-
-These corrections replace our proposed wire requirements. They retain the
-[Org safety and merge rules](sync.md) and
-[production implementation milestones](production-worker-and-feed.md).
+The guide is `docs/api.md` in the Techo repository, read at the server pin
+`453cf48` ([server_pin.py](server_pin.py)): "Changes" and its "Keeping a
+copy", "Request IDs", "Links", "Putting a node away", "What can go wrong
+with a node" and "Paging". Anything read from the server's source, tests or
+traces is **what this build does**, labelled so and cited by `file:line` at
+the pin; the client is correct whichever way a server does it. This record
+replaces the slice-8 record first kept here (48-digit cursors, and a 404
+read the client's own way), which the guide has since corrected.
 
 ## Wire facts
 
-| Read/field | Meaning |
+| Read or member | What the guide says |
 |---|---|
-| `GET /v1/changes/latest` | `{cursor, seq}`; empty account has 48 zero digits and sequence 0 |
-| `GET /v1/changes?after=CURSOR&limit=N` | Omit `after` to replay from the beginning; default limit 50, maximum 100 |
-| Page `items` | Change `seq` order, with no gaps or later insertion below an observed sequence |
-| Page `cursor` | Opaque 48-digit hex resume string, never null; an empty page returns the supplied cursor |
-| Page `latest.seq` | That page's high-water sequence; compare sequences, never cursor text |
-| Item `revision` | The change's revision, not a write precondition or a general deduplication key |
-| Item `node` | Current bodyless node, possibly ahead of the event; `snapshot` is its newest stored body revision |
-| Item `node: null` | Now purged, including on earlier events of that node |
-| Item `link` | `{type, target}` on link/unlink; null on legacy events before migration 9; absent for other operations |
-| `410 cursor_expired` | Rebuild remote state; v1 retains all rows, so expiry concerns rollback rather than routine trimming |
+| `GET /v1/changes/latest` | `{cursor, seq}`: where the feed ends now; `seq` 0 with no change yet |
+| `GET /v1/changes?after=&limit=` | No `after`: from your first change. `limit` as in paging (default 50, over 100 counts as 100) |
+| `after` | "A cursor, exactly as an answer gave it. Never build or edit a cursor. Anything that is not one is a `400`" |
+| Page `items` | The changes after the cursor, in `seq` order; every change, whatever state its node is in now |
+| Page `cursor` | Pass it as the next `after`; never `null`; an empty page gives your `after` back |
+| Page `latest.seq` | The newest change's `seq`, read at the same moment as the items; a number, not a cursor |
+| Item `seq` | 1, 2, 3 in your account, none skipped |
+| Item `op` | `create`, `update`, `restore`, `archive`, `unarchive`, `trash`, `untrash`, `move`, `tags`, `done`, `wontdo`, `reopen`, `link`, `unlink`, `purge`; a word you do not know is "this node changed" |
+| Item `revision` | The node's revision at that change; not an `If-Match`. For a link, the source's revision when the link was made or removed ("Request IDs", "What comes back") |
+| Item `link` | On `link` and `unlink` only: the one edge, `{type, target}`; `null` on a change written before the feed: read the node's links |
+| Item `request` | The request ID of the write that made the change, or `null`; "your own writes are the ones that carry your IDs" |
+| Item `node` | The node as it is now, as the list shows it, without its body, with `snapshot`; `null` once deleted |
+| Unknown members | May be added; ignore them |
+| `node.snapshot` | The revision of the newest kept content: the body changed after R only if `snapshot` is above R |
+| `410 cursor_expired` | The database was restored from a backup: every cursor from before gets one, on every account. Once more: a cursor saved before this release (48 characters, not 64) gets one, the first time. An absent `after` never does |
+| A hand-swapped file | A cursor expires only if its own change is gone or different; anything read after that page can differ for good; if you know, start again |
+| What stays | No change is ever removed; a deleted node's earlier items stay, with `node: null` |
+| Errors | `400 invalid_request` for an `after` that is not a cursor; a cursor of another account gets a `410` or your own items |
 
-Known operations are create, update, restore, archive, unarchive, trash,
-untrash, move, done, wontdo, reopen, tags, link, unlink and purge. Treat an
-unknown operation as changed current node data. An unknown node kind or
-unsupported representation still needs a durable projection obligation.
+## Keeping a copy: the guide's rules and the client
 
-After `/latest` answers, later requests see at least its changes. Page items
-and high-water use one read snapshot. These are server guarantees to verify
-through HTTP, not guarantees established by the client fixtures.
+| The guide ("Keeping a copy") | The client ([incoming.md](incoming.md)) |
+|---|---|
+| The first time: `/latest`, read the list, then each node's body and links, then page from the kept cursor; or page from no `after` | [bootstrap.md](bootstrap.md): replay, or a scan of all three states |
+| Save a page's cursor only after its items are applied and its reads done | The reads owed commit with the cursor in one transaction: kept across a crash the same way |
+| 1. Apply items in order | [Receiving a page](incoming.md#receiving-a-page) |
+| 2. Never skip a link item; skip another only when holding `node.revision` or above | [Links](incoming.md#links) |
+| 3. Fetch a body when none is held, or `snapshot` is above the answer's revision | [Heads and bodies](incoming.md#heads-and-bodies) |
+| 4. `node: null`: drop the node and every link to and from it, ignore its `link`; a `404` when you read a node or its links means the same | [Purges and a read's 404](incoming.md#purges-and-a-reads-404) |
+| 5. A node first met by another op than its create: read its links once | [Links](incoming.md#links) |
+| 6. Caught up when a page is empty or its last `seq` reaches its `latest.seq`; not by "fewer than `limit`" | [Receiving a page](incoming.md#receiving-a-page) |
+| 7. On `410`, start again and replace your copy; keep edits not sent, to send again | [After a 410](incoming.md#after-a-410-starting-again) and settle |
 
-## Ordered observations and graph work
+## Request IDs, node reads and links
 
-Match request scope/session and starting cursor to the durable checkpoint.
-Validate sequence order, then commit every page obligation and its cursor/last
-consumed sequence together. A replay before commit is safe; a stale callback
-after commit is a no-op. Keep current metadata at the greatest observed
-**`node.revision`**, including full metadata learned from current-node GETs.
-An old event may carry a newer head; never regress it to the event revision.
+- **Request IDs** ("Request IDs"): applied once, replayed after; a replay
+  and `GET /v1/requests/{id}` answer the feed's item for the change the ID
+  made. "After a restore from a backup the IDs are the backup's. A write
+  made after the backup is gone, and its ID with it." The lookup is asked
+  only after the node is read ("Giving a request up").
+- **A node read**, `GET /v1/nodes/{id}`: the node with its body and its
+  `ETag`. A `404`: no such node, another account's, or deleted ("What can
+  go wrong with a node"); after a delete, every route answers `404` for
+  that ID, for everyone ("Putting a node away").
+- **The list**, `GET /v1/nodes`: active nodes by default, in ID order,
+  without bodies; `?state=archived` or `?state=trashed`, one state a call.
+- **Links**, `GET /v1/nodes/{id}/links`: `direction=out` (the default) or
+  `in`; paged, `next` as `type:id`; `node` is the other end, without its
+  body, in any state. The feed shows a link on its source only. Deleting a
+  node deletes every link to and from it; the other ends get no item and
+  no revision.
 
-Apply link/unlink payloads in order regardless of held node revisions. A null
-legacy link payload requires a full outgoing-links refresh. A node first met
-through a non-create event also needs one: its links may predate an active-node
-scan. Stage all refresh pages before replacing its edge set, and fence the
-refresh against feed events accepted while it was in flight.
+## What this build does beyond the guide
 
-A null node removes its remote node/body cache, all incident edges and fetch
-obligations. Ignore that item's link payload. This is terminal evidence within
-the remote-cache epoch; an ordinary GET 404 is not. Preserve local Org content,
-unsent edits and resolution inputs. Graph changes update derived backlinks;
-they grant no permission to rewrite Org prose links. Observing remote state
-does not automatically establish an agreed local merge base.
-The server's own rule differs on the GET 404: `docs/api.md:1047` at the pin
-says a `404` when you read a node or its links means the same as `node: null`.
-The sentence above is the client's earlier, stricter rule. [M0](m0.md) slice 0h
-decides which one the client follows.
+Read at the pin. The client relies on none of it unless a question in
+[incoming.md](incoming.md#questions-for-the-guide) asks for it.
 
-## Body freshness
+| Fact | Where | The client either way |
+|---|---|---|
+| A cursor is 64 hex digits: resume seq, newest seq, the digest of the whole row at the newest seq, the file's restore mark | `feed.sls:31-39`, `node-routes.sls:196-216` | Opaque text, bounded in bytes, never read |
+| A 410 when the mark differs, or the row at the cursor's newest seq is gone or changed; a 48-digit cursor is a 410 | `feed.sls:119-132`, `node-routes.sls:1010-1022` | Any 410 starts again; settle decides per node |
+| A row's digest covers its request ID when it has one | `feed.sls:102-117` | Not read |
+| `updated` changes only with `revision`; a link writes no node | `node-store.sls:507-528`, `node-store.sls:651-654` | Relied on by the fingerprint (Q1); a server doing otherwise costs needless rebuilds |
+| A node read's answer has no `snapshot` | `node-routes.sls:290-310` | A head made by a read keeps the feed's snapshot until a page gives it |
+| A purge writes a row, op `purge`, at the new revision | `node-store.sls:1334` | The guide lists the op; a read's 404 waits for that row |
+| A change row's `created` and its node's `updated` at that revision are one clock reading | `node-store.sls:1240-1251`, `1261-1266`, `1277-1282` | Not relied on; a candidate question in [incoming.md](incoming.md#questions-for-the-guide) |
 
-Record the **revision of the GET answer supplying each cached body**. Fetch
-when no body is held or `node.snapshot` exceeds that answer revision. Comparing
-with node revision fetches unnecessarily after tags/moves/state changes;
-comparing with the previous snapshot also causes redundant reads.
+## Verification
 
-For example, a body fetched in answer revision 5 is usable for a head at
-revision 7 with snapshot 3. Apply its new metadata without another body read.
-Snapshot 6 would require a fetch. On callback, recheck the latest head and
-retire only covered requirements. Late callbacks cannot revive purged nodes
-or superseded cache epochs.
-
-A target assembled from a current head and proven-fresh cached body retains
-both sources' provenance; it is not literally a GET response at the head's
-revision. Preserve unknown metadata and the complete target through guarded
-reconciliation/application. Historical-revision GETs remain unnecessary and
-can return 404 for metadata-only revisions.
-
-## Bootstrap and rollback
-
-The [bootstrap plan](bootstrap.md) supports full replay and optional
-scan-plus-replay. Select a large-account strategy using measured request/byte
-costs and `/latest`'s sequence; no numeric cutoff is settled. Legacy links and
-first non-create discoveries mean replay cannot promise zero links requests.
-
-Catch-up ends on an empty page or when its last item sequence reaches **that
-page's** `latest.seq`. A separately sampled final cursor is optional. A short
-nonempty page alone says nothing. Feed catch-up, active-body availability and
-graph completeness are separate statuses.
-
-On 410, invalidate the remote-cache epoch and rebuild by replay or a fresh
-scan-plus-replay. Drop stale nodes/edges from that cache. An active-only list
-is not an inventory of archived/trashed nodes. Keep local files, missing-local
-markers, frozen requests and old merge inputs aside for reconciliation; do
-not automatically resend old preconditions against possibly reused revisions.
-Fence old callbacks before enabling the new epoch.
-
-**Known v1 limit:** a restore can escape detection when body reads or further
-application observe work newer than the page's cursor check. A valid cursor
-and matching revision do not prove there was no rollback. Stronger lineage on
-node answers or backup stamping is future server work. Signaled-410 recovery
-does not close this window.
-
-## Client verification
-
-[feed_model.py](feed_model.py) models an observation cache, not a worker.
-[check-feed-contract.py](check-feed-contract.py) passes **24 named cases**.
-The first run against no-op transitions failed 23 by assertion. The remaining
-late-body-after-purge guard is held by a caught mutation.
-[check-feed-mutations.py](check-feed-mutations.py) reports **42 mutants: 24 killed, 18 survived**.
-The 18 survivors are the review's, written without reading the tests; they
-need the corrected model and wait for [M0](m0.md) slice 0h. See the
-[mutation record](feed-contract-mutations.md). Syntax/import errors do not count.
-
-```sh
-python3 -B .plans/check-feed-contract.py -v
-python3 -B .plans/check-feed-mutations.py
-```
-
-This is named-case coverage, not exhaustive exploration. It abstracts one
-scope and serialized atomic page commits, two IDs, up to three items per page,
-a seeded fourth sequence and metadata revisions through 9. Heads expose only
-ID/revision/snapshot/tags. Body-cache and graph obligations are modeled; Org,
-SQLite, HTTP, full scanning, request/session fencing, account isolation and
-undetectable restores are not. Production callers must fence stale callbacks
-before entering these transitions. The refresh fence retries after any accepted page;
-production may fence by source sequence instead.
-
-The older [bootstrap checker](check-bootstrap.py) remains historical evidence
-for the original two-cursor/content-only proposal. M4/M5 must connect the
-corrected decisions to SQLite/page restart checks and pinned slice-8 HTTP
-tests before claiming production integration complete.
+Named specifications, the bounded model and the mutants are in
+[incoming.md](incoming.md#verification), with their figures and bounds,
+and the [mutation record](feed-contract-mutations.md). No client run
+against the real feed exists yet: that is slice 0k.

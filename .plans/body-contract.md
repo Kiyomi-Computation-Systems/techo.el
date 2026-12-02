@@ -35,7 +35,7 @@ Their laws, checked on every fixture:
 | D1, body undecided (Reported; the escape reproduced) | Per kind, the exact title, body and props ([below](#per-kind)). Heading levels are relative; an incoming heading goes under its node, never beside it. Nested managed headings, file keywords, planning lines and LOGBOOK each have a rule. |
 | D2, Task status (Checked) | The keyword maps to `status` (decision 5); a change is a Task command, never content; a replace leaves `status` and `closed` out. `closed` is the server's (decision 6). Repeaters and moments have a rule ([dates](#dates)). |
 | D3, archive (Reproduced) | `org-archive-subtree` queues an archive; the archive file is scanned, so the node is never "missing" ([delete and archive](#delete-and-archive)). |
-| D4, trash does not cascade (Checked) | Org half: a node under a trashed folder keeps its text, stays writable, and is shown as in the trash with its folder. Fetching trashed folders is 0h's (I8). |
+| D4, trash does not cascade (Checked) | Org half: a node under a trashed folder keeps its text, stays writable, and is shown as in the trash with its folder. Fetching trashed folders is 0h's (I8): the scan lists all three states ([bootstrap.md](bootstrap.md#two-ways-in)). |
 | D5, existing IDs are v4 (Checked) | Decision 1: an enrolled node keeps its `ID` and gains `TECHO_ID` ([identity](#identity)). |
 | D6, Org half (Reported) | `mentions` from the body's `id:` links; `related` and `blocks` in properties ([links](#links-and-the-parent)). |
 | D7, non-Org content (Reported) | Decision 7: a read-only source block ([content types](#a-body-that-is-not-org)). |
@@ -779,7 +779,7 @@ warning.
   lookup hook, the guarded metadata write that restores `TECHO_TAGS`,
   `TECHO_CONTENT_TYPE` and a Contact block, the read-only source block,
   the marks in the buffer.
-- **0h:** fetching trashed folders above a node (I8); an incoming
+- **0h** ([incoming.md](incoming.md#applying-a-node), [bootstrap.md](bootstrap.md#two-ways-in)): fetching trashed folders above a node (I8); an incoming
   `mentions` edge another client made; the feed's content type change.
 - **The production code** (0j and M1 on): `C-c C-q`'s remap, the tag
   editor, `techo-move`, `techo-tags-view`, `techo-status`, the merge's

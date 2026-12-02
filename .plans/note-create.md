@@ -83,8 +83,8 @@ What is the create's own, and the rulings of 2026-11-30 that shape it:
 - **L2 and N5:** an answer that applied, or a replay, is true on any server
   (E1). A 412 is final only with the echo and for a covered create. A
   refusal is never final: its ID is given up (D1). A 404 to a plain read of a
-  node we held means the node is gone, a dead ID, and says nothing of whether
-  our request landed.
+  node we held makes a read tombstone; the feed's purge row then makes it a
+  dead ID ([incoming.md](incoming.md#purges-and-a-reads-404)). Neither says whether our request landed.
 
 ## State diagram
 
@@ -133,9 +133,9 @@ stateDiagram-v2
     Fetching --> Checking: Revision 1 as stored is the base
     Fetching --> Established: A 201 of an older copy of the frozen create: revision 1 as made
     Checking --> Established: In the fallback, a 201 of an older copy of the frozen create
-    Fetching --> Handoff: 404, purged since
+    Fetching --> Handoff: a read's 404: a tombstone, then the feed's purge row
     Checking --> Decide: The head
-    Checking --> Handoff: 404, purged since
+    Checking --> Handoff: a read's 404: a tombstone, then the feed's purge row
     Decide --> Handoff: State or parent changed
     Decide --> Review: A field no merge covers changed
     Decide --> Established: Merge equals latest save, rebase on the head
@@ -165,7 +165,7 @@ that opened it (is the node ours?) is answered, and its **re-check** takes
 the ordinary reads and the one Decide. It is never safe to resolve without
 one. **Handoff** goes to the operation queue's
 [rebase](operations.md#the-rebase-d) (state, move) with the true base, or for
-a dead ID to slice 0h (re-keying); a dead ID gets no further request.
+a dead ID to slice 0h (re-keying, [incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)); a dead ID gets no further request.
 **Merging** keeps the frozen create, the head and the true base until apply.
 A 412 that is not final reads the head instead: see
 [An uncovered create](#an-uncovered-create).
@@ -230,7 +230,7 @@ The upload gives IDs up the same way
 | Lookup, a plain 404 | An older server: clear the flag; nothing is final. An identity review. |
 | Revision 1 | The true base: revision 1 as stored, active, under the parent that create sent. |
 | The head | State and parent first: a head in another state or under another parent than intended hands off with the true base. Then a changed field no merge covers (kind, content type, props) reviews. Then the merge: equal to the latest save rebases on the head, a conflict reviews, any other merge goes to Merging. |
-| 404 to a read | The node was purged since: the ID is dead. Hand off for re-keying. |
+| 404 to a read | A read tombstone ([incoming.md](incoming.md#purges-and-a-reads-404)): the read waits; the feed's purge row then makes the ID dead, handed off for re-keying, and a caught-up page with no such row makes the read again. The model hands off at the 404, standing for both. |
 | Merging, apply | Merge again the true base, the latest save and the head; write it into the file, keeping an omitted tags property omitted; the head becomes the base. |
 | A 201 or replay of the frozen create by an older copy | Its answer, as if live (E1). A refusal or 412 of another copy after it changes nothing. |
 | Late 201 for a given-up ID | True whenever it arrives, in every phase but review and handoff: the node is ours, as that create made it, judged as a live answer would be (G3). Revision 1's parent against the create frozen, or at rest the file: a difference hands off (O1); else establish from the node the 201 shows, the latest save going to the upload machine. Any create in flight is retired, its answers ignored. A late replay judges the head instead (below): the two differ only when a peer moved the node since, and both end safely, in a hand-off, or established at revision 1 with the upload's first write answered 412, whose recovery hands the move off (H4). |
@@ -238,7 +238,7 @@ The upload gives IDs up the same way
 | Review, a late 201 or replay for a recorded ID | The review learns that the node is ours: from a 201, revision 1 as made, its true base; from a replay, only the maker, which stays recorded, so a 201 after it still teaches revision 1 (G4). An `identity` or `unresolved` review becomes `settled`, deciding nothing (H1). It stays (E5). Merging, and any review reached by a decision, already holds revision 1: a late answer is no news (G4). |
 | Review `settled`, re-check | A command: the [queue's](operations.md#the-re-check-i-and-a-child-waiting-on-a-review-j), as the node's next dispatch, or the user's: read revision 1 if no 201 showed it, then the head; then Decide against the latest save, as every other path does: established, merging, a review with its real reason, or a hand-off (H1). |
 | A replay whose node is `null`, for any ID of ours | Purged: hand off a dead ID for re-keying, in every phase but a handoff (E3). |
-| Handoff, any late answer | Nothing (E5): re-keying (0h) starts from the file. |
+| Handoff, any late answer | Nothing (E5): re-keying (0h, [incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)) starts from the file. |
 | Other late callbacks | Ignore a retired token; a landing already known is no news. Other nodes keep syncing. |
 
 At most **4 requests** for one frozen create between resumes: probes,
@@ -278,8 +278,8 @@ replay is trusted. A 412 reads the head: it is adopted
 only when a send may have landed, the latest save is still the frozen
 create, and the head is revision 1, active, under the intended parent, and
 equal to the create on every sent field, provably; the adopt drops the
-given-up IDs. Anything else is an **identity review**. A 404 to that read means the ID is in use and gone: hand
-off for re-keying. No merge: a create's node that is ours but was edited
+given-up IDs. Anything else is an **identity review**. A 404 to that read is a read tombstone; once the feed's purge
+row confirms it the ID is in use and gone: hand off for re-keying ([incoming.md](incoming.md#purges-and-a-reads-404)). No merge: a create's node that is ours but was edited
 since, and a refused child that landed later from a copy in flight, both
 review. Never a wrong merge; needless reviews are accepted here, and the
 model counts them, with the adopts of a node another device made with
@@ -506,7 +506,7 @@ The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
   purged node under our ID then reviews rather than handing off as dead;
   both end in re-keying.
 - **O3, re-keying:** the model stops at a dead ID. A new v7 ID, rewriting
-  `ID`, links and `TECHO_PARENT`, is slice 0h's.
+  `ID`, links and `TECHO_PARENT`, is slice 0h's ([incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)).
 - **Props** are not modelled beyond Task defaults and one peer edit. A
   Contact's stored props cannot be previewed, so its recovery without the
   echo reviews; slice 0e defines the stored form.

@@ -415,7 +415,7 @@ meet a healthy loop, and the person's resume continues it (G4).
 
 **What the client learns.** The command reads no node. Each changed node
 comes as a feed item, op `tags`, whose `node` head carries the stored tags;
-incoming (0h) applies it as a remote tag change through the per-node merge,
+incoming (0h, [incoming.md](incoming.md#applying-a-node)) applies it as a remote tag change through the per-node merge,
 B holding `from` and R the new name. A node with unsent edits gets a 412 on
 its next write and merges the same way (0c). After the last answer the
 client reads `GET /v1/changes/latest`; the command is done locally once the
@@ -504,12 +504,12 @@ Bounds, not modelled: saves after the rewrite (the "rewrite owed" mark);
 a server refusing `to` in a node write; a server that takes the names on
 one call and refuses them on a later one (the table's 400 row holds there
 too: Refused, rewrites stay, as after cancel); the record's end, which
-waits on 0h's feed; more than three messages on the wire at once; a
+waits on 0h's feed ([incoming.md](incoming.md#applying-a-node)); more than three messages on the wire at once; a
 resend while a copy of the same request is still out, more than once. Our
 writes apply when served, so the server's change never bumps a node we
 then write and no 412 of that kind arises; 0c's merge after it is the tag
 model's. The old name is one symbol: no unproven word stands for it. The
-feed and the local freshness read are not modelled (0h).
+feed and the local freshness read are not modelled (0h, [incoming.md](incoming.md#applying-a-node)).
 
 ## Product choices
 
@@ -590,7 +590,7 @@ normalization remains disabled.
 5. Done in slice 0g's [bulk model](#the-model): lost replies, late copies,
    restart, a growing `left`, the queue's barrier and sweep, cancel. Account
    changes are 0f's scope rule; local freshness after completion is the
-   feed's (0h).
+   feed's (0h, [incoming.md](incoming.md#applying-a-node)).
 6. For each new assertion, break the specific property in a scratch copy,
    observe that named assertion fail for that reason, restore and rerun.
    Record mutants and bounds alongside the new results. Old state counts are

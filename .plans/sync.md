@@ -10,11 +10,12 @@ Saving writes the Org file locally. A background sync processes changes per node
 
 ## First sync
 
-A fresh installation downloads every active node in the account, including its full content, so the entire active notebook is available offline. Before creating local files or headings, match existing managed nodes by ID within the [configured directory and capture files](org-format.md#local-files). If a destination filename is already occupied by unrelated content, choose an unused filename and preserve the existing file. On a returning installation, routine pulls respect the missing-local records described below.
+A fresh installation downloads every node in the account, active, archived and trashed, including its full content ([bootstrap.md](bootstrap.md)), so the entire notebook is available offline. Before creating local files or headings, match existing managed nodes by ID within the [configured directory and capture files](org-format.md#local-files). If a destination filename is already occupied by unrelated content, choose an unused filename and preserve the existing file. On a returning installation, routine pulls respect the missing-local records described below.
 
 The [bootstrap plan](bootstrap.md) covers replay or scan-plus-replay, concurrent
-writes and handoff to the incremental feed. Techo has decided the
-[slice-8 wire contract](feed-contract.md); the original two-cursor model remains
+writes and handoff to the incremental feed. What the client relies on from
+the guide's "Changes" is [feed-contract.md](feed-contract.md), and what it does
+with it [incoming.md](incoming.md); the original two-cursor model remains
 historical evidence rather than a complete model of that contract.
 
 ## Verification requirement
@@ -37,7 +38,7 @@ historical snapshot, so recovery must read the current node.
 
 ## Incoming changes
 
-The [incremental incoming content machine](incoming.md) models cursor advancement, shared-file deferral and recovery across the SQLite and Org file writes.
+The [incoming machine](incoming.md) decides what each feed page, read and answer owes and how a target meets a node's local state; the [incoming-write prototype](incoming-write-verification.md) covers shared-file deferral and recovery across the SQLite and Org file writes.
 
 Pull remote changes in the background. For a closed file or an unmodified buffer, apply incoming changes to the affected nodes, reconciling any saved local changes against their common base first. In an open buffer, preserve point and outline visibility where possible.
 

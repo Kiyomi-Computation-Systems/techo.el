@@ -471,3 +471,99 @@ rule that avoids it.
   exploration fail on it. Reproduced 2026-12-02.
 - **Rule:** a model's server keeps the request ID's promise: a copy of a
   write that landed changes nothing.
+
+## A link row's revision is its source's, not one it made
+
+- **Expected:** a feed item's `revision` is the revision its change made,
+  so an item at the revision our write's answer gave, carrying another
+  request, proves the server lost our write.
+- **Happened:** a `link` or `unlink` row carries its source's revision at
+  that moment; a link makes none (the guide, "Request IDs", "What comes
+  back"). A peer's link right after our write sits at our write's revision
+  with another request, and the first rule called it a rollback.
+- **See it again:** `scripts/guix-env python3 -B .plans/check-feed-mutations.py
+  --only link-row-judged-as-maker`: `a_link_row_at_our_revision_proves_nothing`
+  fails. Reproduced 2026-12-02.
+- **Rule:** judge a revision's maker only by an op that makes one
+  (`REVISION_OPS` in [feed_model.py](feed_model.py)); never a link, never
+  an op the client does not know.
+
+## After a 412 to `If-Match: e`, a read at `e` is no news
+
+- **Expected:** after a 412, a head read whose floor is the head held
+  catches a server that went back.
+- **Happened:** the client held revision `e` (it had not polled), its
+  write got a 412 from a server since restored to `e`, and the head read
+  answered `e`. Nothing proved a rollback, nothing moved the base past `e`,
+  and the client read the head again for ever: the model's drain found no
+  fixpoint.
+- **See it again:** `scripts/guix-env python3 -B .plans/check-feed-mutations.py
+  --only shell-floor-after-a-412-is-the-base`: `check-feed.py` fails.
+  Reproduced 2026-12-02.
+- **Rule:** a 412 to `e` says the server held a revision above `e`: the
+  next read's floor is `e + 1`, and an answer below it proves a rollback
+  ([incoming.md](incoming.md#rollback)).
+
+## A page asked before an answer cannot refute it
+
+- **Expected:** a caught-up page that does not carry our write's row,
+  after its applied answer, proves the server lost the write.
+- **Happened:** a page can be asked before the answer arrives and served
+  before the write lands; taken after the answer, it lacks the row with no
+  rollback. The model's first version also let a timed-out page request
+  be sent again, so two such pages could pass; a rule counting caught-up
+  pages after the answer proved a rollback that never happened.
+- **See it again:** `scripts/guix-env python3 -B .plans/check-feed-mutations.py
+  --only unconfirmed-landing-judged-by-any-page`:
+  `a_caught_up_page_asked_before_the_answer_proves_nothing` fails.
+  Reproduced 2026-12-02.
+- **Rule:** ask each page with the set of landings already answered, and
+  judge only by a page asked after the answer (`since` in
+  [feed_model.py](feed_model.py)).
+
+## A write's base takes what the write did not send from the answer
+
+- **Expected:** after our PUT's 200, the base is what we sent.
+- **Happened:** a content PUT keeps the node's place (state and parent).
+  With a peer's archive in between, the base built from what was sent said
+  "active" while the server said "archived"; the save then differed from
+  the base, and the client sent the same content again for ever (the
+  model's drain found no fixpoint), or ended "clean" against a server that
+  disagreed.
+- **See it again:** `scripts/guix-env python3 -B .plans/check-feed-mutations.py
+  --only shell-answer-place-from-what-was-sent`: `check-feed.py` fails.
+  Reproduced 2026-12-02.
+- **Rule:** a base takes every field the write does not send (state,
+  parent, the stored tags) from the answer's node, when it is at the
+  revision the write made.
+
+## A lookup that found nothing is stale once the head moves
+
+- **Expected:** settle asks the lookup once, after a head read, and judges
+  "the head is past the request's `If-Match`" with the head it holds.
+- **Happened:** the head held when settle decides can be newer than the
+  read before the lookup. The frozen request's own copy can land in
+  between: the head is then past `If-Match`, the old "not found" retires
+  the request, and settle merges our own write as a peer's change (the
+  review's `settle_order.py`).
+- **See it again:** `scripts/guix-env python3 -B .plans/check-feed-mutations.py
+  --only settle-asks-once`: `settle_asks_again_once_the_head_moved_past_its_lookup`
+  fails. Reproduced 2026-12-02.
+- **Rule:** keep, per lookup, the head read before it; a "not found" counts
+  only for that head, and is asked again once the head has moved
+  ([incoming.md](incoming.md#settling-after-a-rebuild)).
+
+## A purge that retires our request IDs hides our own write after a restore
+
+- **Expected:** a purged node takes nothing more, so its request IDs can go.
+- **Happened:** a restore from before the purge brought the node back, and
+  a copy of our write had landed in the restored lineage. With the ID gone,
+  settle could not find it, and merged our own landed write as a peer's
+  change: a conflict review where nothing of ours was unsent (the review's
+  `trace_prose.py`).
+- **See it again:** `scripts/guix-env python3 -B .plans/check-feed-mutations.py
+  --only shell-dead-retires-ids`: `check-feed.py` fails with "our own
+  landed write reviewed as a peer's change". Reproduced 2026-12-02.
+- **Rule:** a purge retires no request ID; they stay with the Dead record
+  and its tombstone, across a rebuild, and settle looks each one up.
+

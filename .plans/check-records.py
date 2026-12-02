@@ -2,7 +2,7 @@
 
 Each rule names one way the records went stale before the 2026-11-29
 review. Run from anywhere; needs no server. `--no-models` skips the rule
-that reruns the six state explorations (several minutes).
+that reruns the seven state explorations (several minutes).
 """
 
 import argparse
@@ -32,7 +32,7 @@ STATUS = re.compile(r'^Status: \*\*(\w+)\*\*', re.M)
 STATUS_WORDS = {'accepted', 'proposed', 'open', 'historical'}
 
 MODELS = ('check-note-create.py', 'check-note-upload.py', 'check-operations.py', 'check-incoming.py',
-          'check-bootstrap.py', 'check-tag-bulk.py')
+          'check-bootstrap.py', 'check-tag-bulk.py', 'check-feed.py')
 FIGURE = re.compile(r'\b(\d[\d,]*) (?:distinct )?(?:states|transitions)\b')
 
 failures = []
@@ -206,6 +206,7 @@ def rule_mutation_counts():
     tags = len(re.findall(r'^    def test_', (HERE / 'check-tag-nodes.py').read_text(), re.M))
     operations = len(re.findall(r'^    def test_', (HERE / 'check-operations-specs.py').read_text(), re.M))
     bulk = len(re.findall(r'^    def test_', (HERE / 'check-tag-bulk-specs.py').read_text(), re.M))
+    incoming = len(re.findall(r'^    def test_', (HERE / 'check-feed-contract.py').read_text(), re.M))
     for path in records():
         if path.name in MUTATION_RECORDS:
             continue
@@ -240,6 +241,9 @@ def rule_mutation_counts():
             for count in re.findall(r'(\d+) named bulk specifications', text):
                 if int(count) != bulk:
                     bad('mutation-counts', where, f'{count} named bulk specifications; there are {bulk}')
+            for count in re.findall(r'(\d+) named incoming specifications', text):
+                if int(count) != incoming:
+                    bad('mutation-counts', where, f'{count} named incoming specifications; there are {incoming}')
 
 
 def main():

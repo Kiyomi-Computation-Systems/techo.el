@@ -1,87 +1,84 @@
-# First download and change-feed handoff
+# First download and starting again
 
-Status: **proposed**.
-
-Updated 2026-11-29 for [Techo's decided slice-8 contract](feed-contract.md).
-A fresh installation needs every active node's full content offline. The
-contract supports replay from the beginning and scan-plus-replay; a separately
-sampled final cursor is optional. Production integration is M4/M5 in the
+Status: **proposed**, rewritten in slice 0h of [M0](m0.md), 2026-12-02. A
+fresh installation, and every rebuild after a 410 or a proven rollback,
+reads the account through the guide's "Keeping a copy"
+([feed-contract.md](feed-contract.md)). What the client does with each page
+and read is [incoming.md](incoming.md); production is M4/M5 in the
 [worker plan](production-worker-and-feed.md).
 
-## Choose a discovery path
+## Two ways in
 
-**Replay:** start `GET /v1/changes` without `after`. Persist each page's
-obligations, resume cursor and consumed sequence atomically. Current heads can
-be newer than their events. Use snapshot/body provenance to avoid redundant
-body GETs. Ordered edge payloads reconstruct the graph; legacy null link
-payloads and first non-create observations still require outgoing-links reads.
-This is the simple starting strategy; large histories cost bytes.
+**Replay:** page `GET /v1/changes` from no `after`. Every node of the
+account is met, in any state: a node's first item is its create. Each
+page commits with its obligations and cursor. Bodies are read only where
+a head's snapshot is past the body held; links only for a legacy null
+`link` item and a node first met by another op (rule 5). The simple path;
+a long history costs bytes.
 
-**Scan then replay:** read `/v1/changes/latest` **before** the first active-node
-list page and durably store its cursor/sequence. Walk the flat list in ID order,
-committing each page's obligations and continuation together. Replay from that
-starting cursor after the scan. Read outgoing links for scanned nodes; listing
-alone does not supply the graph. Select this path for large accounts after
-measuring its per-node links cost against replay; no cutoff is settled.
+**Scan, then replay** (I8): read `GET /v1/changes/latest` first and keep
+its cursor and seq as where the replay starts (`begin_scan`). Then list
+**all three states**, `GET /v1/nodes?state=active`, `?state=archived` and
+`?state=trashed`, each paged by ID, each page committed with its list
+position. Every listed node owes its body (a node read) and its outgoing
+links. Then replay from the kept cursor. The guide's own first way lists
+active nodes only and so "holds an archived or trashed node only once it
+changes"; listing the other two states holds every node, trashed folders
+above an active node included (body-contract.md's D4).
 
-An empty scan still proceeds to replay. Match existing files by UUID within
-the configured scope. Preserve occupied paths, unrelated text, unsaved buffers
-and missing-local records. A differing local node without a common base goes
-to review, as [sync.md](sync.md) requires.
+`direction=in` is not needed: every edge has a source, and every source is
+in one of the three lists, or was made after the scan began, so its row is
+in the replay. A node that changes state during the scan is in no list or
+two; either way its change is after the kept cursor, so the replay meets
+it (a non-create item: rule 5 reads its links). Choose the scan for large
+accounts once its per-node read cost is measured against replay's bytes;
+no cutoff is settled (0k measures).
+
+An empty scan still replays. Existing files are matched by node ID within
+the configured scope; occupied paths, unrelated text, unsaved buffers and
+missing-local records are kept. A local node with no common base goes to
+review ([sync.md](sync.md)).
 
 ## Cutover and availability
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Replay: From account origin
-    [*] --> Listing: Persist starting cursor and sequence
-    Listing --> Listing: Commit IDs and list continuation
-    Listing --> Replay: Replay from starting cursor
-    Replay --> Replay: Commit ordered page and obligations
-    Replay --> Live: Empty page or last seq reaches page latest.seq
-    Live --> Live: Poll from durable resume cursor
+    [*] --> Replay: From the account's first change
+    [*] --> Listing: Keep /latest's cursor and seq
+    Listing --> Listing: Commit a list page, its reads owed and position
+    Listing --> Replay: Replay from the kept cursor
+    Replay --> Replay: Commit a page and its obligations
+    Replay --> Live: Empty page, or last seq reaches that page's latest.seq
+    Live --> Live: Poll from the stored cursor
+    Live --> Replay: 410 or a proven rollback: a new epoch, settle
 ```
 
-No final `/latest` call is required. End catch-up on an empty page or a last
-item sequence at least the **same page's** `latest.seq`. The resume cursor is
-always a string, never a null end marker. Fewer items than the requested limit
-is not a completion condition. Only page consumption advances the cursor.
+Catch-up is a page that is empty, or whose last seq reaches that page's
+`latest.seq`; no final `/latest` read is needed, and fewer items than the
+limit says nothing. Only an accepted page moves the cursor. Feed catch-up,
+bodies held and links read are reported apart; a Note-only slice cannot
+call the whole notebook ready.
 
-Report feed catch-up separately from active-body availability and graph
-completeness. A newer body can satisfy an older body requirement but cannot
-advance the cursor. Deferred writes, unsupported projections and reviews stay
-durable; a Note-only slice cannot report the full notebook ready.
+## Purges, 404s and rebuilds
 
-## Races and rebuilding
+A `node: null` drops that node's cached head, body and edges, ignores its
+`link` and keeps local edits. A listed node whose read answers 404 is
+purged, as the guide says: its reads stop, and the replay's purge row
+confirms it ([incoming.md](incoming.md#purges-and-a-reads-404)).
 
-The starting cursor remains essential **when scanning**: a new low ID or a
-reactivated node behind the list position is found by replay. Sampling only
-after the scan would miss it. Pure replay needs no list cursor.
-
-An event's `node: null` is terminal remote-cache evidence even on an earlier
-event of a now-purged node. Drop its cached node/body/incident edges, ignore its
-link payload and preserve local edits. A listed ID whose GET returns 404 keeps
-an obligation until the feed or explicit reconciliation explains it. The
-server says otherwise: `docs/api.md:1047` at the pin reads that 404 as purged.
-[M0](m0.md) slice 0h decides which rule the client follows.
-
-On `410 cursor_expired`, rebuild remote state in a new cache epoch and set
-unsent operations/old merge inputs aside for reconciliation. Preserve Org
-files, identities and missing-local decisions. The
-[contract notes](feed-contract.md#bootstrap-and-rollback) distinguish this
-recovery from the **undetectable restore window left open in v1**.
+A 410, or a rollback the client proves, starts again in a new epoch by
+either way in, and settles every node holding a base before it sends
+anything ([incoming.md](incoming.md#after-a-410-starting-again)). Org
+files, saves and missing-local records are untouched.
 
 ## Verification
 
-Run `python3 -B .plans/check-feed-contract.py` for the corrected page completion,
-current heads, body provenance, graph/purge and signaled-reset cases; see
-[the contract's bounds](feed-contract.md#client-verification). These are named
-cases, not a complete bootstrap exploration or HTTP test.
+The model in [check-feed.py](check-feed.py) bootstraps by replay from an
+empty client, and rebuilds by replay after each 410; the scan is held by
+named specifications in [check-feed-contract.py](check-feed-contract.py)
+(`Scan`). Bounds and figures: [incoming.md](incoming.md#bounds).
 
-The unchanged `python3 -B .plans/check-bootstrap.py` is historical bounded
-evidence for our original two-cursor/content-only protocol: **4,759 states and
-9,740 transitions**, depth 16, four ordered IDs, one-item pages, staged replies
-and nine fixed writes. It covers low-ID insertion, restart, tag-only current
-reads and purge-before-body. Its integer cursor, second fence and historical
-event heads do **not** model the decided opaque-cursor/current-head contract.
-Keep that distinction when reusing the [earlier tag record](tag-verification.md).
+[check-bootstrap.py](check-bootstrap.py) is historical: a bounded model of
+the original two-cursor, content-only proposal, with integer cursors and
+event-time heads, which the decided feed replaced. Its figures are not
+evidence for this design.

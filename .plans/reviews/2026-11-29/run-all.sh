@@ -18,8 +18,9 @@ rm -rf "$work"
 mkdir -p "$work" "$out"
 cp -R "$here/outgoing" "$here/incoming" "$here/local" "$here/tags" "$work/"
 
-# incoming: the mutant scripts read the model and its cases beside them.
-cp "$plans/feed_model.py" "$plans/check-feed-contract.py" "$work/incoming/"
+# The three incoming scripts are not rerun. They load the feed model as
+# reviewed; M0 slice 0h replaced it, and their traces are now named cases
+# in check-feed-contract.py. output/incoming-*.txt is what they printed then.
 
 # tags: py-mutants.py copies a py/ tree of the Python checks per mutant.
 mkdir "$work/tags/py"
@@ -81,9 +82,6 @@ eval_file() {  # LOADS... -- FILE: evaluates FILE's one form after loading LOADS
 # models as reviewed (commit c7bfbc8); M0 slice 0c replaced those models,
 # and the scripts' traces are now named cases in check-tag-nodes.py
 # (OutgoingTests). output/outgoing-*.txt is what they printed then.
-for s in mutate traces mutant_traces; do
-  run "incoming-$s" "$work/incoming" "$PYTHON" -B "$s.py"
-done
 
 run local-env "$work/local" el env.el
 for s in archive crashlock inode inode2 live promo-dirty save save2 scan sql1 sql3; do
