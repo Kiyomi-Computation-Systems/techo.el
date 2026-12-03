@@ -702,3 +702,18 @@ rule that avoids it.
 - **Rule:** name spec helpers apart (`techo-in-blocked-case`); the
   prototype's names are its own.
 
+
+## A timed specification under a loaded machine reads as a kill
+
+- **Expected:** running mutation suites side by side changes how long
+  they take, not what they find.
+- **Happened:** `receipt-hash-of-the-text`, an equivalent mutant listed as
+  an expected survivor, was "killed" by
+  `scan-2000-notes-in-chunks-with-no-mode-hook`, which measures a time
+  budget. Four other suites were running. Two earlier runs under the same
+  load had passed.
+- **See it again:** `make check-mutations` with every suite in one
+  `run_together.py` list, on 18 cores; it failed one run in three on
+  2026-12-03.
+- **Rule:** the suites that run ERT go one after another, before the
+  model suites load every core (`Makefile`, `check-mutations`).

@@ -178,9 +178,9 @@ make check-server                      # (host) both probes against a real Techo
 make check-tag-normalization          # (host) the refused lists and the fold against the server's tag library
 ```
 
-`check-models` and `check-mutations` run their scripts side by side; `TECHO_JOBS`
-sets how many at once. `check-all` took 42 minutes on 18 cores, measured
-2026-12-03; it peaked about 5 GB above the idle memory use.
+`check-models` runs its scripts side by side, and so do the model suites of
+`check-mutations`; the suites that run ERT go one after another. `TECHO_JOBS`
+sets how many mutants run at once. `check-all` takes under an hour on 18 cores.
 
 The container shares only this directory, so the server-dependent probes at
 the end of this section run on the host. The targets run the commands below.
