@@ -12,7 +12,9 @@ The empty vector is present, never absent. Raw spelling, array order and
 duplicates survive parsing; normalization belongs to the server/proof step.
 The reader checks raw array/member caps. Duplicate property lines,
 continuations, malformed JSON, wrong JSON shapes and an unterminated drawer
-are invalid. Reading preserves the buffer, point and modification flag.
+are invalid, a file node's drawer after comment lines included, as Org reads
+one there (L15, fixed in slice 0i). Reading preserves the buffer, point and
+modification flag.
 
 The writer finds one direct ID in the widened buffer. It defers a modified
 buffer, refuses duplicate/missing IDs or a stale full-node image, and refuses
@@ -112,7 +114,11 @@ signal `wrong-type-argument`.
 
 [probe-save-recovery.el](probe-save-recovery.el) now keeps tag field presence,
 raw tags, canonical base tags, frozen request tags and the normalization
-correspondence in SQLite. A tag-only save increments the local generation.
+correspondence in SQLite. Since slice 0i its store and its scan are the
+[local boundary's](local-boundary.md): WAL with full sync read back, one
+transaction wrapper, reads through a cursor, files filtered and read in
+chunks with no mode hook, an error kept with its file, an ID in two files
+indexing neither. A tag-only save increments the local generation.
 SQL NULL (omitted) and text `[]` (explicit clear) remain distinct. A same-value
 raw save retains its acknowledgment; a superseding value retires it.
 
@@ -123,7 +129,8 @@ twice. **All 24 cases pass.** Fixtures cover capture, an existing upload,
 normalization acknowledgment, omitted and empty values, a tag-only change,
 omitted-to-empty and a superseded acknowledgment. Bases and frozen attempts
 remain unchanged. These are successful-save/process-crash checks, not power-loss
-or interrupted-file-replacement guarantees.
+guarantees; [local-boundary.md](local-boundary.md#l2-durable) says what is
+claimed for the worker's writes.
 
 The base, attempt and acknowledgment are seeded fixture state; this checks
 their local durability, not how an HTTP worker first establishes them.
@@ -134,6 +141,13 @@ interruption/review cases pass with Unicode tags; a separate missing-property
 case confirms that a Task borrows neither the Note's, ancestor's nor capture
 file's tags. Native heading labels still survive. Both save-hook/rescan cases
 in [probe-promotion-hooks.el](probe-promotion-hooks.el) pass with the tagged fixture.
+Since slice 0i the promotion writes by the local boundary's rules, so no save
+hook runs inside its writes, and the hooks probe checks that; it refuses a
+capture target that is the Note's own file, waits on a modified buffer of
+either file, syncs both files before it publishes the create, and keeps the
+subtree until the create is acknowledged
+([local-boundary.md](local-boundary.md#promotion-b4-l6)). The probes read
+files as the contract does, by their bytes, never by Emacs's decoding.
 
 ## Verification and replay
 
@@ -151,7 +165,7 @@ The normalization probe expects a sibling `../techo` with its pinned
 checkout. It does not fetch dependencies. Its Unicode corpus follows the
 generator's tables, so compare the recorded corpus hash when changing Python.
 
-**70 ERT specifications pass**, 14 of them slice 0g's. The mutation run reports **105 mutants: 105 killed, 0 survived**, 28 of them slice 0g's. Two
+**71 org-tag ERT specifications pass**, 14 of them slice 0g's and one slice 0i's. The mutation run reports **107 mutants: 107 killed, 0 survived**, 28 of them slice 0g's and two slice 0i's. Two
 blind sets are among them, each written without reading the tests: of the
 first, all 6 survived; of the second, written after the first set's specs,
 12 of 13 did. A third set would likely find more. Each mutant runs against the whole suite ([mutation_runner.py](mutation_runner.py)); a syntax or load error is not evidence.
@@ -167,7 +181,8 @@ isolation and the restricted proof domain.
   separately from this boundary pass.
 - Design the complete Org body serializer and node projection. The Note
   save probe has a minimal fixture reader; the prototype index is not a
-  dispatcher and does not implement per-node invalid-input isolation.
+  dispatcher. Its scan isolates an invalid file (slice 0i), not yet an
+  invalid node within a valid file.
 - Connect the model transitions to a request worker and durable queue, keeping
   unknown normalization separate from rejection and preserving frozen field
   presence. Build completion/editing commands on that boundary afterward.

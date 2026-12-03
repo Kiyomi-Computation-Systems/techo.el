@@ -49,6 +49,7 @@ This index describes existing files; update it when adding new ones.
 | [identity.md](identity.md) | Identity, credentials and ownership: the account scope, explicit login, the key in `auth-source`, the owner locks, the store's place and busy timeout, and the supervisor table |
 | [operations.md](operations.md) | The operation queue: every outgoing step class, the per-node order, dependencies across nodes, cancel, links and bulk tag commands |
 | [incoming.md](incoming.md) | The incoming machine (slice 0h, proposed): cursor, pages, heads, links fences, the 410 rebuild and settle, rollback proofs, 404 and purge, re-key, applying a node by state, and the durable records |
+| [local-boundary.md](local-boundary.md) | The local boundary (slice 0i, proposed): one transaction wrapper, durable worker writes with no hook, live buffers by truename, the scan and its budget, changes made outside Emacs, two clients on one synced tree, product choices J1 to J12 |
 | [bootstrap.md](bootstrap.md) | Replay or a scan of all three states plus replay, catch-up and live-feed handoff |
 | [feed-contract.md](feed-contract.md) | What the client relies on from the guide's change feed, what this build does beyond it, and the rollback limit |
 | [server-ask-request-id.md](server-ask-request-id.md) | Proposed ask of the server: a request ID on writes, so a lost reply needs no guessing |
@@ -88,6 +89,9 @@ modules. All commands in this index run from the **repository root**.
 | [probe-task-promotion.el](probe-task-promotion.el), [probe-promotion-hooks.el](probe-promotion-hooks.el) | Two-file promotion recovery, sibling edits and save-hook reservation checks |
 | [incoming-write.el](incoming-write.el), [check-incoming-writes.el](check-incoming-writes.el) | Incoming apply/ack/recovery prototype and ERT, including actual child-process crashes |
 | [check-incoming-write-mutations.py](check-incoming-write-mutations.py) | Scratch mutation replay for incoming file/SQLite guards |
+| [local-boundary.el](local-boundary.el), [check-local-boundary.el](check-local-boundary.el) | The local boundary's prototype (transactions, worker writes, buffers, scan, detection, heartbeats) and its ERT specifications; part of `make test` |
+| [check-local-boundary-mutations.py](check-local-boundary-mutations.py) | Mutates the local boundary, the scan and the promotion fixes in scratch copies |
+| [probe-scan-budget.el](probe-scan-budget.el) | Times a scan of 2,000 Notes against the budget; part of `make check-probes` |
 | [check-incoming-http.py](check-incoming-http.py) | One tag-only revision applied from a real, temporary Techo server at the pin |
 | [server_pin.py](server_pin.py) | The Techo commit the plans and both server probes are checked against |
 | [mutation_runner.py](mutation_runner.py), [check-mutation-runner.py](check-mutation-runner.py), [check-runner-mutations.py](check-runner-mutations.py) | The one mutation runner, its toy-suite tests and its own mutants |
@@ -124,11 +128,12 @@ Read their bounds before extending a claim.
 | [operations.md](operations.md), [operations-mutations.md](operations-mutations.md) | 109 named operations specifications and fifteen explorations run to a fixpoint; 100 mutants: 100 killed, 0 survived |
 | [body-contract.md](body-contract.md), [body-contract-mutations.md](body-contract-mutations.md) | 75 body-contract ERT specifications, a seeded fuzz with Org as oracle; 158 mutants: 158 killed, 0 survived |
 | [identity.md](identity.md), [identity-mutations.md](identity-mutations.md) | 55 identity ERT specifications, a 28-case two-process probe; 119 mutants: 118 killed, 1 survived (it is equivalent) |
-| [org-tag-boundary.md](org-tag-boundary.md) | 70 ERT specifications, local-save/promotion probes and normalization findings |
-| [org-tag-mutations.md](org-tag-mutations.md) | 105 mutants: 105 killed, 0 survived |
+| [org-tag-boundary.md](org-tag-boundary.md) | 71 org-tag ERT specifications, local-save/promotion probes and normalization findings |
+| [org-tag-mutations.md](org-tag-mutations.md) | 107 mutants: 107 killed, 0 survived |
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |
-| [incoming-write-verification.md](incoming-write-verification.md) | 44 ERT specifications, six incoming crash checkpoints and the live HTTP case |
-| [incoming-write-mutations.md](incoming-write-mutations.md) | 65 mutants: 65 killed, 0 survived |
+| [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
+| [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
+| [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
 | [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 111 named incoming specifications and nine explorations, each state drained; 168 mutants: 168 killed, 0 survived |
 
@@ -145,8 +150,9 @@ Important boundaries to carry into implementation:
   write of ours can land over another device's version without the client
   ever learning ([incoming.md](incoming.md) counts those ends); closing that
   window needs a promise from the guide.
-- Process crashes around successful saves do not establish power-loss safety
-  or safety inside a physical file replacement. General body projection,
+- Process crashes around successful saves do not establish power-loss safety;
+  [local-boundary.md](local-boundary.md) says what the worker's writes claim
+  and what they do not. General body projection,
   guarded resolution and production worker coordination remain milestone work.
 
 ## Replaying checks
@@ -179,7 +185,7 @@ Start with named protocol tests and the combined Org/incoming ERT suite:
 ```sh
 python3 -B .plans/check-tag-nodes.py -v
 python3 -B .plans/check-feed-contract.py -v
-emacs -Q --batch -l .plans/check-org-tags.el -l .plans/check-incoming-writes.el -f ert-run-tests-batch-and-exit
+emacs -Q --batch -l .plans/check-org-tags.el -l .plans/check-incoming-writes.el -l .plans/check-local-boundary.el -f ert-run-tests-batch-and-exit
 ```
 
 Run the bounded state explorations when changing protocol transitions:
@@ -201,6 +207,7 @@ emacs -Q --batch -l .plans/probe-save-recovery.el -f techo-probe-save-recovery
 emacs -Q --batch -l .plans/probe-task-promotion.el -f techo-probe-task-promotion
 emacs -Q --batch -l .plans/probe-owner-lock.el -f techo-probe-owner-lock
 emacs -Q --batch -l .plans/probe-promotion-hooks.el -f techo-probe-promotion-hooks
+emacs -Q --batch -l .plans/probe-scan-budget.el -f techo-probe-scan-budget
 ```
 
 Run the mutants for the guards changed. Every mutant runs against its whole
@@ -213,6 +220,7 @@ python3 -B .plans/check-runner-mutations.py
 python3 -B .plans/check-tag-mutations.py
 python3 -B .plans/check-org-tag-mutations.py
 python3 -B .plans/check-incoming-write-mutations.py
+python3 -B .plans/check-local-boundary-mutations.py
 python3 -B .plans/check-feed-mutations.py
 ```
 

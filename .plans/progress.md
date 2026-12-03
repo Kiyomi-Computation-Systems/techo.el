@@ -72,18 +72,23 @@ close-out under **Close-outs**, newest first.
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
   review gap, ten owner decisions and five asks of the server. Decisions 1
   to 9 are made, and 0d stays in M0; none is open. Slices 0a,
-  0b, 0c, 0d, 0e, 0f, 0g and 0h are done; 0i, the local boundary, is next. The
+  0b, 0c, 0d, 0e, 0f, 0g, 0h and 0i are done; 0j, machines as data, is next. The
   owner made decisions 1 to 7 on 2026-12-01, each as recommended. The
   [Org contract](body-contract.md) flags product choices of its own, F1
   to F10, and [identity.md](identity.md) flags I1 to I14. On 2026-12-02
   the owner took every recommendation: F1 to F10, I1 to I14 and
   decision 9.
-- **Product choices** G1 to G5 in [tags.md](tags.md) and H1 to H4 in
-  [incoming.md](incoming.md) are recommended, not decided.
+- **Product choices:** the owner took every recommendation for G1 to G5
+  ([tags.md](tags.md)) and H1 to H4 ([incoming.md](incoming.md)) on
+  2026-12-02. J1 to J12 in [local-boundary.md](local-boundary.md) are
+  recommended, not decided.
 - **A window the client cannot close** (found in 0h): after a server
   restore, a write of ours can land over another device's version and
-  nobody learns. incoming.md's Q3 asks the guide for a restore mark in
-  `If-Match`.
+  nobody learns. The server plans a fix, its slice 11: a restore mark
+  shown on answers and sent back on writes. The client changes only once
+  that is in the guide on the server's `main`. The 0g and 0h guide
+  sentences are on the server's `main` (`0af1484`, Techo PR #34); the pin
+  has not moved to it yet.
 - **Act on the review before M1.** Decide the missing design (body contract,
   Task status, delete/archive, IDs, authentication, the operation queue),
   fix the stale merge base and the missing Refused state, and run a thin
@@ -108,14 +113,45 @@ close-out under **Close-outs**, newest first.
   show those models are checked, not that the design is current. Slice 0h
   kept them: they hold the tag-aware apply and acknowledgment rules the
   tag specs and the incoming-write prototype use.
-- Gap L14, found in 0b: the incoming prototype's guards match a buffer by
-  file name and miss one that visits through a symlink
-  ([traps.md](traps.md)). Slice 0i owns it.
-- Gap L15, found in 0b: a file node whose unterminated property drawer
-  follows a comment line reads as absent, where the design says invalid.
-  Slice 0i owns it.
 
 ## Close-outs
+
+### M0 slice 0i: the local boundary, PR #13 (2026-12-02)
+
+- **Delivers:** [local-boundary.md](local-boundary.md) and its prototype
+  [local-boundary.el](local-boundary.el); the incoming-write, Org-tag and
+  promotion prototypes now follow it:
+  - **Transactions:** one wrapper; nesting signals; reads through a
+    cursor (L1).
+  - **The worker's write:** raw bytes read as strict UTF-8, a temporary
+    file, fsync, a re-check of the target, rename, directory sync; no
+    save hook; refusals become reviews with named reasons (L2, L3, L10).
+  - **Buffers:** found by truename and inode; view kept; the remote
+    change is not an undo step (L9, L11, L14).
+  - **Scan:** lock, backup and conflict files skipped, an ID in two files
+    blocks both, chunks of 10 files measured against a budget (L7, L12,
+    L15).
+  - **Changes outside Emacs:** status then hash, an older base is a
+    rollback, a bulk guard (L8). **Two running clients** on one synced
+    tree are detected by heartbeat files and refused (decision 9).
+  - **Promotion:** dirty capture buffers kept, the subtree kept until the
+    create is acknowledged (L6, B4). An untouched intent is retired (L4).
+- **Evidence:** 50 local-boundary ERT specifications, 73 incoming ERT
+  specifications, 71 org-tag ERT specifications; three mutation records
+  ([local boundary](local-boundary-mutations.md),
+  [incoming writes](incoming-write-mutations.md),
+  [Org tags](org-tag-mutations.md)); the scan probe in
+  `make check-probes`.
+- **Review:** one bounded read-only review found two faults that lose
+  the person's text (a coding cookie double-encoding it; a racing sync
+  tool's edit overwritten without a question) and nine real gaps. One
+  fix round took all.
+- **Not done:** no production code and no shell wiring (nothing calls
+  the heartbeat, start-up recovery or the conflict-copy display yet).
+  Promotion does not yet check moved buffers, two buffers on one file or
+  buffer coding. The index transaction and the routine pass each block
+  for more than 50 ms on 2,000 Notes (J11). No power loss was tested.
+- **Traps:** nine, in [traps.md](traps.md).
 
 ### M0 slice 0h: incoming, corrected, PR #12 (2026-12-02)
 
@@ -160,7 +196,7 @@ close-out under **Close-outs**, newest first.
     29 named bulk specifications and five explorations run to a fixpoint.
 - **The server pin moved** from `eec26de` to `453cf48`: 69 citations
   re-checked, both server probes rerun on the host.
-- **Evidence:** 244 named tag specifications; 70 org-tag ERT specifications;
+- **Evidence:** 244 named tag specifications; org-tag ERT specifications, 70 at the time (71 since slice 0i);
   mutation records for [the tag models](tag-model-mutations.md),
   [the Org boundary](org-tag-mutations.md) and
   [the bulk command](tag-bulk-mutations.md).
@@ -202,7 +238,7 @@ close-out under **Close-outs**, newest first.
 - **For 0i:** Emacs 30's `sqlite-execute` and `sqlite-select` return a
   partial result with no error under a busy or corrupt database. The
   store must read through a cursor; the earlier prototypes
-  (`incoming-write.el` among them) do not.
+  (`incoming-write.el` among them) did not, until slice 0i.
 - **Not done:** the owner's I1 to I14; three guide questions; Emacs 30.1
   itself is not run (I10); the login UI, the transport's `http:` rule
   (I9) and change detection for a second Emacs's edits (0i).

@@ -21,7 +21,10 @@
     (let ((block (org-get-property-block)) (case-fold-search t) values continuation)
       (if (not block)
           (progn
-            (if (org-before-first-heading-p) (goto-char (point-min))
+            (if (org-before-first-heading-p)
+                (progn (goto-char (point-min))
+                       ;; Org reads a file drawer after comment lines (L15).
+                       (while (looking-at-p "[ \t]*#\\(?:[ \t].*\\)?$") (forward-line 1)))
               (org-back-to-heading t) (forward-line 1)
               (while (looking-at-p org-planning-line-re) (forward-line 1)))
             (if (looking-at-p "[ \t]*:PROPERTIES:[ \t]*$")

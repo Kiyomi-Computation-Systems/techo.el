@@ -1,7 +1,11 @@
 # Task promotion across two Org files
 
 Status: **proposed**. The [review](reviews/2026-11-29/README.md) reproduced a
-defect when both files are one file (B4); [M0](m0.md) slice 0i covers it.
+defect when both files are one file (B4); slice 0i fixed it in the probe
+([local-boundary.md](local-boundary.md#promotion-b4-l6)): one file under two
+names is refused, a modified buffer of either file waits, the intent records
+its capture target, and the subtree is kept until the create is acknowledged.
+Its writes follow the local boundary's rules, so no save hook runs inside them.
 
 Promotion moves the selected TODO subtree from a Note into the configured capture file and leaves a standard Org ID link at its original position. The two file saves and the SQLite commit can complete separately.
 

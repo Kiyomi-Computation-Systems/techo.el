@@ -345,7 +345,8 @@ and body-contract.md's three-way prose merge do the merging, 0i the write.
 
 Status: **proposed**, slice 0h (I10). What 0i's SQLite store must hold,
 per scope; one row each, committed with the page, read or answer that
-makes it. Fields, not a schema.
+makes it. Fields, not a schema. The local boundary's own records are in
+[local-boundary.md](local-boundary.md#the-durable-record-for-m1s-store).
 
 | Record | Fields | Retired |
 |---|---|---|
@@ -488,7 +489,8 @@ cursor longer than the bound, the HTTP wire (0k).
 
 ## Product choices
 
-Recommended, each with its alternative. None is decided.
+Recommended, each with its alternative. **Decided 2026-12-02:** the owner
+took every recommendation, H1 to H4.
 
 | # | Choice | Recommendation | Alternative |
 |---|---|---|---|
@@ -501,6 +503,12 @@ Recommended, each with its alternative. None is decided.
 
 The one list for this slice. Each: the sentence to add, why the client
 needs it, what the client does today.
+
+**Answered 2026-12-02:** the guide on Techo `main` (`0af1484`) now says Q1,
+and that a cursor is at most 255 characters. Q3 is planned as the server's
+slice 11, a restore mark; it is a plan, not the contract, until the guide
+says it. The `created` candidate was left out. The pin has not moved to
+that commit yet.
 
 1. **Q1. "A node's `updated` changes only when its `revision` does."** The
    fingerprint proves a rollback by one revision seen with two `updated`
@@ -524,13 +532,17 @@ needs it, what the client does today.
    writes both from one clock reading (`node-store.sls:1240-1251`,
    `node-store.sls:1261-1266`, `node-store.sls:1277-1282`). The client does
    not rely on it today.
+   The server session's fact (2026-12-02, not a promise): this is false for
+   `link` and `unlink` items, whose `created` is the link's time and later
+   than the source's `updated`. Any use must leave link items out.
 4. **An ask, not needed for correctness: "A node read's answer carries
    `snapshot`, as the feed's `node` does."** A head made by a node read has
    only the snapshot the feed last gave, so settle may read the wrong copy
    and review needlessly. Today: the feed fills it in at the next page.
 
-**A gap, not a question (Q2 before):** the guide gives no bound on a cursor's length.
-The client's own bound is 65,536 bytes.
+**A gap, not a question (Q2 before):** the guide at the pin gives no
+bound on a cursor's length. The client's own bound is 65,536 bytes, above
+the 255 characters the guide on `main` now promises.
 
 **Withdrawn:** M0's "a distinct answer for a cursor format change". Settle
 makes that 410 cost reads, not reviews.

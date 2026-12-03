@@ -513,7 +513,8 @@ feed and the local freshness read are not modelled (0h, [incoming.md](incoming.m
 
 ## Product choices
 
-Each is recommended, with its alternative. None is decided.
+Each is recommended, with its alternative. **Decided 2026-12-02:** the
+owner took every recommendation, G1 to G5.
 
 | # | Choice | Recommendation | Alternative |
 |---|---|---|---|
@@ -527,6 +528,11 @@ Each is recommended, with its alternative. None is decided.
 
 Where the client needs more than the guide says. Each: the sentence to add,
 why the client needs it, and what the client does today.
+
+**Answered 2026-12-02:** the guide on Techo `main` (`0af1484`) now says 1, 3
+and 4, and of 2 that a later Techo may take more characters and never
+refuses a tag this one takes. It still names classes, not code points: the
+lists stay what this build does. The pin has not moved to that commit yet.
 
 1. **"A stored tag, sent again, is stored as it is."** The client proves a
    word equal to a stored tag without folding it; the review rule and every

@@ -40,15 +40,19 @@ historical snapshot, so recovery must read the current node.
 
 The [incoming machine](incoming.md) decides what each feed page, read and answer owes and how a target meets a node's local state; the [incoming-write prototype](incoming-write-verification.md) covers shared-file deferral and recovery across the SQLite and Org file writes.
 
-Pull remote changes in the background. For a closed file or an unmodified buffer, apply incoming changes to the affected nodes, reconciling any saved local changes against their common base first. In an open buffer, preserve point and outline visibility where possible.
+Pull remote changes in the background. For a closed file or an unmodified buffer, apply incoming changes to the affected nodes, reconciling any saved local changes against their common base first. In an open buffer, keep point, the mark, narrowing and folding outside the changed lines, and leave no undo step that would send the remote change back. How the worker writes, durably and with no hook or prompt, is the [local boundary's](local-boundary.md) (slice 0i, proposed).
 
-While a buffer has unsaved edits, retain incoming changes for that file in SQLite and defer applying them. This covers every node in a shared file such as `todos.org`. After the user saves or discards the buffer edits, reconcile the waiting changes per node against the latest saved file. Other files continue syncing.
+While a buffer has unsaved edits, retain incoming changes for that file in SQLite and defer applying them. This covers every node in a shared file such as `todos.org`, and a buffer visiting the file under another name, through a link or a hard link. After the user saves or discards the buffer edits, reconcile the waiting changes per node against the latest saved file. Other files continue syncing.
+
+### Changes made outside Emacs
+
+Proposed in slice 0i ([local-boundary.md](local-boundary.md#l8-changes-made-outside-emacs)). A file changed by another editor, a sync tool, a backup or git is seen by its status and hash, at start, on a timed pass and through file notifications. A node whose text equals an older agreed version is a rollback and goes to review, never uploaded. Many nodes changed at once are held until the user says to send them. A tree that is unmounted or emptied marks nothing missing. One client plus a file-sync tool on a tree is supported; two running clients on one synced tree are detected by heartbeats and refused (decision 9).
 
 Show a quiet buffer-local indicator such as `Techo ↓2` while incoming changes wait. Count distinct nodes awaiting application in that buffer. Two remote revisions of the same Task count once. Hide the indicator when the queue for that buffer is empty.
 
 ## Local removal and server trash
 
-When a managed file or heading disappears, record its node ID as missing locally in SQLite. Preserve that state across restarts, reindexing and routine pulls. The server copy stays intact. If the same ID reappears after a rename or refile, update its location and resume reconciliation. The user can also retrieve a missing copy explicitly with `techo-restore-local-copy`.
+When a managed file or heading disappears, record its node ID as missing locally in SQLite, but only while the Techo directory is there and bound to the account: an unmounted or emptied tree is not every node deleted. Preserve that state across restarts, reindexing and routine pulls. The server copy stays intact. If the same ID reappears after a rename or refile, update its location and resume reconciliation. The user can also retrieve a missing copy explicitly with `techo-restore-local-copy`.
 
 Trashing a node on the server requires an explicit `techo-trash` command. The command can select a missing node by title and queue the operation while offline.
 
@@ -79,7 +83,7 @@ request and applicable normalization correspondence survive reopening and
 two rescans. A superseded correspondence is retired. The table still describes
 the file/SQLite boundaries; some tag fixtures keep the body unchanged.
 
-Run `emacs -Q --batch -l .plans/probe-save-recovery.el -f techo-probe-save-recovery` from the repo root. The fixture uses whole-file Notes, a minimal body reader and four provisional tables. This checks process termination after a successful save. The [Task promotion probe](task-promotion.md) covers recovery between two file saves. Power loss and interruption during file replacement remain open.
+Run `emacs -Q --batch -l .plans/probe-save-recovery.el -f techo-probe-save-recovery` from the repo root. The fixture uses whole-file Notes, a minimal body reader and four provisional tables. This checks process termination after a successful save. The [Task promotion probe](task-promotion.md) covers recovery between two file saves. No power loss was tested; what the worker's writes claim about one, and what they do not, is in [local-boundary.md](local-boundary.md#l2-durable).
 
 ## Reconciling a stale write
 
