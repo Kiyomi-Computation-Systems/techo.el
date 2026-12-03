@@ -68,6 +68,9 @@ class Suite:
     expected_survivors: dict = field(default_factory=dict)
     root: Path = ROOT
     error_kills: frozenset = frozenset()
+    # At most this many mutants at once, when not 0: for a suite whose
+    # checks each take gigabytes.
+    max_jobs: int = 0
 
 
 @dataclass(frozen=True)
@@ -146,10 +149,17 @@ def judge(suite, mutant, baseline, scratch):
     return 'survived', '', Result('pass')
 
 
+def jobs_default():
+    """TECHO_JOBS, or two cores in three, at most 12 and at least 1."""
+    if os.environ.get('TECHO_JOBS'):
+        return max(1, int(os.environ['TECHO_JOBS']))
+    return max(1, min(12, (os.cpu_count() or 1) * 2 // 3))
+
+
 def main(suite, argv=None):
     parser = argparse.ArgumentParser(description=suite.title)
     parser.add_argument('--report', type=Path)
-    parser.add_argument('--jobs', type=int, default=min(4, os.cpu_count() or 1))
+    parser.add_argument('--jobs', type=int, default=jobs_default())
     parser.add_argument('--only', action='append', help='run only this mutant; repeatable')
     args = parser.parse_args(argv)
     if not __debug__:
@@ -189,7 +199,8 @@ def main(suite, argv=None):
                 if len(result.passed) != result.ran:
                     raise SystemExit(f'Baseline {check.name}: ran {result.ran} tests but named {len(result.passed)}')
                 named[check.name] = result.passed
-        with ThreadPoolExecutor(args.jobs) as pool:
+        jobs = max(1, min(args.jobs, suite.max_jobs) if suite.max_jobs else args.jobs)
+        with ThreadPoolExecutor(jobs) as pool:
             outcomes = list(pool.map(lambda m: judge(suite, m, baseline, scratch), mutants))
 
     rows, problems, killers = [], [], {}

@@ -102,6 +102,7 @@ SUITE = Suite(
            'mutants the read-only review of slice 0g found surviving are here too, but one, left out as\n'
            'equivalent: bulk-restart-forgets-the-sweep. A restart retires the live call, and the next\n'
            'call, sent after every landing the client knew of, is the sweep.'),
+    max_jobs=8,  # the exploration takes over 2 GB
     files=FILES,
     checks=(Check('check-tag-bulk-specs.py', 'unittest', (sys.executable, '-B', '{dir}/check-tag-bulk-specs.py'),
                   prefix='test_'),

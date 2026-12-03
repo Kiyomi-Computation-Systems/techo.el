@@ -78,18 +78,23 @@ test: ## Run the named protocol and incoming cases and the Org/incoming/local-bo
 	$(PYTHON) -B $(PLANS)/check-tag-bulk-specs.py
 	$(PYTHON) -B $(PLANS)/check-feed-contract.py
 	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
+	$(PYTHON) -B $(PLANS)/check-model-output.py
+	$(PYTHON) -B $(PLANS)/check-run-together.py
 	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-local-boundary.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -f ert-run-tests-batch-and-exit
 
-check-models: ## Run the bounded protocol and incoming state explorations
+# Side by side (run_together.py; TECHO_JOBS sets how many at once). Each
+# exploration's output is kept for check-records (model_output.py).
+check-models: ## Run the bounded protocol and incoming state explorations, side by side
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
-	$(PYTHON) -B $(PLANS)/check-note-create.py
-	$(PYTHON) -B $(PLANS)/check-note-upload.py
-	$(PYTHON) -B $(PLANS)/check-operations.py
-	$(PYTHON) -B $(PLANS)/check-tag-bulk.py
-	$(PYTHON) -B $(PLANS)/check-feed.py
-	$(PYTHON) -B $(PLANS)/check-request-traces.py
-	$(PYTHON) -B $(PLANS)/check-incoming.py
-	$(PYTHON) -B $(PLANS)/check-bootstrap.py
+	$(PYTHON) -B $(PLANS)/run_together.py \
+	  'model_output.py check-tag-bulk.py' \
+	  'model_output.py check-feed.py' \
+	  'model_output.py check-operations.py' \
+	  'model_output.py check-note-create.py' \
+	  'model_output.py check-note-upload.py' \
+	  'model_output.py check-incoming.py' \
+	  'model_output.py check-bootstrap.py' \
+	  check-request-traces.py
 
 check-probes: ## Run the local-save, promotion and owner-lock probes, which kill child Emacs processes, and time the scan
 	@scripts/require-tools "$(GOAL)" $(EMACS)
@@ -102,30 +107,34 @@ check-probes: ## Run the local-save, promotion and owner-lock probes, which kill
 # Each suite's mutants run against its whole suite (.plans/mutation_runner.py).
 # A survivor fails the run unless the suite lists it with the slice that
 # will kill it; a listed survivor that is now killed fails it too.
+# Four suites run side by side, the longest first, each with TECHO_JOBS
+# mutants at once (6 unless set).
 check-mutations: ## Run every mutant against its whole suite, in scratch copies
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-runner-mutations.py
-	$(PYTHON) -B $(PLANS)/check-tag-mutations.py
-	$(PYTHON) -B $(PLANS)/check-tag-bulk-mutations.py
-	$(PYTHON) -B $(PLANS)/check-org-tag-mutations.py
-	$(PYTHON) -B $(PLANS)/check-incoming-write-mutations.py
-	$(PYTHON) -B $(PLANS)/check-local-boundary-mutations.py
-	$(PYTHON) -B $(PLANS)/check-feed-mutations.py
-	$(PYTHON) -B $(PLANS)/check-operations-mutations.py
-	$(PYTHON) -B $(PLANS)/check-body-contract-mutations.py
-	$(PYTHON) -B $(PLANS)/check-identity-mutations.py
+	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 4 \
+	  check-tag-mutations.py \
+	  check-tag-bulk-mutations.py \
+	  check-feed-mutations.py \
+	  check-operations-mutations.py \
+	  check-identity-mutations.py \
+	  check-body-contract-mutations.py \
+	  check-incoming-write-mutations.py \
+	  check-org-tag-mutations.py \
+	  check-local-boundary-mutations.py
 
 mutation-records: ## Rerun the mutants and rewrite the mutation records under .plans/
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
-	$(PYTHON) -B $(PLANS)/check-tag-mutations.py --report $(PLANS)/tag-model-mutations.md
-	$(PYTHON) -B $(PLANS)/check-tag-bulk-mutations.py --report $(PLANS)/tag-bulk-mutations.md
-	$(PYTHON) -B $(PLANS)/check-org-tag-mutations.py --report $(PLANS)/org-tag-mutations.md
-	$(PYTHON) -B $(PLANS)/check-incoming-write-mutations.py --report $(PLANS)/incoming-write-mutations.md
-	$(PYTHON) -B $(PLANS)/check-local-boundary-mutations.py --report $(PLANS)/local-boundary-mutations.md
-	$(PYTHON) -B $(PLANS)/check-feed-mutations.py --report $(PLANS)/feed-contract-mutations.md
-	$(PYTHON) -B $(PLANS)/check-operations-mutations.py --report $(PLANS)/operations-mutations.md
-	$(PYTHON) -B $(PLANS)/check-body-contract-mutations.py --report $(PLANS)/body-contract-mutations.md
-	$(PYTHON) -B $(PLANS)/check-identity-mutations.py --report $(PLANS)/identity-mutations.md
+	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 4 \
+	  'check-tag-mutations.py --report $(PLANS)/tag-model-mutations.md' \
+	  'check-tag-bulk-mutations.py --report $(PLANS)/tag-bulk-mutations.md' \
+	  'check-feed-mutations.py --report $(PLANS)/feed-contract-mutations.md' \
+	  'check-operations-mutations.py --report $(PLANS)/operations-mutations.md' \
+	  'check-identity-mutations.py --report $(PLANS)/identity-mutations.md' \
+	  'check-body-contract-mutations.py --report $(PLANS)/body-contract-mutations.md' \
+	  'check-incoming-write-mutations.py --report $(PLANS)/incoming-write-mutations.md' \
+	  'check-org-tag-mutations.py --report $(PLANS)/org-tag-mutations.md' \
+	  'check-local-boundary-mutations.py --report $(PLANS)/local-boundary-mutations.md'
 
 check-records: ## Fail if a plan record contradicts the server pin, the container's versions or the models' counts
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
@@ -142,4 +151,7 @@ check-server: check-tag-normalization ## (host) Run both probes against a real T
 	@scripts/require-tools "$(GOAL)" guix git
 	scripts/server-env python3 -B $(PLANS)/check-incoming-http.py
 
-check-all: check-help test check-models check-probes check-mutations check-records ## Run every check that needs no server
+# In this order: the probes measure time and kill processes, so they run
+# before the checks that load every core; check-records reuses what
+# check-models printed.
+check-all: check-help test check-probes check-models check-mutations check-records ## Run every check that needs no server
