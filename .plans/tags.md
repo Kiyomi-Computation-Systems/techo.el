@@ -20,10 +20,11 @@ the bulk command.
 
 Server snapshot read: `8db1085` on `slice-7a-tags`, with a clean working tree
 (historical: that commit is on no branch now). The normalization probe was
-rerun at the server pin, `453cf48`, on 2026-12-02; the server's `tags.sls`
-and `chars.sls` there are byte for byte those at `eec26de`, where it ran on
-2026-11-30. Server citations below are at the pin, and are what this build
-does; the contract is the guide, `docs/api.md`, cited by section.
+rerun at the server pin, `6c2d7a1`, on 2026-12-04 (slice M1r1; before it at
+`453cf48`, on 2026-12-02); the server's `tags.sls` and `chars.sls` there
+are byte for byte those at `eec26de`, where it ran on 2026-11-30. Server
+citations below are at the pin, and are what this build does; the contract
+is the guide, `docs/api.md`, cited by section.
 
 Read with [Org format](org-format.md), [sync](sync.md),
 [creation](note-create.md), [upload](note-upload.md),
@@ -203,9 +204,10 @@ Each raw word of a tag set is one of three, judged in this order
 1. **Proven:** the client knows its stored form. It equals a stored tag the
    client holds from the server: in the node's base or remote head, or in
    any node head of the account (the feed's `node.tags`, `GET /v1/tags`).
-   Techo stores a stored tag as itself: this build says so
-   (`tags.sls:28-30`), and the probe finds every stored form in its corpus
-   folds to itself. Or it is ASCII and the restricted preview folds it, or
+   Techo stores a stored tag as itself: the guide says so at the pin
+   ("Tags": "A stored tag, sent again, is stored as it is."), this build's
+   source says so (`tags.sls:28-30`), and the probe finds every stored form
+   in its corpus folds to itself. Or it is ASCII and the restricted preview folds it, or
    an acknowledgment from our own write's answer maps it (both accepted).
 2. **Provably refused:** it holds a character from the server's lists,
    which its source writes out code point by code point: a control
@@ -349,9 +351,10 @@ one; call again until `left` is 0; `left` can grow. Sending it twice is
 safe; a tag no node carries answers `left` 0. No `If-Match` (400), and the
 request ID is refused (400). A `from` and `to` that are one tag stored are a
 400; a body over 16 KiB a 413. Each changed node gets a revision and no
-copy, in every state. This build writes one feed item per changed node, op
-`tags`, with `request` null (`node-store.sls:1336-1351`), and folds `from`
-and `to` as a node's tags (`tags.sls:218-233`).
+copy, in every state. The guide at the pin says each name "is folded as a
+node's tags are", and "Each node it changes gets one more revision and a
+`tags` item in the feed." This build writes that item with `request` null
+(`node-store.sls:1336-1351`) and folds both names (`tags.sls:218-233`).
 
 **The record.** One durable entry for the account (0f's scope), queued as
 H says. It holds the kind; the names, frozen raw at issue (`from` as chosen,
@@ -529,10 +532,15 @@ owner took every recommendation, G1 to G5.
 Where the client needs more than the guide says. Each: the sentence to add,
 why the client needs it, and what the client does today.
 
-**Answered 2026-12-02:** the guide on Techo `main` (`0af1484`) now says 1, 3
-and 4, and of 2 that a later Techo may take more characters and never
-refuses a tag this one takes. It still names classes, not code points: the
-lists stay what this build does. The pin has not moved to that commit yet.
+**Answered 2026-12-02, contract at the pin since slice M1r1:** the guide
+on Techo `main` says 1, 3 and 4 since `0af1484`, and the pin, `6c2d7a1`,
+holds it. In "Tags": "A stored tag, sent again, is stored as it is." (1).
+Of a rename's and a removal's body: "Each is folded as a node's tags are."
+(3), and "Each node it changes gets one more revision and a `tags` item in
+the feed." (4). Of 2: "A later Techo may take more of these characters. It
+never refuses a tag this one takes, and stores it the same." It still names
+classes, not code points: the lists stay what this build does. The
+questions stay below as they were asked.
 
 1. **"A stored tag, sent again, is stored as it is."** The client proves a
    word equal to a stored tag without folding it; the review rule and every

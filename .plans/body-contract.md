@@ -184,7 +184,11 @@ is `v` normalised:
 **Decided 2026-12-03:** the owner kept both rules. Techo keeps a title and
 a body as sent, but this client does not hand another client's outer
 spaces or missing final newline back: its next content write sends Org's
-form. A sentence saying so was proposed for the guide.
+form. The guide allows it at the pin, `6c2d7a1` (since `76314ad`):
+"Another client may store a value in a form that cannot hold all of it,
+such as a title without spaces at its ends or a body that ends in a
+newline, and send that form with its next change. Do not rely on another
+client to keep your exact bytes."
 - **`owned-props`**: props are the members the contract owns for the
   kind (`at`; `status`, `deadline`, `scheduled`), in that order, and they
   are compared as a set. A member the client does not know is the
@@ -845,11 +849,12 @@ part of the stored string; Techo never parses a content type.
 are contract: a title and a body are "kept as sent", a body may be empty,
 upper and lower case name the same node, a content type's parameter "is
 kept as part of the string", a replace leaving a field out is a `400`,
-and a When has hours 00 to 23 and minutes and seconds 00 to 59. One gap
-is left: the guide says id case is ignored in the `id` row, not that this
-holds wherever an id is sent (a path, a `parent`, a link's target). The
-client sends lower case only, so it is right either way. The questions
-stay below as they were asked.
+and a When has hours 00 to 23 and minutes and seconds 00 to 59. The one
+gap left then, id case beyond the `id` row, is closed at the pin,
+`6c2d7a1` (since `76314ad`): "Upper case and lower case are the same node
+wherever an id is sent: in a path, as a `parent`, as a link's target."
+The client sends lower case only, so it was right either way. The
+questions stay below as they were asked.
 
 1. **Bodies byte for byte.** Add: "A body is stored as sent, byte for
    byte: `\r\n`, a lone `\r`, and a final newline or its absence are

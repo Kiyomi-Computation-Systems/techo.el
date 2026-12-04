@@ -13,7 +13,8 @@ and status.
 M0 ([m0.md](m0.md)) answered the [adversarial review of
 2026-11-29](reviews/2026-11-29/README.md) and is closed; the owner
 accepted the re-cut on 2026-12-03. Its coverage table says where each gap
-closed and which slice owns what is left. M1a, the store, is next.
+closed and which slice owns what is left. M1r, the restore mark, is under
+way: M1r1 moved the pin; M1r2, the mark in the models, is next.
 
 1. Read the contract for what you will change: the
    [Org contract](body-contract.md), [the operation queue](operations.md),
@@ -30,7 +31,8 @@ closed and which slice owns what is left. M1a, the store, is next.
    tests against production modules.
 
 Techo merged slice 8, the change feed, on 2026-11-29. The server pin is
-`453cf48` ([server_pin.py](server_pin.py)), moved from `eec26de` in M0 slice 0g; the [contract record](feed-contract.md)
+`6c2d7a1` ([server_pin.py](server_pin.py)), moved from `453cf48` in M1
+slice M1r1 (and from `eec26de` in M0 slice 0g); the [contract record](feed-contract.md)
 holds what the client relies on. The recorded HTTP result below was rerun at
 the pin but does not read the feed. A client runs against the real feed in
 `make check-e2e` ([one-note.md](one-note.md)).
@@ -79,7 +81,7 @@ modules. All commands in this index run from the **repository root**.
 | [check-body-contract-mutations.py](check-body-contract-mutations.py) | Mutates the contract prototype in scratch copies; every named spec must be failed by some mutant, by an assertion |
 | [identity-machine.el](identity-machine.el), [identity-shell.el](identity-shell.el), [check-identity.el](check-identity.el) | The identity state machine, the shell's small decisions as pure functions, and their ERT specifications, which also check the document's tables; part of `make test` |
 | [check-identity-mutations.py](check-identity-mutations.py) | Mutates the identity prototypes, the lock probe and the document's tables in scratch copies |
-| [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create, upload and operations servers against the Techo server's protocol traces at `f0122af` (creates, replaces, moves, links, two nodes, trash and purge, create then replace). The traces are what that build does, not the contract |
+| [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create, upload and operations servers against the Techo server's protocol traces at `f0122af` (creates, replaces, moves, links, two nodes, trash and purge, create then replace), the same 21 files at the pin; and the pin's six restore files (slice 11), replayed up to each trace's first restore until M1r2. The traces are what that build does, not the contract |
 | [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Historical: bounded models of the superseded content-apply/two-cursor design, not the feed contract |
 | [feed_model.py](feed_model.py), [check-feed-contract.py](check-feed-contract.py), [check-feed.py](check-feed.py) | The incoming core, its named specifications and its bounded explorations with a drain property |
 | [check-feed-mutations.py](check-feed-mutations.py) | Mutation run for the incoming core; a mutant can name the checks it runs against |
@@ -162,8 +164,9 @@ Important boundaries to carry into implementation:
   incoming explorations are bounded (2 nodes, 1 edge, 2 items a page, 3
   messages on the wire) and touch no real wire. After a server restore, a
   write of ours can land over another device's version without the client
-  ever learning ([incoming.md](incoming.md) counts those ends); closing that
-  window needs a promise from the guide.
+  ever learning ([incoming.md](incoming.md) counts those ends). The guide
+  at the pin now offers the restore mark that closes it; M1r2 and M1r3
+  adopt it.
 - Process crashes around successful saves do not establish power-loss safety;
   [local-boundary.md](local-boundary.md) says what the worker's writes claim
   and what they do not. General body projection,

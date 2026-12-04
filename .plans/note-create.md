@@ -15,9 +15,9 @@ rescan after a crash between the file save and the SQLite transaction must
 recover the saved ID.
 
 Server facts are cited as in [the upload](note-upload.md): by file and line
-at the pin, Techo `main` `453cf48` (first read at `eec26de`; slice 0g moved
-the pin and re-checked each line), and, for the request ID, the server's
-**slice 10**, which is at the pin, from its plan
+at the pin, Techo `main` `6c2d7a1` (first read at `eec26de`; slices 0g
+and M1r1 moved the pin and re-checked each line), and, for the request ID,
+the server's **slice 10**, which is at the pin, from its plan
 (`techo/.plans/2026-11-30-slice-10-request-id.md`, 2026-11-30), by
 section. Its contract is the guide, `docs/api.md`, "Request IDs"; what the
 plan says beyond the guide is what this build does.
@@ -247,20 +247,22 @@ creates, reads and lookups alike, counted by the model on the wire.
 ## Answers to a create
 
 The key comes first; the body is judged before the job; in the job, a used ID
-is a 412 before the parent is judged (`node-routes.sls:79-117`,
+is a 412 before the parent is judged (`node-routes.sls:79-121`,
 `nodes.sls:847-852`). A refusal in the job rolls it back
-(`node-routes.sls:128-131`). Slice 10's lookup comes before the 412 (the
-plan, "What the server does with it"). The 401, 503, 500 and 504 rows of
-[the upload's table](note-upload.md#answers) hold for a create too.
+(`node-routes.sls:132-135`). Slice 10's lookup comes before the 412 (the
+plan, "What the server does with it"). Slice 11's restore mark, at the pin,
+is judged after the lookup (`node-routes.sls:111-115`); a create sends none
+until M1r3, so it is judged as before and no `412` `restored` comes. The
+401, 503, 500 and 504 rows of [the upload's table](note-upload.md#answers) hold for a create too.
 
 | Answer | Codes | What it proves | Client | Server |
 |---|---|---|---|---|
-| 201 | | Applied at revision 1 | Trust | `node-routes.sls:675-677`, `node-store.sls:1198-1206` |
+| 201 | | Applied at revision 1 | Trust | `node-routes.sls:760-762`, `node-store.sls:1198-1206` |
 | 200, replayed | | Our create made the node (slice 10) | Adopt, or read revision 1 and the head | the plan, "A replay's answer" |
-| 400 | `invalid_request` | Not applied: before the job, or in it for props | Refused | `node-routes.sls:96-114`, `api.md:1269-1285` |
-| 413 | `payload_too_large`, `props_too_large` | Not applied | Refused | `node-routes.sls:96-114`, `api.md:1264-1265` |
-| 409 | `invalid_parent` | Not applied: this send, at that moment | Refused; given up, always (D1) | `nodes.sls:807-814`, `api.md:352-356`; the plan, rule 2 |
-| 412 | `precondition_failed` | The ID is in use. With the echo: not by this create, ever | Ask about given-up IDs, or review | `node-store.sls:763-768`, `api.md:192-195`, `api.md:1300-1301`; the plan, rule 4 |
+| 400 | `invalid_request` | Not applied: before the job, or in it for props | Refused | `node-routes.sls:99-118`, `api.md:1399-1415` |
+| 413 | `payload_too_large`, `props_too_large` | Not applied | Refused | `node-routes.sls:99-118`, `api.md:1394-1395` |
+| 409 | `invalid_parent` | Not applied: this send, at that moment | Refused; given up, always (D1) | `nodes.sls:807-814`, `api.md:367-371`; the plan, rule 2 |
+| 412 | `precondition_failed` | The ID is in use. With the echo: not by this create, ever | Ask about given-up IDs, or review | `node-store.sls:763-768`, `api.md:207-210`, `api.md:1430-1431`; the plan, rule 4 |
 
 A create has no 404: a free ID is created or its parent is judged. A parent
 refused with 409 can become valid with no local change, when the folder is
@@ -288,7 +290,7 @@ exactly our content.
 ## Agreement
 
 - **A 201 and a replay are trusted.** The server fills defaults and rewrites
-  props (`node-routes.sls:66-67`, `props.sls:14`, `api.md:537-539`);
+  props (`node-routes.sls:66-67`, `props.sls:14`, `api.md:552-554`);
   comparing the answer would review a Task created as `TODO` (O4).
 - **Without the echo, a head is compared on the fields sent:** kind, title,
   body, content type, props with the defaults the client knows filled in,
@@ -370,7 +372,7 @@ writes (`office`, and the client's own `work-space`), title writes
 (`Theirs`, and the client's own `Mine`), a props edit, a restore of revision
 1, trash, move, purge, a bulk tag rename, and making the refused folder. A
 peer purges only a trashed node, at its revision plus one
-(`docs/api.md:273`; every change of state takes a revision, `docs/api.md:158`): a
+(`docs/api.md:288`; every change of state takes a revision, `docs/api.md:166`): a
 purge of an active node is a trash then a purge, two
 revisions. Answers 401, 503, a 500 not applied and a 504 to any request (the
 504 applied for a create); to a create also 201, a replay, 412, 400, 409,
@@ -490,9 +492,12 @@ The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
 
 ## Open
 
-- **The request ID is at our pin,** `453cf48` (moved in slice 0g). Against
-  an older server, one without it, the fallback is what runs, and a create
-  edited by another device before its lost 201 is read reviews.
+- **The request ID is at our pin,** `6c2d7a1` (since slice 0g's `453cf48`;
+  moved again in M1r1). Against an older server, one without it, the
+  fallback is what runs, and a create edited by another device before its
+  lost 201 is read reviews.
+- **The restore mark is at our pin** (the server's slice 11); this model
+  sends none. M1r2 adopts it.
 - **One upgrade, no downgrade.** The models upgrade once; a set flag never
   meets an older server.
 - **A cancelled create** (a given-up ID with no successor) is never settled

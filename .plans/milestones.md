@@ -59,6 +59,41 @@ server pin in [server_pin.py](server_pin.py). And:
 under the identity and write rules the owner decided.
 **Depends on:** M0.
 
+### M1r. The restore mark, before the store
+
+Placed first in M1 by the owner on 2026-12-04, so the store's schema is
+designed once, with the mark in it. The guide on Techo `main` has the
+mark since `6c2d7a1` ("The restore mark").
+
+- **M1r1, the pin.** The pin moves to `6c2d7a1`. Every source citation is
+  re-checked there; both server probes, the tag probe and
+  `make check-e2e` run at the new pin; the server's 27 exported request
+  traces are taken; the six guide items of `76314ad` are marked as
+  contract in the plans that asked for them.
+  **Done when:** every check passes at the new pin and no record cites
+  the old one as current. **Met, 2026-12-04** (PR #18): both probes, the
+  tag probe, `make check-e2e` and its breakages pass at `6c2d7a1`; the 27
+  traces are in [request-traces/](request-traces/), the six restore files
+  replayed up to their restore until M1r2;
+  [progress.md](progress.md#m1-slice-m1r1-the-pin-moves-to-6c2d7a1-pr-18-2026-12-04).
+- **M1r2, the mark in the models.** The create, upload, queue and
+  incoming models keep a mark with every revision, send it, and settle
+  after a restore by the guide's five rules: the hold-back, the lookup,
+  and the re-send only when the node is as it was. The server's six
+  restore traces replay. The tables are regenerated. Bounds stated: one
+  backup and one restore in a run; no lookup answered before a restore
+  and read after it.
+  **Done when:** the restore explorations end with no write of ours
+  landed on a version it never saw, where the mark was sent; the count
+  that 0h recorded is gone or explained.
+- **M1r3, the mark in the shell.** The in-memory store keeps the mark
+  with each revision and the node as it was with each waiting write; the
+  shell sends `Techo-Mark`, takes a `412` `restored`, and settles as the
+  tables say.
+  **Done when:** `make check-e2e` restores the server with `techo restore`
+  mid-run and the Note ends right on both sides.
+- Items 44, 45 (the mark and the pin). Closes I4's window.
+
 ### M1a. The store
 
 - **Delivers:** SQLite behind `techo-store.el`'s functions, with 0i's
@@ -367,11 +402,9 @@ safe and quick enough to release.
 
 Each is placed in a slice when the guide on Techo `main` says it.
 
-**Unblocked 2026-12-03, not yet placed:** the guide on Techo `main` now has
-the restore mark (`6c2d7a1`, the server's slice 11) and the six guide
-items (`76314ad`). The pin is still `453cf48`; the client relies on
-neither until the pin moves. The owner places the slice that moves the pin
-and adopts the mark.
+**Placed 2026-12-04:** the restore mark, the pin move and the six guide
+items are [M1r](#m1r-the-restore-mark-before-the-store)'s. The rows for
+them stay below as the record of what was asked.
 
 | Ask | The client then | Closes |
 |---|---|---|

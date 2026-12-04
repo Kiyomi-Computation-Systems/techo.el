@@ -11,8 +11,10 @@ Techo repository, is the only contract; it is cited by section ("Log in",
 "Authenticate", "`GET /v1/account`", "`GET /v1/keys`", "`POST
 /v1/keys/{id}/revoke`", "`POST /v1/keys/{id}/regenerate`", "A key's
 fields", "Revoke or regenerate", "Errors"). Those sections are the same at
-the pin, `453cf48`, as at `eec26de`, where this slice read them, but for
-two rows the error table gained for request IDs, which nothing here uses.
+the pin, `6c2d7a1`, as at `eec26de`, where this slice read them, but for
+the error table's rows for request IDs and the restore mark, which nothing
+here uses, and the three sentences that answer this slice's
+[questions](#questions-for-the-guide) (`76314ad`).
 Where the guide is silent the client is built to be right whichever way
 a server behaves; the gaps are in [Questions for the
 guide](#questions-for-the-guide). What SQLite, Emacs and `auth-source` do
@@ -836,6 +838,23 @@ it can be.
 
 Where the guide is silent; each is in the slice's report to the owner.
 The client is right without them; each sentence would let it do better.
+
+**Answered, and contract at the pin since slice M1r1** (`6c2d7a1`; the
+guide since `76314ad`). The questions stay below as they were asked.
+
+- 1, in "Authenticate": "A key that gets a `401` does not work again,
+  unless the database is restored from a backup made before the key was
+  revoked." The client still drops the key for good: after such a restore
+  the key would work again, but the client no longer sends it, and the
+  next login's key revokes it. The cost is one login.
+- 2, in "`GET /v1/account`": "An account's `id` never changes. A restore
+  from a backup keeps it, and so does moving the server to another
+  address. One exception: an account made after the backup is gone with
+  the restore, and made again it has a new `id`." In that one case the
+  client sees another account and refuses to send, as today.
+- 3, in "Log in": "If a login's answer never arrives, a key may have been
+  made. It counts toward the 100, and `GET /v1/keys` lists it under its
+  `name`." The client already does what this needs.
 
 1. **A 401 is final.** Add: "A key that gets a `401` `unauthorized` never
    works again." The client drops the key and asks for a login. If a 401
