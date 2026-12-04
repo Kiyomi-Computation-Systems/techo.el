@@ -1,0 +1,3353 @@
+{
+ "keys": [
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us"
+   ],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
+   "event": "command",
+   "facts": [
+    "refused-at-command"
+   ],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us"
+   ],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision"
+   ],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "purged"
+   ],
+   "next": "dead",
+   "state": "dead"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "trash-owed"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "drop-record"
+   ],
+   "event": "cancel",
+   "facts": [
+    "never-sent"
+   ],
+   "next": "none",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "write-given-up"
+   ],
+   "event": "carrier-marked",
+   "facts": [],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "command",
+   "facts": [
+    "refused-at-command"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "set-reason",
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [
+    "waits-on-lost"
+   ],
+   "next": "review",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-reason",
+    "set-frozen",
+    "write-freezes",
+    "write-queue",
+    "write-request-count",
+    "send-request"
+   ],
+   "event": "dispatch",
+   "facts": [],
+   "next": "out",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "set-reason"
+   ],
+   "event": "orphaned",
+   "facts": [],
+   "next": "review",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "keep-content-slot",
+    "set-dependency",
+    "set-save"
+   ],
+   "event": "promote",
+   "facts": [],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "set-true-base",
+    "write-queue"
+   ],
+   "event": "recheck",
+   "facts": [],
+   "next": "read",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "recheck-queued",
+   "facts": [],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up-held"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "past-revision",
+    "step-own"
+   ],
+   "next": "read",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "set-true-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "past-revision",
+    "step-own"
+   ],
+   "next": "read",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "purged"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "trash-owed"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "keep-content-slot",
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "write-given-up"
+   ],
+   "event": "carrier-marked",
+   "facts": [],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "command",
+   "facts": [
+    "refused-at-command"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "set-save",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "look",
+   "facts": [],
+   "next": "idle",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-settled",
+    "set-reason",
+    "write-given-up"
+   ],
+   "event": "look",
+   "facts": [
+    "field-changed-both"
+   ],
+   "next": "review",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "set-save",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "look",
+   "facts": [
+    "found"
+   ],
+   "next": "idle",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "set-copy",
+    "write-given-up",
+    "write-queue"
+   ],
+   "event": "look",
+   "facts": [
+    "found",
+    "no-base"
+   ],
+   "next": "read",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-settled",
+    "set-reason",
+    "set-true-base",
+    "write-given-up",
+    "write-queue"
+   ],
+   "event": "look",
+   "facts": [
+    "found",
+    "prose-conflict"
+   ],
+   "next": "review",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-settled",
+    "set-reason",
+    "write-given-up"
+   ],
+   "event": "look",
+   "facts": [
+    "prose-conflict"
+   ],
+   "next": "review",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held",
+    "no-base"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up-held"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up-held",
+    "no-base"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "past-revision",
+    "step-own"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "past-revision",
+    "step-own"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "new-record",
+    "write-queue"
+   ],
+   "event": "make",
+   "facts": [],
+   "next": "idle",
+   "state": "none"
+  },
+  {
+   "effects": [
+    "new-record",
+    "set-reason",
+    "write-queue"
+   ],
+   "event": "make",
+   "facts": [
+    "waits-on-lost"
+   ],
+   "next": "review",
+   "state": "none"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "trash-owed"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
+    "live"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
+    "live",
+    "purge-queued"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "live"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "purge-queued"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "write-queue"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "purge-queued",
+    "purge-step"
+   ],
+   "next": "purged",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "trash-owed"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "emptied",
+    "live",
+    "move-children"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "emptied",
+    "live",
+    "move-children",
+    "purge-queued"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "set-reason",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "left",
+    "live",
+    "move-children",
+    "purge-queued"
+   ],
+   "next": "review",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "live",
+    "move-children",
+    "moved"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "live",
+    "move-children",
+    "moved",
+    "purge-queued"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "set-cancelled",
+    "write-queue"
+   ],
+   "event": "cancel",
+   "facts": [
+    "frozen"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "set-frozen",
+    "write-given-up"
+   ],
+   "event": "carrier-marked",
+   "facts": [],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "command",
+   "facts": [
+    "refused-at-command"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "keep-content-slot",
+    "write-given-up",
+    "write-loops",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "has-children",
+   "facts": [
+    "live",
+    "loop-again",
+    "purge-queued",
+    "purge-step"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue"
+   ],
+   "event": "not-found",
+   "facts": [
+    "live"
+   ],
+   "next": "dead",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base"
+   ],
+   "next": "look",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "live"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up",
+    "given-up-held"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held",
+    "live"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held",
+    "live",
+    "purge-queued"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "live"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "live",
+    "purge-queued",
+    "purge-step"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "recheck-queued",
+   "facts": [],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "copy-step"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "keep-content-slot",
+    "set-reason",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "refused",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "keep-content-slot",
+    "set-reason",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "refused",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-held"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up-held"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "keep-content-slot",
+    "set-reason",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "refused",
+   "facts": [
+    "given-up-held",
+    "live"
+   ],
+   "next": "refused",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "keep-content-slot",
+    "set-reason",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "refused",
+   "facts": [
+    "live"
+   ],
+   "next": "refused",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "trash-owed"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
+    "live"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "set-true-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
+    "live",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
+    "live",
+    "purge-queued"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "set-true-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "set-true-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "past-revision",
+    "purge-queued"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "purge-queued"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "purge-queued",
+    "purge-step",
+    "purged"
+   ],
+   "next": "purged",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "purged"
+   ],
+   "next": "dead",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "purged"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "trash-owed"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "keep-content-slot",
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "write-request-count",
+    "send-request"
+   ],
+   "event": "timeout",
+   "facts": [],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "timeout",
+   "facts": [
+    "budget-spent"
+   ],
+   "next": "stalled",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "command",
+   "facts": [
+    "refused-at-command"
+   ],
+   "next": "purged",
+   "state": "purged"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "no-base"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "command",
+   "facts": [
+    "refused-at-command"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "no-base"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "set-save",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "read",
+   "facts": [],
+   "next": "idle",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "set-save",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "read",
+   "facts": [
+    "copy-due"
+   ],
+   "next": "idle",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-settled",
+    "set-head",
+    "set-reason",
+    "set-true-base"
+   ],
+   "event": "read",
+   "facts": [
+    "copy-due",
+    "field-changed-both"
+   ],
+   "next": "review",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-settled",
+    "set-head",
+    "set-reason"
+   ],
+   "event": "read",
+   "facts": [
+    "field-changed-both"
+   ],
+   "next": "review",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-settled",
+    "set-head",
+    "set-reason"
+   ],
+   "event": "read",
+   "facts": [
+    "prose-conflict"
+   ],
+   "next": "review",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "set-head"
+   ],
+   "event": "read",
+   "facts": [
+    "rule-9-due"
+   ],
+   "next": "look",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "recheck-queued",
+   "facts": [],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up-held"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "no-base"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "past-revision",
+    "step-own"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "no-base"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "no-base",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "keep-content-slot",
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own",
+    "trash-owed"
+   ],
+   "next": "idle",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up-held"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-save",
+    "set-cancelled",
+    "write-queue"
+   ],
+   "event": "cancel",
+   "facts": [],
+   "next": "watch",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "write-given-up"
+   ],
+   "event": "carrier-marked",
+   "facts": [],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "command",
+   "facts": [
+    "refused-at-command"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up-held"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "past-revision",
+    "step-own"
+   ],
+   "next": "read",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own",
+    "trash-owed"
+   ],
+   "next": "idle",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "set-true-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "past-revision",
+    "step-own"
+   ],
+   "next": "read",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up-held"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
+    "past-revision"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-reason"
+   ],
+   "event": "retry",
+   "facts": [],
+   "next": "idle",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "keep-content-slot",
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "set-settled",
+    "set-true-base",
+    "write-queue"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "no-base",
+    "review-own"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "set-settled",
+    "set-true-base",
+    "write-queue"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "review-own"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "no-base"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "clear-reason",
+    "keep-content-slot",
+    "write-queue"
+   ],
+   "event": "cancel",
+   "facts": [
+    "has-base",
+    "never-sent",
+    "orphaned-review"
+   ],
+   "next": "idle",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "drop-record"
+   ],
+   "event": "cancel",
+   "facts": [
+    "never-sent"
+   ],
+   "next": "none",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "command",
+   "facts": [
+    "refused-at-command"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "clear-reason"
+   ],
+   "event": "recheck",
+   "facts": [
+    "true-base-held"
+   ],
+   "next": "read",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "no-base"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "no-base",
+    "past-revision"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "set-save",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "resolve",
+   "facts": [],
+   "next": "idle",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "clear-reason"
+   ],
+   "event": "resolve",
+   "facts": [
+    "has-children-review"
+   ],
+   "next": "idle",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "trash-owed"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "live"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "set-cancelled",
+    "write-queue"
+   ],
+   "event": "cancel",
+   "facts": [
+    "frozen"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "set-frozen",
+    "write-given-up"
+   ],
+   "event": "carrier-marked",
+   "facts": [],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue"
+   ],
+   "event": "not-found",
+   "facts": [
+    "live"
+   ],
+   "next": "dead",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base"
+   ],
+   "next": "look",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "live"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "live"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "keep-content-slot",
+    "set-reason",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "refused",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "keep-content-slot",
+    "set-reason",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "refused",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "keep-content-slot",
+    "set-reason",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "refused",
+   "facts": [
+    "live"
+   ],
+   "next": "refused",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "trash-owed"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "set-true-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "purged"
+   ],
+   "next": "dead",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "write-request-count",
+    "send-request"
+   ],
+   "event": "resume",
+   "facts": [],
+   "next": "out",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "trash-owed"
+   ],
+   "next": "idle",
+   "state": "watch"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "ask",
+   "facts": [
+    "found"
+   ],
+   "next": "idle",
+   "state": "watch"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base"
+   ],
+   "next": "watch",
+   "state": "watch"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "trash-owed"
+   ],
+   "next": "idle",
+   "state": "watch"
+  }
+ ],
+ "machine": "queue",
+ "sources": [
+  "check-operations.py"
+ ]
+}

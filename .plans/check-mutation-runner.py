@@ -59,14 +59,16 @@ class OutputTests(unittest.TestCase):
 
 
 class RunnerTests(unittest.TestCase):
-    def run_suite(self, mutants, expected=None, checks=None, argv=(), model=MODEL, error_kills=()):
-        """Return (exit code, output) of the runner on the toy suite."""
+    def run_suite(self, mutants, expected=None, checks=None, argv=(), model=MODEL, error_kills=(), tree=None):
+        """Return (exit code, output) of the runner on the toy suite.
+        TREE, when given, maps each file's path to its text instead."""
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            (root / 'toy.py').write_text(model)
-            (root / 'check_toy.py').write_text(TESTS)
-            (root / 'explore.py').write_text(SCRIPT)
-            suite = Suite('Toy', 'Toy.', ('toy.py', 'check_toy.py', 'explore.py'),
+            tree = tree or {'toy.py': model, 'check_toy.py': TESTS, 'explore.py': SCRIPT}
+            for name, text in tree.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text)
+            suite = Suite('Toy', 'Toy.', tuple(tree),
                           checks or (Check('check_toy.py', 'unittest',
                                            (sys.executable, '-B', '{dir}/check_toy.py'), prefix='test_'),),
                           tuple(mutants), expected or {}, root, frozenset(error_kills))
@@ -194,6 +196,18 @@ class RunnerTests(unittest.TestCase):
     def test_unknown_expected_survivor_stops_the_run(self):
         code, _ = self.run_suite([WRONG], {'nobody': 'slice 0z'})
         self.assertIn('an expected survivor that is not a mutant', str(code))
+
+    def test_files_in_subdirectories_keep_their_place(self):
+        # A suite may span directories, as the machines' does (the package at the root, its tests
+        # under test/): each scratch copy keeps every file where it was, and a mutant there applies.
+        tree = {'lib/toy.py': MODEL, 'check_toy.py': "import sys\nsys.path.insert(0, 'lib')\n" + TESTS}
+        deep = Mutant('deep', 'lib/toy.py', 'n * 2', 'n * 3 + 1', ('double', 'zero'))
+        try:
+            code, out = self.run_suite([deep], tree=tree)
+        except FileNotFoundError as missing:
+            self.fail(f'a file in a subdirectory was not copied: {missing}')
+        self.assertEqual(code, 0)
+        self.assertIn('KILLED   deep: check_toy.py: double, zero', out)
 
 
 if __name__ == '__main__':

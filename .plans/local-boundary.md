@@ -479,7 +479,8 @@ rewrite happens in the person's save hook, never in a worker write.
 
 ## Product choices
 
-The owner's; each recommendation is mine, and the prototype does it.
+**Decided 2026-12-03:** the owner took every recommendation, J1 to J12. The
+prototype does each, but J10, which is not built.
 
 | # | Choice | Recommendation | Alternative |
 |---|---|---|---|

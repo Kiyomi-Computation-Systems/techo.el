@@ -17,7 +17,7 @@ GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
 
 # One physical line: check-help reads it with awk, and fails if it ends in
 # a backslash.
-.PHONY: help check-help check-guix check-guix-inside test check-models check-probes check-mutations mutation-records check-records check-tag-normalization check-server check-all
+.PHONY: help check-help check-guix check-guix-inside test checkdoc machine-traces machine-tables check-models check-probes check-mutations mutation-records check-records check-tag-normalization check-server check-all
 
 .DEFAULT_GOAL := help
 
@@ -69,10 +69,13 @@ check-guix-inside: ## (inside the container) Assert the pinned toolchain, isolat
 
 # The checks below are the plan-stage models and prototypes under .plans/;
 # .plans/README.md says what each one covers. Production ERT suites join
-# `test` as their modules are introduced.
+# `test` as their modules are introduced: techo-machine.el's tables replay
+# the traces the models export to test/traces/ (.plans/machines.md).
 
-test: ## Run the named protocol and incoming cases and the Org/incoming/local-boundary/contract/identity ERT suites
+test: ## Run the named protocol and incoming cases, check the machine traces and tables, and run every ERT suite
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
+	$(PYTHON) -B $(PLANS)/machine_traces.py --check test/traces
+	$(PYTHON) -B $(PLANS)/machine_tables.py --check
 	$(PYTHON) -B $(PLANS)/check-tag-nodes.py
 	$(PYTHON) -B $(PLANS)/check-operations-specs.py
 	$(PYTHON) -B $(PLANS)/check-tag-bulk-specs.py
@@ -80,11 +83,29 @@ test: ## Run the named protocol and incoming cases and the Org/incoming/local-bo
 	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
 	$(PYTHON) -B $(PLANS)/check-model-output.py
 	$(PYTHON) -B $(PLANS)/check-run-together.py
-	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-local-boundary.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -f ert-run-tests-batch-and-exit
+	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-local-boundary.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -l test/techo-machine-test.el -f ert-run-tests-batch-and-exit
+
+checkdoc: ## Fail on any checkdoc complaint in the package's Elisp, then byte-compile it with warnings as errors
+	@scripts/require-tools "$(GOAL)" $(EMACS)
+	$(BATCH) -l test/techo-lint.el -f techo-lint-batch techo-machine.el test/techo-machine-test.el test/techo-lint.el
+
+# Writes the files `test` and `check-models` hold the models to: the named
+# traces (seconds) and the explored keys (minutes, the three machines side by
+# side). Run it when a model changes, then `make machine-tables`, until
+# `make test` passes.
+machine-traces: ## Export the create, upload and queue models' named traces and explored keys to test/traces/
+	@scripts/require-tools "$(GOAL)" $(PYTHON)
+	$(PYTHON) -B $(PLANS)/machine_traces.py test/traces
+
+# Rewrites the tables in techo-machine.el, between its generated-section
+# lines, from the files machine-traces writes (in under a second).
+machine-tables: ## Generate techo-machine.el's three tables from test/traces/
+	@scripts/require-tools "$(GOAL)" $(PYTHON)
+	$(PYTHON) -B $(PLANS)/machine_tables.py
 
 # Side by side (run_together.py; TECHO_JOBS sets how many at once). Each
 # exploration's output is kept for check-records (model_output.py).
-check-models: ## Run the bounded protocol and incoming state explorations, side by side
+check-models: ## Run the bounded protocol and incoming state explorations, side by side, and check the machines' explored keys
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
 	$(PYTHON) -B $(PLANS)/run_together.py \
 	  'model_output.py check-tag-bulk.py' \
@@ -94,7 +115,10 @@ check-models: ## Run the bounded protocol and incoming state explorations, side 
 	  'model_output.py check-note-upload.py' \
 	  'model_output.py check-incoming.py' \
 	  'model_output.py check-bootstrap.py' \
-	  check-request-traces.py
+	  check-request-traces.py \
+	  'machine_traces.py --check-explored test/traces create' \
+	  'machine_traces.py --check-explored test/traces upload' \
+	  'machine_traces.py --check-explored test/traces queue'
 
 check-probes: ## Run the local-save, promotion and owner-lock probes, which kill child Emacs processes, and time the scan
 	@scripts/require-tools "$(GOAL)" $(EMACS)
@@ -120,11 +144,12 @@ check-mutations: ## Run every mutant against its whole suite, in scratch copies
 	  check-incoming-write-mutations.py \
 	  check-org-tag-mutations.py \
 	  check-local-boundary-mutations.py
-	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 4 \
+	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 5 \
 	  check-tag-mutations.py \
 	  check-tag-bulk-mutations.py \
 	  check-feed-mutations.py \
-	  check-operations-mutations.py
+	  check-operations-mutations.py \
+	  check-machine-mutations.py
 
 mutation-records: ## Rerun the mutants and rewrite the mutation records under .plans/
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
@@ -134,11 +159,12 @@ mutation-records: ## Rerun the mutants and rewrite the mutation records under .p
 	  'check-incoming-write-mutations.py --report $(PLANS)/incoming-write-mutations.md' \
 	  'check-org-tag-mutations.py --report $(PLANS)/org-tag-mutations.md' \
 	  'check-local-boundary-mutations.py --report $(PLANS)/local-boundary-mutations.md'
-	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 4 \
+	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 5 \
 	  'check-tag-mutations.py --report $(PLANS)/tag-model-mutations.md' \
 	  'check-tag-bulk-mutations.py --report $(PLANS)/tag-bulk-mutations.md' \
 	  'check-feed-mutations.py --report $(PLANS)/feed-contract-mutations.md' \
-	  'check-operations-mutations.py --report $(PLANS)/operations-mutations.md'
+	  'check-operations-mutations.py --report $(PLANS)/operations-mutations.md' \
+	  'check-machine-mutations.py --report $(PLANS)/machine-mutations.md'
 
 check-records: ## Fail if a plan record contradicts the server pin, the container's versions or the models' counts
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
@@ -158,4 +184,4 @@ check-server: check-tag-normalization ## (host) Run both probes against a real T
 # In this order: the probes measure time and kill processes, so they run
 # before the checks that load every core; check-records reuses what
 # check-models printed.
-check-all: check-help test check-probes check-models check-mutations check-records ## Run every check that needs no server
+check-all: check-help test checkdoc check-probes check-models check-mutations check-records ## Run every check that needs no server
