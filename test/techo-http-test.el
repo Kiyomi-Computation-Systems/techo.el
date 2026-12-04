@@ -1,0 +1,302 @@
+;;; techo-http-test.el --- Tests for techo-http.el -*- lexical-binding: t; -*-
+
+;;; Commentary:
+
+;; The transports' pure parts: reading a raw HTTP answer, building a
+;; request, and the configuration curl reads from its standard input.
+;; Neither transport talks to a server here: the container has no curl
+;; and no Techo.  `make check-e2e' runs both against a real server.
+;;
+;; `make test' runs it, with the other ERT suites.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'ert)
+(require 'seq)
+
+(eval-and-compile
+  (defconst techo-http-test-directory
+    (file-name-directory
+     (or load-file-name byte-compile-current-file buffer-file-name))
+    "The directory this file is in."))
+
+(require 'techo-http
+         (eval-when-compile
+           (expand-file-name "../techo-http.el" techo-http-test-directory)))
+
+(defconst techo-http-test-answer
+  (concat "HTTP/1.1 100 Continue\r\n\r\n"
+          "HTTP/1.1 201 Created\r\n"
+          "Content-Type: application/json\r\n"
+          "ETag: \"1\"\r\n"
+          "Techo-Request-Id: 5f0c2f6e-8f0a-4c56-9d3b-2a1e7b9c4d10\r\n"
+          "\r\n"
+          (encode-coding-string "{\"title\":\"日本\",\"tags\":[],\"parent\":null}"
+                                'utf-8))
+  "A raw answer as curl prints it: an interim answer, then the answer.")
+
+(ert-deftest techo-http-test-reads-an-answer ()
+  "Status, headers by lower-case name, and the body decoded as UTF-8."
+  (let ((answer (techo-http-parse-response techo-http-test-answer)))
+    (should (eql (plist-get answer :status) 201))
+    (should (equal (techo-http-header answer "etag") "\"1\""))
+    (should (equal (techo-http-header answer "Techo-Request-Id")
+                   "5f0c2f6e-8f0a-4c56-9d3b-2a1e7b9c4d10"))
+    (should (equal (plist-get answer :body)
+                   "{\"title\":\"日本\",\"tags\":[],\"parent\":null}"))
+    (should (equal (techo-http-json answer)
+                   '((title . "日本") (tags . []) (parent . :null))))))
+
+(ert-deftest techo-http-test-reads-headers-as-url-el-leaves-them ()
+  "The CR url.el takes off each header line; the blank line is LF LF."
+  (let ((answer (techo-http-parse-response
+                 (concat
+                  "HTTP/1.1 401 Unauthorized\nWWW-Authenticate: Bearer\n"
+                  "Content-Type: application/problem+json\n\n"
+                  "{\"code\":\"invalid_credentials\"}\n\nnot a header\n"))))
+    (should (eql (plist-get answer :status) 401))
+    (should (equal (techo-http-header answer "www-authenticate") "Bearer"))
+    (should (equal (plist-get answer :body)
+                   "{\"code\":\"invalid_credentials\"}\n\nnot a header\n"))))
+
+(ert-deftest techo-http-test-refuses-what-is-no-answer ()
+  "No status line, or no end of the headers, is no answer."
+  (should (eq (plist-get (techo-http-parse-response "garbage") :error)
+              'malformed))
+  (should
+   (eq (plist-get (techo-http-parse-response "HTTP/1.1 200 OK\r\nA: b\r\n")
+                  :error) 'malformed))
+  (should (equal (techo-http-json '(:status 204 :headers nil :body "")) nil))
+  (should (eq (techo-http-json '(:status 200 :headers nil :body "{"))
+              :invalid)))
+
+(ert-deftest techo-http-test-builds-a-request ()
+  "A JSON body is UTF-8 bytes, and the content type goes with it."
+  (let ((request (techo-http-make-request "PUT" "http://127.0.0.1:1/v1/nodes/x"
+                                          '(("If-Match" . "\"2\""))
+                                          '((title . "日本") (tags . ["a"])))))
+    (should (equal (plist-get request :method) "PUT"))
+    (should (equal (plist-get request :headers)
+                   '(("If-Match" . "\"2\"")
+                     ("Content-Type" . "application/json"))))
+    (should-not (multibyte-string-p (plist-get request :body)))
+    (should (equal (decode-coding-string (plist-get request :body) 'utf-8)
+                   "{\"title\":\"日本\",\"tags\":[\"a\"]}")))
+  (should (equal (techo-http-make-request "GET" "http://h/v1/account" nil nil)
+                 '(:method "GET" :url "http://h/v1/account" :headers nil
+                           :body nil))))
+
+(ert-deftest techo-http-test-writes-curl-a-config ()
+  "Every value is quoted; quotes, backslashes and line breaks are escaped."
+  (let ((config (techo-http-curl-config
+                 (list :method "PUT" :url "http://127.0.0.1:9/v1/nodes/x"
+                       :headers '(("Authorization" . "Bearer k"))
+                       :body (encode-coding-string
+                              "{\"b\":\"a\\\\n\\\"\tz\r\n\v日\"}" 'utf-8)))))
+    (should-not (multibyte-string-p config))
+    (should
+     (equal
+      (decode-coding-string config 'utf-8)
+      (concat
+       "url = \"http://127.0.0.1:9/v1/nodes/x\"\n"
+       "request = \"PUT\"\n"
+       (format "max-time = %d\n" techo-http-timeout)
+       "header = \"Expect:\"\n"
+       "header = \"Authorization: Bearer k\"\n"
+       "data-raw = \"{\\\"b\\\":\\\"a\\\\\\\\n\\\\\\\"\\tz\\r\\n\\v日\\\"}\"\n")))))
+
+(ert-deftest techo-http-test-sends-through-the-chosen-transport ()
+  "`techo-http-send' hands the request to `techo-http-transport' and the answer back."
+  (let* ((seen nil) (got nil)
+         (techo-http-transport (lambda (request callback)
+                                 (setq seen request)
+                                 (funcall callback
+                                          '(:status 200 :headers nil
+                                                    :body "")))))
+    (techo-http-send '(:method "GET" :url "u")
+                     (lambda (answer) (setq got answer)))
+    (should (equal seen '(:method "GET" :url "u")))
+    (should (equal got '(:status 200 :headers nil :body "")))))
+
+;;;; The unibyte rule, url-debug, redaction, and curl's -q
+
+(defconst techo-http-test-key
+  (alist-get 'key (json-parse-string
+                   "{\"key\":\"techo_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}"
+                   :object-type 'alist))
+  "A key as a login's JSON gives it: multibyte, though ASCII.")
+
+(defconst techo-http-test-text
+  (concat "café 日本語 " (string #x1F600) " e" (string #x301) "\n")
+  "Latin, CJK, an emoji and a combining sequence.")
+
+(ert-deftest techo-http-test-sendable-is-unibyte-or-refused ()
+  "URL and headers become unibyte ASCII; a header that is not ASCII is refused."
+  (should (multibyte-string-p techo-http-test-key))
+  (let ((sendable (techo-http-sendable
+                   (techo-http-make-request
+                    "PUT" (concat "http://127.0.0.1:1/v1/nodes/" (string-to-multibyte "x"))
+                    (list (cons "Authorization" (concat "Bearer " techo-http-test-key)))
+                    `((body . ,techo-http-test-text))))))
+    (should-not (multibyte-string-p (plist-get sendable :url)))
+    (should-not (cl-some (lambda (h) (or (multibyte-string-p (car h))
+                                         (multibyte-string-p (cdr h))))
+                         (plist-get sendable :headers)))
+    (should (equal (plist-get sendable :body)
+                   (json-serialize `((body . ,techo-http-test-text))))))
+  (should (equal (techo-http-sendable
+                  (techo-http-make-request "GET" "http://h/x" '(("X-Name" . "café")) nil))
+                 '(:error refused :detail "a header is not ASCII"))))
+
+(defvar techo-http-test-heard nil
+  "The raw requests the loopback server heard, oldest first.")
+
+(defun techo-http-test-listen (answer)
+  "Start a loopback HTTP server, its connections kept open; return its port.
+ANSWER, called with a raw request, gives the answer's bytes, or nil
+to answer never."
+  (let ((server
+         (make-network-process
+          :name "techo-http-test" :server t :host "127.0.0.1" :service t
+          :family 'ipv4 :coding 'binary :noquery t
+          :filter
+          (lambda (connection chunk)
+            (let ((data (concat (or (process-get connection :data) "") chunk)))
+              (process-put connection :data data)
+              (when (string-match "\r\n\r\n" data)
+                (let* ((end (match-end 0))
+                       (length (if (string-match "Content-Length: \\([0-9]+\\)" data)
+                                   (string-to-number (match-string 1 data))
+                                 0)))
+                  (when (>= (length data) (+ end length))
+                    (let ((request (substring data 0 (+ end length))))
+                      (process-put connection :data (substring data (+ end length)))
+                      (setq techo-http-test-heard
+                            (append techo-http-test-heard (list request)))
+                      (let ((reply (funcall answer request)))
+                        (when reply (process-send-string connection reply))))))))))))
+    (process-contact server :service)))
+
+(defun techo-http-test-ok (_request)
+  "Answer any request 200, with a small JSON body."
+  (concat "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+          "Content-Length: 11\r\n\r\n{\"ok\":true}"))
+
+(defun techo-http-test-call (transport request &optional seconds)
+  "Send REQUEST by TRANSPORT and wait SECONDS at most; return the answer or nil."
+  (let ((got nil) (deadline (+ (float-time) (or seconds 10))))
+    (funcall transport request (lambda (answer) (setq got answer)))
+    (while (and (not got) (< (float-time) deadline))
+      (accept-process-output nil 0.02))
+    got))
+
+(ert-deftest techo-http-test-url-sends-text-that-is-not-ascii ()
+  "Url.el sends a body of every script, with a JSON-born key, fresh and kept."
+  (let* ((techo-http-test-heard nil)
+         (port (techo-http-test-listen #'techo-http-test-ok))
+         (request (techo-http-make-request
+                   "PUT" (format "http://127.0.0.1:%d/v1/nodes/x" port)
+                   (list (cons "Authorization" (concat "Bearer " techo-http-test-key)))
+                   `((title . ,techo-http-test-text) (body . ,techo-http-test-text))))
+         (bytes (encode-coding-string
+                 (json-serialize `((title . ,techo-http-test-text)
+                                   (body . ,techo-http-test-text)))
+                 'utf-8)))
+    (dotimes (_ 2)
+      (should (eql (plist-get (techo-http-test-call #'techo-http-url-transport request)
+                              :status)
+                   200)))
+    (should (= (length techo-http-test-heard) 2))
+    (dolist (heard techo-http-test-heard)
+      (should (string-suffix-p bytes heard))
+      (should (string-search (concat "Bearer " techo-http-test-key) heard)))))
+
+(ert-deftest techo-http-test-url-refuses-while-url-debug-is-on ()
+  "With the variable `url-debug' on nothing is sent; the answer says why."
+  (let* ((techo-http-test-heard nil)
+         (port (techo-http-test-listen #'techo-http-test-ok))
+         (url-debug t)
+         (answer (techo-http-test-call
+                  #'techo-http-url-transport
+                  (techo-http-make-request
+                   "GET" (format "http://127.0.0.1:%d/v1/account" port)
+                   (list (cons "Authorization" (concat "Bearer " techo-http-test-key)))
+                   nil)
+                  3)))
+    (should (eq (plist-get answer :error) 'refused))
+    (should (string-search "url-debug" (plist-get answer :detail)))
+    (should-not techo-http-test-heard)))
+
+(ert-deftest techo-http-test-url-closes-a-request-with-no-answer ()
+  "A server that never answers: after `techo-http-timeout' the answer is a timeout."
+  (let* ((techo-http-test-heard nil)
+         (port (techo-http-test-listen #'ignore))
+         (techo-http-timeout 1)
+         (start (float-time))
+         (answer (techo-http-test-call
+                  #'techo-http-url-transport
+                  (techo-http-make-request
+                   "GET" (format "http://127.0.0.1:%d/v1/account" port) nil nil)
+                  5)))
+    (should (equal answer '(:error timeout)))
+    (should (< (- (float-time) start) 3))))
+
+(defun techo-http-test-program (body)
+  "Write an executable sh script running BODY in a temporary file; return it."
+  (let ((file (make-temp-file "techo-fake-curl")))
+    (with-temp-file file
+      (insert "#!" (executable-find "sh") "\n" body "\n"))
+    (set-file-modes file #o700)
+    file))
+
+(ert-deftest techo-http-test-curl-reads-no-curlrc ()
+  "The first argument to curl is -q, so no ~/.curlrc is read."
+  (should (equal (seq-take (techo-http-curl-command) 2)
+                 (list techo-http-curl-program "-q")))
+  (let* ((args (make-temp-file "techo-curl-args"))
+         (techo-http-curl-program
+          (techo-http-test-program (format "printf '%%s\\n' \"$@\" > %s\nexit 7" args))))
+    (unwind-protect
+        (progn
+          (techo-http-test-call #'techo-http-curl-transport
+                                (techo-http-make-request "GET" "http://127.0.0.1:1/x" nil nil))
+          (should (equal (car (split-string (with-temp-buffer (insert-file-contents args)
+                                                              (buffer-string))
+                                            "\n"))
+                         "-q")))
+      (delete-file techo-http-curl-program)
+      (delete-file args))))
+
+(ert-deftest techo-http-test-no-failure-carries-the-key ()
+  "Forced failures on both transports: no answer's detail holds the key or the body."
+  (let* ((request (techo-http-make-request
+                   "PUT" "http://127.0.0.1:1/v1/nodes/x"
+                   (list (cons "Authorization" (concat "Bearer " techo-http-test-key)))
+                   '((password . "a password of mine"))))
+         (techo-http-curl-program (techo-http-test-program "cat 1>&2\nexit 7"))
+         (answers
+          (unwind-protect
+              (list (techo-http-test-call #'techo-http-url-transport request)
+                    (techo-http-test-call #'techo-http-curl-transport request)
+                    (let ((techo-http-curl-program "/no/such/curl"))
+                      (techo-http-test-call #'techo-http-curl-transport request))
+                    (techo-http-test-call
+                     #'techo-http-url-transport
+                     (techo-http-make-request
+                      "GET" "http://127.0.0.1:1/x"
+                      (list (cons "Authorization" (concat "Bearer " techo-http-test-key))
+                            (cons "X-Name" "café"))
+                      nil)))
+            (delete-file techo-http-curl-program))))
+    (should (equal (mapcar (lambda (a) (plist-get a :error)) answers)
+                   '(no-answer curl not-sent refused)))
+    (should (equal (plist-get (nth 1 answers) :detail) "exit 7: "))
+    (dolist (text (cons (with-current-buffer (messages-buffer) (buffer-string))
+                        (mapcar (lambda (a) (format "%S" a)) answers)))
+      (should-not (string-search techo-http-test-key text))
+      (should-not (string-search "a password of mine" text)))))
+
+(provide 'techo-http-test)
+
+;;; techo-http-test.el ends here

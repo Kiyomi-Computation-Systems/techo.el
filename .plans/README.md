@@ -28,8 +28,8 @@ gaps before M1; the steps below predate it.
 Techo merged slice 8, the change feed, on 2026-11-29. The server pin is
 `453cf48` ([server_pin.py](server_pin.py)), moved from `eec26de` in M0 slice 0g; the [contract record](feed-contract.md)
 holds what the client relies on. The recorded HTTP result below was rerun at
-the pin but does not read the feed. A client run against the real feed is
-[M0](m0.md) slice 0k.
+the pin but does not read the feed. A client runs against the real feed in
+`make check-e2e` ([one-note.md](one-note.md)).
 
 [progress.md](progress.md) is the ledger: where the project stands and the
 next slice. [traps.md](traps.md) records reproduced traps. Use the production
@@ -49,6 +49,7 @@ This index describes existing files; update it when adding new ones.
 | [identity.md](identity.md) | Identity, credentials and ownership: the account scope, explicit login, the key in `auth-source`, the owner locks, the store's place and busy timeout, and the supervisor table |
 | [operations.md](operations.md) | The operation queue: every outgoing step class, the per-node order, dependencies across nodes, cancel, links and bulk tag commands |
 | [incoming.md](incoming.md) | The incoming machine (slice 0h, proposed): cursor, pages, heads, links fences, the 410 rebuild and settle, rollback proofs, 404 and purge, re-key, applying a node by state, and the durable records |
+| [one-note.md](one-note.md) | One Note end to end (slice 0k, proposed): the shell around the tables, the round trip, the stops, the transports measured, what a crash loses, what M1 replaces |
 | [machines.md](machines.md) | Machines as data (slice 0j, proposed): the create, upload and queue transition tables in `../techo-machine.el`, the first production module; the facts and effects they abstract; trace export and replay; what is not covered; incoming's open choice |
 | [local-boundary.md](local-boundary.md) | The local boundary (slice 0i, proposed): one transaction wrapper, durable worker writes with no hook, live buffers by truename, the scan and its budget, changes made outside Emacs, two clients on one synced tree, product choices J1 to J12 |
 | [bootstrap.md](bootstrap.md) | Replay or a scan of all three states plus replay, catch-up and live-feed handoff |
@@ -96,6 +97,9 @@ modules. All commands in this index run from the **repository root**.
 | [check-incoming-http.py](check-incoming-http.py) | One tag-only revision applied from a real, temporary Techo server at the pin |
 | [server_pin.py](server_pin.py) | The Techo commit the plans and both server probes are checked against |
 | [run_together.py](run_together.py), [model_output.py](model_output.py), [check-run-together.py](check-run-together.py), [check-model-output.py](check-model-output.py) | Run checks side by side; keep each exploration's output so the records check reuses it while no Python source has changed; their specifications |
+| [check-shell-mutations.py](check-shell-mutations.py) | Mutates the shell's production Elisp in scratch copies, against its ERT suites |
+| [check-e2e-breakages.py](check-e2e-breakages.py) | Breaks the shell on purpose; `make check-e2e` must fail each (`make check-e2e-breakages`, host) |
+| [../test/check-e2e.py](../test/check-e2e.py), [../test/techo-e2e.el](../test/techo-e2e.el) | The round trip against a disposable server at the pin (`make check-e2e`, host) |
 | [machine_tables.py](machine_tables.py) | Generates the three tables in `../techo-machine.el` from `../test/traces/` (`make machine-tables`); `make test` checks the committed tables are its output |
 | [machine_traces.py](machine_traces.py), [check-machine-mutations.py](check-machine-mutations.py) | Exports the create, upload and queue models' named traces and explored transitions to `../test/traces/` (`make machine-traces`). `make test` checks the named traces are current and `make check-models` the explored ones. The second mutates the tables, the export and the models |
 | [mutation_runner.py](mutation_runner.py), [check-mutation-runner.py](check-mutation-runner.py), [check-runner-mutations.py](check-runner-mutations.py) | The one mutation runner, its toy-suite tests and its own mutants |
@@ -137,7 +141,8 @@ Read their bounds before extending a claim.
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
-| [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models replays through `../techo-machine.el`, and every explored transition a row takes agrees; 100 mutants: 96 killed, 4 survived |
+| [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models replays through `../techo-machine.el`, and every named and explored transition has a row that agrees; 116 mutants: 110 killed, 6 survived |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 84 shell ERT specifications; 99 mutants: 98 killed, 1 survived (it is equivalent); fourteen breakages the round trip fails |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
 | [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 111 named incoming specifications and nine explorations, each state drained; 168 mutants: 168 killed, 0 survived |
@@ -180,6 +185,8 @@ scripts/guix-env make checkdoc         # checkdoc and the byte-compiler on the p
 scripts/guix-env make check-records    # the records against pin, versions and counts
 scripts/guix-env make check-all        # all of the above
 make check-server                      # (host) both probes against a real Techo server
+make check-e2e                         # (host) one Note round trip against a real Techo server
+make check-e2e-breakages               # (host) each deliberate breakage must fail check-e2e
 make check-tag-normalization          # (host) the refused lists and the fold against the server's tag library
 ```
 

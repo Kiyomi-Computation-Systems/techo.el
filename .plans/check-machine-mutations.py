@@ -1,7 +1,8 @@
 """Mutants of techo-machine.el, its design note, the trace export and the models, each against the whole suite.
 
 The suite is the machines' ERT (static checks, the replay of every named
-trace, the explored keys, the witnessed literals and machines.md's lists),
+trace, every named and explored key taken by exactly one row, the witnessed
+literals and machines.md's vocabulary),
 then the export's own check: regenerating the named traces from the models
 gives the committed files byte for byte. A table mutant must fail the ERT. An
 export mutant changes what the named traces say. A model mutant changes what
@@ -71,7 +72,17 @@ CREATE = (
      '    :effects (clear-flag clear-flag-fresh clear-frozen clear-head'),
     ('create-row-unused', '     (stalled save () stalled (set-save))\n',
      '     (stalled save () stalled (set-save))\n     (handoff save () handoff (set-save))\n'),
-    ('create-stages-not-exclusive', ':exclusive ((stage-creating stage-checking))', ':exclusive ()'),
+    ('create-stages-not-exclusive', ':exclusive ((stage-creating stage-probing stage-checking stage-fetching))',
+     ':exclusive ()'),
+    # Rows only explored keys take: the ERT's check that every key is one row's, as the model, holds them.
+    ('create-explored-stale-answer-moves', '(queued fault () queued ())', '(queued fault () stalled ())'),
+    ('create-explored-save-writes-nothing', '(probing save () probing (set-save))', '(probing save () probing ())'),
+    ('create-explored-restart-effect-changed', '(probing restart () probing (set-may-have-landed))',
+     '(probing restart () probing (clear-may-have-landed))'),
+    ('create-explored-effects-swapped', '(empty flag-set () empty (clear-flag-fresh set-flag))',
+     '(empty flag-set () empty (set-flag clear-flag-fresh))'),
+    ('create-explored-row-removed', '     (queued unauthorized () queued ())\n', ''),
+    ('create-explored-idle-literal', '(queued refused () queued ())', '(queued refused ((not purged)) queued ())'),
     ('create-merging-unreachable', '                     (not merge-conflict) (not merge-kept) (not adoptable))\n               merging',
      '                     (not merge-conflict) (not merge-kept) (not adoptable))\n               review'),
 )
@@ -94,6 +105,14 @@ UPLOAD = (
      '    :effects (clear-covered clear-flag clear-flag-fresh'),
     ('upload-stopped-unreachable', '(waiting request-id-reused () stopped\n', '(waiting request-id-reused () dead\n'),
     ('upload-state-unused', '    :states (idle waiting probing', '    :states (idle spare waiting probing'),
+    ('upload-explored-stale-answer-moves', '(waiting fault ((not live)) waiting ())',
+     '(waiting fault ((not live)) stalled ())'),
+    ('upload-explored-save-title-effect-dropped', '(waiting save-title () waiting (write-generation write-title))',
+     '(waiting save-title () waiting (write-title))'),
+    ('upload-explored-stale-guard-inverted', '(waiting too-large ((not live)) waiting ())',
+     '(waiting too-large (live) waiting ())'),
+    ('upload-explored-row-removed', '     (idle head () idle ())\n', ''),
+    ('upload-explored-idle-literal', '(idle head () idle ())', '(idle head ((not purged)) idle ())'),
     ('upload-groups-not-exclusive', '                (life-changed merge-conflict merge-kept merge-changes)\n', ''),
 )
 QUEUE = (
@@ -102,8 +121,16 @@ QUEUE = (
     ('queue-effect-dropped', '(idle orphaned () review (set-reason))', '(idle orphaned () review ())'),
     ('queue-effect-added', '(out timeout ((not budget-spent)) out (write-request-count send-request))',
      '(out timeout ((not budget-spent)) out (clear-frozen write-request-count send-request))'),
-    ('queue-effects-swapped', '(out not-found (purge-step) purged\n          (clear-frozen clear-reason write-queue))',
-     '(out not-found (purge-step) purged\n          (clear-reason clear-frozen write-queue))'),
+    ('queue-effects-swapped', '(out not-found (live purge-step) purged\n          (clear-frozen clear-reason write-queue))',
+     '(out not-found (live purge-step) purged\n          (clear-reason clear-frozen write-queue))'),
+    ('queue-explored-stale-answer-moves', '(out not-found ((not live)) out ())', '(out not-found ((not live)) dead ())'),
+    ('queue-explored-idle-literal', '(out not-found ((not live)) out ())', '(out not-found ((not live) (not purged)) out ())'),
+    ('queue-explored-carrier-effect-dropped', '(idle carrier-marked () idle (clear-frozen write-given-up))',
+     '(idle carrier-marked () idle (write-given-up))'),
+    ('queue-explored-live-dropped', '(out replayed ((not live) given-up-held) out (write-given-up))',
+     '(out replayed (given-up-held) out (write-given-up))'),
+    ('queue-explored-effect-added', '(out command ((not refused-at-command)) out (write-queue))',
+     '(out command ((not refused-at-command)) out (set-frozen write-queue))'),
     ('queue-row-removed', '     (look look (no-base found) read\n           (clear-head set-copy write-given-up write-queue))\n', ''),
     ('queue-guard-inverted', '(read read (rule-9-due (not head-gone)) look (set-head))',
      '(read read ((not rule-9-due) (not head-gone)) look (set-head))'),
@@ -122,7 +149,6 @@ DOC = (
     ('doc-state-missing', '| States | `empty` `queued` `probing`', '| States | `empty` `probing`'),
     ('doc-answer-missing', '`not-found`, `refused`, `has-children`, `request-id-reused` |', '`not-found`, `refused`, `request-id-reused` |'),
     ('doc-upload-state-missing', '| States | `idle` `waiting`', '| States | `waiting`'),
-    ('doc-not-covered-line-dropped', '<!-- not-covered create -->\n- `empty`: `flag-set` → `empty`.\n', '<!-- not-covered create -->\n'),
 )
 
 # The export. Each changes what a named trace says, so the files no longer
@@ -170,10 +196,9 @@ GENERATOR = (
     ('generator-groups-not-exclusive', """        if x and y and x != y:
             return True""", """        if False:
             return True"""),
-    ('generator-explored-leaves-rowed', """    if not any(k in named for k in keys):
-        return                                  # only explored keys: not covered""",
-     """    if not keys:
-        return                                  # only explored keys: not covered"""),
+    ('generator-singleton-groups-skipped', '        grow(m, groups[(state, event)], [], rows, state, event)',
+     '        if len(groups[(state, event)]) > 1:\n            grow(m, groups[(state, event)], [], rows, state, event)'),
+    ('generator-leaf-takes-two-outcomes', '    if len(outs) == 1:', '    if len(outs) <= 2:'),
     ('generator-merge-any-literal', "if fx.lstrip('!') == fy.lstrip('!') and fx != fy:", "if fx != fy:"),
     ('generator-no-merge', """    for _ in range(2):
         merge(rows)
@@ -247,8 +272,9 @@ SUITE = Suite(
            'tables, of [machines.md](machines.md), of the trace export,\n'
            '[machine_traces.py](machine_traces.py), and of the three models it watches, each\n'
            "run against the machines' ERT, [techo-machine-test.el](../test/techo-machine-test.el)\n"
-           '(the static checks, the replay of every named trace, the explored keys, the\n'
-           "witnessed literals and the note's lists), then the export's own check that\n"
+           '(the static checks, the replay of every named trace, every named and explored\n'
+           "key taken by one row, the witnessed literals and the note's vocabulary), then the\n"
+           "export's own check that\n"
            'regenerating the named traces gives the committed files, then the check that the\n'
            'table generator, [machine_tables.py](machine_tables.py), gives the committed\n'
            'tables. Table and note mutants run against the ERT alone: the generator owns the\n'
@@ -279,6 +305,13 @@ SUITE = Suite(
             'unreached: no named trace, and no transition of the explorations, answers a cancelled '
             "create's step while a trash of it is already queued (the explored keys' check passes on it "
             'too, run 2026-12-03). Left to a named trace in M1.'),
+        'generator-witness-any-outcome': (
+            'equivalent once every leaf is a row: each literal left after the merge is the one that splits '
+            'its row from a sibling subtree, whose rows it alone keeps it exclusive of, so the prune keeps it '
+            'without asking for a witness.'),
+        'generator-prune-ignores-witnesses': (
+            'equivalent for the same reason: with every leaf a row, exclusivity alone keeps every literal, '
+            'so whether the prune asks for a witness changes nothing.'),
         'generator-merge-any-literal': (
             'unreached: on the committed traces no two rows of one outcome differ in one literal of two '
             'different facts, so the wider merge never fires and the tables are the same.'),

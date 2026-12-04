@@ -1,0 +1,827 @@
+;;; techo-e2e.el --- One Note, end to end, against a real Techo server -*- lexical-binding: t; -*-
+
+;;; Commentary:
+
+;; `test/check-e2e.py' runs this in batch Emacs, against a disposable
+;; Techo server at the pin, through its measuring proxy, once per
+;; transport.  It is the round trip of slice 0k (`.plans/one-note.md'):
+;; log in; a second session from the stored key; enrol a Note whose
+;; text is in every script; a save creates it; a later save replaces
+;; it; a remote edit polled from `/v1/changes' is written into the
+;; closed file, byte for byte; a server value that only normalises
+;; differently sends nothing; then every stop, the race of a save
+;; against the feed's read, the feed's wire facts and the measurements.
+;;
+;; Every check is named.  The first that fails prints "E2E FAILED" and
+;; Emacs exits 1.  At the end one line, "TECHO_E2E_RESULT {json}",
+;; carries what was measured.  "The other device" is a second key of
+;; the same account, talking to the server directly.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'json)
+(require 'seq)
+(require 'techo-sync)
+
+(defvar techo-e2e-other-key nil "The other device's key.")
+(defvar techo-e2e-checks 0 "How many checks passed.")
+(defvar techo-e2e-pages nil
+  "Each page the shell took, newest first: (:after CURSOR :json PAGE).")
+(defvar techo-e2e--after nil
+  "The cursor the shell sent its last page request after.")
+(defvar techo-e2e--waiting nil
+  "Non-nil while waiting for the shell, so gaps are measured.")
+(defvar techo-e2e--last-tick nil "When the gap timer last ran.")
+(defvar techo-e2e-max-gap 0
+  "The longest gap between two gap-timer runs while waiting, in seconds.")
+(defvar techo-e2e-save-times nil "Seconds each `techo-sync-saved' took.")
+(defvar techo-e2e-measures nil "What was measured, an alist.")
+
+(defconst techo-e2e-scripts
+  (concat "café 日本語 " (string #x1F600) " e" (string #x301))
+  "Latin, CJK, an emoji and a combining sequence, in every Note's text.")
+
+(define-error 'techo-e2e-failed "End-to-end check failed")
+
+(defun techo-e2e-getenv (name)
+  "Return the harness's environment variable TECHO_E2E_NAME."
+  (or (getenv (concat "TECHO_E2E_" name)) (error "No TECHO_E2E_%s" name)))
+
+(defmacro techo-e2e-check (name form &rest context)
+  "Fail the run, as NAME, unless FORM is true; CONTEXT is printed on failure."
+  (declare (indent 1))
+  `(if ,form
+       (cl-incf techo-e2e-checks)
+     (signal 'techo-e2e-failed (list ,name ',form (list ,@context)))))
+
+(defun techo-e2e-measure (key value)
+  "Record VALUE as the measurement KEY."
+  (push (cons key value) techo-e2e-measures))
+
+;;;; Waiting and the other device
+
+(defun techo-e2e-tick ()
+  "The gap timer: note the longest time the main thread did not come back."
+  (let ((now (float-time)))
+    (when (and techo-e2e--waiting techo-e2e--last-tick)
+      (setq techo-e2e-max-gap (max techo-e2e-max-gap (- now techo-e2e--last-tick))))
+    (setq techo-e2e--last-tick now)))
+
+(defun techo-e2e-wait (&optional seconds)
+  "Wait until the shell has nothing out and nothing due, at most SECONDS."
+  (let ((deadline (+ (float-time) (or seconds 60))))
+    (setq techo-e2e--waiting t techo-e2e--last-tick (float-time))
+    (unwind-protect
+        (while (techo-sync-busy-p)
+          (when (> (float-time) deadline)
+            (signal 'techo-e2e-failed (list "wait" 'timed-out techo-sync--out)))
+          (accept-process-output nil 0.02))
+      (setq techo-e2e--waiting nil))))
+
+(defun techo-e2e-other (method path &optional object headers)
+  "Send METHOD PATH as the other device, directly, and return the answer.
+OBJECT is the JSON body; HEADERS more headers."
+  (let ((answer nil) (deadline (+ (float-time) 30)))
+    (techo-http-send
+     (techo-http-make-request
+      method (concat (techo-e2e-getenv "DIRECT") path)
+      (append (and techo-e2e-other-key
+                   (list (cons "Authorization" (concat "Bearer " techo-e2e-other-key))))
+              headers)
+      object)
+     (lambda (got) (setq answer got)))
+    (while (not answer)
+      (when (> (float-time) deadline)
+        (signal 'techo-e2e-failed (list "other device" 'timed-out path)))
+      (accept-process-output nil 0.02))
+    answer))
+
+(defun techo-e2e-node (id)
+  "Return node ID as the server has it now, read by the other device."
+  (techo-http-json (techo-e2e-other "GET" (concat "/v1/nodes/" id))))
+
+(defun techo-e2e-edit (id title body &optional rid tags)
+  "As the other device, replace node ID's TITLE and BODY at its revision.
+RID is a request ID to send; TAGS, a vector, the tags.  Return the new
+revision."
+  (let* ((revision (alist-get 'revision (techo-e2e-node id)))
+         (answer (techo-e2e-other
+                  "PUT" (concat "/v1/nodes/" id)
+                  (append `((title . ,title) (body . ,body) (content_type . "text/org"))
+                          (and tags `((tags . ,tags))))
+                  (append (list (cons "If-Match" (format "\"%d\"" revision)))
+                          (and rid (list (cons "Techo-Request-Id" rid)))))))
+    (techo-e2e-check "the other device's write applies"
+      (eql (plist-get answer :status) 200)
+      answer)
+    (alist-get 'revision (techo-http-json answer))))
+
+(defun techo-e2e-mark ()
+  "Return a mark in the shell's request log."
+  (length techo-sync-requests))
+
+(defun techo-e2e-since (mark)
+  "Return the shell's requests since MARK, oldest first: (METHOD PATH STATUS)."
+  (mapcar (lambda (r) (list (plist-get r :method)
+                            (replace-regexp-in-string
+                             "[0-9a-f-]\\{36\\}" "ID"
+                             (car (split-string (plist-get r :path) "?")))
+                            (plist-get r :status)))
+          (reverse (seq-take techo-sync-requests (- (length techo-sync-requests) mark)))))
+
+;;;; Files
+
+(defun techo-e2e-file (name)
+  "Return the path of the Note file NAME in the test's directory."
+  (expand-file-name name (expand-file-name "notes" (techo-e2e-getenv "DIR"))))
+
+(defun techo-e2e-bytes (file)
+  "Return FILE's bytes as text decoded from UTF-8."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally file)
+    (decode-coding-string (buffer-string) 'utf-8)))
+
+(defun techo-e2e-new-note (name text)
+  "Write TEXT to the new file NAME, visit, enrol and save it; return its ID.
+The buffer is killed after the save is sent."
+  (let ((file (techo-e2e-file name)))
+    (make-directory (file-name-directory file) t)
+    (let ((coding-system-for-write 'utf-8-unix)) (write-region text nil file nil 'silent))
+    (with-current-buffer (find-file-noselect file)
+      (techo-sync-enrol)
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id)))
+
+(defun techo-e2e-replace-externally (file text)
+  "Replace FILE with TEXT by a rename, as another program would."
+  (let ((temp (concat file ".other")))
+    (let ((coding-system-for-write 'utf-8-unix)) (write-region text nil temp nil 'silent))
+    (rename-file temp file t)))
+
+(defun techo-e2e-feed-stop (name)
+  "Check the feed stopped for NAME; return the stop."
+  (let ((why (techo-sync-feed-stop)))
+    (techo-e2e-check (concat "the feed stops: " name) why)
+    why))
+
+;;;; The round trip
+
+(defun techo-e2e-password ()
+  "Return the account's password from the harness's file."
+  (with-temp-buffer (insert-file-contents (techo-e2e-getenv "PASSWORD_FILE"))
+                    (buffer-string)))
+
+(defun techo-e2e-login ()
+  "Log in: a wrong password, a login, a later session, the other device."
+  (let ((start (float-time)) (password (techo-e2e-password)) (mark nil))
+    (techo-e2e-check "a wrong password is told, not lost"
+      (eq (techo-sync-login (techo-e2e-getenv "EMAIL") "not the password")
+          'credentials))
+    (techo-e2e-check "a refused login answers at once" (< (- (float-time) start) 5)
+      (- (float-time) start))
+    (techo-e2e-check "signed in"
+      (eq (techo-sync-login (techo-e2e-getenv "EMAIL") password) 'signed-in)
+      techo-sync-log)
+    (techo-e2e-check "the account is a UUID"
+      (techo-sync-account-id-p (techo-sync-field :account)))
+    (techo-e2e-check "the feed's end is kept"
+      (and (stringp (techo-sync-field :cursor)) (eql (techo-sync-field :seq) 0)))
+    (let* ((address (techo-sync--server-address))
+           (stored (techo-sync--key-read (car address) (cdr address))))
+      (techo-e2e-check "the key is in auth-source under its ID"
+        (equal stored (cons (techo-sync-field :key-id) techo-sync--key))))
+    ;; A later session: the stored key, and no new one.
+    (techo-sync-reset)
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-check "a later session signs in with the stored key"
+      (eq (techo-sync-login) 'signed-in))
+    (techo-e2e-check "a later session makes no new key"
+      (equal (techo-e2e-since mark)
+             '(("GET" "/v1/account" 200) ("GET" "/v1/changes/latest" 200)))
+      (techo-e2e-since mark))
+    (let ((answer (techo-e2e-other "POST" "/v1/login"
+                                   `((email . ,(techo-e2e-getenv "EMAIL"))
+                                     (password . ,password) (name . "other device")))))
+      (techo-e2e-check "the other device logs in" (eql (plist-get answer :status) 201))
+      (setq techo-e2e-other-key (alist-get 'key (techo-http-json answer))))
+    (clear-string password)))
+
+(defun techo-e2e-create-and-replace ()
+  "Enrol a Note; check that a save sends it, and a later save too.
+Return its ID."
+  (let* ((file (techo-e2e-file "a.org")) (mark (techo-e2e-mark)) id)
+    (make-directory (file-name-directory file) t)
+    (let ((coding-system-for-write 'utf-8-unix))
+      (write-region (concat "#+title: Shopping " techo-e2e-scripts "\n* apples "
+                            techo-e2e-scripts "\n")
+                    nil file nil 'silent))
+    (with-current-buffer (find-file-noselect file)
+      (techo-sync-enrol)
+      (techo-e2e-check "enrolment writes the drawer into the buffer"
+        (string-match-p "\\`:PROPERTIES:\n:ID: [0-9a-f-]\\{36\\}\n:TECHO_KIND: note\n"
+                        (buffer-string)))
+      (save-buffer)
+      (setq id (plist-get (plist-get (techo-note-project (buffer-string)) :value) :id))
+      (techo-e2e-wait)
+      (techo-e2e-check "the save probes, then creates"
+        (equal (techo-e2e-since mark) '(("GET" "/v1/requests/ID" 404)
+                                        ("PUT" "/v1/nodes/ID" 201)))
+        (techo-e2e-since mark))
+      (techo-e2e-check "the create's answer carried our request ID back"
+        (plist-get (car techo-sync-requests) :echo)
+        (car techo-sync-requests))
+      (let ((record (techo-sync-record id)))
+        (techo-e2e-check "created: the upload machine holds revision 1"
+          (and (eq (plist-get record :machine) 'upload)
+               (eq (plist-get record :state) 'idle)
+               (eql (plist-get (plist-get record :base) :revision) 1))
+          record))
+      (let ((node (techo-e2e-node id)))
+        (techo-e2e-check "the server holds the Note, every script byte for byte"
+          (and (equal (alist-get 'title node) (concat "Shopping " techo-e2e-scripts))
+               (equal (alist-get 'body node) (concat "* apples " techo-e2e-scripts "\n"))
+               (eql (alist-get 'revision node) 1))
+          node))
+      (setq mark (techo-e2e-mark))
+      (goto-char (point-max))
+      (insert "* pears " techo-e2e-scripts "\n")
+      (save-buffer)
+      (techo-e2e-wait)
+      (techo-e2e-check "a later save replaces it"
+        (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+        (techo-e2e-since mark))
+      (techo-e2e-check "the base is revision 2"
+        (eql (plist-get (plist-get (techo-sync-record id) :base) :revision) 2))
+      (techo-e2e-check "the server holds the replacement, byte for byte"
+        (equal (alist-get 'body (techo-e2e-node id))
+               (concat "* apples " techo-e2e-scripts "\n* pears " techo-e2e-scripts "\n")))
+      (kill-buffer))
+    id))
+
+(defun techo-e2e-page-check (page after)
+  "Check the feed's wire facts on PAGE, asked after the cursor AFTER."
+  (let ((items (alist-get 'items page)) (latest (alist-get 'seq (alist-get 'latest page))))
+    (techo-e2e-check "a page's cursor is never null" (stringp (alist-get 'cursor page)) page)
+    (techo-e2e-check "an empty page gives the after back"
+      (or (> (length items) 0) (equal (alist-get 'cursor page) after))
+      page after)
+    (seq-doseq (item items)
+      (let ((node (alist-get 'node item)))
+        (techo-e2e-check "an item's revision is at most its node's"
+          (or (eq node :null) (<= (alist-get 'revision item) (alist-get 'revision node)))
+          item)
+        (techo-e2e-check "a node's snapshot is in 1..revision"
+          (or (eq node :null)
+              (<= 1 (alist-get 'snapshot node) (alist-get 'revision node)))
+          item)))
+    (techo-e2e-check "no item is past latest.seq"
+      (or (zerop (length items))
+          (<= (alist-get 'seq (aref items (1- (length items)))) latest))
+      page)))
+
+(defun techo-e2e-remote-edit (id)
+  "Close the Note ID, edit it as the other device, poll, and check the file."
+  (let* ((file (techo-e2e-file "a.org")) (cursor (techo-sync-field :cursor))
+         (mark (techo-e2e-mark)) (rids (plist-get (techo-sync-record id) :ids))
+         (title (concat "Errands " techo-e2e-scripts))
+         (body (concat "* apples\n* pears\n* bread " techo-e2e-scripts "\n")))
+    (techo-e2e-edit id title body)
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "the poll reads one page, then the node"
+      (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)))
+      (techo-e2e-since mark) (techo-sync-feed-stop))
+    (techo-e2e-check "the remote edit is in the closed file, byte for byte"
+      (equal (techo-e2e-bytes file)
+             (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: note\n"
+                     ":TECHO_CONTENT_TYPE: text/org\n:TECHO_TAGS: []\n:END:\n"
+                     "#+title: " title "\n" body))
+      (techo-e2e-bytes file))
+    (techo-e2e-check "the base is revision 3"
+      (eql (plist-get (plist-get (techo-sync-record id) :base) :revision) 3))
+    (techo-e2e-check "the cursor moved on" (not (equal cursor (techo-sync-field :cursor))))
+    (let* ((page (plist-get (car techo-e2e-pages) :json)) (items (alist-get 'items page)))
+      (techo-e2e-page-check page (plist-get (car techo-e2e-pages) :after))
+      (techo-e2e-check "seqs start at 1, none skipped"
+        (equal (mapcar (lambda (i) (alist-get 'seq i)) items) '(1 2 3))
+        items)
+      (techo-e2e-check "ops and revisions"
+        (equal (mapcar (lambda (i) (list (alist-get 'op i) (alist-get 'revision i))) items)
+               '(("create" 1) ("update" 2) ("update" 3)))
+        items)
+      (techo-e2e-check "our own writes carry our request IDs; the other device's none"
+        (equal (mapcar (lambda (i) (techo-sync--null (alist-get 'request i))) items)
+               (append rids '(nil)))
+        items rids)
+      (techo-e2e-check "an item's node is the node as it is now"
+        (cl-every (lambda (i) (eql (alist-get 'revision (alist-get 'node i)) 3)) items))
+      (techo-e2e-check "caught up by latest.seq"
+        (and (techo-sync-caught-up-p page)
+             (eql (alist-get 'seq (alist-get 'latest page)) 3))))))
+
+(defun techo-e2e-normal-form (id)
+  "Check the Note ID: a value that only normalises differently sends nothing.
+A body with no final newline and a title with spaces at its ends are
+written in Org's form."
+  (let ((file (techo-e2e-file "a.org")) (mark nil) (revision nil))
+    (setq revision (techo-e2e-edit id (concat "  Spaced " techo-e2e-scripts " ")
+                                   (concat "* no final newline " techo-e2e-scripts)))
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "normal form: a page and a read, and no write"
+      (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)))
+      (techo-e2e-since mark))
+    (techo-e2e-check "normal form: the file holds the normalised text"
+      (string-suffix-p (concat "#+title: Spaced " techo-e2e-scripts "\n* no final newline "
+                               techo-e2e-scripts "\n")
+                       (techo-e2e-bytes file))
+      (techo-e2e-bytes file))
+    (techo-e2e-check "normal form: the server's revision is unchanged"
+      (eql (alist-get 'revision (techo-e2e-node id)) revision))
+    (techo-e2e-check "normal form: the Note has no local edit"
+      (not (techo-sync-pending-p (techo-sync-record id))))))
+
+(defun techo-e2e-empty-page ()
+  "Poll again: an empty page gives the cursor back, and all stays."
+  (let ((cursor (techo-sync-field :cursor)) (mark (techo-e2e-mark)))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "one request for an empty page"
+      (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200))))
+    (let ((page (plist-get (car techo-e2e-pages) :json)))
+      (techo-e2e-page-check page cursor)
+      (techo-e2e-check "an empty page" (zerop (length (alist-get 'items page))))
+      (techo-e2e-check "its cursor is the after, byte for byte"
+        (equal (alist-get 'cursor page) cursor))
+      (techo-e2e-check "the stored cursor stays" (equal (techo-sync-field :cursor) cursor)))))
+
+(defun techo-e2e-tags (id)
+  "Check the Note ID: a tag edit is content; a rename is not, so no read."
+  (let ((file (techo-e2e-file "a.org")) mark)
+    (techo-e2e-edit id "Errands" "* apples\n" nil ["errands"])
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "tags written"
+      (string-match-p ":TECHO_TAGS: \\[\"errands\"\\]" (techo-e2e-bytes file)))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-check "the rename answers"
+      (eql (plist-get (techo-e2e-other "POST" "/v1/tags/rename"
+                                       '((from . "errands") (to . "shopping")))
+                      :status)
+           200))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "a rename costs no node read: its snapshot stays"
+      (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200)))
+      (techo-e2e-since mark))
+    (let ((item (aref (alist-get 'items (plist-get (car techo-e2e-pages) :json)) 0)))
+      (techo-e2e-check "the rename's item is op tags, revision up, snapshot not"
+        (and (equal (alist-get 'op item) "tags")
+             (< (alist-get 'snapshot (alist-get 'node item))
+                (alist-get 'revision (alist-get 'node item))))
+        item))
+    (techo-e2e-check "the renamed tag is in the file"
+      (string-match-p ":TECHO_TAGS: \\[\"shopping\"\\]" (techo-e2e-bytes file)))
+    (techo-e2e-check "the base is the server's revision"
+      (eql (plist-get (plist-get (techo-sync-record id) :base) :revision)
+           (alist-get 'revision (techo-e2e-node id))))))
+
+(defun techo-e2e-exact-limit (id)
+  "Check paging on the Note ID: caught up by latest.seq, not by the limit."
+  (let ((techo-sync-page-limit 2) mark)
+    (techo-e2e-edit id "Errands" "one\n")
+    (techo-e2e-edit id "Errands" "two\n")
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "an exact-limit page is caught up: no second page"
+      (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)))
+      (techo-e2e-since mark))
+    (techo-e2e-check "the page held the limit"
+      (= 2 (length (alist-get 'items (plist-get (car techo-e2e-pages) :json))))))
+  (let ((techo-sync-page-limit 1) mark)
+    (techo-e2e-edit id "Errands" "three\n")
+    (techo-e2e-edit id "Errands" "four\n")
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "a full page short of latest.seq asks again, then stops"
+      (equal (techo-e2e-since mark)
+             '(("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)
+               ("GET" "/v1/changes" 200)))
+      (techo-e2e-since mark)))
+  (techo-e2e-check "the file holds the last edit"
+    (string-suffix-p "#+title: Errands\nfour\n" (techo-e2e-bytes (techo-e2e-file "a.org")))))
+
+(defun techo-e2e-open-buffer (id)
+  "Check the Note ID: an open buffer stops the feed; closed, the edit is in."
+  (let* ((file (techo-e2e-file "a.org")) (buffer (find-file-noselect file))
+         (bytes (techo-e2e-bytes file)) (cursor (techo-sync-field :cursor)))
+    (techo-e2e-edit id "Errands" "five\n")
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "open buffer: the stop says so"
+      (string-match-p "open in a buffer" (or (techo-e2e-feed-stop "open buffer") "")))
+    (techo-e2e-check "open buffer: the file and the cursor stay"
+      (and (equal (techo-e2e-bytes file) bytes) (equal (techo-sync-field :cursor) cursor)))
+    (kill-buffer buffer)
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "closed, the edit is applied"
+      (and (null (techo-sync-feed-stop)) (string-suffix-p "five\n" (techo-e2e-bytes file))))))
+
+(defun techo-e2e-changed-on-disk (id)
+  "Check the Note ID: a file changed outside Emacs stops the feed till put back."
+  (let* ((file (techo-e2e-file "a.org")) (bytes (techo-e2e-bytes file))
+         (cursor (techo-sync-field :cursor)))
+    (techo-e2e-replace-externally file (concat bytes "a line from another program\n"))
+    (techo-e2e-edit id "Errands" "six\n")
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "changed on disk: the stop says so"
+      (string-match-p "changed on disk" (or (techo-e2e-feed-stop "changed on disk") "")))
+    (techo-e2e-check "changed on disk: the other program's line and the cursor stay"
+      (and (string-suffix-p "a line from another program\n" (techo-e2e-bytes file))
+           (equal (techo-sync-field :cursor) cursor)))
+    (techo-e2e-replace-externally file bytes)
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "put back, the edit is applied"
+      (and (null (techo-sync-feed-stop)) (string-suffix-p "six\n" (techo-e2e-bytes file))))))
+
+(defun techo-e2e-race ()
+  "Check a save made during the feed's node read: nothing is lost.
+The file keeps it, the feed stops, the save is sent and meets a 412."
+  (let* ((id (techo-e2e-new-note "d.org" (concat "#+title: Race\n* " techo-e2e-scripts "\n")))
+         (file (techo-e2e-file "d.org")) (done nil) (mark nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-edit id "Race" "* the other device's line\n")
+    (advice-add 'techo-sync--send :after
+                (lambda (_request label &rest _)
+                  (when (and (not done) (equal label "read d.org"))
+                    (setq done t)
+                    (with-current-buffer (find-file-noselect file)
+                      (goto-char (point-max))
+                      (insert "* MY LOCAL LINE\n")
+                      (save-buffer)
+                      (kill-buffer))))
+                '((name . techo-e2e-race)))
+    (setq mark (techo-e2e-mark))
+    (unwind-protect (progn (techo-sync-poll) (techo-e2e-wait))
+      (advice-remove 'techo-sync--send 'techo-e2e-race))
+    (techo-e2e-check "race: the save came during the read" done)
+    (techo-e2e-check "race: the feed stops, naming the save"
+      (string-match-p "saved while" (or (techo-e2e-feed-stop "race") "")))
+    (techo-e2e-check "race: the file keeps the local line"
+      (string-search "MY LOCAL LINE" (techo-e2e-bytes file)))
+    (techo-e2e-check "race: the save is sent, and meets the server's newer version"
+      (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)
+                                      ("PUT" "/v1/nodes/ID" 412)))
+      (techo-e2e-since mark))
+    (techo-e2e-check "race: the server keeps the other device's line"
+      (string-search "the other device's line" (alist-get 'body (techo-e2e-node id))))
+    (techo-e2e-check "race: the Note stops at the 412"
+      (string-match-p "\\`412" (or (plist-get (techo-sync-record id) :stopped) "")))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)))
+
+(defun techo-e2e-pending-edit ()
+  "A refused local save is a local edit: a newer server version stops the feed."
+  (let* ((id (techo-e2e-new-note "e.org" "#+title: Pending\n* body\n"))
+         (file (techo-e2e-file "e.org")) (cursor nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-min))
+      (re-search-forward "^#\\+title: .*$")
+      (replace-match (concat "#+title: " (make-string 1001 ?x)))
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (techo-e2e-check "pending: the save is refused"
+      (eq (plist-get (techo-sync-record id) :state) 'refused))
+    (setq cursor (techo-sync-field :cursor))
+    (techo-e2e-edit id "Pending" "* theirs\n")
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "pending: the feed stops on the local edit"
+      (string-match-p "local edit" (or (techo-e2e-feed-stop "pending") "")))
+    (techo-e2e-check "pending: the file and the cursor stay"
+      (and (string-search (make-string 1001 ?x) (techo-e2e-bytes file))
+           (equal (techo-sync-field :cursor) cursor)))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "pending: forgotten, the feed goes on" (null (techo-sync-feed-stop)))))
+
+(defun techo-e2e-unknown-op ()
+  "Check that an op the guide does not list stops the feed.
+Forgotten, the Note's items are skipped."
+  (let* ((id (techo-e2e-new-note "b.org" "#+title: Canary\nbody\n"))
+         (file (techo-e2e-file "b.org")) (bytes (techo-e2e-bytes file)) (cursor nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (setq cursor (techo-sync-field :cursor))
+    (techo-e2e-edit id "Canary" "changed\n" (techo-e2e-getenv "CANARY"))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "unknown op: the stop names it"
+      (string-match-p (regexp-quote (techo-e2e-getenv "UNKNOWN_OP"))
+                      (or (techo-e2e-feed-stop "unknown op") "")))
+    (techo-e2e-check "unknown op: the page came through HTTP with the word"
+      (equal (alist-get 'op (aref (alist-get 'items (plist-get (car techo-e2e-pages) :json)) 0))
+             (techo-e2e-getenv "UNKNOWN_OP")))
+    (techo-e2e-check "unknown op: the file and the cursor stay"
+      (and (equal (techo-e2e-bytes file) bytes) (equal (techo-sync-field :cursor) cursor)))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "forgotten, its items are skipped"
+      (and (null (techo-sync-feed-stop)) (not (equal (techo-sync-field :cursor) cursor))))))
+
+(defun techo-e2e-purge ()
+  "A Note deleted on the server stops the feed."
+  (let* ((id (techo-e2e-new-note "c.org" "#+title: Doomed\nbody\n"))
+         (file (techo-e2e-file "c.org")) (cursor nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (setq cursor (techo-sync-field :cursor))
+    (techo-e2e-check "trashed"
+      (eql (plist-get (techo-e2e-other "POST" (concat "/v1/nodes/" id "/trash") nil
+                                       '(("If-Match" . "\"1\"")))
+                      :status)
+           200))
+    (techo-e2e-check "deleted"
+      (eql (plist-get (techo-e2e-other "DELETE" (concat "/v1/nodes/" id) nil
+                                       '(("If-Match" . "\"2\"")))
+                      :status)
+           204))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "purge: the stop says deleted"
+      (string-match-p "deleted" (or (techo-e2e-feed-stop "purge") "")))
+    (techo-e2e-check "purge: an item with node null came"
+      (cl-some (lambda (i) (eq (alist-get 'node i) :null))
+               (alist-get 'items (plist-get (car techo-e2e-pages) :json))))
+    (techo-e2e-check "purge: the cursor stays, the file is kept"
+      (and (equal (techo-sync-field :cursor) cursor) (file-exists-p file)))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "forgotten, the feed goes on" (null (techo-sync-feed-stop)))))
+
+(defun techo-e2e-refusal (id)
+  "Check the Note ID: a refused save stops with a message; a new save is sent.
+Return its buffer."
+  (let* ((file (techo-e2e-file "a.org")) (buffer (find-file-noselect file))
+         (before (alist-get 'revision (techo-e2e-node id))) (mark (techo-e2e-mark)) refused)
+    (with-current-buffer buffer
+      (goto-char (point-min))
+      (re-search-forward "^#\\+title: .*$")
+      (replace-match (concat "#+title: " (make-string 1001 ?x)))
+      (save-buffer)
+      (techo-e2e-wait)
+      (setq refused (techo-sync-record id))
+      (techo-e2e-check "refused: one PUT, answered 400"
+        (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 400)))
+        (techo-e2e-since mark))
+      (techo-e2e-check "refused: the record says so"
+        (and (eq (plist-get refused :state) 'refused)
+             (equal (plist-get refused :refusal-code) "invalid_request")
+             (= 1 (length (plist-get refused :given-up))))
+        refused)
+      (techo-e2e-check "refused: the user is told"
+        (cl-some (lambda (l) (string-match-p "refused the save" (nth 2 l)))
+                 (seq-take techo-sync-log 5)))
+      (techo-e2e-check "refused: the server is unchanged"
+        (eql (alist-get 'revision (techo-e2e-node id)) before))
+      (re-search-backward "^#\\+title: .*$")
+      (replace-match "#+title: Errands again")
+      (setq mark (techo-e2e-mark))
+      (save-buffer)
+      (techo-e2e-wait)
+      (let ((record (techo-sync-record id)))
+        (techo-e2e-check "a save that differs is sent with a new request ID"
+          (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+               (not (equal (plist-get (car (plist-get refused :given-up)) :rid)
+                           (car (last (plist-get record :ids)))))
+               (null (plist-get record :given-up)) (eq (plist-get record :state) 'idle))
+          (techo-e2e-since mark) record)))
+    buffer))
+
+(defun techo-e2e-precondition-failed (id buffer)
+  "Check the Note ID in BUFFER: a save over an unseen version meets a 412.
+It stops; nothing is read or written."
+  (let ((mark nil) (theirs nil))
+    (techo-e2e-edit id "Theirs" "their body\n")
+    (setq theirs (techo-e2e-node id))
+    (with-current-buffer buffer
+      (goto-char (point-max))
+      (insert "* mine\n")
+      (setq mark (techo-e2e-mark))
+      (save-buffer)
+      (techo-e2e-wait)
+      (techo-e2e-check "412: one PUT, answered 412, and no read after it"
+        (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412)))
+        (techo-e2e-since mark))
+      (let ((record (techo-sync-record id)))
+        (techo-e2e-check "412: the Note stops, saying so"
+          (and (string-match-p "\\`412 precondition_failed" (or (plist-get record :stopped) ""))
+               (eq (plist-get record :state) 'checking))
+          record))
+      (techo-e2e-check "412: the file keeps the local save"
+        (string-suffix-p "* mine\n" (techo-e2e-bytes (buffer-file-name))))
+      (techo-e2e-check "412: the server keeps theirs" (equal (techo-e2e-node id) theirs))
+      (kill-buffer))))
+
+(defun techo-e2e-expired ()
+  "Check that a slice-8 cursor (48 digits) gets a 410: the feed stops."
+  ;; And the cursor stays.
+  (let ((old "000000000000000100000000000000010000000000000000")
+        (kept (techo-sync-field :cursor)))
+    (techo-store-set-field techo-sync--store :cursor old)
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "410: the stop says so"
+      (string-match-p "\\`410" (or (techo-e2e-feed-stop "410") "")))
+    (techo-e2e-check "410: the cursor stays" (equal (techo-sync-field :cursor) old))
+    (techo-store-set-field techo-sync--store :cursor kept)))
+
+(defun techo-e2e-no-secret-logged ()
+  "Neither the key nor the password is in any log or message."
+  (let ((logs (concat (with-current-buffer (messages-buffer) (buffer-string))
+                      (format "%S %S %S" techo-sync-log techo-sync-requests
+                              techo-e2e-pages))))
+    (techo-e2e-check "no key in a log" (not (string-search techo-sync--key logs)))
+    (techo-e2e-check "no other key in a log" (not (string-search techo-e2e-other-key logs)))
+    (techo-e2e-check "no key prefix in a log" (not (string-search "techo_" logs)))))
+
+;;;; Measurements
+
+(defun techo-e2e-time (function)
+  "Return how long FUNCTION took to run, in milliseconds."
+  (let ((start (float-time))) (funcall function) (* 1000 (- (float-time) start))))
+
+(defun techo-e2e-measurements ()
+  "Latency and pause of the transport, and the cost of decoding and parsing."
+  ;; Twenty account reads, straight to the server, through the transport.
+  (let ((times nil) (techo-e2e-max-gap 0))
+    (dotimes (_ 20)
+      (let ((start (float-time)) (answer nil))
+        (techo-http-send (techo-http-make-request
+                          "GET" (concat (techo-e2e-getenv "DIRECT") "/v1/account")
+                          `(("Authorization" . ,(concat "Bearer " techo-e2e-other-key)))
+                          nil)
+                         (lambda (got) (setq answer got)))
+        (setq techo-e2e--waiting t techo-e2e--last-tick (float-time))
+        (while (not answer) (accept-process-output nil 0.005))
+        (setq techo-e2e--waiting nil)
+        (push (* 1000 (- (float-time) start)) times)))
+    (techo-e2e-measure 'account-read-ms (list :median (nth 10 (sort (copy-sequence times) #'<))
+                                              :max (apply #'max times)))
+    (techo-e2e-measure 'account-read-gap-ms (* 1000 techo-e2e-max-gap)))
+  ;; A Note of about 1 MiB, in every script: read it back, decode, parse,
+  ;; project.
+  (let* ((line (concat "A line of prose, " techo-e2e-scripts ", and a few more words.\n"))
+         (body (apply #'concat (make-list (/ 1000000 (string-bytes line)) line)))
+         (id (techo-sync-uuid (truncate (* 1000 (float-time)))))
+         (made (techo-e2e-other "PUT" (concat "/v1/nodes/" id)
+                                `((kind . "note") (title . "Large") (body . ,body)
+                                  (content_type . "text/org"))
+                                '(("If-None-Match" . "*"))))
+         (answer (progn (techo-e2e-check "the large Note is made"
+                          (eql (plist-get made :status) 201) made)
+                        (techo-e2e-other "GET" (concat "/v1/nodes/" id))))
+         (raw (encode-coding-string (plist-get answer :body) 'utf-8))
+         (text (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: note\n:END:\n"
+                       "#+title: Large\n" body)))
+    (techo-e2e-check "the large Note comes back byte for byte"
+      (equal (alist-get 'body (techo-http-json answer)) body))
+    (techo-e2e-measure 'large-body-bytes (length raw))
+    (techo-e2e-measure 'large-decode-ms
+                       (techo-e2e-time (lambda () (decode-coding-string raw 'utf-8))))
+    (techo-e2e-measure 'large-json-parse-ms (techo-e2e-time (lambda () (techo-http-json answer))))
+    (techo-e2e-measure 'large-json-serialize-ms
+                       (techo-e2e-time (lambda () (json-serialize `((title . "Large")
+                                                                    (body . ,body))))))
+    (techo-e2e-measure 'large-org-project-ms (techo-e2e-time (lambda () (techo-note-project text))))
+    (techo-e2e-measure 'large-org-inject-ms
+                       (techo-e2e-time (lambda ()
+                                         (techo-note-inject text (list :id id :kind "note"
+                                                                       :title "L"
+                                                                       :body (concat body "x\n")
+                                                                       :content-type "text/org"
+                                                                       :tags :keep :props nil))))))
+  ;; A page of 100 items: 100 writes of one Note the shell does not hold.
+  (let* ((id (techo-sync-uuid (truncate (* 1000 (float-time))))) (mark nil))
+    (techo-e2e-other "PUT" (concat "/v1/nodes/" id) '((kind . "note") (title . "Many")
+                                                      (body . "0\n") (content_type . "text/org"))
+                     '(("If-None-Match" . "*")))
+    (dotimes (i 99) (techo-e2e-edit id "Many" (format "%d %s\n" (1+ i) techo-e2e-scripts)))
+    (setq mark (techo-e2e-mark))
+    (let ((techo-sync-page-limit 100))
+      (techo-sync-poll)
+      (techo-e2e-wait))
+    (let ((request (cl-find "page" (seq-take techo-sync-requests
+                                             (- (length techo-sync-requests) mark))
+                            :key (lambda (r) (plist-get r :label)) :test #'equal :from-end t))
+          (page (cl-find-if (lambda (p) (= 100 (length (alist-get 'items (plist-get p :json)))))
+                            techo-e2e-pages)))
+      (techo-e2e-check "a page of 100 items" page)
+      (techo-e2e-measure 'page-100-bytes (plist-get request :received))
+      (techo-e2e-measure 'page-100-handled-ms (plist-get request :handled-ms))
+      (techo-e2e-measure 'page-100-parse-ms (plist-get page :parse-ms)))))
+
+(defun techo-e2e-summary ()
+  "Return the run's measurements as an alist."
+  (let ((requests (reverse techo-sync-requests)))
+    (append (reverse techo-e2e-measures)
+            `((checks . ,techo-e2e-checks)
+              (gcs-done . ,gcs-done)
+              (gc-elapsed-ms . ,(* 1000 gc-elapsed))
+              (worst-gap-while-waiting-ms . ,(* 1000 techo-e2e-max-gap))
+              (worst-handler-ms . ,(apply #'max (mapcar (lambda (r) (plist-get r :handled-ms))
+                                                         requests)))
+              (worst-save-hook-ms . ,(* 1000 (apply #'max techo-e2e-save-times)))
+              (median-request-ms . ,(nth (/ (length requests) 2)
+                                         (sort (mapcar (lambda (r) (plist-get r :ms)) requests)
+                                               #'<)))
+              (requests . ,(vconcat
+                            (mapcar (lambda (r)
+                                      (vector (plist-get r :label) (plist-get r :method)
+                                              (replace-regexp-in-string
+                                               "[0-9a-f-]\\{36\\}" "ID"
+                                               (car (split-string (plist-get r :path) "?")))
+                                              (format "%s" (plist-get r :status))
+                                              (plist-get r :sent) (plist-get r :received)
+                                              (round (plist-get r :ms))
+                                              (round (plist-get r :handled-ms))))
+                                    requests)))))))
+
+(defun techo-e2e-run ()
+  "The whole round trip, every stop and the measurements."
+  (setq techo-sync-server (techo-e2e-getenv "URL")
+        techo-http-transport (if (equal (techo-e2e-getenv "TRANSPORT") "curl")
+                                 #'techo-http-curl-transport
+                               #'techo-http-url-transport)
+        auth-sources (list (expand-file-name "authinfo" (techo-e2e-getenv "DIR")))
+        auth-source-save-behavior t
+        techo-sync-log-size 5000)
+  (advice-add 'techo-sync--send-page :before
+              (lambda (&rest _) (setq techo-e2e--after (techo-sync-field :cursor))))
+  (advice-add 'techo-sync--page-answer :before
+              (lambda (answer)
+                (let* ((json nil)
+                       (ms (techo-e2e-time (lambda () (setq json (techo-http-json answer))))))
+                  (push (list :after techo-e2e--after :json json :parse-ms ms)
+                        techo-e2e-pages))))
+  (advice-add 'techo-sync-saved :around
+              (lambda (saved file)
+                (let ((start (float-time)))
+                  (prog1 (funcall saved file)
+                    (push (- (float-time) start) techo-e2e-save-times)))))
+  (run-at-time 0 0.002 #'techo-e2e-tick)
+  (techo-e2e-login)
+  (let ((id (techo-e2e-create-and-replace)))
+    (techo-e2e-remote-edit id)
+    (techo-e2e-normal-form id)
+    (techo-e2e-empty-page)
+    (techo-e2e-tags id)
+    (techo-e2e-exact-limit id)
+    (techo-e2e-open-buffer id)
+    (techo-e2e-changed-on-disk id)
+    (techo-e2e-race)
+    (techo-e2e-pending-edit)
+    (techo-e2e-unknown-op)
+    (techo-e2e-purge)
+    (let ((buffer (techo-e2e-refusal id)))
+      (techo-e2e-precondition-failed id buffer))
+    (techo-e2e-expired)
+    (techo-e2e-measurements)
+    (techo-e2e-no-secret-logged)))
+
+(defun techo-e2e-batch ()
+  "Run the round trip in batch.
+Print the result and exit 0, or the failure and exit 1."
+  (condition-case problem
+      (progn
+        (techo-e2e-run)
+        (princ (format "TECHO_E2E_RESULT %s\n"
+                       (json-encode `((ok . t) (transport . ,(techo-e2e-getenv "TRANSPORT"))
+                                      (summary . ,(techo-e2e-summary))))))
+        (kill-emacs 0))
+    (error
+     (princ (format "E2E FAILED: %S\n" (cdr problem)))
+     (princ (format "last log: %S\n" (seq-take techo-sync-log 6)))
+     (kill-emacs 1))))
+
+(provide 'techo-e2e)
+
+;;; techo-e2e.el ends here

@@ -142,93 +142,54 @@ imported, never edited.
 table: its vocabulary is declared and used, and matches this note; every
 state is reached from the initial one; no two rows can match one event;
 every effect is declared and used; every named trace replays step by step
-with the same next state and effects, and every row is taken by one; every
-explored key a row takes, it takes as the model did, and no key matches two
-rows; every guard literal is needed; and the lists below are exactly the
-explored keys no row takes.
+with the same next state and effects; every key, each named step and each
+explored key, matches exactly one row, which takes it as the model did, and
+every row takes some key; and every guard literal is needed.
 
 **The tables are generated, and why each literal is there.**
 [machine_tables.py](machine_tables.py) writes the three tables into
 techo-machine.el, between its two generated-section lines, from the committed
 `test/traces/` (`make machine-tables`, under a second). `make test` fails
 when the tables differ from what it gives; everything else in the file is
-written by hand. For each state and event a named step reaches, the rows are
-a decision tree over the facts of every key there, named and explored, split
-where their outcomes differ, the models' own branch order breaking ties. A
-leaf a named step reaches is a row; a leaf only explored keys reach has none.
-Rows of one outcome that differ in one fact merge, and a literal nothing
-needs is dropped. A literal is needed when
+written by hand. For each state and event a key reaches, the rows are a
+decision tree over the facts of every key there, named and explored, split
+where their outcomes differ, the models' own branch order breaking ties.
+Every leaf is a row, so every key of both corpora has one. A row only
+explored keys reach is held by the same check as any other: change its next
+state, effects or guard and some explored key is taken wrongly. Rows of one
+outcome that differ in one fact merge, and a literal nothing
+needs is dropped; with every leaf a row none is, since each literal left
+keeps its row apart from a sibling's. A literal is needed when
 some key matches its row without it but not with it, and has another
 outcome: without the literal the row would take that key wrongly. Or when
 it alone keeps its row exclusive of a sibling row: no key falls between the
 two, and the determinism spec holds the literal. Every literal is one or the
 other, which the specs check; none is kept on an argument alone.
 
-The [mutation record](machine-mutations.md), 100 mutants: 96 killed, 4 survived, mutates the step
+The [mutation record](machine-mutations.md), 116 mutants: 110 killed, 6 survived, mutates the step
 function, each table (a next state changed, an effect dropped, added or
 swapped, a row removed, a guard inverted or dropped, and one per static
 check), the generator (its tie-break, prune, exclusivity, merge and leaf
 rules), the export, and the models themselves; every ERT spec is failed by
 some mutant.
 
-## Not covered
+## What is outside the tables
 
-A table holds only rows some named trace takes, so every row is checked.
-The branches below exist in the models' explorations but no named trace
-reaches them; each is a row M1 must add with a named trace of its own. Each
-line is a state, then each event and the states it leads to, for the
-explored keys no row takes. Branches the explorations do not reach either
-are not listed.
+Nothing the models' named traces or explorations reach is: every key of
+both has its row. Two things are outside.
 
-**Create.**
-
-<!-- not-covered create -->
-- `empty`: `flag-set` → `empty`.
-- `queued`: `created` → `established`, `handoff`; `fault` → `queued`; `precondition-failed` → `queued`; `refused` → `queued`; `replayed` → `fetching`, `handoff`; `unauthorized` → `queued`.
-- `probing`: `created` → `established`; `dispatch` → `creating`; `flag-set` → `probing`; `not-found` → `creating`, `probing`; `not-so-far` → `probing`; `restart` → `probing`; `save` → `probing`; `unauthorized` → `probing`, `stalled`.
-- `creating`: `created` → `established`; `dispatch` → `creating`; `fault` → `creating`; `flag-set` → `creating`; `not-found` → `creating`; `not-so-far` → `creating`; `precondition-failed` → `creating`; `refused` → `creating`, `queued`; `replayed` → `established`, `fetching`; `too-large` → `creating`, `queued`; `unauthorized` → `creating`.
-- `checking`: `fault` → `checking`; `flag-set` → `checking`; `found` → `checking`; `head` → `checking`; `not-found` → `checking`, `handoff`; `replayed` → `checking`, `fetching`, `handoff`; `restart` → `checking`; `save` → `checking`; `unauthorized` → `checking`, `stalled`.
-- `fetching`: `created` → `established`, `fetching`; `dispatch` → `stalled`; `flag-set` → `fetching`; `head` → `fetching`; `not-found` → `fetching`, `handoff`; `refused` → `fetching`; `replayed` → `fetching`, `handoff`; `restart` → `fetching`; `revision` → `fetching`; `too-large` → `fetching`; `unauthorized` → `fetching`, `stalled`.
-- `looking`: `created` → `handoff`; `found` → `handoff`, `looking`; `not-so-far` → `looking`; `precondition-failed` → `looking`; `replayed` → `handoff`; `restart` → `looking`; `save` → `looking`; `unauthorized` → `looking`, `stalled`.
-- `stalled`: `created` → `established`, `handoff`; `fault` → `stalled`; `flag-set` → `stalled`; `found` → `stalled`; `not-found` → `stalled`; `not-so-far` → `stalled`; `precondition-failed` → `stalled`; `refused` → `stalled`; `replayed` → `fetching`, `handoff`, `stalled`; `resume` → `fetching`, `looking`, `probing`; `too-large` → `stalled`; `unauthorized` → `stalled`.
-- `refused`: `created` → `handoff`; `fault` → `refused`; `precondition-failed` → `refused`; `refused` → `refused`; `replayed` → `handoff`; `too-large` → `refused`; `unauthorized` → `refused`.
-- `review`: `fault` → `review`; `not-so-far` → `review`; `precondition-failed` → `review`; `save` → `review`; `unauthorized` → `review`.
-- `established`: `fault` → `established`; `flag-set` → `established`; `found` → `established`; `head` → `established`; `not-found` → `established`; `not-so-far` → `established`; `precondition-failed` → `established`; `replayed` → `handoff`; `revision` → `established`; `too-large` → `established`; `unauthorized` → `established`.
-- `handoff`: `created` → `handoff`; `fault` → `handoff`; `flag-set` → `handoff`; `found` → `handoff`; `not-found` → `handoff`; `precondition-failed` → `handoff`; `refused` → `handoff`; `replayed` → `handoff`; `too-large` → `handoff`; `unauthorized` → `handoff`.
-<!-- end -->
-
-**Upload.**
-
-<!-- not-covered upload -->
-- `idle`: `applied` → `idle`; `fault` → `idle`; `head` → `idle`; `not-found` → `idle`; `not-so-far` → `idle`; `precondition-failed` → `idle`; `refused` → `idle`; `replayed` → `fetching`, `idle`; `revision` → `idle`; `unauthorized` → `idle`.
-- `waiting`: `applied` → `idle`; `fault` → `stalled`, `waiting`; `flag-set` → `waiting`; `head` → `waiting`; `not-found` → `waiting`; `not-so-far` → `waiting`; `precondition-failed` → `stalled`, `waiting`; `refused` → `fetching`, `idle`, `waiting`; `replayed` → `dead`, `fetching`, `idle`, `stalled`, `waiting`; `revision` → `waiting`; `save-title` → `waiting`; `too-large` → `waiting`; `unauthorized` → `waiting`.
-- `probing`: `applied` → `idle`; `fault` → `probing`, `waiting`; `flag-set` → `probing`; `not-found` → `probing`; `not-so-far` → `probing`; `recover` → `probing`, `waiting`; `refused` → `probing`; `save` → `probing`; `save-tags` → `probing`; `save-title` → `probing`; `too-large` → `probing`; `unauthorized` → `probing`, `stalled`.
-- `checking`: `applied` → `checking`; `fault` → `checking`, `stalled`; `flag-set` → `checking`; `found` → `checking`; `head` → `checking`, `idle`, `refused`, `stalled`; `not-found` → `checking`; `not-so-far` → `checking`; `precondition-failed` → `checking`; `recover` → `checking`, `stalled`; `replayed` → `checking`, `dead`; `revision` → `checking`; `save-tags` → `checking`; `save-title` → `checking`; `too-large` → `checking`; `unauthorized` → `checking`, `stalled`.
-- `fetching`: `applied` → `idle`; `fault` → `fetching`, `stalled`; `head` → `fetching`; `not-found` → `fetching`; `precondition-failed` → `fetching`; `recover` → `fetching`, `stalled`; `replayed` → `dead`, `fetching`; `revision` → `checking`, `fetching`, `stalled`; `save-tags` → `fetching`; `save-title` → `fetching`; `unauthorized` → `fetching`, `stalled`.
-- `looking`: `fault` → `looking`, `stalled`; `found` → `looking`; `head` → `looking`; `not-found` → `looking`; `not-so-far` → `handoff`, `idle`, `looking`, `merging`, `review`, `stalled`; `precondition-failed` → `looking`; `recover` → `stalled`; `replayed` → `dead`, `fetching`, `stalled`; `save` → `looking`; `save-tags` → `looking`; `save-title` → `looking`; `unauthorized` → `looking`, `stalled`.
-- `stalled`: `applied` → `idle`, `stalled`; `fault` → `stalled`; `flag-set` → `stalled`; `found` → `stalled`; `head` → `stalled`; `not-found` → `stalled`; `not-so-far` → `stalled`; `precondition-failed` → `stalled`; `recover` → `stalled`; `refused` → `stalled`; `replayed` → `dead`, `fetching`, `idle`, `stalled`; `resume` → `looking`, `probing`, `waiting`; `revision` → `stalled`; `save` → `stalled`; `save-tags` → `stalled`; `save-title` → `stalled`; `too-large` → `stalled`; `unauthorized` → `stalled`.
-- `refused`: `applied` → `refused`; `fault` → `refused`; `flag-set` → `refused`; `not-found` → `refused`; `not-so-far` → `refused`; `precondition-failed` → `refused`; `refused` → `refused`; `replayed` → `dead`, `refused`; `retry` → `waiting`; `too-large` → `refused`; `unauthorized` → `refused`.
-- `merging`: `apply` → `review`; `fault` → `merging`; `head` → `merging`; `not-found` → `merging`; `save-tags` → `merging`; `save-title` → `merging`; `unauthorized` → `merging`.
-- `review`: `fault` → `review`; `flag-set` → `review`; `head` → `review`; `not-found` → `review`; `precondition-failed` → `review`; `recover` → `review`; `save` → `review`; `save-tags` → `review`; `save-title` → `review`; `unauthorized` → `review`.
-- `handoff`: `fault` → `handoff`; `head` → `handoff`; `save` → `handoff`; `save-tags` → `handoff`; `save-title` → `handoff`; `unauthorized` → `handoff`.
-- `dead`: `fault` → `dead`; `found` → `dead`; `not-found` → `dead`; `not-so-far` → `dead`; `refused` → `dead`; `replayed` → `dead`; `save-tags` → `dead`; `save-title` → `dead`; `too-large` → `dead`; `unauthorized` → `dead`.
-<!-- end -->
-
-**Queue.**
-
-<!-- not-covered queue -->
-- `none`: `make` → `review`.
-- `idle`: `applied` → `idle`; `carrier-marked` → `idle`; `command` → `review`; `not-found` → `idle`; `precondition-failed` → `idle`; `refused` → `idle`; `replayed` → `idle`, `read`.
-- `out`: `applied` → `out`; `carrier-marked` → `out`; `command` → `out`; `not-found` → `out`; `precondition-failed` → `out`; `recheck-queued` → `out`; `refused` → `out`; `replayed` → `dead`, `idle`, `out`.
-- `read`: `applied` → `read`; `command` → `read`; `precondition-failed` → `read`; `read` → `review`; `recheck-queued` → `read`; `refused` → `read`; `replayed` → `read`; `save` → `read`.
-- `look`: `applied` → `look`; `carrier-marked` → `look`; `command` → `look`; `look` → `review`; `precondition-failed` → `look`; `refused` → `look`; `replayed` → `look`.
-- `stalled`: `applied` → `idle`; `cancel` → `stalled`; `carrier-marked` → `stalled`; `command` → `stalled`; `not-found` → `dead`; `precondition-failed` → `look`, `read`; `refused` → `refused`; `replayed` → `dead`, `idle`, `read`.
-- `refused`: `applied` → `refused`; `command` → `refused`; `precondition-failed` → `refused`; `replayed` → `idle`, `read`, `refused`; `save` → `refused`.
-- `review`: `applied` → `review`; `command` → `review`; `precondition-failed` → `review`; `refused` → `review`; `replayed` → `review`; `resolve` → `idle`.
-- `watch`: `refused` → `watch`; `replayed` → `idle`.
-- `dead`: `applied` → `dead`; `command` → `dead`; `not-found` → `dead`; `precondition-failed` → `dead`; `replayed` → `dead`.
-- `purged`: `command` → `purged`.
-<!-- end -->
+- **What the explorations do not reach.** They are bounded. Create's runs
+  go four to seven events deep (one Note, one or two peer actions, the
+  seeds note-create.md lists); upload's three to five (one Note, at most
+  three peer actions, a server with the ID or without); the queue's fifteen
+  scripted runs go to a fixpoint, so each script is whole, but nothing
+  beyond its nodes, commands and peer actions is in. An event in a state
+  with facts no key of either corpus has signals
+  `techo-machine-no-transition`, loudly.
+- **What the projection abstracts.** The values the effects stand for, the
+  review reasons and the payloads; a fact the export computes from the
+  models' own predicates. A model change that moves no state, effect name or
+  fact is invisible here (machine-mutations.md lists the survivors).
 
 ## Incoming: not tabled
 

@@ -739,3 +739,83 @@ rule that avoids it.
   2026-12-03.
 - **Rule:** the suites that run ERT go one after another, before the
   model suites load every core (`Makefile`, `check-mutations`).
+
+## url.el never calls back on a 401 whose challenge is Bearer
+
+- **Expected:** `url-retrieve` calls its callback for every answer, a
+  `401` included.
+- **Happened:** Techo answers every `401` with `WWW-Authenticate: Bearer`
+  (`src/techo/errors.sls:167-168` at the pin), the login's too. To a
+  request with no `Authorization` header, url.el looks for a registered
+  `bearer` scheme, finds none, writes "Sorry, but I do not know how to
+  handle bearer authentication" into the buffer and never calls back. A
+  wrong password read as "no answer" after the client's timeout.
+- **See it again:** `scripts/server-env python3 -B
+  .plans/check-e2e-breakages.py --only bearer-not-registered`: the round
+  trip fails "a wrong password is told, not lost". Reproduced 2026-12-03
+  on Emacs 30.2 against Techo `453cf48`.
+- **Rule:** register the scheme with no credentials
+  (`techo-http--url-no-bearer`) and bind `url-request-noninteractive`.
+
+## url.el quotes a request it cannot send, key included, when any part is multibyte
+
+- **Expected:** a header that is all ASCII is safe to send with a body of
+  UTF-8 bytes.
+- **Happened:** `json-parse-string` returns multibyte strings, even all
+  ASCII ones, so a key read from the login's answer is multibyte. url.el
+  joins method, URL, headers and body into one string; a multibyte part
+  turns the body's bytes above 127 into raw-byte characters, and
+  `url-http-create-request` signals "Multibyte text in HTTP request:"
+  followed by the whole request, `Authorization: Bearer` and key
+  included. It signals from the process sentinel: the text goes where
+  sentinel errors go, and in batch Emacs exits 255 with no callback.
+- **See it again:** take a key from `(json-parse-string
+  "{\"key\":\"techo_X\"}")`, put it in an `Authorization` header, and
+  `url-retrieve` a PUT with `(encode-coding-string "{\"b\":\"café\"}"
+  'utf-8)` as `url-request-data` to a loopback server. Reproduced
+  2026-12-03 on Emacs 30.2.
+- **Rule:** make the URL and every header unibyte ASCII, refusing one
+  that is not, and the body UTF-8 bytes (`techo-http-sendable`;
+  `techo-http-test-sendable-is-unibyte-or-refused`,
+  `techo-http-test-url-sends-text-that-is-not-ascii`).
+
+## url-debug writes the key and the password into a buffer
+
+- **Expected:** a debug switch for the HTTP library leaves secrets out.
+- **Happened:** with `url-debug` on, url.el writes each request whole into
+  `*URL-DEBUG*`: the `Authorization` header with the key, and a login's
+  body with the password.
+- **See it again:** bind `url-debug` to t and `url-retrieve` a POST with
+  an `Authorization` header and a body to a loopback server;
+  `*URL-DEBUG*` holds both. Reproduced 2026-12-03 on Emacs 30.2.
+- **Rule:** the url.el transport sends nothing while `url-debug` is on,
+  and says why (`techo-http-test-url-refuses-while-url-debug-is-on`).
+
+## Closing a url.el connection calls its callback at once, as if answered
+
+- **Expected:** `delete-process` on a connection that has had no answer
+  stops it; the caller decides what to report.
+- **Happened:** the sentinel runs inside `delete-process` and calls the
+  `url-retrieve` callback, with status nil (no error), before
+  `delete-process` returns. A timeout that closed the connection first
+  had its own "no answer" overtaken by an empty "answer".
+- **See it again:** `url-retrieve` a loopback server that never answers,
+  then `delete-process` the buffer's process: the callback has already
+  run, with status nil, when `delete-process` returns. Reproduced
+  2026-12-03 on Emacs 30.2.
+- **Rule:** a timeout gives its answer first, then closes; each request
+  answers once (`techo-http--url-close`;
+  `techo-http-test-url-closes-a-request-with-no-answer`).
+
+## encode-coding-string with NOCOPY can return the multibyte original
+
+- **Expected:** `encode-coding-string` returns encoded bytes, a unibyte
+  string.
+- **Happened:** with NOCOPY non-nil and nothing to change (an ASCII
+  string to `us-ascii`), it returns its argument itself, still
+  multibyte; `url.el` then signalled as in the trap above.
+- **See it again:** `(multibyte-string-p (encode-coding-string
+  (string-to-multibyte "abc") 'us-ascii t))` is t; without NOCOPY, nil.
+  Reproduced 2026-12-03 on Emacs 30.2.
+- **Rule:** leave NOCOPY off when the result must be unibyte
+  (`techo-http--unibyte`).

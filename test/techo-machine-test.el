@@ -16,11 +16,12 @@
 ;; restoring the saved record or a spec setting a world by hand: the
 ;; replay takes its state as given.
 ;;
-;; Evidence: every key of the models' own explorations
-;; (test/traces/NAME-explored.json) that a row takes, the row takes as
-;; the model did, and no key matches two rows; every guard literal has
-;; a witness, a key it changes the answer for; and `.plans/machines.md'
-;; lists exactly the keys no row takes, and each table's vocabulary.
+;; Evidence: every key, each named step and each key of the models' own
+;; explorations (test/traces/NAME-explored.json), matches exactly one
+;; row, which takes it as the model did, and every row takes some key;
+;; every guard literal has a witness, a key it changes the answer for,
+;; or keeps its row exclusive; and `.plans/machines.md' names each
+;; table's vocabulary.
 ;;
 ;; `make test' runs it, with the other ERT suites.
 
@@ -47,7 +48,7 @@
 
 (defvar techo-machine-test-design
   (expand-file-name "../.plans/machines.md" techo-machine-test-directory)
-  "The design note whose lists and tables these specs hold to the tables.")
+  "The design note whose vocabulary tables these specs hold to the tables.")
 
 (defconst techo-machine-test-needed-literals nil
   "Guard literals no key witnesses, kept for a reason `machines.md' gives.
@@ -217,50 +218,13 @@ cannot take it with now."
   "Return (STATE EVENT GUARD LITERAL) for each unneeded literal of MACHINE.
 A literal is needed when a key witnesses it, or when it alone keeps its
 row exclusive of another: the static determinism spec then holds it."
-  (let ((keys (append (techo-machine-test-named-keys machine)
-                      (techo-machine-test-explored machine)))
+  (let ((keys (techo-machine-test-keys machine))
         (out nil))
     (dolist (row (plist-get machine :rows) (nreverse out))
       (dolist (literal (nth 2 row))
         (unless (or (techo-machine-test-witness row literal keys)
                     (techo-machine-test-separates-p machine row literal))
           (push (list (nth 0 row) (nth 1 row) (nth 2 row) literal) out))))))
-
-(defun techo-machine-test-not-covered (machine)
-  "Return (STATE EVENT NEXT), sorted, for each explored key no row takes.
-MACHINE is the table."
-  (let ((out nil))
-    (dolist (key (techo-machine-test-explored machine))
-      (unless (techo-machine--matching-rows machine (plist-get key :state)
-                                            (techo-machine-test-event key))
-        (cl-pushnew (list (plist-get key :state) (plist-get key :event)
-                          (plist-get key :next))
-                    out :test #'equal)))
-    (sort out (lambda (a b) (string< (format "%S" a) (format "%S" b))))))
-
-(defun techo-machine-test-not-covered-markdown (machine)
-  "Return the list `machines.md' gives of what no row of MACHINE takes."
-  (let ((by (make-hash-table :test #'eq))
-        (lines nil))
-    (dolist (triple (techo-machine-test-not-covered machine))
-      (push (cdr triple) (gethash (car triple) by)))
-    (dolist (state (plist-get machine :states))
-      (let ((pairs (reverse (gethash state by)))
-            (items nil))
-        (while pairs
-          (let* ((event (caar pairs))
-                 (nexts (mapcar #'cadr
-                                (seq-filter (lambda (p) (eq (car p) event))
-                                            pairs))))
-            (push (format "`%s` → %s" event
-                          (mapconcat (lambda (n) (format "`%s`" n)) nexts ", "))
-                  items)
-            (setq pairs (seq-remove (lambda (p) (eq (car p) event)) pairs))))
-        (when items
-          (push (format "- `%s`: %s." state
-                        (mapconcat #'identity (nreverse items) "; "))
-                lines))))
-    (mapconcat #'identity (nreverse lines) "\n")))
 
 (defun techo-machine-test-design-region (marker)
   "Return the text of `machines.md' between <!-- MARKER --> and <!-- end -->."
@@ -281,18 +245,32 @@ MACHINE is the table."
       (setq start (match-end 0)))
     (nreverse out)))
 
-(defun techo-machine-test-explored-disagree (machine)
-  "Return each explored key MACHINE takes otherwise than the model, or twice."
+(defun techo-machine-test-keys (machine)
+  "Return every key of MACHINE, the named ones first, then the explored."
+  (append (techo-machine-test-named-keys machine)
+          (techo-machine-test-explored machine)))
+
+(defun techo-machine-test-untaken (machine)
+  "Return each key MACHINE takes with no row, two, or another outcome."
   (let ((wrong nil))
-    (dolist (key (techo-machine-test-explored machine) (nreverse wrong))
+    (dolist (key (techo-machine-test-keys machine) (nreverse wrong))
       (let ((rows (techo-machine--matching-rows
                    machine (plist-get key :state)
                    (techo-machine-test-event key))))
-        (when (or (cdr rows)
-                  (and rows
-                       (not (equal (cons (nth 3 (car rows)) (nth 4 (car rows)))
-                                   (techo-machine-test-outcome key)))))
+        (unless (and rows (null (cdr rows))
+                     (equal (cons (nth 3 (car rows)) (nth 4 (car rows)))
+                            (techo-machine-test-outcome key)))
           (push (list key :rows rows) wrong))))))
+
+(defun techo-machine-test-unused-rows (machine)
+  "Return the rows of MACHINE no key takes, named or explored."
+  (let ((used nil))
+    (dolist (key (techo-machine-test-keys machine))
+      (dolist (row (techo-machine--matching-rows
+                    machine (plist-get key :state)
+                    (techo-machine-test-event key)))
+        (cl-pushnew row used :test #'eq)))
+    (seq-remove (lambda (row) (memq row used)) (plist-get machine :rows))))
 
 (defun techo-machine-test-listed (name)
   "Return the allow-listed literals of the machine named NAME, as unwitnessed."
@@ -393,18 +371,14 @@ naming events or answers."
                   name)
          (should (equal (car (techo-machine-test-replay ,machine)) nil)))
        (ert-deftest ,(intern (format "techo-machine-%s-rows-exercised" name)) ()
-         ,(format "Every row of %s is taken by some step of a named trace."
+         ,(format "Every row of %s takes some named step or explored key."
                   name)
-         (let* ((m ,machine)
-                (used (cdr (techo-machine-test-replay m))))
-           (should (equal (seq-remove (lambda (row) (memq row used))
-                                      (plist-get m :rows))
-                          nil))))
-       (ert-deftest ,(intern (format "techo-machine-%s-explored-agree" name))
+         (should (equal (techo-machine-test-unused-rows ,machine) nil)))
+       (ert-deftest ,(intern (format "techo-machine-%s-every-key-taken" name))
            ()
-         ,(format "Each explored key a row of %s takes, it takes as the model."
+         ,(format "Every key of %s, named or explored, is one row's alone."
                   name)
-         (should (equal (techo-machine-test-explored-disagree ,machine) nil)))
+         (should (equal (techo-machine-test-untaken ,machine) nil)))
        (ert-deftest ,(intern
                       (format "techo-machine-%s-literals-witnessed" name))
            ()
@@ -414,13 +388,6 @@ naming events or answers."
                (listed (techo-machine-test-listed ',name)))
            (should (equal (seq-difference unwitnessed listed) nil))
            (should (equal (seq-difference listed unwitnessed) nil))))
-       (ert-deftest ,(intern
-                      (format "techo-machine-%s-not-covered-listed" name))
-           ()
-         ,(format "machines.md lists exactly what no row of %s takes." name)
-         (should (equal (techo-machine-test-design-region
-                         ,(format "not-covered %s" name))
-                        (techo-machine-test-not-covered-markdown ,machine))))
        (ert-deftest ,(intern (format "techo-machine-%s-design-vocabulary" name))
            ()
          ,(format "machines.md names %s's states and events as the table does."

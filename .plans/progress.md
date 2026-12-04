@@ -6,7 +6,13 @@ close-out under **Close-outs**, newest first.
 
 ## Now
 
-- **No production code exists.** The repository holds designs, executable
+- **One Note goes round trip** (M0 slices 0j and 0k, 2026-12-03): the
+  first production code. `techo-machine.el` holds the create, upload and
+  queue machines as generated tables; the shell (`techo-sync.el`,
+  `techo-http.el`, `techo-note.el`, an in-memory `techo-store.el`) runs
+  one Note against a disposable Techo server at the pin
+  (`make check-e2e`, host). [one-note.md](one-note.md).
+- **Everything else is still design.** The repository holds designs, executable
   models, prototypes and their verification records, all under `.plans/`.
   The [plan map](README.md) indexes them and states their bounds.
 - **The change-feed contract is decided** (2026-11-29) and recorded in
@@ -74,7 +80,9 @@ close-out under **Close-outs**, newest first.
   to 9 are made, and 0d stays in M0; none is open. Slices 0a,
   0b, 0c, 0d, 0e, 0f, 0g, 0h and 0i are done. 0j, machines as data, is done for
   create, upload and queue; incoming is left to M1 by the owner's decision.
-  0k, one Note end to end, is next. The
+  0k, one Note end to end, is done; 0l, close M0, is next. The owner
+  chose url.el as the transport on 2026-12-03
+  ([one-note.md](one-note.md)). The
   owner made decisions 1 to 7 on 2026-12-01, each as recommended. The
   [Org contract](body-contract.md) flags product choices of its own, F1
   to F10, and [identity.md](identity.md) flags I1 to I14. On 2026-12-02
@@ -117,6 +125,49 @@ close-out under **Close-outs**, newest first.
   tag specs and the incoming-write prototype use.
 
 ## Close-outs
+
+### M0 slice 0k: one Note end to end, PR #16 (2026-12-03)
+
+- **Delivers:** the shell around 0j's tables, [one-note.md](one-note.md):
+  - **Round trip:** log in, with the key in `auth-source` and reused by a
+    later session; enrol; a save probes, then creates; a later save
+    replaces; the feed is paged and a newer version is written into a
+    closed, clean file by the worker's write.
+  - **Stops:** anything the slice does not handle stops that Note, or
+    the feed, once, with a message; a stop is atomic and resumable. An
+    ID in two files blocks both.
+  - **Local edit** means the file's projection against the projection
+    last agreed, so a server value that only normalises differently
+    sends nothing.
+  - **Transports:** url.el and curl behind one interface, measured with
+    text in every script.
+  - **Tables:** 0j's generator now gives a row to every named and
+    explored transition, so a quick second save or a stale answer no
+    longer stops a Note.
+- **Evidence:** 84 shell ERT specifications; the
+  [mutation record](shell-mutations.md); fourteen deliberate breakages
+  each fail `make check-e2e`.
+- **Review:** one read-only review found four faults that lose text,
+  send a write nobody made or expose the key (a save during the node
+  read overwritten; url.el unable to send text that is not ASCII, and
+  printing the key; `url-debug` logging the key; a normalised remote
+  value uploaded back) and six real gaps. One fix round took all.
+- **Not done:**
+  - The records are in memory: a crash loses the cursor, any frozen
+    request and the agreement. The key survives.
+  - The incoming core, the merge after a `412`, recovery reads,
+    re-keying and live buffers are M1's.
+  - A failed directory sync after the rename is agreed at once and not
+    retried, unlike 0i's prototype.
+  - The cap on a create's resends is the shell's own rule, not the
+    model's.
+- **Decided 2026-12-03:** the person's next edit sends Org's form (a
+  trimmed title, a final newline) over another device's, as the body
+  contract says. A failed directory sync is agreed at once while the
+  store is in memory; M1's first slice puts SQLite behind the store and
+  takes 0i's rule with it (acknowledge only after the sync succeeds). The transport is decided: url.el. The guide
+  questions of 0e, 0f and 0k went to the server session on 2026-12-03.
+- **Traps:** five, in [traps.md](traps.md).
 
 ### M0 slice 0j: machines as data, PR #15 (2026-12-03)
 

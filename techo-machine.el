@@ -70,10 +70,11 @@
              unauthorized not-found head revision found not-so-far)
     :facts (live own given-up maker purged base-known at-revision
             parent-intended tags-acknowledged own-write budget-spent fresh
-            flag-set covered echo given-up-open holds-frozen outcome-known
-            life-changed meta-changed merge-conflict merge-kept adoptable
-            other-open budget-left stage-creating stage-checking)
-    :exclusive ((stage-creating stage-checking))
+            flag-set covered may-have-landed may-have-applied echo
+            given-up-open holds-frozen outcome-known life-changed meta-changed
+            merge-conflict merge-kept adoptable other-open budget-left
+            stage-creating stage-probing stage-checking stage-fetching)
+    :exclusive ((stage-creating stage-probing stage-checking stage-fetching))
     :effects (clear-covered clear-flag clear-flag-fresh clear-frozen clear-head
               clear-may-have-landed clear-outcome clear-refusal-code
               clear-refused clear-request-id clear-result clear-tag-ack
@@ -85,6 +86,7 @@
               send-probe)
     :rows
     ((empty capture () queued (set-identity set-save))
+     (empty flag-set () empty (clear-flag-fresh set-flag))
      (queued save () queued (set-save))
      (queued flag-set () queued (clear-flag-fresh set-flag))
      (queued dispatch (flag-set) creating
@@ -101,13 +103,49 @@
               clear-outcome clear-refusal-code clear-result set-frozen
               set-request-id write-maker-parent write-request-count
               write-request-ids send-create))
+     (queued created (parent-intended) established
+             (clear-frozen clear-head clear-refused clear-result clear-tag-ack
+              set-base set-outcome write-given-up write-maker-parent
+              write-request-count))
+     (queued created ((not parent-intended)) handoff
+             (clear-head clear-refused clear-request-id clear-result set-base
+              set-frozen set-outcome write-given-up write-maker-parent
+              write-request-count))
+     (queued replayed (purged) handoff
+             (clear-refused clear-request-id set-frozen set-head set-outcome
+              write-given-up write-maker-parent write-request-count))
+     (queued replayed ((not purged)) fetching
+             (clear-refused clear-request-id set-frozen set-outcome
+              write-given-up write-maker-parent write-request-count))
+     (queued precondition-failed () queued ())
+     (queued refused () queued ())
+     (queued fault () queued ())
+     (queued unauthorized () queued ())
+     (probing save () probing (set-save))
+     (probing flag-set () probing (clear-flag-fresh set-flag))
      (probing dispatch (fresh) probing (write-request-count send-probe))
+     (probing dispatch ((not fresh)) creating
+              (clear-flag-fresh clear-result set-covered write-request-count
+               send-create))
+     (probing restart () probing (set-may-have-landed))
+     (probing created () established
+              (clear-frozen clear-head clear-tag-ack set-base set-outcome
+               write-given-up write-maker-parent write-request-count))
      (probing fault (budget-left) probing ())
      (probing fault ((not budget-left)) creating ())
+     (probing unauthorized (live) stalled (set-result set-stage))
+     (probing unauthorized ((not live)) probing ())
+     (probing not-found (live) creating (clear-flag))
+     (probing not-found ((not live)) probing ())
      (probing not-so-far (live) creating (set-flag))
+     (probing not-so-far ((not live)) probing ())
      (creating save () creating (set-save))
+     (creating flag-set () creating (clear-flag-fresh set-flag))
      (creating dispatch (flag-set covered) creating
                (clear-flag-fresh clear-result set-covered write-request-count
+                send-create))
+     (creating dispatch (flag-set (not covered)) creating
+               (clear-covered clear-flag-fresh clear-result write-request-count
                 send-create))
      (creating dispatch ((not flag-set)) creating
                (clear-covered clear-flag-fresh clear-result write-request-count
@@ -117,13 +155,28 @@
                (clear-frozen clear-head set-base set-flag set-outcome
                 set-tag-ack write-given-up write-maker-parent
                 write-request-count))
+     (creating created (live tags-acknowledged (not echo)) established
+               (clear-flag clear-frozen clear-head set-base set-outcome
+                set-tag-ack write-given-up write-maker-parent
+                write-request-count))
      (creating created (live (not tags-acknowledged) echo) established
                (clear-frozen clear-head clear-tag-ack set-base set-flag
                 set-outcome write-given-up write-maker-parent
                 write-request-count))
+     (creating created (live (not tags-acknowledged) (not echo)) established
+               (clear-flag clear-frozen clear-head clear-tag-ack set-base
+                set-outcome write-given-up write-maker-parent
+                write-request-count))
+     (creating created ((not live) own tags-acknowledged) established
+               (clear-frozen clear-head set-base set-outcome set-tag-ack
+                write-given-up write-maker-parent write-request-count))
      (creating created ((not live) own (not tags-acknowledged)) established
                (clear-frozen clear-head clear-tag-ack set-base set-outcome
                 write-given-up write-maker-parent write-request-count))
+     (creating created ((not live) (not own) parent-intended) established
+               (clear-frozen clear-head clear-refused clear-result
+                clear-tag-ack set-base set-outcome write-given-up
+                write-maker-parent write-request-count))
      (creating created ((not live) (not own) (not parent-intended)) handoff
                (clear-head clear-result set-base set-outcome write-given-up
                 write-maker-parent write-request-count))
@@ -135,11 +188,25 @@
                (clear-frozen clear-head clear-tag-ack set-base set-flag
                 set-outcome write-given-up write-maker-parent
                 write-request-count))
-     (creating replayed (purged (not at-revision)) handoff
+     (creating replayed (live purged (not at-revision)) handoff
                (set-head set-outcome write-given-up write-maker-parent
                 write-request-count))
      (creating replayed (live (not purged) (not at-revision)) fetching
                (set-flag set-outcome write-given-up write-maker-parent))
+     (creating replayed ((not live) purged) handoff
+               (set-head set-outcome write-given-up write-maker-parent
+                write-request-count))
+     (creating replayed ((not live) own (not purged) at-revision
+                         tags-acknowledged) established
+               (clear-frozen clear-head set-base set-outcome set-tag-ack
+                write-given-up write-maker-parent write-request-count))
+     (creating replayed ((not live) own (not purged) at-revision
+                         (not tags-acknowledged)) established
+               (clear-frozen clear-head clear-tag-ack set-base set-outcome
+                write-given-up write-maker-parent write-request-count))
+     (creating replayed ((not live) own (not purged) (not at-revision))
+               fetching
+               (set-outcome write-given-up write-maker-parent))
      (creating replayed ((not live) (not own) (not purged)) fetching
                (set-outcome write-given-up write-maker-parent))
      (creating precondition-failed (live covered given-up-open) looking
@@ -150,31 +217,71 @@
                (set-flag))
      (creating precondition-failed (live (not covered) (not echo)) checking
                (clear-flag))
+     (creating precondition-failed ((not live)) creating ())
      (creating refused (live echo holds-frozen) refused
                (clear-frozen set-flag set-refusal-code set-refused
                 write-given-up write-request-count))
      (creating refused (live (not echo) holds-frozen) refused
                (clear-flag clear-frozen set-refusal-code set-refused
                 write-given-up write-request-count))
+     (creating refused (live echo (not holds-frozen)) queued
+               (clear-frozen clear-refused set-flag set-refusal-code
+                write-given-up write-request-count))
+     (creating refused (live (not echo) (not holds-frozen)) queued
+               (clear-flag clear-frozen clear-refused set-refusal-code
+                write-given-up write-request-count))
+     (creating refused ((not live)) creating ())
      (creating too-large (live echo holds-frozen) refused
                (clear-frozen set-flag set-refusal-code set-refused
                 write-given-up write-request-count))
      (creating too-large (live (not echo) holds-frozen) refused
                (clear-frozen set-refusal-code set-refused write-given-up
                 write-request-count))
+     (creating too-large ((not live)) creating ())
+     (creating too-large (live echo (not holds-frozen)) queued
+               (clear-frozen clear-refused set-flag set-refusal-code
+                write-given-up write-request-count))
+     (creating too-large (live (not echo) (not holds-frozen)) queued
+               (clear-frozen clear-refused set-refusal-code write-given-up
+                write-request-count))
+     (creating fault (live may-have-landed) creating (set-may-have-landed))
+     (creating fault (live (not may-have-landed) may-have-applied) creating
+               (set-may-have-landed))
+     (creating fault (live (not may-have-landed) (not may-have-applied))
+               creating
+               (clear-may-have-landed))
+     (creating fault ((not live)) creating ())
      (creating unauthorized (live) stalled (set-result set-stage))
+     (creating unauthorized ((not live)) creating ())
+     (creating not-found () creating ())
+     (creating not-so-far () creating ())
+     (checking save () checking (set-save))
+     (checking flag-set () checking (clear-flag-fresh set-flag))
      (checking dispatch (budget-spent) stalled (set-result set-stage))
      (checking dispatch ((not budget-spent)) checking
                (write-request-count send-get))
+     (checking restart () checking (set-may-have-landed))
      (checking created (base-known) checking ())
      (checking created ((not base-known)) established
                (clear-frozen clear-head clear-tag-ack set-base set-outcome
                 write-given-up write-maker-parent write-request-count))
+     (checking replayed (purged) handoff
+               (set-head set-outcome write-given-up write-maker-parent
+                write-request-count))
+     (checking replayed (given-up (not purged)) fetching
+               (set-outcome write-given-up write-maker-parent))
+     (checking replayed ((not given-up) (not purged)) checking ())
      (checking precondition-failed () checking ())
+     (checking fault () checking ())
+     (checking unauthorized (live) stalled (set-result set-stage))
+     (checking unauthorized ((not live)) checking ())
+     (checking not-found (live) handoff (set-head))
+     (checking not-found ((not live)) checking ())
      (checking head (live merge-kept) established
                (clear-frozen clear-head set-base write-request-count))
+     (checking head ((not live) merge-kept) checking ())
      (checking head (life-changed (not merge-kept)) handoff (set-head))
-     (checking head (tags-acknowledged (not life-changed) (not merge-kept)
+     (checking head (live tags-acknowledged (not life-changed) (not merge-kept)
                      adoptable) established
                (clear-frozen clear-head set-base set-tag-ack write-given-up
                 write-request-count))
@@ -182,63 +289,146 @@
                      (not merge-kept) adoptable) established
                (clear-frozen clear-head clear-tag-ack set-base write-given-up
                 write-request-count))
-     (checking head (outcome-known (not life-changed) meta-changed
+     (checking head (live outcome-known (not life-changed) meta-changed
                      (not merge-kept) (not adoptable)) review
                (set-head set-result))
-     (checking head (outcome-known (not life-changed) (not meta-changed)
+     (checking head (live outcome-known (not life-changed) (not meta-changed)
                      merge-conflict (not merge-kept) (not adoptable)) review
                (set-head set-result))
-     (checking head (outcome-known (not life-changed) (not meta-changed)
+     (checking head (live outcome-known (not life-changed) (not meta-changed)
                      (not merge-conflict) (not merge-kept) (not adoptable))
                merging
                (set-head set-result write-request-count))
      (checking head (live (not outcome-known) (not life-changed)
                      (not merge-kept) (not adoptable)) review
                (set-head set-result))
+     (checking head ((not live) (not life-changed) (not merge-kept)) checking
+               ())
+     (checking found () checking ())
      (fetching save () fetching (set-save))
+     (fetching flag-set () fetching (clear-flag-fresh set-flag))
+     (fetching dispatch (budget-spent) stalled (set-result set-stage))
      (fetching dispatch ((not budget-spent)) fetching
                (write-request-count send-getrev))
+     (fetching restart () fetching (set-may-have-landed))
+     (fetching created (own) established
+               (clear-frozen clear-head clear-tag-ack set-base set-outcome
+                write-given-up write-maker-parent write-request-count))
+     (fetching created ((not own)) fetching ())
+     (fetching replayed (purged) handoff (set-head write-request-count))
+     (fetching replayed ((not purged)) fetching ())
      (fetching precondition-failed () fetching ())
+     (fetching refused () fetching ())
+     (fetching too-large () fetching ())
      (fetching fault () fetching ())
-     (fetching revision (tags-acknowledged own-write) checking
+     (fetching unauthorized (live) stalled (set-result set-stage))
+     (fetching unauthorized ((not live)) fetching ())
+     (fetching not-found (live) handoff (set-head))
+     (fetching not-found ((not live)) fetching ())
+     (fetching head () fetching ())
+     (fetching revision (live tags-acknowledged own-write) checking
                (set-base set-tag-ack))
      (fetching revision (live (not tags-acknowledged) own-write) checking
                (clear-tag-ack set-base))
      (fetching revision (live (not own-write)) checking
                (clear-tag-ack set-base))
+     (fetching revision ((not live)) fetching ())
      (fetching found () fetching ())
+     (looking save () looking (set-save))
      (looking dispatch () looking (write-request-count send-lookup))
+     (looking restart () looking (set-may-have-landed))
      (looking created (parent-intended) established
               (clear-frozen clear-head clear-refused clear-result clear-tag-ack
                set-base set-outcome write-given-up write-maker-parent
                write-request-count))
+     (looking created ((not parent-intended)) handoff
+              (clear-head clear-result set-base set-outcome write-given-up
+               write-maker-parent write-request-count))
+     (looking replayed (purged) handoff
+              (set-head set-outcome write-given-up write-maker-parent
+               write-request-count))
      (looking replayed ((not purged)) fetching
               (set-outcome write-given-up write-maker-parent))
+     (looking precondition-failed () looking ())
      (looking refused () looking ())
      (looking fault () looking ())
+     (looking unauthorized (live) stalled (set-result set-stage))
+     (looking unauthorized ((not live)) looking ())
      (looking not-found () review (clear-flag set-result))
+     (looking found (live purged) handoff
+              (set-flag set-head set-outcome write-given-up write-maker-parent))
      (looking found (live (not purged)) fetching
               (set-flag set-outcome write-given-up write-maker-parent))
-     (looking not-so-far (other-open) looking (set-flag write-given-up))
+     (looking found ((not live)) looking ())
+     (looking not-so-far (live other-open) looking (set-flag write-given-up))
      (looking not-so-far (live (not other-open)) review
               (set-flag set-result write-given-up))
+     (looking not-so-far ((not live)) looking ())
      (stalled save () stalled (set-save))
+     (stalled flag-set () stalled (clear-flag-fresh set-flag))
      (stalled resume (stage-creating) creating
+              (clear-result write-request-count))
+     (stalled resume (stage-probing) probing
               (clear-result write-request-count))
      (stalled resume (stage-checking) checking
               (clear-result write-request-count))
+     (stalled resume (stage-fetching) fetching
+              (clear-result write-request-count))
+     (stalled resume ((not stage-creating) (not stage-probing)
+                      (not stage-checking) (not stage-fetching)) looking
+              (clear-result write-request-count))
+     (stalled created (own tags-acknowledged) established
+              (clear-frozen clear-head set-base set-outcome set-tag-ack
+               write-given-up write-maker-parent write-request-count))
+     (stalled created (own (not tags-acknowledged)) established
+              (clear-frozen clear-head clear-tag-ack set-base set-outcome
+               write-given-up write-maker-parent write-request-count))
+     (stalled created ((not own) parent-intended) established
+              (clear-frozen clear-head clear-refused clear-result clear-tag-ack
+               set-base set-outcome write-given-up write-maker-parent
+               write-request-count))
+     (stalled created ((not own) (not parent-intended)) handoff
+              (clear-head clear-result set-base set-outcome write-given-up
+               write-maker-parent write-request-count))
+     (stalled replayed (purged) handoff
+              (set-head set-outcome write-given-up write-maker-parent
+               write-request-count))
+     (stalled replayed (given-up (not purged)) fetching
+              (set-outcome write-given-up write-maker-parent))
+     (stalled replayed ((not given-up) (not purged)) stalled ())
+     (stalled precondition-failed () stalled ())
+     (stalled refused () stalled ())
+     (stalled too-large () stalled ())
+     (stalled fault () stalled ())
+     (stalled unauthorized () stalled ())
+     (stalled not-found () stalled ())
+     (stalled found () stalled ())
+     (stalled not-so-far () stalled ())
      (refused save () queued (clear-refused set-save))
      (refused retry () queued (clear-refused))
      (refused created (parent-intended) established
               (clear-frozen clear-head clear-refused clear-result clear-tag-ack
                set-base set-outcome write-given-up write-maker-parent
                write-request-count))
+     (refused created ((not parent-intended)) handoff
+              (clear-head clear-refused clear-request-id clear-result set-base
+               set-frozen set-outcome write-given-up write-maker-parent
+               write-request-count))
+     (refused replayed (purged) handoff
+              (clear-refused clear-request-id set-frozen set-head set-outcome
+               write-given-up write-maker-parent write-request-count))
      (refused replayed ((not purged)) fetching
               (clear-refused clear-request-id set-frozen set-outcome
                write-given-up write-maker-parent write-request-count))
+     (refused precondition-failed () refused ())
+     (refused refused () refused ())
+     (refused too-large () refused ())
+     (refused fault () refused ())
+     (refused unauthorized () refused ())
      (merging apply () established
               (clear-frozen clear-head clear-result clear-tag-ack set-base
                set-save))
+     (review save () review (set-save))
      (review recheck (base-known) checking (clear-result write-request-count))
      (review recheck ((not base-known)) fetching
              (clear-result write-request-count))
@@ -257,8 +447,35 @@
      (review replayed (given-up) review
              (set-outcome set-result write-given-up write-maker-parent))
      (review replayed ((not given-up)) review ())
+     (review precondition-failed () review ())
+     (review fault () review ())
+     (review unauthorized () review ())
+     (review not-so-far () review ())
+     (established flag-set () established (clear-flag-fresh set-flag))
+     (established replayed (purged) handoff
+                  (clear-refused clear-request-id set-frozen set-head
+                   write-request-count))
      (established replayed ((not purged)) established ())
-     (established refused () established ())))
+     (established precondition-failed () established ())
+     (established refused () established ())
+     (established too-large () established ())
+     (established fault () established ())
+     (established unauthorized () established ())
+     (established not-found () established ())
+     (established head () established ())
+     (established revision () established ())
+     (established found () established ())
+     (established not-so-far () established ())
+     (handoff flag-set () handoff (clear-flag-fresh set-flag))
+     (handoff created () handoff ())
+     (handoff replayed () handoff ())
+     (handoff precondition-failed () handoff ())
+     (handoff refused () handoff ())
+     (handoff too-large () handoff ())
+     (handoff fault () handoff ())
+     (handoff unauthorized () handoff ())
+     (handoff not-found () handoff ())
+     (handoff found () handoff ())))
   "The create machine: one Note from its first save to its first base.
 The design is `.plans/note-create.md'; the model is
 `.plans/check-note-create.py'.  The state is the model's phase.  An
@@ -320,21 +537,53 @@ and `not-so-far' for the reads and the lookup.")
             clear-refusal-code clear-result set-attempt write-request-count
             write-request-ids send-put))
      (idle applied (no-news) idle ())
+     (idle applied ((not no-news) tags-acknowledged) idle
+           (set-tag-ack write-base write-given-up))
      (idle applied ((not no-news) (not tags-acknowledged)) idle
            (clear-tag-ack write-base write-given-up))
      (idle replayed (no-news) idle ())
      (idle replayed (purged (not no-news)) dead
            (clear-attempt clear-head set-outcome set-refusal-code
             write-given-up write-request-count))
+     (idle replayed ((not purged) (not no-news) at-revision tags-acknowledged
+                     given-up-covered) idle
+           (clear-attempt clear-head clear-may-have-landed clear-refused
+            set-covered set-outcome set-tag-ack write-base write-given-up
+            write-request-count))
+     (idle replayed ((not purged) (not no-news) at-revision
+                     (not tags-acknowledged) given-up-covered) idle
+           (clear-attempt clear-head clear-may-have-landed clear-refused
+            clear-tag-ack set-covered set-outcome write-base write-given-up
+            write-request-count))
      (idle replayed ((not purged) (not no-news) at-revision
                      (not given-up-covered)) idle
            (clear-attempt clear-covered clear-head clear-may-have-landed
             clear-refused clear-tag-ack set-outcome write-base write-given-up
             write-request-count))
+     (idle replayed ((not purged) (not no-news) (not at-revision)
+                     given-up-covered) fetching
+           (clear-head clear-may-have-landed clear-result set-attempt
+            set-covered set-outcome write-given-up write-request-count
+            send-getrev))
+     (idle replayed ((not purged) (not no-news) (not at-revision)
+                     (not given-up-covered)) fetching
+           (clear-covered clear-head clear-may-have-landed clear-result
+            set-attempt set-outcome write-given-up write-request-count
+            send-getrev))
+     (idle precondition-failed () idle ())
+     (idle refused () idle ())
      (idle too-large () idle ())
+     (idle fault () idle ())
+     (idle unauthorized () idle ())
+     (idle not-found () idle ())
+     (idle head () idle ())
+     (idle revision () idle ())
+     (idle not-so-far () idle ())
      (waiting save () waiting (write-generation write-text))
+     (waiting save-title () waiting (write-generation write-title))
      (waiting save-tags () waiting
               (clear-tag-ack write-generation write-tags))
+     (waiting flag-set () waiting (clear-flag-fresh set-flag))
      (waiting dispatch () waiting
               (clear-flag-fresh clear-result set-covered write-request-count
                send-put))
@@ -349,6 +598,9 @@ and `not-so-far' for the reads and the lookup.")
      (waiting applied (live tags-acknowledged echo) idle
               (clear-attempt clear-head clear-refused set-flag set-outcome
                set-tag-ack write-base write-given-up write-request-count))
+     (waiting applied (live tags-acknowledged (not echo)) idle
+              (clear-attempt clear-flag clear-head clear-refused set-outcome
+               set-tag-ack write-base write-given-up write-request-count))
      (waiting applied (live (not tags-acknowledged) echo) idle
               (clear-attempt clear-head clear-refused clear-tag-ack set-flag
                set-outcome write-base write-given-up write-request-count))
@@ -356,12 +608,19 @@ and `not-so-far' for the reads and the lookup.")
               (clear-attempt clear-flag clear-head clear-refused clear-tag-ack
                set-outcome write-base write-given-up write-request-count))
      (waiting applied ((not live) given-up) waiting (write-given-up))
+     (waiting applied ((not live) (not given-up) tags-acknowledged) idle
+              (clear-attempt clear-head clear-refused set-outcome set-tag-ack
+               write-base write-given-up write-request-count))
      (waiting applied ((not live) own (not given-up) (not tags-acknowledged))
               idle
               (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
                write-base write-given-up write-request-count))
-     (waiting applied ((not live) (not own) (not given-up)) waiting ())
+     (waiting applied ((not live) (not own) (not given-up)
+                       (not tags-acknowledged)) waiting ())
      (waiting replayed (given-up) waiting (write-given-up))
+     (waiting replayed (live (not given-up) at-revision tags-acknowledged) idle
+              (clear-attempt clear-head clear-refused set-flag set-outcome
+               set-tag-ack write-base write-given-up write-request-count))
      (waiting replayed (live (not given-up) at-revision (not tags-acknowledged))
               idle
               (clear-attempt clear-head clear-refused clear-tag-ack set-flag
@@ -370,22 +629,72 @@ and `not-so-far' for the reads and the lookup.")
               (clear-attempt clear-head set-flag set-outcome set-refusal-code
                write-given-up write-request-count))
      (waiting replayed (live (not purged) (not given-up) (not at-revision)
+                        budget-spent) stalled
+              (clear-head set-flag set-outcome set-result set-stage
+               write-given-up))
+     (waiting replayed (live (not purged) (not given-up) (not at-revision)
                         (not budget-spent)) fetching
               (clear-head clear-result set-flag set-outcome write-given-up
                write-request-count send-getrev))
+     (waiting replayed ((not live) purged (not given-up)) dead
+              (clear-attempt clear-head set-outcome set-refusal-code
+               write-given-up write-request-count))
+     (waiting replayed ((not live) (not purged) own (not given-up) at-revision
+                        tags-acknowledged) idle
+              (clear-attempt clear-head clear-refused set-outcome set-tag-ack
+               write-base write-given-up write-request-count))
+     (waiting replayed ((not live) (not purged) own (not given-up) at-revision
+                        (not tags-acknowledged)) idle
+              (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
+               write-base write-given-up write-request-count))
+     (waiting replayed ((not live) (not purged) (not own) (not given-up)
+                        at-revision) waiting ())
+     (waiting replayed ((not live) (not purged) (not given-up)
+                        (not at-revision) budget-spent) stalled
+              (clear-head set-outcome set-result set-stage write-given-up))
+     (waiting replayed ((not live) (not purged) (not given-up)
+                        (not at-revision) (not budget-spent)) fetching
+              (clear-head clear-result set-outcome write-given-up
+               write-request-count send-getrev))
+     (waiting precondition-failed (live budget-spent covered) stalled
+              (set-flag set-outcome set-result set-stage))
      (waiting precondition-failed (live echo (not budget-spent) covered)
               checking
               (clear-result set-flag set-outcome write-request-count send-get))
      (waiting precondition-failed (live (not echo) (not budget-spent)) checking
               (clear-flag clear-outcome clear-result write-request-count
                send-get))
+     (waiting precondition-failed (live echo budget-spent (not covered))
+              stalled
+              (clear-outcome set-flag set-result set-stage))
      (waiting precondition-failed (live echo (not budget-spent) (not covered))
               checking
               (clear-outcome clear-result set-flag write-request-count send-get))
+     (waiting precondition-failed (live (not echo) budget-spent (not covered))
+              stalled
+              (clear-flag clear-outcome set-result set-stage))
+     (waiting precondition-failed ((not live)) waiting ())
+     (waiting refused (landed-covered holds-attempt given-up-landed) fetching
+              (clear-head clear-may-have-landed clear-result set-attempt
+               set-covered set-flag set-outcome set-refusal-code set-refused
+               write-given-up write-given-up-requests write-request-count
+               send-getrev))
+     (waiting refused (landed-covered (not holds-attempt) given-up-landed)
+              fetching
+              (clear-head clear-may-have-landed clear-refused clear-result
+               set-attempt set-covered set-flag set-outcome set-refusal-code
+               write-given-up write-given-up-requests write-request-count
+               send-getrev))
      (waiting refused ((not landed-covered) holds-attempt given-up-landed)
               fetching
               (clear-covered clear-head clear-may-have-landed clear-result
                set-attempt set-flag set-outcome set-refusal-code set-refused
+               write-given-up write-given-up-requests write-request-count
+               send-getrev))
+     (waiting refused ((not landed-covered) (not holds-attempt) given-up-landed)
+              fetching
+              (clear-covered clear-head clear-may-have-landed clear-refused
+               clear-result set-attempt set-flag set-outcome set-refusal-code
                write-given-up write-given-up-requests write-request-count
                send-getrev))
      (waiting refused (live echo holds-attempt (not given-up-landed)) refused
@@ -399,6 +708,12 @@ and `not-so-far' for the reads and the lookup.")
               idle
               (clear-attempt clear-head clear-refused set-flag set-refusal-code
                write-given-up write-given-up-requests write-request-count))
+     (waiting refused (live (not echo) (not holds-attempt)
+                       (not given-up-landed)) idle
+              (clear-attempt clear-flag clear-head clear-refused
+               set-refusal-code write-given-up write-given-up-requests
+               write-request-count))
+     (waiting refused ((not live) (not given-up-landed)) waiting ())
      (waiting too-large (live echo holds-attempt) refused
               (clear-attempt clear-head set-flag set-refusal-code set-refused
                write-given-up write-given-up-requests write-request-count))
@@ -411,57 +726,134 @@ and `not-so-far' for the reads and the lookup.")
      (waiting too-large (live (not echo) (not holds-attempt)) idle
               (clear-attempt clear-head clear-refused set-refusal-code
                write-given-up write-given-up-requests write-request-count))
+     (waiting too-large ((not live)) waiting ())
      (waiting request-id-reused () stopped
               (clear-attempt clear-head set-flag set-refusal-code
                write-request-count))
-     (waiting fault (budget-spent (not may-have-landed) (not may-have-applied))
-              stalled
+     (waiting fault (live budget-spent covered may-have-landed) stalled
+              (set-may-have-landed set-result set-stage))
+     (waiting fault (live budget-spent covered (not may-have-landed)
+                     may-have-applied) stalled
+              (set-may-have-landed set-result set-stage))
+     (waiting fault (live budget-spent covered (not may-have-landed)
+                     (not may-have-applied)) stalled
               (clear-may-have-landed set-result set-stage))
      (waiting fault (live (not budget-spent) covered may-have-applied) waiting
+              (clear-flag-fresh clear-result set-covered set-may-have-landed
+               write-request-count send-put))
+     (waiting fault (live (not budget-spent) covered may-have-landed
+                     (not may-have-applied)) waiting
               (clear-flag-fresh clear-result set-covered set-may-have-landed
                write-request-count send-put))
      (waiting fault (live (not budget-spent) covered (not may-have-landed)
                      (not may-have-applied)) waiting
               (clear-flag-fresh clear-may-have-landed clear-result set-covered
                write-request-count send-put))
-     (waiting fault (live (not covered) (not may-have-landed) may-have-applied)
+     (waiting fault (live budget-spent (not covered)) stalled
+              (set-may-have-landed set-result set-stage))
+     (waiting fault (live (not budget-spent) (not covered) may-have-landed)
               waiting
+              (clear-covered clear-flag-fresh clear-result set-may-have-landed
+               write-request-count send-put))
+     (waiting fault (live (not budget-spent) (not covered)
+                     (not may-have-landed) may-have-applied) waiting
               (clear-covered clear-flag-fresh clear-result set-may-have-landed
                write-request-count send-put))
      (waiting fault (live (not budget-spent) (not covered)
                      (not may-have-landed) (not may-have-applied)) waiting
               (clear-covered clear-flag-fresh clear-may-have-landed
                clear-result write-request-count send-put))
+     (waiting fault ((not live)) waiting ())
      (waiting unauthorized (live) stalled (set-result set-stage))
+     (waiting unauthorized ((not live)) waiting ())
      (waiting not-found (live echo) dead
               (clear-attempt clear-head set-flag set-refusal-code
                write-request-count))
      (waiting not-found (live (not echo)) dead
               (clear-attempt clear-flag clear-head set-refusal-code
                write-request-count))
+     (waiting not-found ((not live)) waiting ())
+     (waiting head () waiting ())
+     (waiting revision () waiting ())
+     (waiting not-so-far () waiting ())
+     (probing save () probing (write-generation write-text))
+     (probing save-title () probing (write-generation write-title))
+     (probing save-tags () probing
+              (clear-tag-ack write-generation write-tags))
+     (probing flag-set () probing (clear-flag-fresh set-flag))
+     (probing recover (flag-set) waiting
+              (clear-flag-fresh clear-result set-covered set-may-have-landed
+               write-request-count send-put))
+     (probing recover ((not flag-set)) probing
+              (clear-result set-may-have-landed write-request-count send-probe))
+     (probing applied (tags-acknowledged) idle
+              (clear-attempt clear-head clear-refused set-outcome set-tag-ack
+               write-base write-given-up write-request-count))
+     (probing applied ((not tags-acknowledged)) idle
+              (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
+               write-base write-given-up write-request-count))
+     (probing refused () probing ())
+     (probing too-large () probing ())
      (probing fault (live fresh) probing
               (clear-result write-request-count send-probe))
+     (probing fault (live budget-left (not fresh)) waiting
+              (clear-flag-fresh clear-result set-covered write-request-count
+               send-put))
      (probing fault (live (not budget-left) (not fresh)) waiting
               (clear-covered clear-flag-fresh clear-result write-request-count
                send-put))
+     (probing fault ((not live)) probing ())
+     (probing unauthorized (live) stalled (set-result set-stage))
+     (probing unauthorized ((not live)) probing ())
      (probing not-found (live) waiting
               (clear-covered clear-flag clear-flag-fresh clear-result
                write-request-count send-put))
+     (probing not-found ((not live)) probing ())
      (probing not-so-far (live) waiting
               (clear-flag-fresh clear-result set-covered set-flag
                write-request-count send-put))
+     (probing not-so-far ((not live)) probing ())
      (checking save () checking (write-generation write-text))
+     (checking save-title () checking (write-generation write-title))
+     (checking save-tags () checking
+               (clear-tag-ack write-generation write-tags))
+     (checking flag-set () checking (clear-flag-fresh set-flag))
+     (checking recover (budget-spent) stalled
+               (set-may-have-landed set-result set-stage))
+     (checking recover ((not budget-spent)) checking
+               (clear-result set-may-have-landed write-request-count send-get))
+     (checking applied (own) checking ())
+     (checking applied ((not own)) checking (write-given-up))
+     (checking replayed (purged) dead
+               (clear-attempt clear-head set-outcome set-refusal-code
+                write-given-up write-request-count))
+     (checking replayed ((not purged)) checking (write-given-up))
+     (checking precondition-failed () checking ())
+     (checking too-large () checking ())
+     (checking fault (live budget-spent) stalled (set-result set-stage))
      (checking fault (live (not budget-spent)) checking
                (clear-result write-request-count send-get))
+     (checking fault ((not live)) checking ())
+     (checking unauthorized (live) stalled (set-result set-stage))
+     (checking unauthorized ((not live)) checking ())
      (checking not-found (live) dead
                (clear-attempt clear-head set-refusal-code write-request-count))
+     (checking not-found ((not live)) checking ())
      (checking head (live merge-changes) merging
                (set-head set-result write-request-count))
+     (checking head ((not live)) checking ())
      (checking head (live given-up-none life-changed) handoff
                (set-head write-request-count))
+     (checking head (live refusal-stands given-up-none merge-kept) refused
+               (clear-attempt clear-head set-refused write-base
+                write-request-count))
      (checking head (live (not refusal-stands) given-up-none merge-kept) idle
                (clear-attempt clear-head clear-refused write-base
                 write-request-count))
+     (checking head (live tags-acknowledged given-up-none (not life-changed)
+                     (not merge-kept) (not merge-changes) adoptable) idle
+               (clear-attempt clear-head clear-outcome clear-refused
+                set-tag-ack write-base write-given-up write-request-count))
      (checking head (live (not tags-acknowledged) given-up-none
                      (not life-changed) (not merge-kept) (not merge-changes)
                      adoptable) idle
@@ -470,94 +862,230 @@ and `not-so-far' for the reads and the lookup.")
      (checking head (live given-up-none (not life-changed) (not merge-kept)
                      (not merge-changes) (not adoptable)) review
                (set-head set-result write-request-count))
+     (checking head (live given-up-landed (not merge-changes) budget-spent)
+               stalled
+               (set-head set-outcome set-result set-stage write-given-up))
      (checking head (live given-up-landed (not merge-changes)
                      (not budget-spent)) fetching
                (clear-result set-head set-outcome write-given-up
                 write-request-count send-getrev))
      (checking head (live (not given-up-landed) (not given-up-none)
+                     (not merge-changes) budget-spent) stalled
+               (set-head set-result set-stage))
+     (checking head (live (not given-up-landed) (not given-up-none)
                      (not merge-changes) (not budget-spent)) looking
                (clear-result set-head write-request-count send-lookup))
+     (checking revision () checking ())
+     (checking found () checking ())
+     (checking not-so-far () checking ())
      (fetching save (refused-differs) fetching
                (clear-refused write-generation write-text))
      (fetching save ((not refused-differs)) fetching
                (write-generation write-text))
-     (fetching fault ((not budget-spent)) fetching
+     (fetching save-title () fetching (write-generation write-title))
+     (fetching save-tags () fetching
+               (clear-tag-ack write-generation write-tags))
+     (fetching recover (budget-spent) stalled
+               (set-may-have-landed set-result set-stage))
+     (fetching recover ((not budget-spent)) fetching
+               (clear-result set-may-have-landed write-request-count
+                send-getrev))
+     (fetching applied () idle
+               (clear-attempt clear-head clear-refused clear-tag-ack
+                set-outcome write-base write-given-up write-request-count))
+     (fetching replayed (purged) dead
+               (clear-attempt clear-head set-outcome set-refusal-code
+                write-given-up write-request-count))
+     (fetching replayed ((not purged)) fetching ())
+     (fetching precondition-failed () fetching ())
+     (fetching fault (live budget-spent) stalled (set-result set-stage))
+     (fetching fault (live (not budget-spent)) fetching
                (clear-result write-request-count send-getrev))
+     (fetching fault ((not live)) fetching ())
+     (fetching unauthorized (live) stalled (set-result set-stage))
+     (fetching unauthorized ((not live)) fetching ())
      (fetching not-found (live) dead
                (clear-attempt clear-head set-refusal-code write-request-count))
-     (fetching revision ((not own-write) budget-spent) stalled
+     (fetching not-found ((not live)) fetching ())
+     (fetching head () fetching ())
+     (fetching revision (live tags-acknowledged own-write budget-spent) stalled
+               (set-result set-stage set-tag-ack write-base))
+     (fetching revision (live (not tags-acknowledged) own-write budget-spent)
+               stalled
                (clear-tag-ack set-result set-stage write-base))
+     (fetching revision (live (not own-write) budget-spent) stalled
+               (clear-tag-ack set-result set-stage write-base))
+     (fetching revision ((not live) budget-spent) fetching ())
      (fetching revision (live tags-acknowledged own-write (not budget-spent))
                checking
                (clear-result set-tag-ack write-base write-request-count
+                send-get))
+     (fetching revision ((not live) tags-acknowledged own-write
+                         (not budget-spent)) fetching ())
+     (fetching revision (tags-acknowledged (not own-write) (not budget-spent))
+               checking
+               (clear-result clear-tag-ack write-base write-request-count
                 send-get))
      (fetching revision ((not tags-acknowledged) (not budget-spent)) checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
      (fetching found () fetching ())
+     (looking save () looking (write-generation write-text))
+     (looking save-title () looking (write-generation write-title))
+     (looking save-tags () looking
+              (clear-tag-ack write-generation write-tags))
+     (looking recover (budget-spent) stalled
+              (set-may-have-landed set-result set-stage))
      (looking recover ((not budget-spent)) looking
               (clear-result set-may-have-landed write-request-count send-lookup))
      (looking applied () fetching
               (clear-result set-outcome write-given-up write-request-count
                send-getrev))
+     (looking replayed (budget-spent) stalled
+              (set-outcome set-result set-stage write-given-up))
+     (looking replayed (purged (not budget-spent)) dead
+              (clear-attempt clear-head set-outcome set-refusal-code
+               write-given-up write-request-count))
+     (looking replayed ((not purged) (not budget-spent)) fetching
+              (clear-result set-outcome write-given-up write-request-count
+               send-getrev))
+     (looking precondition-failed () looking ())
+     (looking fault (live budget-spent) stalled (set-result set-stage))
      (looking fault (live (not budget-spent)) looking
               (clear-result write-request-count send-lookup))
+     (looking fault ((not live)) looking ())
+     (looking unauthorized (live) stalled (set-result set-stage))
+     (looking unauthorized ((not live)) looking ())
      (looking not-found (live) review
               (clear-flag set-result write-request-count))
+     (looking not-found ((not live)) looking ())
+     (looking head () looking ())
      (looking found (live budget-spent) stalled
               (set-flag set-outcome set-result set-stage write-given-up))
+     (looking found ((not live) budget-spent) looking ())
      (looking found (live purged (not budget-spent)) dead
               (clear-attempt clear-head set-flag set-outcome set-refusal-code
                write-given-up write-request-count))
+     (looking found ((not live) purged (not budget-spent)) looking ())
      (looking found ((not purged) (not budget-spent)) fetching
               (clear-result set-flag set-outcome write-given-up
                write-request-count send-getrev))
+     (looking not-so-far (given-up-none life-changed) handoff
+              (set-flag set-head write-given-up write-request-count))
+     (looking not-so-far (given-up-none merge-conflict) review
+              (set-flag set-head set-result write-given-up write-request-count))
+     (looking not-so-far (given-up-none merge-kept) idle
+              (clear-attempt clear-head clear-refused set-flag write-base
+               write-given-up write-request-count))
+     (looking not-so-far (given-up-none (not life-changed) (not merge-conflict)
+                          (not merge-kept)) merging
+              (set-flag set-head set-result write-given-up write-request-count))
+     (looking not-so-far (live given-up-open budget-spent) stalled
+              (set-flag set-result set-stage write-given-up))
+     (looking not-so-far ((not live) given-up-open budget-spent) looking ())
      (looking not-so-far (given-up-open (not budget-spent)) looking
               (clear-result set-flag write-given-up write-request-count
                send-lookup))
      (looking not-so-far ((not given-up-open) (not given-up-none)) review
               (set-flag set-result write-given-up write-request-count))
+     (stalled save () stalled (write-generation write-text))
+     (stalled save-title () stalled (write-generation write-title))
+     (stalled save-tags () stalled
+              (clear-tag-ack write-generation write-tags))
+     (stalled flag-set () stalled (clear-flag-fresh set-flag))
+     (stalled recover () stalled (set-may-have-landed))
      (stalled resume (stage-checking) checking
               (clear-result write-request-count send-get))
      (stalled resume (given-up-landed stage-looking) fetching
               (clear-result set-outcome write-given-up write-request-count
                send-getrev))
+     (stalled resume ((not given-up-landed) stage-looking) looking
+              (clear-result write-request-count send-lookup))
      (stalled resume (stage-fetching) fetching
               (clear-result write-request-count send-getrev))
      (stalled resume (flag-set covered (not stage-checking)
                       (not stage-fetching) (not stage-looking)) waiting
               (clear-flag-fresh clear-result set-covered write-request-count
                send-put))
+     (stalled resume ((not flag-set) covered (not stage-checking)
+                      (not stage-fetching) (not stage-looking)) probing
+              (clear-result write-request-count send-probe))
+     (stalled resume ((not covered) (not stage-checking) (not stage-fetching)
+                      (not stage-looking)) waiting
+              (clear-covered clear-flag-fresh clear-result write-request-count
+               send-put))
+     (stalled applied (own tags-acknowledged) idle
+              (clear-attempt clear-head clear-refused set-outcome set-tag-ack
+               write-base write-given-up write-request-count))
      (stalled applied (own (not tags-acknowledged)) idle
               (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
                write-base write-given-up write-request-count))
+     (stalled applied ((not own)) stalled (write-given-up))
+     (stalled replayed (given-up) stalled (write-given-up))
+     (stalled replayed (purged (not given-up)) dead
+              (clear-attempt clear-head set-outcome set-refusal-code
+               write-given-up write-request-count))
+     (stalled replayed ((not purged) (not given-up) no-news) stalled ())
+     (stalled replayed ((not purged) (not given-up) (not no-news) at-revision)
+              idle
+              (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
+               write-base write-given-up write-request-count))
+     (stalled replayed ((not purged) (not given-up) (not no-news)
+                        (not at-revision) budget-spent) stalled
+              (clear-head set-outcome set-result set-stage write-given-up))
+     (stalled replayed ((not purged) (not given-up) (not no-news)
+                        (not at-revision) (not budget-spent)) fetching
+              (clear-head clear-result set-outcome write-given-up
+               write-request-count send-getrev))
+     (stalled precondition-failed () stalled ())
+     (stalled refused () stalled ())
+     (stalled too-large () stalled ())
+     (stalled fault () stalled ())
+     (stalled unauthorized () stalled ())
+     (stalled not-found () stalled ())
+     (stalled head () stalled ())
+     (stalled revision () stalled ())
+     (stalled found () stalled ())
+     (stalled not-so-far () stalled ())
      (refused save () idle (clear-refused write-generation write-text))
      (refused save-title () idle (clear-refused write-generation write-title))
      (refused save-tags () idle
               (clear-refused clear-tag-ack write-generation write-tags))
+     (refused flag-set () refused (clear-flag-fresh set-flag))
      (refused retry (flag-set) waiting
               (clear-flag-fresh clear-may-have-landed clear-outcome
                clear-refusal-code clear-refused clear-result set-attempt
                set-covered write-request-count write-request-ids send-put))
+     (refused retry ((not flag-set)) waiting
+              (clear-covered clear-flag-fresh clear-may-have-landed
+               clear-outcome clear-refusal-code clear-refused clear-result
+               set-attempt write-request-count write-request-ids send-put))
      (refused applied (refusal-cleared tags-acknowledged) idle
               (clear-refused set-tag-ack write-base write-given-up))
      (refused applied (refusal-cleared (not tags-acknowledged)) idle
               (clear-refused clear-tag-ack write-base write-given-up))
      (refused applied (given-up (not refusal-cleared)) refused
               (clear-tag-ack write-base write-given-up))
-     (refused replayed (refusal-stands given-up-covered) refused
+     (refused applied ((not given-up) (not refusal-cleared)) refused ())
+     (refused replayed (given-up refusal-stands given-up-covered) refused
               (clear-attempt clear-head clear-may-have-landed clear-tag-ack
                set-covered set-outcome set-refused write-base write-given-up
                write-request-count))
-     (refused replayed (at-revision (not refusal-stands) given-up-covered) idle
+     (refused replayed (given-up at-revision (not refusal-stands)
+                        given-up-covered) idle
               (clear-attempt clear-head clear-may-have-landed clear-refused
                clear-tag-ack set-covered set-outcome write-base write-given-up
                write-request-count))
-     (refused replayed ((not at-revision) (not refusal-stands) given-up-covered)
-              fetching
+     (refused replayed (given-up (not at-revision) (not refusal-stands)
+                        given-up-covered) fetching
               (clear-head clear-may-have-landed clear-result set-attempt
                set-covered set-outcome write-given-up write-request-count
                send-getrev))
+     (refused replayed (given-up at-revision refusal-stands
+                        (not given-up-covered)) refused
+              (clear-attempt clear-covered clear-head clear-may-have-landed
+               clear-tag-ack set-outcome set-refused write-base write-given-up
+               write-request-count))
      (refused replayed (given-up at-revision (not refusal-stands)
                         (not given-up-covered)) idle
               (clear-attempt clear-covered clear-head clear-may-have-landed
@@ -568,11 +1096,26 @@ and `not-so-far' for the reads and the lookup.")
               (clear-covered clear-head clear-may-have-landed clear-result
                set-attempt set-outcome write-given-up write-request-count
                send-getrev))
+     (refused replayed (purged (not given-up)) dead
+              (clear-attempt clear-head set-outcome set-refusal-code
+               write-given-up write-request-count))
+     (refused replayed ((not purged) (not given-up)) refused ())
+     (refused precondition-failed () refused ())
+     (refused refused () refused ())
+     (refused too-large () refused ())
+     (refused fault () refused ())
+     (refused unauthorized () refused ())
+     (refused not-found () refused ())
+     (refused not-so-far () refused ())
      (merging save () merging (write-generation write-text))
+     (merging save-title () merging (write-generation write-title))
+     (merging save-tags () merging
+              (clear-tag-ack write-generation write-tags))
      (merging apply (refusal-stands) refused
               (clear-attempt clear-head clear-result clear-tag-ack set-refused
                write-base write-generation write-request-count write-tags
                write-text write-title))
+     (merging apply ((not refusal-stands) merge-conflict) review (set-result))
      (merging apply ((not refusal-stands) (not merge-conflict)) idle
               (clear-attempt clear-head clear-refused clear-result
                clear-tag-ack write-base write-generation write-request-count
@@ -581,6 +1124,15 @@ and `not-so-far' for the reads and the lookup.")
               (clear-tag-ack set-outcome write-base write-given-up))
      (merging replayed () merging
               (clear-tag-ack set-outcome write-base write-given-up))
+     (merging fault () merging ())
+     (merging unauthorized () merging ())
+     (merging not-found () merging ())
+     (merging head () merging ())
+     (review save () review (write-generation write-text))
+     (review save-title () review (write-generation write-title))
+     (review save-tags () review (clear-tag-ack write-generation write-tags))
+     (review flag-set () review (clear-flag-fresh set-flag))
+     (review recover () review (set-may-have-landed))
      (review recheck (base-is-write) checking
              (clear-result write-request-count send-get))
      (review recheck ((not base-is-write)) fetching
@@ -595,12 +1147,34 @@ and `not-so-far' for the reads and the lookup.")
              (set-outcome set-result set-tag-ack write-base write-given-up))
      (review replayed ((not at-revision)) review
              (set-outcome set-result write-given-up))
+     (review precondition-failed () review ())
+     (review fault () review ())
+     (review unauthorized () review ())
+     (review not-found () review ())
+     (review head () review ())
+     (handoff save () handoff (write-generation write-text))
+     (handoff save-title () handoff (write-generation write-title))
+     (handoff save-tags () handoff
+              (clear-tag-ack write-generation write-tags))
      (handoff applied () handoff
               (clear-tag-ack set-outcome write-base write-given-up))
      (handoff replayed () handoff
               (clear-tag-ack set-outcome write-base write-given-up))
+     (handoff fault () handoff ())
+     (handoff unauthorized () handoff ())
+     (handoff head () handoff ())
      (dead save () dead (write-generation write-text))
+     (dead save-title () dead (write-generation write-title))
+     (dead save-tags () dead (clear-tag-ack write-generation write-tags))
      (dead applied () dead ())
+     (dead replayed () dead ())
+     (dead refused () dead ())
+     (dead too-large () dead ())
+     (dead fault () dead ())
+     (dead unauthorized () dead ())
+     (dead not-found () dead ())
+     (dead found () dead ())
+     (dead not-so-far () dead ())
      (stopped applied () stopped ())))
   "The upload machine: one existing Note's content writes.
 The design is `.plans/note-upload.md'; the model is
@@ -626,10 +1200,10 @@ and `not-so-far' for the reads and the lookup.")
              recheck-queued carrier-marked)
     :facts (live applied-for-us purged past-revision moved left purge-step
             create-step copy-step given-up-held purge-queued trash-owed
-            given-up step-own no-base refused-at-command waits-on-lost
-            never-sent depended-on has-base identity-review unresolved-review
-            budget-spent rule-9-due copy-due head-gone field-changed-both
-            prose-conflict found has-children-review)
+            given-up given-up-copy-step step-own no-base refused-at-command
+            waits-on-lost never-sent depended-on has-base identity-review
+            unresolved-review budget-spent rule-9-due copy-due head-gone
+            field-changed-both prose-conflict found has-children-review)
     :exclusive ((moved left))
     :effects (clear-copy clear-frozen clear-head clear-reason clear-save
               clear-settled clear-true-base drop-record keep-content-slot
@@ -639,11 +1213,15 @@ and `not-so-far' for the reads and the lookup.")
               write-request-count send-request)
     :rows
     ((none make (refused-at-command) none ())
+     (none make ((not refused-at-command) waits-on-lost) review
+           (new-record set-reason write-queue))
      (none make ((not refused-at-command) (not waits-on-lost)) idle
            (new-record write-queue))
      (idle save () idle (keep-content-slot set-save))
      (idle promote () idle (keep-content-slot set-dependency set-save))
      (idle command (refused-at-command) idle ())
+     (idle command ((not refused-at-command) waits-on-lost) review
+           (set-reason write-queue))
      (idle command ((not refused-at-command) (not waits-on-lost)) idle
            (write-queue))
      (idle cancel (depended-on) idle ())
@@ -656,9 +1234,27 @@ and `not-so-far' for the reads and the lookup.")
            (clear-copy clear-frozen clear-head clear-reason clear-settled
             clear-true-base keep-content-slot set-base write-given-up
             write-queue write-request-count))
+     (idle applied ((not given-up-held)) idle ())
+     (idle replayed (past-revision given-up-held given-up-copy-step) read
+           (clear-frozen clear-head clear-reason clear-true-base set-copy
+            write-given-up write-queue write-request-count))
+     (idle replayed (past-revision given-up-held (not given-up-copy-step)) read
+           (clear-copy clear-frozen clear-head clear-reason set-true-base
+            write-given-up write-queue write-request-count))
+     (idle replayed ((not past-revision) given-up-held) idle
+           (clear-copy clear-frozen clear-head clear-reason clear-settled
+            clear-true-base keep-content-slot set-base write-given-up
+            write-queue write-request-count))
+     (idle replayed ((not given-up-held)) idle ())
+     (idle precondition-failed () idle ())
+     (idle not-found () idle ())
+     (idle refused () idle ())
      (idle orphaned () review (set-reason))
      (idle recheck-queued () idle (write-queue))
+     (idle carrier-marked () idle (clear-frozen write-given-up))
      (out save () out (keep-content-slot set-save))
+     (out command (refused-at-command) out ())
+     (out command ((not refused-at-command)) out (write-queue))
      (out cancel () out (set-cancelled write-queue))
      (out timeout (budget-spent) stalled ())
      (out timeout ((not budget-spent)) out (write-request-count send-request))
@@ -679,42 +1275,62 @@ and `not-so-far' for the reads and the lookup.")
      (out applied (live (not applied-for-us) (not moved) (not left)) idle
           (clear-frozen write-request-count))
      (out applied ((not live) given-up-held) out (write-given-up))
+     (out applied ((not live) (not given-up-held)) out ())
      (out replayed (live past-revision copy-step) read
           (clear-frozen clear-head clear-reason clear-true-base set-copy
            write-given-up write-request-count))
      (out replayed (live past-revision (not copy-step)) read
           (clear-copy clear-frozen clear-head clear-reason set-true-base
            write-given-up write-request-count))
-     (out replayed (purged (not past-revision) purge-step) purged
+     (out replayed (live purged (not past-revision) purge-step) purged
           (clear-frozen clear-reason write-queue))
+     (out replayed (live purged (not past-revision) (not purge-step)) dead
+          (clear-frozen clear-reason write-queue))
+     (out replayed (live (not purged) (not past-revision) trash-owed) idle
+          (clear-copy clear-frozen clear-head clear-reason clear-settled
+           clear-true-base keep-content-slot set-base write-given-up
+           write-queue write-request-count))
      (out replayed (live (not purged) (not past-revision) (not trash-owed))
           idle
           (clear-copy clear-frozen clear-head clear-reason clear-settled
            clear-true-base keep-content-slot set-base write-given-up
            write-request-count))
+     (out replayed ((not live) given-up-held) out (write-given-up))
+     (out replayed ((not live) (not given-up-held)) out ())
      (out precondition-failed (live create-step given-up-held) look
           (clear-frozen clear-reason write-queue write-request-count))
-     (out precondition-failed (create-step (not given-up-held)) review
+     (out precondition-failed (live create-step (not given-up-held)) review
           (clear-frozen set-reason write-queue write-request-count))
      (out precondition-failed (live (not create-step)) read
           (clear-frozen clear-head set-true-base write-queue
            write-request-count))
-     (out not-found (purge-step) purged
+     (out precondition-failed ((not live)) out ())
+     (out not-found (live purge-step) purged
           (clear-frozen clear-reason write-queue))
      (out not-found (live (not purge-step)) dead
           (clear-frozen clear-reason write-queue))
+     (out not-found ((not live)) out ())
      (out refused (live) refused
           (clear-frozen keep-content-slot set-reason write-given-up write-queue
            write-request-count))
+     (out refused ((not live)) out ())
      (out has-children () idle
           (clear-frozen keep-content-slot write-given-up write-loops
            write-queue write-request-count))
      (out request-id-reused () stopped (clear-frozen set-reason))
+     (out recheck-queued () out (write-queue))
+     (out carrier-marked () out (set-frozen write-given-up))
+     (read save () read (keep-content-slot set-save))
+     (read command (refused-at-command) read ())
+     (read command ((not refused-at-command)) read (write-queue))
      (read read (purge-queued head-gone) purged
            (clear-frozen clear-reason set-head write-queue))
      (read read ((not purge-queued) head-gone) dead
            (clear-frozen clear-reason set-head write-queue))
      (read read (rule-9-due (not head-gone)) look (set-head))
+     (read read ((not rule-9-due) copy-due (not head-gone) field-changed-both)
+           review
+           (clear-copy clear-settled set-head set-reason set-true-base))
      (read read ((not rule-9-due) (not copy-due) (not head-gone)
                  field-changed-both) review
            (clear-settled set-head set-reason))
@@ -725,18 +1341,76 @@ and `not-so-far' for the reads and the lookup.")
            (clear-copy clear-frozen clear-head clear-reason clear-settled
             clear-true-base keep-content-slot set-base set-save write-given-up
             write-queue write-request-count))
+     (read applied (given-up-held) read (write-given-up))
+     (read applied ((not given-up-held)) read ())
+     (read replayed (given-up-held) read (write-given-up))
+     (read replayed ((not given-up-held)) read ())
+     (read precondition-failed () read ())
+     (read refused () read ())
+     (read recheck-queued () read (write-queue))
+     (look command () look ())
      (look look (no-base found) read
            (clear-head set-copy write-given-up write-queue))
+     (look look ((not no-base) prose-conflict found) review
+           (clear-settled set-reason set-true-base write-given-up write-queue))
      (look look ((not no-base) (not prose-conflict) found) idle
            (clear-copy clear-frozen clear-head clear-reason clear-settled
             clear-true-base keep-content-slot set-base set-save write-given-up
             write-queue write-request-count))
+     (look look (field-changed-both (not found)) review
+           (clear-settled set-reason write-given-up))
+     (look look ((not field-changed-both) prose-conflict (not found)) review
+           (clear-settled set-reason write-given-up))
      (look look ((not field-changed-both) (not prose-conflict) (not found))
            idle
            (clear-copy clear-frozen clear-head clear-reason clear-settled
             clear-true-base keep-content-slot set-base set-save write-given-up
             write-queue write-request-count))
+     (look applied () look (write-given-up))
+     (look replayed () look (write-given-up))
+     (look precondition-failed () look ())
+     (look refused () look ())
+     (look carrier-marked () look (clear-frozen write-given-up))
+     (stalled command () stalled (write-queue))
+     (stalled cancel () stalled (set-cancelled write-queue))
      (stalled resume () out (write-request-count send-request))
+     (stalled applied (trash-owed) idle
+              (clear-copy clear-frozen clear-head clear-reason clear-settled
+               clear-true-base keep-content-slot set-base write-given-up
+               write-queue write-request-count))
+     (stalled applied ((not trash-owed)) idle
+              (clear-copy clear-frozen clear-head clear-reason clear-settled
+               clear-true-base keep-content-slot set-base write-given-up
+               write-request-count))
+     (stalled replayed (past-revision copy-step) read
+              (clear-frozen clear-head clear-reason clear-true-base set-copy
+               write-given-up write-request-count))
+     (stalled replayed (past-revision (not copy-step)) read
+              (clear-copy clear-frozen clear-head clear-reason set-true-base
+               write-given-up write-request-count))
+     (stalled replayed (purged (not past-revision)) dead
+              (clear-frozen clear-reason write-queue))
+     (stalled replayed ((not purged) (not past-revision) trash-owed) idle
+              (clear-copy clear-frozen clear-head clear-reason clear-settled
+               clear-true-base keep-content-slot set-base write-given-up
+               write-queue write-request-count))
+     (stalled replayed ((not purged) (not past-revision) (not trash-owed)) idle
+              (clear-copy clear-frozen clear-head clear-reason clear-settled
+               clear-true-base keep-content-slot set-base write-given-up
+               write-request-count))
+     (stalled precondition-failed (create-step) look
+              (clear-frozen clear-reason write-queue write-request-count))
+     (stalled precondition-failed ((not create-step)) read
+              (clear-frozen clear-head set-true-base write-queue
+               write-request-count))
+     (stalled not-found () dead (clear-frozen clear-reason write-queue))
+     (stalled refused () refused
+              (clear-frozen keep-content-slot set-reason write-given-up
+               write-queue write-request-count))
+     (stalled carrier-marked () stalled (set-frozen write-given-up))
+     (refused save () refused (keep-content-slot set-save))
+     (refused command (refused-at-command) refused ())
+     (refused command ((not refused-at-command)) refused (write-queue))
      (refused cancel (never-sent) idle
               (clear-reason keep-content-slot write-queue))
      (refused cancel ((not never-sent)) watch
@@ -750,8 +1424,22 @@ and `not-so-far' for the reads and the lookup.")
               (clear-copy clear-frozen clear-head clear-settled clear-true-base
                keep-content-slot set-base set-reason write-given-up write-queue
                write-request-count))
+     (refused applied ((not given-up) (not step-own)) refused ())
+     (refused replayed (past-revision given-up given-up-copy-step) read
+              (clear-frozen clear-head clear-reason clear-true-base set-copy
+               write-given-up write-queue write-request-count))
+     (refused replayed (past-revision given-up (not given-up-copy-step)) read
+              (clear-copy clear-frozen clear-head clear-reason set-true-base
+               write-given-up write-queue write-request-count))
+     (refused replayed ((not past-revision) given-up) idle
+              (clear-copy clear-frozen clear-head clear-reason clear-settled
+               clear-true-base keep-content-slot set-base write-given-up
+               write-queue write-request-count))
+     (refused replayed ((not given-up)) refused ())
+     (refused precondition-failed () refused ())
      (refused refused () refused ())
      (refused carrier-marked () refused (clear-frozen write-given-up))
+     (review command () review ())
      (review cancel (unresolved-review) watch
              (clear-frozen clear-save set-cancelled write-given-up write-queue))
      (review cancel (has-base (not unresolved-review)) idle
@@ -763,6 +1451,7 @@ and `not-so-far' for the reads and the lookup.")
      (review cancel ((not never-sent) (not has-base) (not identity-review)
                      (not unresolved-review)) review
              (set-cancelled write-queue))
+     (review resolve (has-children-review) idle (clear-reason))
      (review resolve ((not has-children-review)) idle
              (clear-copy clear-frozen clear-head clear-reason clear-settled
               clear-true-base keep-content-slot set-base set-save
@@ -770,6 +1459,10 @@ and `not-so-far' for the reads and the lookup.")
      (review recheck () read (clear-head clear-reason))
      (review applied (copy-step) review
              (clear-copy clear-frozen set-settled set-true-base write-queue))
+     (review applied ((not copy-step)) review ())
+     (review replayed () review ())
+     (review precondition-failed () review ())
+     (review refused () review ())
      (watch ask () idle
             (clear-copy clear-frozen clear-head clear-reason clear-settled
              clear-true-base keep-content-slot set-base write-given-up
@@ -777,7 +1470,18 @@ and `not-so-far' for the reads and the lookup.")
      (watch applied () idle
             (clear-copy clear-frozen clear-head clear-reason clear-settled
              clear-true-base keep-content-slot set-base write-given-up
-             write-queue write-request-count))))
+             write-queue write-request-count))
+     (watch replayed () idle
+            (clear-copy clear-frozen clear-head clear-reason clear-settled
+             clear-true-base keep-content-slot set-base write-given-up
+             write-queue write-request-count))
+     (watch refused () watch ())
+     (dead command () dead ())
+     (dead applied () dead ())
+     (dead replayed () dead ())
+     (dead precondition-failed () dead ())
+     (dead not-found () dead ())
+     (purged command () purged ())))
   "The operation queue: one node's record and the step it has out.
 The design is `.plans/operations.md'; the model is
 `.plans/check-operations.py'.  The state is the model's `ph' for the
