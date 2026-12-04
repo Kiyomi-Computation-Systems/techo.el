@@ -137,14 +137,14 @@ same page again; one message, no loop):
 |---|---|
 | The Note was saved while the server's version was read | its save is then sent, and meets a `412` |
 | The Note is open in a buffer | close it, then poll |
-| The file changed on disk since its last agreement | 0i's detection and merge are M1's |
+| The file changed on disk since its last agreement | 0i's detection and the merge are M5b's and M2b's |
 | The file of an enrolled Note is gone | restore it, or forget it |
-| A local edit not yet agreed, or a request not settled | 0c's Decide is M1's |
-| The node was deleted (`node: null`, a purge) | re-keying is M1's |
-| A `link` or `unlink` item | the edge cache is M1's |
+| A local edit not yet agreed, or a request not settled | 0c's Decide is M2b's |
+| The node was deleted (`node: null`, a purge) | re-keying is M3e's |
+| A `link` or `unlink` item | the edge cache is M2a's |
 | An op the guide does not list | the guide says "this node changed"; the slice stops instead |
-| Archived, trashed or moved | the queue's rebase is M1's |
-| `410` | starting again is M1's |
+| Archived, trashed or moved | the queue's rebase is M3a's |
+| `410` | starting again is M2a's |
 | A malformed page, a refused page, a failed node read, a value Org cannot hold, a failed write, any other error | |
 
 **Not enrolled is not a stop:** items of other nodes are skipped; this
@@ -202,8 +202,7 @@ place for both transports; neither reads it.
 SQLite is the only one), faster on a kept connection, and a worst pause
 of the same size, set by garbage collection, not by the transport. Its
 four rules are in `techo-http.el`, and each has a spec that runs url.el
-against a loopback server. curl stays behind the interface. **The owner
-confirms.**
+against a loopback server. curl stays behind the interface.
 
 ## Measurements
 
@@ -282,22 +281,38 @@ they come from the live checkout.
    table does not repeat it. So this is contract, not only what this
    build does; the question was a miss in reading the guide.
 
-## What M1 replaces
+## Production differs
+
+Where this slice's code differs from an owner decision. Each goes with
+the slice named ([milestones.md](milestones.md)).
+
+| Decision | This slice | Slice |
+|---|---|---|
+| I10, the Emacs floor is 30.1 ([identity.md](identity.md#the-floor)) | The headers say 30.1 since slice 0l; nothing checks the running Emacs or SQLite at start-up | M1a |
+| I5, a key that cannot be stored is revoked, or named to the person | `techo-sync--login-1` answers `not-stored` or `account` and leaves the key live on the server, unnamed | M1b |
+| I6, the stored key never goes to another host | The key in memory is not bound to `techo-sync-server`: change the setting and the next request carries the key to the new address | M1b |
+| The scope is the account ([identity.md](identity.md#scope)) | A login does not compare the account; the cursor and the records in memory carry over to another account | M1b |
+| I9, plain `http:` refused off loopback | Not checked | M1b |
+| Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | `techo-note-write` refuses a hard link only; an unwritable file or directory is an error that stops the feed, and a file another user owns is replaced as this user's | M1c |
+| A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Agreed at once when the sync fails (decided 2026-12-03, while the store is in memory) | M1c |
+
+## What later slices replace
 
 - **The store:** SQLite for the records, the flag, the cursor, the
-  agreement, the given-up IDs and the enrolled files; the scope and the
-  locks ([identity.md](identity.md)).
+  agreement, the given-up IDs and the enrolled files (M1a); the scope and
+  the locks (M1b, [identity.md](identity.md)).
 - **The incoming core** (0h), ported whole: provisional landings, heads,
-  links, purges, `410` and settle. This slice has one path.
-- **The rest of the tables:** the head read and Decide after a `412`;
-  recovery reads; re-keying; the queue's order among Notes and its other
-  steps; a budget for create resends in the model, to replace the shell's.
+  links, purges, `410` and settle (M2a). This slice has one path.
+- **The rest of the tables:** the head read and Decide after a `412`, and
+  recovery reads (M2b); re-keying (M3e); the queue's order among Notes and
+  its other steps (M3a); a budget for create resends in the model, to
+  replace the shell's (M1d).
 - **The rest of the Org contract:** local-only text and its anchors, a
   title after body text, parents, links, `TECHO_ID`, bodies that are not
-  Org, props in an upload, the tag preview.
-- **Live buffers** (0i): writing into an open, unmodified buffer.
-- **Polling:** a scheduler with back-off; the directory sync and the
-  1 MiB projection off the main thread.
+  Org, props in an upload (M3a to M3d, M4b), the tag preview (M4a).
+- **Live buffers** (0i): writing into an open, unmodified buffer (M2c).
+- **Polling:** a scheduler with back-off (M2c); the directory sync and the
+  1 MiB projection off the main thread (M5c).
 
 ## Decisions to revisit
 

@@ -791,10 +791,17 @@ byte-compile with no warning.
   yet with the lock and marker steps.
 - **0h:** a new address that is a restored server: the feed's `410` ([incoming.md](incoming.md#after-a-410-starting-again)). A
   database swapped in by hand is outside what the guide promises.
-- **0k and M1:** the transport's logging (`key-never-logged`), plain
-  `http:` (decision I9), `techo-keys`, the refusal message's details, the
-  `DATA/login-wait` file's form, and a network-filesystem check (Linux's
-  `/proc/self/mountinfo` could tell; nothing portable can).
+- **0k and M1:** 0k built the transport's logging (`key-never-logged`).
+  The rest has a slice in [milestones.md](milestones.md): plain `http:`
+  (decision I9), `techo-keys`, the refusal message's details and the
+  `DATA/login-wait` file's form (M1b), and a network-filesystem check
+  (M5a; Linux's `/proc/self/mountinfo` could tell; nothing portable can).
+- **Production differs** from I5 and I6 and from the account scope today:
+  0k's shell neither revokes nor names a key it could not store, holds its
+  key apart from the server address, and does not compare accounts at
+  login ([one-note.md](one-note.md#production-differs), M1b). Its floor,
+  Emacs 30.1, is in the package headers since slice 0l; the check at
+  start-up is M1a's.
 - **Capture files across machines:** they carry no marker. A capture file
   synced from a machine of another account is found only when its creates
   are refused (0c's `412` path).

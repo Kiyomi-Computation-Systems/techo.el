@@ -4,7 +4,7 @@
 
 ;; Author: Kiyomi Computation Systems LLC
 ;; Version: 0.0.0
-;; Package-Requires: ((emacs "29.1"))
+;; Package-Requires: ((emacs "30.1"))
 ;; Keywords: outlines, hypermedia
 ;; URL: https://github.com/Kiyomi-Computation-Systems/techo.el
 ;; SPDX-License-Identifier: BSD-3-Clause

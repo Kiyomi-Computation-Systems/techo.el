@@ -8,8 +8,8 @@ queue machines. The incoming core is [not tabled](#incoming-not-tabled): decided
 [techo-machine.el](../techo-machine.el) is the first production module. Each
 machine is a table. `techo-machine-step` reads one: it takes a state and an
 event and returns the next state and a list of effects. It does no I/O. The
-shell (M1) sends the requests, writes the record, and feeds each answer back
-as an event.
+shell ([one-note.md](one-note.md), slice 0k) sends the requests, writes the
+record, and feeds each answer back as an event.
 
 ## How a table reads
 
@@ -198,8 +198,9 @@ Decided 2026-12-03: **B**. The incoming core,
 over one record that already return the new record and a list of events,
 and its named specs in [check-feed-contract.py](check-feed-contract.py) check
 records, not traces through states. A table would be a split this slice
-chose, not one 0h designed, so M1 ports the core as it is and holds it to
-those specs.
+chose, not one 0h designed, so the core is ported as it is and held to
+those specs: M1 by the decision, M2a in the re-cut, after M1's store
+([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Open
 

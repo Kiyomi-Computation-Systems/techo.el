@@ -611,7 +611,8 @@ normalization remains disabled.
   do not enable the Unicode normalization candidate as an authority.
 - Preserve the existing untracked planning files; do not reset or replace them.
 - Run original model checks as a baseline, then report new bounds separately.
-- Keep feed integration conditional on the server's eventual feed contract.
+- The feed contract is decided ([feed-contract.md](feed-contract.md)); the
+  incoming design is [incoming.md](incoming.md).
 
 ## Baseline run
 

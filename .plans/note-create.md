@@ -505,8 +505,11 @@ The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
   the echoed 412 already shows the node exists, so the head is not read. A
   purged node under our ID then reviews rather than handing off as dead;
   both end in re-keying.
-- **O3, re-keying:** the model stops at a dead ID. A new v7 ID, rewriting
-  `ID`, links and `TECHO_PARENT`, is slice 0h's ([incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)).
+- **O3, re-keying:** the model stops at a dead ID. Re-keying is slice 0h's
+  design ([incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)):
+  a new v7 ID in `TECHO_ID`, the Org `ID` kept and no link text changed
+  (decision H3, 2026-12-02). Its model and build are M3e's
+  ([milestones.md](milestones.md)).
 - **Props** are not modelled beyond Task defaults and one peer edit. A
   Contact's stored props cannot be previewed, so its recovery without the
   echo reviews; slice 0e defines the stored form.

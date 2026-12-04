@@ -4,7 +4,9 @@ Each release's changes. Dates are UTC.
 
 ## Unreleased
 
-Nothing a user can run yet: the Emacs package is still to be built.
+No release yet, and nothing for a user to install. Developers can run one
+Note round trip against a disposable server (`make check-e2e`); its sync
+records live in memory only.
 
 ### Added
 
@@ -13,7 +15,7 @@ Nothing a user can run yet: the Emacs package is still to be built.
   and `make machine-traces`.
 - `techo-sync.el`, `techo-http.el`, `techo-note.el`, `techo-store.el`: one
   Note goes round trip against a real server (`make check-e2e`). Sync
-  state is kept in memory only.
+  state is kept in memory only. Every package file requires Emacs 30.1.
 - The build: a Makefile whose `make help` lists every target, and a pinned
   Guix container (Emacs 30.2, Python 3.12) reached through
   `scripts/guix-env`.

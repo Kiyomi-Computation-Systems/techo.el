@@ -546,8 +546,13 @@ Decision 2, closing D3; the Org half of D4.
   archive file too, so the node keeps its ID and its place, and a node
   moved into an archive file queues an archive, one moved back an
   unarchive. `org-archive-hook` runs in the source buffer with the
-  entry's ID still readable, which 0i can use to queue it at once. An
+  entry's ID still readable, which can queue it at once. An
   incoming archive moves nothing: the node shows as archived where it is.
+  **Not built yet:** slice 0i's scan prototype does the opposite. It
+  skips `NAME.org_archive` as `not-org`, and its test
+  `techo-lb-scan-skips-lock-backup-and-conflict-files` holds that. M3e
+  builds the archive scan and the hook and changes that test
+  ([milestones.md](milestones.md#m3e-lifecycle-archive-purge-and-re-key)).
 - **A trashed folder above a node (D4).** The node keeps its file or
   heading and stays writable: it is active ("Trashing a folder does not
   trash what is in it"). The buffer says "in the trash with Winter
@@ -599,11 +604,12 @@ Decision 4, closing D10. `techo-body-merge` merges two edits of a body:
   input. Clock churn, logged notes and a moved repeater never make a
   conflict. The merged body is then injected into the local text, and its
   local runs keep their anchors as for any incoming body.
-- **The undo record**, kept durable by the shell (0i), holds the base,
+- **The undo record**, kept durable by the shell, holds the base,
   local and remote bodies, the merged result, the remote revision and the
   hunks taken from each side (`(local 3 4)`, `(remote 7 7)`). Undoing an
   automatic merge puts the local body back, marks the node for review
-  against that remote revision, and sends nothing on its own.
+  against that remote revision, and sends nothing on its own. Slice 0i
+  did not list this record; M2b adds it to the store.
 - **A conflict** is a review `prose`, with the conflicting hunks.
 
 ## Where each queue step comes from
@@ -779,22 +785,24 @@ warning.
 
 ## Open
 
-- **0i:** the save policy that writes inject's output (coding, final
-  newline, the acknowledgment by bytes), the scan of archive files, the
-  `org-archive-hook` queueing, `org-id` registration and the `TECHO_ID`
-  lookup hook, the guarded metadata write that restores `TECHO_TAGS`,
-  `TECHO_CONTENT_TYPE` and a Contact block, the read-only source block,
-  the marks in the buffer.
+- **Handed to 0i:** the save policy that writes inject's output (coding,
+  final newline, the acknowledgment by bytes), which 0i built. 0i did not
+  take the rest (local-boundary.md, "Not done here"); each now has a
+  slice in [milestones.md](milestones.md): the scan of archive files and
+  the `org-archive-hook` queueing (M3e), `org-id` registration and the
+  `TECHO_ID` lookup hook (M4b), the guarded metadata write that restores
+  `TECHO_TAGS`, `TECHO_CONTENT_TYPE` and a Contact block (M4a), the
+  read-only source block (M3d), the marks in the buffer (M4c).
 - **0h** ([incoming.md](incoming.md#applying-a-node), [bootstrap.md](bootstrap.md#two-ways-in)): fetching trashed folders above a node (I8); an incoming
   `mentions` edge another client made; the feed's content type change.
-- **The production code** (0j and M1 on): `C-c C-q`'s remap, the tag
-  editor, `techo-move`, `techo-tags-view`, `techo-status`, the merge's
-  undo record and its UI, and a finished Task's `closed` from its
-  `CLOSED:` line at create, which the prototype does not compute. The
+- **The production code:** `C-c C-q`'s remap and the tag editor (M4a),
+  `techo-move`, `techo-tags-view` and `techo-status` (M4c), the merge's
+  undo record and its UI (M2b), and a finished Task's `closed` from its
+  `CLOSED:` line at create, which the prototype does not compute (M3c). The
   merge and the anchors here are a prototype; production should use
   Myers' diff with a size bound, since this LCS is quadratic, and parse
   each text with Org once, not per check.
-- **Not decided here:** `org-odd-levels-only` (relative levels assume
+- **Not decided here**, each the owner's in M3c: `org-odd-levels-only` (relative levels assume
   one star a level); Org's inline tasks inside a body; a clocktable's
   output, which is device-local clock data written as body text;
   per-heading `LOG_INTO_DRAWER` properties; custom `org-log-note-headings`
