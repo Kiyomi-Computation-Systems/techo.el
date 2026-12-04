@@ -5,13 +5,13 @@ specifications in [check-tag-nodes.py](check-tag-nodes.py), then the four explor
 `check-bootstrap.py` are historical models of a superseded design; their mutants
 show those models are checked, not that the design is current.
 
-294 mutants: 293 killed, 1 survived.
+311 mutants: 310 killed, 1 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `check-tag-nodes.py` 231 tests; `check-bootstrap.py` passes; `check-incoming.py` passes; `check-request-traces.py` passes; `check-note-create.py` passes; `check-note-upload.py` passes.
+Baseline: `check-tag-nodes.py` 244 tests; `check-bootstrap.py` passes; `check-incoming.py` passes; `check-request-traces.py` passes; `check-note-create.py` passes; `check-note-upload.py` passes.
 
 ## Survivors
 
@@ -37,66 +37,66 @@ Baseline: `check-tag-nodes.py` 231 tests; `check-bootstrap.py` passes; `check-in
 | `bootstrap-reads-old-snapshot` | `check-bootstrap.py` | killed | check-tag-nodes.py: `bootstrap_fetches_current_tags_not_snapshot`, `bootstrap_tag_download_survives_staged_restart`, `bootstrap_uncommitted_tag_target_is_discarded` |
 | `bootstrap-body-advances-feed-cursor` | `check-bootstrap.py` | killed | check-tag-nodes.py: `bootstrap_fetches_current_tags_not_snapshot`, `bootstrap_tag_download_survives_staged_restart` |
 | `bootstrap-crash-commits-staged-tags` | `check-bootstrap.py` | killed | check-tag-nodes.py: `bootstrap_tag_download_survives_staged_restart`, `bootstrap_uncommitted_tag_target_is_discarded` |
-| `ignore-tags-in-clean` | `check-note-upload.py` | killed | check-tag-nodes.py: `create_handoff_keeps_later_tag_edit_pending`, `saving_new_raw_tags_retires_ack`, `upload_ack_keeps_newer_tag_edit_pending` and 13 more |
+| `ignore-tags-in-clean` | `check-note-upload.py` | killed | check-tag-nodes.py: `create_handoff_keeps_later_tag_edit_pending`, `saving_new_raw_tags_retires_ack`, `upload_ack_keeps_newer_tag_edit_pending` and 15 more |
 | `omission-clears-server-tags` | `tag_model.py` | killed | check-tag-nodes.py: `upload_freezes_omitted_field_presence`, `upload_omitted_tags_are_preserved`, `upload_apply_keeps_an_omitted_tags_property_omitted` and 1 more |
-| `create-stores-raw-tags` | `check-note-create.py` | killed | check-tag-nodes.py: `create_handoff_carries_normalization_ack`, `create_normalized_recovery_establishes`, `create_omitted_tags_default_empty` and 8 more |
+| `create-stores-raw-tags` | `check-note-create.py` | killed | check-tag-nodes.py: `create_handoff_carries_normalization_ack`, `create_normalized_recovery_establishes`, `create_omitted_tags_default_empty` and 7 more |
 | `preview-keeps-duplicates` | `tag_model.py` | killed | check-tag-nodes.py: `preview_compares_sets` |
-| `preview-reverses-order` | `tag_model.py` | killed | check-tag-nodes.py: `preview_compares_sets`, `upload_reordered_tags_are_not_an_edit` |
-| `preview-guesses-unknown-identity` | `tag_model.py` | killed | check-tag-nodes.py: `preview_is_unverified_wherever_the_unprovable_name_sits`, `preview_unknown_is_unverified`, `reconcile_unverified_tags_requires_review` and 1 more |
+| `preview-reverses-order` | `tag_model.py` | killed | check-tag-nodes.py: `effective_tags_proves_words_stored_in_the_base`, `preview_compares_sets`, `upload_nihon_added_offline_syncs_without_review_when_remote_tags_are_unchanged` and 1 more |
+| `preview-guesses-unknown-identity` | `tag_model.py` | killed | check-tag-nodes.py: `preview_is_unverified_wherever_the_unprovable_name_sits`, `preview_proves_a_word_equal_to_a_stored_tag`, `preview_unknown_is_unverified` and 4 more |
 | `create-inherits-an-unrelated-tag` | `check-note-create.py` | killed | check-tag-nodes.py: `create_omitted_tags_default_empty` |
 | `create-tag-save-is-lost` | `check-note-create.py` | killed | check-tag-nodes.py: `create_normalized_recovery_establishes`, `create_tag_save_updates_local_content`, `create_unknown_recovery_requires_review` and 5 more |
 | `tag-save-retires-frozen-attempt` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_ack_keeps_newer_tag_edit_pending`, `upload_lost_reply_keeps_newer_clear_pending`, `upload_retry_freezes_tags_and_preview` and 3 more |
-| `clean-invariant-not-just-prose` | `check-note-upload.py` | killed | check-tag-nodes.py: `create_handoff_keeps_later_tag_edit_pending`, `saving_new_raw_tags_retires_ack`, `upload_ack_keeps_newer_tag_edit_pending` and 13 more |
+| `clean-invariant-not-just-prose` | `check-note-upload.py` | killed | check-tag-nodes.py: `create_handoff_keeps_later_tag_edit_pending`, `saving_new_raw_tags_retires_ack`, `upload_ack_keeps_newer_tag_edit_pending` and 15 more |
 | `handoff-overwrites-local-tags` | `check-note-create.py` | killed | check-tag-nodes.py: `create_handoff_carries_normalization_ack`, `create_handoff_keeps_later_tag_edit_pending` |
 | `handoff-loses-normalization-ack` | `check-note-create.py` | killed | check-tag-nodes.py: `create_handoff_carries_normalization_ack` |
 | `upload-loses-frozen-preview` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_retry_freezes_tags_and_preview`, `old_server_head_equal_to_the_attempt_is_adopted` |
 | `same-raw-save-loses-ack` | `check-note-upload.py` | killed | check-tag-nodes.py: `saving_same_raw_tags_preserves_ack` |
 | `changed-raw-save-retains-ack` | `check-note-upload.py` | killed | check-tag-nodes.py: `saving_new_raw_tags_retires_ack` |
-| `correspondence-matches-any-raw` | `tag_model.py` | killed | check-tag-nodes.py: `upload_old_correspondence_cannot_mask_new_tags` |
+| `correspondence-matches-any-raw` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_uses_an_acknowledgment_only_for_its_own_raw_set`, `upload_old_correspondence_cannot_mask_new_tags` |
 | `canonical-write-ignores-generation` | `check-note-upload.py` | killed | check-tag-nodes.py: `canonical_write_requires_current_generation` |
 | `canonical-write-ignores-raw` | `check-note-upload.py` | killed | check-tag-nodes.py: `canonical_write_requires_unchanged_raw_tags` |
 | `canonical-write-does-nothing` | `check-note-upload.py` | killed | check-tag-nodes.py: `canonical_write_finishes_without_upload` |
 | `empty-means-omitted` | `tag_model.py` | killed | check-tag-nodes.py: `upload_explicit_empty_clears_tags`, `upload_lost_reply_then_peer_restore_keeps_the_restored_tag` |
 | `unknown-base-is-clean` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_unknown_base_is_not_clean` |
-| `merge-resurrects-deletions` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs`, `merge_divergent_renames_keeps_both_names`, `merge_membership_truth_table` and 5 more |
-| `merge-drops-local-additions` | `tag_model.py` | killed | check-tag-nodes.py: `merge_accepts_exactly_fifty`, `merge_divergent_renames_keeps_both_names`, `merge_membership_truth_table` and 5 more |
-| `merge-keeps-duplicate-additions` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs`, `merge_membership_truth_table`, `merge_removes_from_both_sides_and_keeps_additions` and 14 more |
+| `merge-resurrects-deletions` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs`, `merge_divergent_renames_keeps_both_names`, `merge_membership_truth_table` and 7 more |
+| `merge-drops-local-additions` | `tag_model.py` | killed | check-tag-nodes.py: `merge_accepts_exactly_fifty`, `merge_divergent_renames_keeps_both_names`, `merge_membership_truth_table` and 7 more |
+| `merge-keeps-duplicate-additions` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs`, `merge_membership_truth_table`, `merge_removes_from_both_sides_and_keeps_additions` and 15 more |
 | `merge-refuses-fifty` | `tag_model.py` | killed | check-tag-nodes.py: `merge_accepts_exactly_fifty` |
 | `merge-allows-fifty-one` | `tag_model.py` | killed | check-tag-nodes.py: `merge_over_fifty_requires_review`, `reconcile_propagates_tag_cap_review` |
-| `reconcile-drops-local-prose` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_local_prose_with_remote_rename`, `reconcile_omitted_property_keeps_remote_tags`, `old_server_412_with_every_send_answered_merges_on_e` and 5 more |
-| `reconcile-drops-remote-prose` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_remote_prose_with_local_tags`, `reconcile_uses_acknowledged_raw_spelling`, `create_lost_201_then_peer_edit_merges_on_revision_1` and 7 more |
+| `reconcile-drops-local-prose` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_local_prose_with_remote_rename`, `reconcile_omitted_property_keeps_remote_tags`, `reconcile_unknown_base_with_omitted_tags_keeps_the_remote` and 6 more |
+| `reconcile-drops-remote-prose` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_nihon_added_offline_with_remote_prose_is_sent_raw`, `reconcile_raw_words_count_as_sent_against_the_cap`, `reconcile_remote_prose_with_local_tags` and 13 more |
 | `reconcile-refuses-agreed-prose` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_matching_prose_edits_agree`, `upload_412_while_a_peer_wrote_the_same_text_is_not_ours`, `upload_late_200_after_the_fallback_never_moves_the_base_back` and 2 more |
 | `reconcile-overwrites-competing-prose` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_competing_prose_requires_review`, `create_review_learning_from_a_replay_rechecks_by_reading_revision_1`, `create_unresolved_review_learns_then_the_recheck_decides` |
-| `reconcile-accepts-unproved-tags` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_unknown_base_requires_review`, `reconcile_unverified_tags_requires_review`, `reconcile_unverified_tags_requires_review_with_unchanged_remote_tags` |
+| `reconcile-accepts-unproved-tags` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_unknown_base_with_local_tags_reviews`, `reconcile_unproven_word_with_remote_removal_reviews` and 2 more |
 | `reconcile-forgets-acknowledged-spelling` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_uses_acknowledged_raw_spelling`, `create_revision_1_recovery_keeps_the_tag_correspondence`, `upload_unprovable_tags_after_a_lost_reply_need_no_review` |
-| `omitted-local-tags-mean-clear` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_omitted_property_keeps_remote_tags`, `upload_freezes_omitted_field_presence`, `upload_apply_keeps_an_omitted_tags_property_omitted` and 2 more |
-| `reconcile-ignores-restored-tags` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_local_prose_with_remote_rename`, `reconcile_omitted_property_keeps_remote_tags`, `reconcile_remote_prose_with_local_tags` and 3 more |
+| `omitted-local-tags-mean-clear` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_omitted_property_keeps_remote_tags`, `reconcile_unknown_base_with_omitted_tags_keeps_the_remote` |
+| `reconcile-ignores-restored-tags` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_local_prose_with_remote_rename`, `reconcile_remote_prose_with_local_tags` and 4 more |
 | `reconcile-swallows-cap-review` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_propagates_tag_cap_review` |
 | `merge-drops-remote-additions` | `tag_model.py` | killed | check-tag-nodes.py: `merge_accepts_exactly_fifty`, `merge_cap_counts_the_result_not_the_inputs`, `merge_divergent_renames_keeps_both_names` and 8 more |
-| `merge-drops-kept-tags` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs`, `merge_membership_truth_table`, `reconcile_omitted_property_keeps_remote_tags` and 11 more |
-| `merge-ignores-local-removals` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs`, `merge_membership_truth_table`, `merge_removes_from_both_sides_and_keeps_additions` and 2 more |
-| `merge-ignores-remote-removals` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs`, `merge_membership_truth_table`, `merge_removes_from_both_sides_and_keeps_additions` and 3 more |
-| `merge-intersects-additions` | `tag_model.py` | killed | check-tag-nodes.py: `merge_accepts_exactly_fifty`, `merge_cap_counts_the_result_not_the_inputs`, `merge_divergent_renames_keeps_both_names` and 10 more |
-| `merge-shared-addition-cancels` | `tag_model.py` | killed | check-tag-nodes.py: `merge_membership_truth_table`, `merge_shared_addition_is_one_tag` |
-| `merge-ignores-base` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs`, `merge_membership_truth_table`, `merge_removes_from_both_sides_and_keeps_additions` and 4 more |
-| `merge-local-removal-as-addition` | `tag_model.py` | killed | check-tag-nodes.py: `merge_accepts_exactly_fifty`, `merge_cap_counts_the_result_not_the_inputs`, `merge_divergent_renames_keeps_both_names` and 6 more |
-| `merge-remote-removal-as-addition` | `tag_model.py` | killed | check-tag-nodes.py: `merge_accepts_exactly_fifty`, `merge_cap_counts_the_result_not_the_inputs`, `merge_divergent_renames_keeps_both_names` and 9 more |
+| `merge-drops-kept-tags` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs`, `merge_membership_truth_table`, `reconcile_is_sound_and_precise_over_small_sets` and 12 more |
+| `merge-ignores-local-removals` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs`, `merge_membership_truth_table`, `merge_removes_from_both_sides_and_keeps_additions` and 3 more |
+| `merge-ignores-remote-removals` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs`, `merge_membership_truth_table`, `merge_removes_from_both_sides_and_keeps_additions` and 5 more |
+| `merge-intersects-additions` | `tag_model.py` | killed | check-tag-nodes.py: `merge_accepts_exactly_fifty`, `merge_cap_counts_the_result_not_the_inputs`, `merge_divergent_renames_keeps_both_names` and 11 more |
+| `merge-shared-addition-cancels` | `tag_model.py` | killed | check-tag-nodes.py: `merge_membership_truth_table`, `merge_shared_addition_is_one_tag`, `reconcile_is_sound_and_precise_over_small_sets` and 1 more |
+| `merge-ignores-base` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs`, `merge_membership_truth_table`, `merge_removes_from_both_sides_and_keeps_additions` and 6 more |
+| `merge-local-removal-as-addition` | `tag_model.py` | killed | check-tag-nodes.py: `merge_accepts_exactly_fifty`, `merge_cap_counts_the_result_not_the_inputs`, `merge_divergent_renames_keeps_both_names` and 8 more |
+| `merge-remote-removal-as-addition` | `tag_model.py` | killed | check-tag-nodes.py: `merge_accepts_exactly_fifty`, `merge_cap_counts_the_result_not_the_inputs`, `merge_divergent_renames_keeps_both_names` and 10 more |
 | `cap-on-input-union` | `tag_model.py` | killed | check-tag-nodes.py: `merge_cap_counts_the_result_not_the_inputs` |
-| `server-sorts-descending` | `tag_model.py` | killed | check-tag-nodes.py: `create_response_tags_are_sorted_and_distinct`, `create_reordered_tags_keep_the_acknowledgment`, `upload_reordered_tags_are_not_an_edit` |
-| `unverified-passes-raw-when-remote-unchanged` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_unverified_tags_requires_review_with_unchanged_remote_tags` |
+| `server-sorts-descending` | `tag_model.py` | killed | check-tag-nodes.py: `create_response_tags_are_sorted_and_distinct`, `create_reordered_tags_keep_the_acknowledgment`, `upload_nihon_added_offline_syncs_without_review_when_remote_tags_are_unchanged` and 1 more |
+| `unverified-passes-raw-when-remote-unchanged` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_nihon_added_offline_with_remote_prose_is_sent_raw`, `reconcile_raw_words_count_as_sent_against_the_cap` and 5 more |
 | `prose-review-loses-to-tag-review` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_competing_prose_requires_review`, `create_review_learning_from_a_replay_rechecks_by_reading_revision_1`, `create_unresolved_review_learns_then_the_recheck_decides` |
-| `merge-flips-row-100-only` | `tag_model.py` | killed | check-tag-nodes.py: `merge_divergent_renames_keeps_both_names`, `merge_membership_truth_table` |
+| `merge-flips-row-100-only` | `tag_model.py` | killed | check-tag-nodes.py: `merge_divergent_renames_keeps_both_names`, `merge_membership_truth_table`, `reconcile_is_sound_and_precise_over_small_sets` |
 | `server-keeps-duplicates` | `tag_model.py` | killed | check-tag-nodes.py: `create_response_tags_are_sorted_and_distinct` |
 | `server-insertion-order` | `tag_model.py` | killed | check-tag-nodes.py: `create_response_tags_are_sorted_and_distinct` |
-| `preview-unverified-only-when-first` | `tag_model.py` | killed | check-tag-nodes.py: `preview_is_unverified_wherever_the_unprovable_name_sits` |
-| `preview-unverified-only-after-first` | `tag_model.py` | killed | check-tag-nodes.py: `preview_is_unverified_wherever_the_unprovable_name_sits`, `preview_unknown_is_unverified`, `reconcile_unverified_tags_requires_review` and 1 more |
+| `preview-unverified-only-when-first` | `tag_model.py` | killed | check-tag-nodes.py: `preview_is_unverified_wherever_the_unprovable_name_sits`, `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_unproven_word_with_remote_removal_reviews` and 1 more |
+| `preview-unverified-only-after-first` | `tag_model.py` | killed | check-tag-nodes.py: `preview_is_unverified_wherever_the_unprovable_name_sits`, `preview_proves_a_word_equal_to_a_stored_tag`, `preview_unknown_is_unverified` and 2 more |
 | `preview-none-as-empty` | `tag_model.py` | killed | check-tag-nodes.py: `preview_keeps_omitted_apart_from_empty` |
-| `reconcile-merges-raw-local` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_uses_acknowledged_raw_spelling`, `create_revision_1_recovery_keeps_the_tag_correspondence`, `upload_four_ids_merge_the_first_edit_once` and 1 more |
+| `reconcile-merges-raw-local` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_uses_acknowledged_raw_spelling`, `create_revision_1_recovery_keeps_the_tag_correspondence` and 2 more |
 | `upload-refusal-ignores-newer-save` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_crash_rolls_back_what_the_client_was_shown`, `upload_refusal_after_newer_save_sends_the_newer_save` |
 | `upload-adopts-other-lifecycle` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_recovered_request_is_the_one_that_landed`, `upload_moved_head_is_handed_off_with_our_write_as_base`, `upload_trashed_head_is_handed_off_with_our_write_as_base` and 1 more |
 | `upload-lifecycle-ignores-parent` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_moved_head_is_not_adopted`, `upload_a_recovered_request_is_the_one_that_landed`, `upload_moved_head_is_handed_off_with_our_write_as_base` and 1 more |
 | `upload-budget-off-by-one` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_an_answer_after_the_client_stopped_waiting_leaves_the_flag`, `upload_budget_stalls_and_resume_resets_the_count`, `upload_given_up_copy_gives_a_base_never_an_acknowledgment` and 6 more |
-| `upload-merge-keeps-local` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_412_with_every_send_answered_merges_on_e`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_apply_keeps_an_omitted_tags_property_omitted` and 10 more |
+| `upload-merge-keeps-local` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_412_with_every_send_answered_merges_on_e`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_apply_keeps_an_omitted_tags_property_omitted` and 11 more |
 | `raw-tags-compare-order` | `tag_model.py` | killed | check-tag-nodes.py: `create_reordered_tags_keep_the_acknowledgment`, `upload_reordered_tags_are_not_an_edit` |
 | `create-refuses-503` | `check-note-create.py` | killed | check-note-create.py: `(assertion)` |
 | `create-budget-off-by-one` | `check-note-create.py` | killed | check-tag-nodes.py: `create_second_given_up_id_is_found_after_the_first_is_unknown` |
@@ -105,7 +105,7 @@ Baseline: `check-tag-nodes.py` 231 tests; `check-bootstrap.py` passes; `check-in
 | `upload-kept-against-base-tags` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_omitted_tags_keep_a_peer_tag_change` |
 | `create-holds-compares-body-only` | `check-note-create.py` | killed | check-tag-nodes.py: `create_given_up_create_under_an_earlier_parent_hands_off_as_a_move`, `create_late_201_and_late_replay_both_hand_off_a_parent_change`, `create_title_change_frees_a_refused_create` |
 | `upload-reads-never-stall` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_given_up_copy_gives_a_base_never_an_acknowledgment`, `upload_late_200_after_the_fallback_never_moves_the_base_back`, `upload_late_200_for_the_id_being_asked_is_the_lookups_found` and 4 more |
-| `upload-apply-keeps-the-base` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_412_with_every_send_answered_merges_on_e`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_apply_keeps_an_omitted_tags_property_omitted` and 11 more |
+| `upload-apply-keeps-the-base` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_412_with_every_send_answered_merges_on_e`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_apply_keeps_an_omitted_tags_property_omitted` and 12 more |
 | `upload-apply-ignores-a-newer-save` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_merging_and_handoff_learn_their_own_late_answers`, `upload_save_during_merging_is_merged_again_on_apply` |
 | `upload-title-conflict-keeps-local` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_title_conflict_reviews` |
 | `upload-holds-ignores-title` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_rule_9_on_an_uncovered_successor_with_every_send_answered`, `upload_title_change_frees_a_refused_request` |
@@ -124,22 +124,22 @@ Baseline: `check-tag-nodes.py` 231 tests; `check-bootstrap.py` passes; `check-in
 | `upload-omitted-tags-agree-on-prose` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_omitted_tags_and_a_peer_tag_change_review` |
 | `upload-retains-redundant-correspondence` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_canonical_tags_need_no_correspondence` |
 | `ack-retains-superseded-correspondence` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_ack_keeps_newer_tag_edit_pending` |
-| `ack-not-durable` | `check-note-upload.py` | killed | check-tag-nodes.py: `canonical_write_finishes_without_upload`, `saving_same_raw_tags_preserves_ack`, `upload_restart_retains_normalization_ack` and 3 more |
+| `ack-not-durable` | `check-note-upload.py` | killed | check-tag-nodes.py: `canonical_write_finishes_without_upload`, `saving_same_raw_tags_preserves_ack`, `upload_restart_retains_normalization_ack` and 4 more |
 | `ack-overwrites-newer-tags` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_ack_keeps_newer_tag_edit_pending`, `upload_lost_reply_keeps_newer_clear_pending` |
-| `upload-distrusts-own-success` | `check-note-upload.py` | killed | check-tag-nodes.py: `canonical_write_finishes_without_upload`, `saving_new_raw_tags_retires_ack`, `saving_same_raw_tags_preserves_ack` and 32 more |
+| `upload-distrusts-own-success` | `check-note-upload.py` | killed | check-tag-nodes.py: `canonical_write_finishes_without_upload`, `saving_new_raw_tags_retires_ack`, `saving_same_raw_tags_preserves_ack` and 33 more |
 | `freeze-omission-as-empty` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_freezes_omitted_field_presence`, `upload_apply_keeps_an_omitted_tags_property_omitted`, `upload_refused_stays_where_the_client_cannot_prove_the_base_is_the_save` |
 | `upload-rebuilds-frozen-attempt` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_adopts_only_while_the_latest_save_is_the_attempt`, `upload_resend_after_an_upgrade_is_uncovered_so_its_412_is_not_final` |
 | `upload-refuses-503` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_503_resends_the_same_request_and_id`, `upload_a_crash_that_loses_a_refusal_sends_the_request_again`, `upload_budget_stalls_and_resume_resets_the_count` and 7 more |
 | `upload-reads-after-500` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_500_resends_the_same_request_and_id`, `upload_503_resends_the_same_request_and_id`, `upload_a_crash_that_loses_a_refusal_sends_the_request_again` and 2 more |
 | `upload-resume-keeps-count` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_401_stalls_and_resume_resends_the_same_request`, `upload_budget_stalls_and_resume_resets_the_count`, `upload_given_up_copy_gives_a_base_never_an_acknowledgment` and 6 more |
-| `upload-reviews-any-remote-change` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_412_with_every_send_answered_merges_on_e`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_apply_keeps_an_omitted_tags_property_omitted` and 10 more |
+| `upload-reviews-any-remote-change` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_412_with_every_send_answered_merges_on_e`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_apply_keeps_an_omitted_tags_property_omitted` and 11 more |
 | `upload-fetch-keeps-e-as-base` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_recovered_request_is_the_one_that_landed`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_a_save_that_differs_frees_the_node_during_a_recovery` and 17 more |
 | `upload-base-is-the-bare-copy` | `check-note-upload.py` | killed | check-note-upload.py: `(assertion)` |
 | `upload-records-the-wrong-refusal` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_413_retires_request_and_sends_the_fix`, `upload_a_crash_that_loses_a_refusal_sends_the_request_again`, `upload_a_recovered_request_is_the_one_that_landed` and 28 more |
 | `upload-error-outlives-the-next-freeze` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_413_retires_request_and_sends_the_fix` |
 | `upload-new-freeze-keeps-unresolved` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_four_ids_merge_the_first_edit_once`, `upload_given_up_copy_gives_a_base_never_an_acknowledgment`, `upload_late_200_for_the_id_being_asked_is_the_lookups_found` and 6 more |
 | `upload-401-refuses` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_401_stalls_and_resume_resends_the_same_request` |
-| `upload-412-leaves-it-unresolved` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_412_with_every_send_answered_merges_on_e`, `upload_412_while_a_peer_wrote_the_same_text_is_not_ours`, `upload_faulted_head_read_reads_it_again` and 13 more |
+| `upload-412-leaves-it-unresolved` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_412_with_every_send_answered_merges_on_e`, `upload_412_while_a_peer_wrote_the_same_text_is_not_ours`, `upload_faulted_head_read_reads_it_again` and 15 more |
 | `upload-resolved-sends-still-review` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_412_with_every_send_answered_merges_on_e` |
 | `upload-fallback-adopts-under-a-newer-save` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_adopts_only_while_the_latest_save_is_the_attempt`, `upload_resend_after_an_upgrade_is_uncovered_so_its_412_is_not_final`, `upload_unresolved_review_learning_its_base_says_settled` |
 | `upload-fallback-adopts-other-lifecycle` | `check-note-upload.py` | killed | check-tag-nodes.py: `old_server_moved_head_is_not_adopted` |
@@ -178,14 +178,14 @@ Baseline: `check-tag-nodes.py` 231 tests; `check-bootstrap.py` passes; `check-in
 | `v4-create-a-refusal-remembered` | `check-note-create.py` | killed | check-tag-nodes.py: `create_answers_read_out_as_the_wire_carries_them`, `create_applied_answer_then_a_refusal_of_another_copy`, `create_applied_then_refusal_keeps_the_node` and 23 more |
 | `v5-create-sends-a-given-up-id-again` | `check-note-create.py` | killed | check-tag-nodes.py: `create_faulted_lookup_is_asked_again`, `create_given_up_create_under_an_earlier_parent_hands_off_as_a_move`, `create_given_up_id_is_asked_never_sent_again` and 9 more |
 | `v6-upload-id-kept-on-no-change` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_lost_reply_keeps_newer_clear_pending`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_a_save_that_differs_frees_the_node_during_a_recovery` and 24 more |
-| `v6-upload-id-kept-on-the-wrong-change` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_lost_reply_keeps_newer_clear_pending`, `upload_400_retires_request_and_sends_the_fix`, `upload_413_retires_request_and_sends_the_fix` and 48 more |
+| `v6-upload-id-kept-on-the-wrong-change` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_lost_reply_keeps_newer_clear_pending`, `upload_400_retires_request_and_sends_the_fix`, `upload_413_retires_request_and_sends_the_fix` and 49 more |
 | `v6-create-id-kept-on-no-change` | `check-note-create.py` | killed | check-tag-nodes.py: `create_normalized_recovery_establishes`, `create_apply_keeps_an_omitted_tags_property_omitted`, `create_child_handoff_carries_its_parent` and 21 more |
-| `upload-expects-the-next-revision` | `check-note-upload.py` | killed | check-tag-nodes.py: `canonical_write_finishes_without_upload`, `saving_new_raw_tags_retires_ack`, `saving_same_raw_tags_preserves_ack` and 91 more |
+| `upload-expects-the-next-revision` | `check-note-upload.py` | killed | check-tag-nodes.py: `canonical_write_finishes_without_upload`, `saving_new_raw_tags_retires_ack`, `saving_same_raw_tags_preserves_ack` and 93 more |
 | `upload-replay-later-adopts-the-head` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_late_replay_at_rest_recovers_that_write`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_a_save_that_differs_frees_the_node_during_a_recovery` and 11 more |
 | `upload-replay-null-is-refused` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_late_null_replay_is_a_dead_id`, `upload_replay_with_node_null_kills_the_id` |
-| `upload-final-412-reviews` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_unverified_recovery_does_not_infer_success`, `old_server_412_with_every_send_answered_merges_on_e`, `old_server_head_equal_to_the_attempt_is_adopted` and 20 more |
+| `upload-final-412-reviews` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_unverified_recovery_does_not_infer_success`, `old_server_412_with_every_send_answered_merges_on_e`, `old_server_head_equal_to_the_attempt_is_adopted` and 22 more |
 | `upload-fallback-merges-on-e` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_unverified_recovery_does_not_infer_success`, `old_server_412_after_a_lost_reply_is_not_final`, `old_server_adopts_only_while_the_latest_save_is_the_attempt` and 8 more |
-| `upload-new-freeze-reuses-the-id` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_lost_reply_keeps_newer_clear_pending`, `old_server_412_with_every_send_answered_merges_on_e`, `upload_400_retires_request_and_sends_the_fix` and 26 more |
+| `upload-new-freeze-reuses-the-id` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_lost_reply_keeps_newer_clear_pending`, `old_server_412_with_every_send_answered_merges_on_e`, `upload_400_retires_request_and_sends_the_fix` and 27 more |
 | `upload-replay-belief-names-e` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_a_save_that_differs_frees_the_node_during_a_recovery`, `upload_apply_keeps_an_omitted_tags_property_omitted` and 11 more |
 | `create-final-412-skips-the-given-up` | `check-note-create.py` | killed | check-tag-nodes.py: `create_faulted_lookup_is_asked_again`, `create_given_up_create_under_an_earlier_parent_hands_off_as_a_move`, `create_given_up_id_is_asked_never_sent_again` and 10 more |
 | `create-412-merges-without-the-lookups` | `check-note-create.py` | killed | check-tag-nodes.py: `create_given_up_id_is_asked_never_sent_again`, `create_n1_asks_no_lookup_before_the_412_and_finds_its_create_after`, `create_refused_child_landed_before_the_upgrade_reviews_unresolved` and 9 more |
@@ -234,7 +234,7 @@ Baseline: `check-tag-nodes.py` 231 tests; `check-bootstrap.py` passes; `check-in
 | `upload-rule-9-skips-the-lookup` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_covered_id_not_found_leaves_the_others_to_ask`, `upload_given_up_copy_gives_a_base_never_an_acknowledgment`, `upload_late_200_after_the_fallback_never_moves_the_base_back` and 6 more |
 | `upload-unknown-drops-an-uncovered-id` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_two_uncovered_ids_are_asked_in_turn`, `upload_uncovered_id_not_found_is_kept_unknown` |
 | `create-unknown-drops-an-uncovered-id` | `check-note-create.py` | killed | check-tag-nodes.py: `create_refused_child_landed_before_the_upgrade_reviews_unresolved`, `create_unresolved_review_learns_then_the_recheck_decides` |
-| `upload-late-answer-ignored` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_recovered_request_is_the_one_that_landed`, `canonical_write_finishes_without_upload`, `saving_new_raw_tags_retires_ack` and 67 more |
+| `upload-late-answer-ignored` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_recovered_request_is_the_one_that_landed`, `canonical_write_finishes_without_upload`, `saving_new_raw_tags_retires_ack` and 68 more |
 | `create-late-answer-ignored` | `check-note-create.py` | killed | check-tag-nodes.py: `create_late_201_and_late_replay_both_hand_off_a_parent_change`, `create_a_review_learning_its_own_201_takes_the_acknowledgment`, `create_an_older_copys_answer_leaves_the_flag` and 14 more |
 | `create-late-replay-at-rest-waits` | `check-note-create.py` | killed | check-tag-nodes.py: `create_late_replay_at_rest_never_sends_a_create_again`, `create_late_replay_at_rest_reads_revision_1` |
 | `upload-lookup-404-is-not-so-far` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_lookup_answered_404_keeps_the_id_to_ask` |
@@ -316,3 +316,20 @@ Baseline: `check-tag-nodes.py` 231 tests; `check-bootstrap.py` passes; `check-in
 | `u13-learn-ack-from-the-frozen-request` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_record_holding_no_request_as_sent_takes_no_acknowledgment` |
 | `u13-learn-replay-at-r-without-ack` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_record_learning_a_replay_at_r_acknowledges_as_adopt_does` |
 | `u13-moot-by-the-servers-folding` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_refused_stays_where_the_client_cannot_prove_the_base_is_the_save` |
+| `reconcile-reviews-unproven-whenever-remote-tags-changed` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_raw_words_count_as_sent_against_the_cap`, `reconcile_unproven_word_with_remote_additions_keeps_both` |
+| `reconcile-reviews-unproven-always` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_nihon_added_offline_with_remote_prose_is_sent_raw`, `reconcile_raw_words_count_as_sent_against_the_cap` and 5 more |
+| `reconcile-sends-raw-after-a-remote-removal` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_unproven_word_with_remote_removal_reviews`, `reconcile_unverified_tags_requires_review` and 1 more |
+| `raw-send-drops-remote-additions` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_raw_words_count_as_sent_against_the_cap`, `reconcile_unproven_word_with_remote_additions_keeps_both` |
+| `raw-send-takes-remote-removals-back` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_raw_words_count_as_sent_against_the_cap`, `reconcile_unproven_word_with_remote_additions_keeps_both` and 1 more |
+| `raw-send-cap-at-fifty-one` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_raw_words_count_as_sent_against_the_cap` |
+| `raw-send-sends-proven-words-raw` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_raw_words_count_as_sent_against_the_cap`, `reconcile_sends_a_proven_word_as_its_stored_form` |
+| `omitted-local-tags-take-the-base` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_omitted_property_keeps_remote_tags`, `reconcile_unknown_base_with_omitted_tags_keeps_the_remote` |
+| `omitted-local-tags-review-an-unknown-base` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_unknown_base_with_omitted_tags_keeps_the_remote` |
+| `stored-remote-tags-prove-nothing` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_word_equal_to_a_stored_tag_is_proven` |
+| `stored-account-tags-prove-nothing` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_word_equal_to_a_stored_tag_is_proven` |
+| `preview-ignores-stored-tags` | `tag_model.py` | killed | check-tag-nodes.py: `effective_tags_proves_words_stored_in_the_base`, `preview_proves_a_word_equal_to_a_stored_tag`, `reconcile_is_sound_and_precise_over_small_sets` and 2 more |
+| `preview-trusts-any-stored-tag` | `tag_model.py` | killed | check-tag-nodes.py: `preview_proves_a_word_equal_to_a_stored_tag`, `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_raw_words_count_as_sent_against_the_cap` and 5 more |
+| `stored-base-tags-prove-nothing` | `tag_model.py` | killed | check-tag-nodes.py: `effective_tags_proves_words_stored_in_the_base`, `reconcile_is_sound_and_precise_over_small_sets`, `upload_nihon_added_offline_syncs_without_review_when_remote_tags_are_unchanged` |
+| `nihon-provable` | `tag_model.py` | killed | check-tag-nodes.py: `preview_proves_a_word_equal_to_a_stored_tag`, `reconcile_is_sound_and_precise_over_small_sets`, `reconcile_unproven_word_with_remote_removal_reviews` and 1 more |
+| `effective-omitted-means-clear` | `tag_model.py` | killed | check-tag-nodes.py: `upload_freezes_omitted_field_presence`, `upload_apply_keeps_an_omitted_tags_property_omitted`, `upload_crash_rolls_back_what_the_client_was_shown` and 1 more |
+| `tm-ack-reused-for-a-subset` | `tag_model.py` | killed | check-tag-nodes.py: `reconcile_uses_an_acknowledgment_only_for_its_own_raw_set` |

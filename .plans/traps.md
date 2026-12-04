@@ -117,7 +117,7 @@ rule that avoids it.
   the old base.
 - **Happened:** the server answers the same 404 for a revision that kept
   no copy (a state change, a move, a tag rename or removal) and for a node
-  purged after the head was read (`node-routes.sls:846-851` at the pin).
+  purged after the head was read (`node-routes.sls:978-983` at the pin).
   The two-peer exploration found the trace: our PUT lands, a peer writes,
   the head is read, a peer purges, the revision read answers 404, and the
   client reviews a node that no longer exists.
@@ -408,3 +408,66 @@ rule that avoids it.
 - **Rule:** before a key is saved, find the file it would go to
   (`techo-shell-plaintext-target`) and ask when it is not encrypted
   ([identity.md](identity.md), decision I14).
+
+## A symbolic tag fixture can prove more than the client can
+
+- **Expected:** the tag model's merge reviews where the real client would,
+  since `日本` and other new non-ASCII words are unverified in
+  [tag-normalize.el](tag-normalize.el).
+- **Happened:** the model's `preview` folded every name but `Server Future`,
+  so `日本` counted as proven there. T1, a review whenever a local word is
+  unproven, showed only with `Server Future`; and the named spec
+  `test_reconcile_unverified_tags_requires_review_with_unchanged_remote_tags`
+  asserted the review as wanted.
+- **See it again:** `git show 66af3e1:.plans/tag_model.py > old_tag_model.py`
+  in a scratch directory, then `preview(('日本',))` gives `('日本',)` and
+  `reconcile(Content('o',('work',)), Content('o',('work','日本')),
+  Content('p',('work',)))` merges. With `Server Future` in its place it
+  reviews. Reproduced 2026-12-02.
+- **Rule:** a fixture word is proven in the model only where the real
+  classifier proves it: `UNPROVABLE` in [tag_model.py](tag_model.py) holds
+  the stand-ins for non-ASCII words.
+
+## A test's docstring hides it from the mutation runner's baseline
+
+- **Expected:** a new `unittest` spec joins a mutation suite's baseline.
+- **Happened:** `check-tag-mutations.py` stopped at once: "Baseline
+  check-tag-nodes.py: ran 242 tests but named 241". With `-v`, unittest
+  prints a test's docstring on a line of its own, so the runner's
+  `name (...) ... ok` line never forms.
+- **See it again:** give any test in `check-tag-nodes.py` a docstring and
+  run `scripts/guix-env python3 -B .plans/check-tag-mutations.py --only
+  merge-refuses-fifty`. Reproduced 2026-12-02.
+- **Rule:** describe a spec in a comment, not a docstring.
+
+## A tool's string parameter turns `\uFE0F` into the character
+
+- **Expected:** an agent writing `"\uFE0F"` into an Elisp or Python file
+  gets the six-character escape, which the language reads.
+- **Happened:** the file got U+FE0F itself, invisible: bytes `357 270 217`.
+  Code read the same, but nobody reading it could see the character, and a
+  mutant written with the escape matched no site. The Write and Edit tools
+  did it, and so did a shell here-document passed to Bash: this very entry
+  was first written with the character where the escape was meant.
+- **See it again:** write `(string-replace "\uFE0F" "" raw)` with the Write
+  tool, then `od -c` the file. Reproduced 2026-12-02 in slice 0g.
+- **Rule:** write an escape of an invisible character from a script that
+  builds the backslash itself (`chr(92) + 'uFE0F'` in Python), then check
+  the bytes: `make check-records` fails on a raw U+FE0F, U+FE0E or U+200D in
+  any `.el` or `.py` under `.plans/`, and in the container
+  `grep -n "$(printf '\357\270\217')" FILE` finds a U+FE0F.
+
+## A model's server that applies every copy of a write
+
+- **Expected:** the bulk model's server applies our write X once.
+- **Happened:** its first draft applied each copy that reached it. X's
+  second copy landed after the loop had renamed X's node, put the old name
+  back, and the exploration found a settled command leaving it there. The
+  real server replays a copy of a request that landed (the guide, "Request
+  IDs").
+- **See it again:** the mutant `server-applies-every-copy` in
+  [check-tag-bulk-mutations.py](check-tag-bulk-mutations.py); the spec
+  `test_a_retry_while_the_old_copy_is_out_learns_which_landed` and the
+  exploration fail on it. Reproduced 2026-12-02.
+- **Rule:** a model's server keeps the request ID's promise: a copy of a
+  write that landed changes nothing.

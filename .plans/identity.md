@@ -11,8 +11,8 @@ Techo repository, is the only contract; it is cited by section ("Log in",
 "Authenticate", "`GET /v1/account`", "`GET /v1/keys`", "`POST
 /v1/keys/{id}/revoke`", "`POST /v1/keys/{id}/regenerate`", "A key's
 fields", "Revoke or regenerate", "Errors"). Those sections are the same at
-the pin `eec26de` and at the sibling checkout's `e9a5b75`, but for two
-rows the error table gained for request IDs, which nothing here uses.
+the pin, `453cf48`, as at `eec26de`, where this slice read them, but for
+two rows the error table gained for request IDs, which nothing here uses.
 Where the guide is silent the client is built to be right whichever way
 a server behaves; the gaps are in [Questions for the
 guide](#questions-for-the-guide). What SQLite, Emacs and `auth-source` do

@@ -15,9 +15,12 @@ rescan after a crash between the file save and the SQLite transaction must
 recover the saved ID.
 
 Server facts are cited as in [the upload](note-upload.md): by file and line
-at Techo `main` `eec26de`, and, for the request ID, from the server's
-**slice 10**, from its plan (`techo/.plans/2026-11-30-slice-10-request-id.md`,
-2026-11-30), by section. It is not at `eec26de`. Techo merged it on 2026-12-01 (`main` `2cc2c59`); the contract is its guide, `docs/api.md`, "Request IDs", and what the plan says beyond the guide is what that build does.
+at the pin, Techo `main` `453cf48` (first read at `eec26de`; slice 0g moved
+the pin and re-checked each line), and, for the request ID, the server's
+**slice 10**, which is at the pin, from its plan
+(`techo/.plans/2026-11-30-slice-10-request-id.md`, 2026-11-30), by
+section. Its contract is the guide, `docs/api.md`, "Request IDs"; what the
+plan says beyond the guide is what this build does.
 
 ## The request ID, as a create uses it
 
@@ -244,20 +247,20 @@ creates, reads and lookups alike, counted by the model on the wire.
 ## Answers to a create
 
 The key comes first; the body is judged before the job; in the job, a used ID
-is a 412 before the parent is judged (`node-routes.sls:76-108`,
-`nodes.sls:846-851`). A refusal in the job rolls it back
-(`node-routes.sls:119-122`). Slice 10's lookup comes before the 412 (the
+is a 412 before the parent is judged (`node-routes.sls:79-117`,
+`nodes.sls:847-852`). A refusal in the job rolls it back
+(`node-routes.sls:128-131`). Slice 10's lookup comes before the 412 (the
 plan, "What the server does with it"). The 401, 503, 500 and 504 rows of
 [the upload's table](note-upload.md#answers) hold for a create too.
 
 | Answer | Codes | What it proves | Client | Server |
 |---|---|---|---|---|
-| 201 | | Applied at revision 1 | Trust | `node-routes.sls:543-545`, `node-store.sls:1075-1083` |
+| 201 | | Applied at revision 1 | Trust | `node-routes.sls:675-677`, `node-store.sls:1198-1206` |
 | 200, replayed | | Our create made the node (slice 10) | Adopt, or read revision 1 and the head | the plan, "A replay's answer" |
-| 400 | `invalid_request` | Not applied: before the job, or in it for props | Refused | `node-routes.sls:89-105`, `api.md:1084-1098` |
-| 413 | `payload_too_large`, `props_too_large` | Not applied | Refused | `node-routes.sls:89-105`, `api.md:1079-1080` |
-| 409 | `invalid_parent` | Not applied: this send, at that moment | Refused; given up, always (D1) | `nodes.sls:806-813`, `api.md:348-352`; the plan, rule 2 |
-| 412 | `precondition_failed` | The ID is in use. With the echo: not by this create, ever | Ask about given-up IDs, or review | `node-store.sls:706-711`, `api.md:192-193`, `api.md:1109-1110`; the plan, rule 4 |
+| 400 | `invalid_request` | Not applied: before the job, or in it for props | Refused | `node-routes.sls:96-114`, `api.md:1269-1285` |
+| 413 | `payload_too_large`, `props_too_large` | Not applied | Refused | `node-routes.sls:96-114`, `api.md:1264-1265` |
+| 409 | `invalid_parent` | Not applied: this send, at that moment | Refused; given up, always (D1) | `nodes.sls:807-814`, `api.md:352-356`; the plan, rule 2 |
+| 412 | `precondition_failed` | The ID is in use. With the echo: not by this create, ever | Ask about given-up IDs, or review | `node-store.sls:763-768`, `api.md:192-195`, `api.md:1300-1301`; the plan, rule 4 |
 
 A create has no 404: a free ID is created or its parent is judged. A parent
 refused with 409 can become valid with no local change, when the folder is
@@ -285,13 +288,13 @@ exactly our content.
 ## Agreement
 
 - **A 201 and a replay are trusted.** The server fills defaults and rewrites
-  props (`node-routes.sls:63-64`, `props.sls:14`, `api.md:524-526`);
+  props (`node-routes.sls:66-67`, `props.sls:14`, `api.md:537-539`);
   comparing the answer would review a Task created as `TODO` (O4).
 - **Without the echo, a head is compared on the fields sent:** kind, title,
   body, content type, props with the defaults the client knows filled in,
   tags as sets, and the parent. Tags the client cannot fold never agree.
-- **Revision 1 always has a copy** (`node-store.sls:1079`). A copy has no
-  state or parent (`node-routes.sls:59-60`): ours was active, under the
+- **Revision 1 always has a copy** (`node-store.sls:1202`). A copy has no
+  state or parent (`node-routes.sls:62-63`): ours was active, under the
   parent its create sent.
 - **The title merges as one value:** changed on one side wins, changed
   differently on both reviews.
@@ -341,9 +344,9 @@ contract, upgraded included):
 
 | Run | With the ID | Without it |
 |---|---|---|
-| Every peer action, refusal and fault | 17,178 created, 1,584 replayed, 632 rebase, 1,078 merging, 702 handoff, 351 dead; reviews: 40,309 identity, 351 fields, 98 prose, 49 title, 171 normalization | after the upgrade: 1,363 created, 67 replayed, 23 adopted, 4 adopted though not ours, 8 rebase, 16 merging, 8 handoff, 479 dead; reviews: 2,870 identity, 72 identity and needless, 24 an earlier create unknown, 4 fields. Before it: 4,464 created, 68 adopted, 16 adopted though not ours, 1,959 dead; reviews: 8,044 identity, 823 identity and needless |
-| Mid-flight | 2,294 created, 249 replayed, 21 adopted, 1,513 rebase, 820 merging, 1,037 handoff, 912 dead; reviews: 32,651 identity, 4,569 identity and needless, 1,960 an earlier create unknown, 289 learnt and settled, 298 fields, 200 prose, 56 title, 165 normalization | 34 adopted, 1,395 dead; reviews: 12,160 identity and needless |
-| Answers late | 56 adopted, 105 replayed, 5,119 rebase, 3,114 merging, 4,095 handoff, 1,248 dead; reviews: 4,670 identity and needless, 1,176 fields, 1,007 prose, 274 title, 725 normalization, 957 learnt and settled, 134 an earlier create unknown | 68 adopted, 380 dead; reviews: 4,315 identity and needless, 39 learnt and settled; then, re-checked: 2 rebase, 17 merging, 4 handoff; reviews 2 fields, 2 prose, 1 normalization |
+| Every peer action, refusal and fault | 17,178 created, 1,584 replayed, 632 rebase, 1,239 merging, 702 handoff, 351 dead; reviews: 40,309 identity, 351 fields, 98 prose, 53 title, 6 normalization | after the upgrade: 1,363 created, 67 replayed, 23 adopted, 4 adopted though not ours, 8 rebase, 16 merging, 8 handoff, 479 dead; reviews: 2,870 identity, 72 identity and needless, 24 an earlier create unknown, 4 fields. Before it: 4,464 created, 68 adopted, 16 adopted though not ours, 1,959 dead; reviews: 8,044 identity, 823 identity and needless |
+| Mid-flight | 2,294 created, 249 replayed, 21 adopted, 1,513 rebase, 977 merging, 1,037 handoff, 912 dead; reviews: 32,651 identity, 4,569 identity and needless, 1,960 an earlier create unknown, 289 learnt and settled, 298 fields, 200 prose, 64 title | 34 adopted, 1,395 dead; reviews: 12,160 identity and needless |
+| Answers late | 56 adopted, 105 replayed, 5,119 rebase, 3,797 merging, 4,095 handoff, 1,248 dead; reviews: 4,670 identity and needless, 1,176 fields, 1,007 prose, 316 title, 957 learnt and settled, 134 an earlier create unknown | 68 adopted, 380 dead; reviews: 4,315 identity and needless, 39 learnt and settled; then, re-checked: 2 rebase, 18 merging, 4 handoff; reviews 2 fields, 2 prose |
 
 For a covered create every identity review is of a node none of our IDs
 made (S4). Adopts and needless reviews with the ID are of uncovered creates,
@@ -367,7 +370,7 @@ writes (`office`, and the client's own `work-space`), title writes
 (`Theirs`, and the client's own `Mine`), a props edit, a restore of revision
 1, trash, move, purge, a bulk tag rename, and making the refused folder. A
 peer purges only a trashed node, at its revision plus one
-(`docs/api.md:271`; every change of state takes a revision, `docs/api.md:158`): a
+(`docs/api.md:273`; every change of state takes a revision, `docs/api.md:158`): a
 purge of an active node is a trash then a purge, two
 revisions. Answers 401, 503, a 500 not applied and a 504 to any request (the
 504 applied for a create); to a create also 201, a replay, 412, 400, 409,
@@ -487,9 +490,9 @@ The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
 
 ## Open
 
-- **The request ID is merged in Techo, not at our pin**; against a server
-  without it the fallback is what runs, and a create edited by another device before its lost 201 is
-  read reviews.
+- **The request ID is at our pin,** `453cf48` (moved in slice 0g). Against
+  an older server, one without it, the fallback is what runs, and a create
+  edited by another device before its lost 201 is read reviews.
 - **One upgrade, no downgrade.** The models upgrade once; a set flag never
   meets an older server.
 - **A cancelled create** (a given-up ID with no successor) is never settled

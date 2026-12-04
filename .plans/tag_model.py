@@ -2,23 +2,32 @@
 
 Names are symbolic canonical atoms except for the explicit normalization
 fixtures. Client previews and the server oracle are separate. Server Future
-models a spelling whose equivalence the client cannot establish on recovery.
-None means an omitted property; () means a known empty set.
+and 日本 model words the client cannot fold (tags.md, "Proven, refused,
+unproven"): the server stores Server Future as server-future and 日本 as
+itself, and the client knows neither until a stored tag shows it. None
+means an omitted property; () means a known empty set.
 """
 
 from dataclasses import dataclass
 
 UNVERIFIED = "unverified-normalization"
+UNPROVABLE = ("Server Future", "日本")
 
 
-def preview(raw):
+def preview(raw, known=()):
+    """The stored forms of RAW where the client can prove every one, else
+    UNVERIFIED. A word equal to a stored tag in KNOWN is proven: Techo
+    stores a stored tag as itself."""
     if raw is None:
         return None
     names = []
     for name in raw:
-        if name == "Server Future":
+        if name in known:
+            names.append(name)
+        elif name in UNPROVABLE:
             return UNVERIFIED
-        names.append({"Work Space": "work-space", "WORK": "work"}.get(name, name))
+        else:
+            names.append({"Work Space": "work-space", "WORK": "work"}.get(name, name))
     return tuple(sorted(set(names)))
 
 
@@ -37,12 +46,15 @@ def same_raw(a, b):
     return set(a) == set(b)
 
 
-def effective_tags(raw, base, correspondence=None):
+def effective_tags(raw, base, correspondence=None, known=()):
+    """The stored forms of the local RAW tags, as far as the client can prove
+    them: the base's for an omitted property, an acknowledged spelling's,
+    or the preview's, which takes the base's stored tags and KNOWN as proof."""
     if raw is None:
         return base
     if correspondence is not None and same_raw(raw, correspondence[0]):
         return correspondence[1]
-    return preview(raw)
+    return preview(raw, tuple(base or ()) + tuple(known))
 
 
 @dataclass(frozen=True)
@@ -63,17 +75,32 @@ def merge_tags(base, local, remote):
     return Review("tag-cap") if len(result) > 50 else result
 
 
-def reconcile(base, local, remote, correspondence=None):
-    """Three Content values; local tags may be omitted or unverifiable."""
+def reconcile(base, local, remote, correspondence=None, known=()):
+    """Three Content values; local tags may be omitted or unproven. KNOWN
+    holds stored tags from elsewhere in the account. A review only where it
+    can matter: an unproven local word decides the result only when the
+    remote removed a base name, which that word might be stored as."""
     if local.text == base.text:
         text = remote.text
     elif remote.text == base.text or local.text == remote.text:
         text = local.text
     else:
         return Review("prose")
-    tags = effective_tags(local.tags, base.tags, correspondence)
-    if tags == UNVERIFIED or base.tags is None:
+    if local.tags is None:
+        return Content(text, remote.tags)  # omitted: the PUT omits them, and the server keeps its own
+    tags = effective_tags(local.tags, base.tags, correspondence, tuple(remote.tags) + tuple(known))
+    if base.tags is None or tags == UNVERIFIED and not set(base.tags) <= set(remote.tags):
         return Review("normalization")
+    if tags == UNVERIFIED:
+        # Every base name is still on the remote, so each local word stays
+        # whatever it is stored as: a proven word goes as its stored form,
+        # once; an unproven one raw; with the remote's additions. The server
+        # counts entries as sent, so the cap counts this list. (A word proven
+        # by equality to a stored tag is its own stored form already.)
+        stored = [preview((word,)) for word in local.tags]
+        words = {word if s == UNVERIFIED else s[0] for word, s in zip(local.tags, stored)}
+        sent = tuple(sorted(words | (set(remote.tags) - set(base.tags))))
+        return Review("tag-cap") if len(sent) > 50 else Content(text, sent)
     merged = merge_tags(base.tags, tags, remote.tags)
     if isinstance(merged, Review):
         return merged

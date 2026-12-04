@@ -150,7 +150,7 @@ def ancestors(s, n):
 
 
 def verdict(s, parent, kind, keep_out):
-    """A new parent's verdict. This build's order (nodes.sls:756-775 at the pin; the guide gives none):
+    """A new parent's verdict. This build's order (nodes.sls:757-776 at the pin; the guide gives none):
     missing, trashed, loop, kind. Every verdict but ok is a 409, which the client takes alike."""
     if parent is None:
         return "ok"
@@ -189,7 +189,7 @@ def kids(s, n):
 def work(s, q, maker):
     """The route's work, no ID asked: (server, answer, the change row it made, or None). A write is judged
     404, then 412, then the state, then the route's own (the guide, "What can go wrong with a node"). Within
-    a route the order is this build's (node-command, nodes.sls:878-904; task-command, tasks.sls:99-123;
+    a route the order is this build's (node-command, nodes.sls:879-905; task-command, tasks.sls:99-123;
     link-command, links.sls:149-164; all at the pin), which the guide does not promise."""
     n = live(s, q.node)
 

@@ -7,7 +7,7 @@ from mutation_runner import Check, Mutant, Suite, main
 
 ROOT = Path(__file__).resolve().parent
 FILES = ('org-tags.el', 'tag-normalize.el', 'check-org-tags.el',
-         'probe-save-recovery.el', 'probe-task-promotion.el')
+         'probe-save-recovery.el', 'probe-task-promotion.el', 'tag-normalization-results.json')
 MUTATIONS = []
 
 
@@ -126,6 +126,77 @@ mutant('promotion-borrows-source-tags', 'probe-task-promotion.el',
        '        (unless (org-entry-get nil "TECHO_TAGS")\n'
        '          (org-entry-put nil "TECHO_TAGS" "[\\\"note-only\\\"]")))',
        'promotion-does-not-inherit-server-tags')
+
+# Slice 0g: the server's refused lists, the U+FE0F strip and classification,
+# written from the code.
+mutant('refused-c1-controls-accepted', 'tag-normalize.el',
+       '(control (#x0 . #x1f) (#x7f . #x9f))', '(control (#x0 . #x1f) (#x7f . #x7f))',
+       'refused-list-edges', 'refused-anywhere-in-the-word', 'refused-counts-match-the-server')
+mutant('refused-line-break-short', 'tag-normalize.el',
+       '(line-break (#x2028 . #x2029))', '(line-break (#x2028 . #x2028))',
+       'refused-list-edges', 'refused-counts-match-the-server')
+mutant('refused-noncharacters-one-plane-short', 'tag-normalize.el',
+       '(number-sequence 0 16)))', '(number-sequence 0 15)))',
+       'refused-list-edges', 'refused-anywhere-in-the-word', 'refused-counts-match-the-server')
+mutant('refused-variation-selectors-short', 'tag-normalize.el',
+       '(#xfe00 . #xfe0f) (#xfeff . #xfeff)', '(#xfe00 . #xfe0e) (#xfeff . #xfeff)',
+       'refused-emoji-variation-selector', 'refused-list-edges')
+mutant('refused-forgets-format-characters', 'tag-normalize.el',
+       '(#xfff9 . #xfffb) (#x13430 . #x1343f)', '', 'refused-list-edges', 'refused-counts-match-the-server')
+mutant('refused-forgets-blank-looking-characters', 'tag-normalize.el',
+       '(#x2800 . #x2800) (#x16fe4 . #x16fe4) (#x1d159 . #x1d159)', '',
+       'refused-list-edges', 'refused-anywhere-in-the-word', 'refused-counts-match-the-server')
+mutant('refused-tag-characters-short', 'tag-normalize.el',
+       '(#xe0000 . #xe0fff)\n', '(#xe0000 . #xe007f)\n',
+       'refused-list-edges', 'refused-anywhere-in-the-word', 'refused-counts-match-the-server')
+mutant('refused-private-plane-16-accepted', 'tag-normalize.el',
+       '(#xf0000 . #xffffd) (#x100000 . #x10fffd)', '(#xf0000 . #xffffd)',
+       'refused-list-edges', 'refused-anywhere-in-the-word', 'refused-counts-match-the-server')
+mutant('refused-claims-a-visible-character', 'tag-normalize.el',
+       '(private-use (#xe000 . #xf8ff)', '(private-use (#x2764 . #x2764) (#xe000 . #xf8ff)',
+       'refused-claims-nothing-it-cannot-prove', 'refused-counts-match-the-server')
+mutant('refused-first-character-only', 'tag-normalize.el',
+       '(t (cl-loop for c across raw', '(t (cl-loop for c across (substring raw 0 (min 1 (length raw)))',
+       'refused-emoji-variation-selector', 'refused-anywhere-in-the-word')
+mutant('refused-index-off-by-one', 'tag-normalize.el',
+       '                    for i from 0\n', '                    for i from 1\n',
+       'refused-emoji-variation-selector', 'refused-anywhere-in-the-word')
+mutant('refused-blank-not-judged', 'tag-normalize.el',
+       "((cl-every (lambda (c) (memq c techo-tag-space-chars)) raw) (list :reason 'blank))",
+       '(nil nil)', 'refused-blank')
+mutant('refused-space-list-short', 'tag-normalize.el',
+       '#x2009 #x200a #x202f #x205f #x3000)', '#x2009 #x200a #x202f #x205f)', 'refused-blank')
+mutant('refused-raw-cap-off-by-one', 'tag-normalize.el',
+       "((> (length raw) 256) (list :reason 'too-long))", "((> (length raw) 257) (list :reason 'too-long))",
+       'refused-raw-cap')
+mutant('strip-drops-every-variation-selector', 'tag-normalize.el',
+       '(string-replace "\\uFE0F" "" raw)', '(replace-regexp-in-string "[\\uFE00-\\uFE0F]" "" raw)',
+       'strip-fe0f-offer')
+mutant('strip-offers-a-still-refused-word', 'tag-normalize.el',
+       "(unless (eq (car (techo-tag-classify stripped nil)) 'refused) stripped)", 'stripped',
+       'strip-fe0f-offer', 'strip-offers-nothing-the-classifier-refuses')
+# The fix round of slice 0g, written from the code.
+mutant('strip-checks-only-the-lists', 'tag-normalize.el',
+       "(unless (eq (car (techo-tag-classify stripped nil)) 'refused) stripped)",
+       '(unless (techo-tag-refusal stripped) stripped)', 'strip-offers-nothing-the-classifier-refuses')
+mutant('nil-is-a-word', 'tag-normalize.el',
+       '(cond ((not (stringp raw)) (signal', '(cond ((not (or (null raw) (stringp raw))) (signal',
+       'only-words-are-judged')
+mutant('unibyte-bytes-are-a-word', 'tag-normalize.el',
+       '(cl-find-if (lambda (b) (> b 127)) raw)', 'nil', 'only-words-are-judged')
+mutant('refused-lists-claim-a-combining-mark', 'tag-normalize.el',
+       '(#x2800 . #x2800) (#x16fe4 . #x16fe4)', '(#x2800 . #x2800) (#x301 . #x301) (#x16fe4 . #x16fe4)',
+       'refused-characters-survive-folding', 'refused-lists-match-the-recorded-server')
+mutant('strip-offered-without-fe0f', 'tag-normalize.el',
+       '(when (cl-position #xfe0f raw)', '(when t', 'strip-fe0f-offer')
+mutant('classify-refuses-a-stored-word', 'tag-normalize.el',
+       '(let ((preview (techo-tag-preview-with-known raw known)))',
+       "(let ((preview (if (techo-tag-refusal raw) 'unverified (techo-tag-preview-with-known raw known))))",
+       'classify-stored-first-then-refused')
+mutant('classify-unproven-as-refused', 'tag-normalize.el',
+       "(t (cons 'unproven raw))", "(t (cons 'refused nil))", 'classify-stored-first-then-refused')
+mutant('classify-ascii-rule-ignored', 'tag-normalize.el',
+       "((eq preview 'invalid)", "((eq preview 'never)", 'classify-stored-first-then-refused')
 
 
 # The 2026-11-29 review's mutants, written without reading the tests. A name in
@@ -296,6 +367,30 @@ SECOND = (
 )
 
 
+# The read-only review of slice 0g: its blind mutants that the suite missed. Its
+# raw-cap-counts-bytes mutant was killed already.
+REVIEW_0G = (
+    ('el-strip-first-fe0f-only',
+     'tag-normalize.el',
+     '(let ((stripped (string-replace "\\uFE0F" "" raw)))',
+     '(let ((stripped (let ((i (cl-position #xfe0f raw))) (concat (substring raw 0 i) (substring raw (1+ i))))))'),
+    ('el-space-list-drops-u2005',
+     'tag-normalize.el',
+     '#x2003 #x2004 #x2005 #x2006',
+     '#x2003 #x2004 #x2006'),
+    ('el-invisible-swaps-lrm-for-e-acute',
+     'tag-normalize.el',
+     '(invisible (#xad . #xad) (#x34f . #x34f) (#x61c . #x61c) (#x115f . #x1160)\n'
+     '               (#x17b4 . #x17b5) (#x180b . #x180f) (#x200b . #x200f)',
+     '(invisible (#xad . #xad) (#xe9 . #xe9) (#x34f . #x34f) (#x61c . #x61c) (#x115f . #x1160)\n'
+     '               (#x17b4 . #x17b5) (#x180b . #x180f) (#x200b . #x200d) (#x200f . #x200f)'),
+    ('el-known-matched-ignoring-case',
+     'tag-normalize.el',
+     '(if (member raw known) raw (techo-tag-preview-safe raw))',
+     '(if (member-ignore-case raw known) raw (techo-tag-preview-safe raw))'),
+)
+
+
 SUITE = Suite(
     title='Org tag boundary mutation evidence',
     intro=('Mutants of the Org tag reader, writer, preview and the two probes against the\n'
@@ -305,7 +400,7 @@ SUITE = Suite(
     checks=(Check('check-org-tags.el', 'ert',
                   (os.environ.get('EMACS', 'emacs'), '-Q', '--batch', '-l', '{dir}/check-org-tags.el',
                    '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-tags-'),),
-    mutants=tuple(Mutant(*row) for row in MUTATIONS) + tuple(Mutant(*row) for row in REVIEW + SECOND),
+    mutants=tuple(Mutant(*row) for row in MUTATIONS) + tuple(Mutant(*row) for row in REVIEW + SECOND + REVIEW_0G),
     expected_survivors=SURVIVORS,
 )
 

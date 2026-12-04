@@ -97,7 +97,7 @@ MUTATIONS = [
              'return tuple(sorted(set(names)))', 'return tuple(sorted(set(names), reverse=True))',
              'preview_compares_sets'),
     mutation("preview-guesses-unknown-identity", "tag_model.py",
-             'if name == "Server Future":', 'if False:', 'preview_unknown_is_unverified'),
+             'elif name in UNPROVABLE:', 'elif False:', 'preview_unknown_is_unverified'),
     mutation("create-inherits-an-unrelated-tag", "check-note-create.py",
              'tags=server_tags(msg.data.tags)', 'tags=server_tags(msg.data.tags, ("work",))',
              'create_omitted_tags_default_empty'),
@@ -171,13 +171,14 @@ MUTATIONS = [
              'reconcile_competing_prose_requires_review'),
     mutation("reconcile-accepts-unproved-tags", "tag_model.py",
              'return Review("normalization")', 'return Content(text, remote.tags)',
-             'reconcile_unverified_tags_requires_review', 'reconcile_unknown_base_requires_review'),
+             'reconcile_unverified_tags_requires_review', 'reconcile_unknown_base_with_local_tags_reviews'),
     mutation("reconcile-forgets-acknowledged-spelling", "tag_model.py",
-             'tags = effective_tags(local.tags, base.tags, correspondence)',
-             'tags = effective_tags(local.tags, base.tags)',
+             'effective_tags(local.tags, base.tags, correspondence, tuple(remote.tags)',
+             'effective_tags(local.tags, base.tags, None, tuple(remote.tags)',
              'reconcile_uses_acknowledged_raw_spelling'),
+    # Slice 0g: local None is settled in reconcile itself; the mutant follows it there.
     mutation("omitted-local-tags-mean-clear", "tag_model.py",
-             'if raw is None:\n        return base', 'if raw is None:\n        return ()',
+             'return Content(text, remote.tags)  # omitted', 'return Content(text, ())  # omitted',
              'reconcile_omitted_property_keeps_remote_tags'),
     mutation("reconcile-ignores-restored-tags", "tag_model.py",
              'return Content(text, merged)', 'return Content(text, base.tags)',
@@ -223,10 +224,12 @@ REVIEW = (
      'tag_model.py',
      'return tuple(sorted({oracle.get(name, name) for name in raw}))',
      'return tuple(sorted({oracle.get(name, name) for name in raw}, reverse=True))'),
+    # Re-expressed in slice 0g, whose rule sends the raw words where the remote kept every base
+    # name: the review's mutant sent the base's tags there, dropping the local additions.
     ('unverified-passes-raw-when-remote-unchanged',
      'tag_model.py',
-     '    if tags == UNVERIFIED or base.tags is None:\n',
-     '    if tags == UNVERIFIED and remote.tags == base.tags and base.tags is not None:\n        return Content(text, base.tags)\n    if tags == UNVERIFIED or base.tags is None:\n'),
+     'sent = tuple(sorted(words | (set(remote.tags) - set(base.tags))))',
+     'sent = base.tags'),
     ('prose-review-loses-to-tag-review',
      'tag_model.py',
      '    else:\n        return Review("prose")\n',
@@ -254,12 +257,12 @@ SECOND = (
      'return tuple(dict.fromkeys(oracle.get(name, name) for name in raw))'),
     ('preview-unverified-only-when-first',
      'tag_model.py',
-     'if name == "Server Future":',
-     'if name == "Server Future" and not names:'),
+     'elif name in UNPROVABLE:',
+     'elif name in UNPROVABLE and not names:'),
     ('preview-unverified-only-after-first',
      'tag_model.py',
-     'if name == "Server Future":',
-     'if name == "Server Future" and names:'),
+     'elif name in UNPROVABLE:',
+     'elif name in UNPROVABLE and names:'),
     ('preview-none-as-empty',
      'tag_model.py',
      '    if raw is None:\n        return None\n',
@@ -948,6 +951,52 @@ SHOWN = (
 )
 
 
+# Slice 0g: review only when it can matter (T1), written from the code.
+ZERO_G = (
+    ('reconcile-reviews-unproven-whenever-remote-tags-changed', 'tag_model.py',
+     'and not set(base.tags) <= set(remote.tags)', 'and remote.tags != base.tags'),
+    ('reconcile-reviews-unproven-always', 'tag_model.py',
+     'or tags == UNVERIFIED and not set(base.tags) <= set(remote.tags)', 'or tags == UNVERIFIED'),
+    ('reconcile-sends-raw-after-a-remote-removal', 'tag_model.py',
+     'or tags == UNVERIFIED and not set(base.tags) <= set(remote.tags)', 'or False'),
+    ('raw-send-drops-remote-additions', 'tag_model.py',
+     'sorted(words | (set(remote.tags) - set(base.tags)))', 'sorted(words)'),
+    ('raw-send-takes-remote-removals-back', 'tag_model.py',
+     'sorted(words | (set(remote.tags) - set(base.tags)))', 'sorted(words | set(base.tags))'),
+    ('raw-send-cap-at-fifty-one', 'tag_model.py', 'if len(sent) > 50', 'if len(sent) > 51'),
+    # The fix round: rule 4 sends a proven word as its stored form, once.
+    ('raw-send-sends-proven-words-raw', 'tag_model.py',
+     'words = {word if s == UNVERIFIED else s[0] for word, s in zip(local.tags, stored)}',
+     'words = set(local.tags)'),
+
+    ('omitted-local-tags-take-the-base', 'tag_model.py',
+     'return Content(text, remote.tags)  # omitted', 'return Content(text, base.tags)  # omitted'),
+    ('omitted-local-tags-review-an-unknown-base', 'tag_model.py',
+     '    if local.tags is None:\n        return Content(text, remote.tags)',
+     '    if local.tags is None and base.tags is not None:\n        return Content(text, remote.tags)'),
+    ('stored-remote-tags-prove-nothing', 'tag_model.py',
+     'correspondence, tuple(remote.tags) + tuple(known))', 'correspondence, tuple(known))'),
+    ('stored-account-tags-prove-nothing', 'tag_model.py',
+     'correspondence, tuple(remote.tags) + tuple(known))', 'correspondence, tuple(remote.tags))'),
+    ('preview-ignores-stored-tags', 'tag_model.py', '        if name in known:\n', '        if False:\n'),
+    ('preview-trusts-any-stored-tag', 'tag_model.py', '        if name in known:\n', '        if known:\n'),
+    ('stored-base-tags-prove-nothing', 'tag_model.py',
+     'return preview(raw, tuple(base or ()) + tuple(known))', 'return preview(raw, tuple(known))'),
+    ('nihon-provable', 'tag_model.py',
+     'UNPROVABLE = ("Server Future", "日本")', 'UNPROVABLE = ("Server Future",)'),
+    ('effective-omitted-means-clear', 'tag_model.py',
+     'if raw is None:\n        return base', 'if raw is None:\n        return ()'),
+)
+
+# The read-only review of slice 0g: its blind mutants that the suite missed. Its
+# rule-5, local-words, raw-cap and empty-local mutants were killed already.
+REVIEW_0G = (
+    ('tm-ack-reused-for-a-subset', 'tag_model.py',
+     'if correspondence is not None and same_raw(raw, correspondence[0]):',
+     'if correspondence is not None and set(raw) <= set(correspondence[0]):'),
+)
+
+
 def script(name, timeout):
     return Check(name, 'script', (sys.executable, '-B', '{dir}/' + name), timeout=timeout)
 
@@ -968,7 +1017,7 @@ SUITE = Suite(
                   timeout=120),
             script('check-note-create.py', 900), script('check-note-upload.py', 900)),
     mutants=tuple(Mutant(m.name, m.file, m.old, m.new, m.tests) for m in MUTATIONS)
-    + tuple(Mutant(*row) for row in REVIEW + SECOND + OUTGOING + SHOWN + REVIEW2 + OUTGOING2 + REVIEW3 + OUTGOING3 + REVIEW4 + OUTGOING4 + ROUND5),
+    + tuple(Mutant(*row) for row in REVIEW + SECOND + OUTGOING + SHOWN + REVIEW2 + OUTGOING2 + REVIEW3 + OUTGOING3 + REVIEW4 + OUTGOING4 + ROUND5 + ZERO_G + REVIEW_0G),
     expected_survivors=SURVIVORS,
 )
 

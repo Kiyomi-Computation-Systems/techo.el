@@ -8,9 +8,11 @@ final decisions/review supersede its earlier examples: **48** hex digits, and
 page `latest` contains **seq only**.
 
 Status: **accepted**. Techo decided this contract and merged its implementation
-as slice 8 on 2026-11-29; the server pin is `eec26de`
-([server_pin.py](server_pin.py)). No client run against the real feed exists
-yet: that is [M0](m0.md) slice 0k.
+as slice 8 on 2026-11-29. The server pin has moved since, to `453cf48`
+([server_pin.py](server_pin.py)): at it a cursor is 64 characters, not the
+48 this record states (the guide, "Changes"), and a 48-character cursor from
+before gets one `410`. [M0](m0.md) slice 0h takes a cursor as an opaque
+string. No client run against the real feed exists yet: that is slice 0k.
 
 These corrections replace our proposed wire requirements. They retain the
 [Org safety and merge rules](sync.md) and
@@ -61,7 +63,7 @@ the remote-cache epoch; an ordinary GET 404 is not. Preserve local Org content,
 unsent edits and resolution inputs. Graph changes update derived backlinks;
 they grant no permission to rewrite Org prose links. Observing remote state
 does not automatically establish an agreed local merge base.
-The server's own rule differs on the GET 404: `docs/api.md:1028` at the pin
+The server's own rule differs on the GET 404: `docs/api.md:1047` at the pin
 says a `404` when you read a node or its links means the same as `node: null`.
 The sentence above is the client's earlier, stricter rule. [M0](m0.md) slice 0h
 decides which one the client follows.

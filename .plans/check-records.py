@@ -2,7 +2,7 @@
 
 Each rule names one way the records went stale before the 2026-11-29
 review. Run from anywhere; needs no server. `--no-models` skips the rule
-that reruns the five state explorations (several minutes).
+that reruns the six state explorations (several minutes).
 """
 
 import argparse
@@ -32,7 +32,7 @@ STATUS = re.compile(r'^Status: \*\*(\w+)\*\*', re.M)
 STATUS_WORDS = {'accepted', 'proposed', 'open', 'historical'}
 
 MODELS = ('check-note-create.py', 'check-note-upload.py', 'check-operations.py', 'check-incoming.py',
-          'check-bootstrap.py')
+          'check-bootstrap.py', 'check-tag-bulk.py')
 FIGURE = re.compile(r'\b(\d[\d,]*) (?:distinct )?(?:states|transitions)\b')
 
 failures = []
@@ -147,6 +147,19 @@ def rule_tag_changes_need_no_fetch():
             bad('tag-fetch', f'tags.md:{line}', '"Always fetch" predates the feed contract')
 
 
+# U+FE0F, U+FE0E and U+200D: invisible, and a tool can write one where an escape was meant (traps.md).
+INVISIBLE = {chr(0xFE0F): 'U+FE0F', chr(0xFE0E): 'U+FE0E', chr(0x200D): 'U+200D'}
+
+
+def rule_no_invisible_characters():
+    """A .el or .py file under .plans/ writes these as escapes, never raw."""
+    for path in sorted(list(HERE.glob('*.el')) + list(HERE.glob('*.py'))):
+        for line, text in enumerate(path.read_text().splitlines(), 1):
+            for char, name in INVISIBLE.items():
+                if char in text:
+                    bad('invisible-characters', f'{path.name}:{line}', f'a raw {name}; write it as an escape')
+
+
 def rule_figures(run_models):
     """Every state or transition count a record quotes is printed by a model."""
     if not run_models:
@@ -166,6 +179,7 @@ def rule_figures(run_models):
 
 
 MUTATION_RECORDS = {'tag-model-mutations.md': 'check-tag-mutations.py',
+                    'tag-bulk-mutations.md': 'check-tag-bulk-mutations.py',
                     'org-tag-mutations.md': 'check-org-tag-mutations.py',
                     'incoming-write-mutations.md': 'check-incoming-write-mutations.py',
                     'feed-contract-mutations.md': 'check-feed-mutations.py',
@@ -191,6 +205,7 @@ def rule_mutation_counts():
              'identity': len(re.findall(r'^\(ert-deftest ', (HERE / 'check-identity.el').read_text(), re.M))}
     tags = len(re.findall(r'^    def test_', (HERE / 'check-tag-nodes.py').read_text(), re.M))
     operations = len(re.findall(r'^    def test_', (HERE / 'check-operations-specs.py').read_text(), re.M))
+    bulk = len(re.findall(r'^    def test_', (HERE / 'check-tag-bulk-specs.py').read_text(), re.M))
     for path in records():
         if path.name in MUTATION_RECORDS:
             continue
@@ -222,6 +237,9 @@ def rule_mutation_counts():
             for count in re.findall(r'(\d+) named operations specifications', text):
                 if int(count) != operations:
                     bad('mutation-counts', where, f'{count} named operations specifications; there are {operations}')
+            for count in re.findall(r'(\d+) named bulk specifications', text):
+                if int(count) != bulk:
+                    bad('mutation-counts', where, f'{count} named bulk specifications; there are {bulk}')
 
 
 def main():
@@ -236,6 +254,7 @@ def main():
     rule_not_found_means_purged()
     rule_tag_changes_need_no_fetch()
     rule_mutation_counts()
+    rule_no_invisible_characters()
     rule_figures(not args.no_models)
     for failure in failures:
         print(f'check-records: FAILED {failure}', file=sys.stderr)

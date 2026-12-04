@@ -29,8 +29,10 @@ candidate Emacs port and the restricted preview against that oracle. No sibling
 source is copied or changed. The result records source hashes, runtimes and
 the deterministic corpus hash in [tag-normalization-results.json](tag-normalization-results.json).
 
-The recorded run is the pinned one: server `eec26de`, Chez 10.4.1, Emacs 30.2
-and Python 3.12.12, on 2026-11-30. The first run used a newer Python on a
+The recorded run is the pinned one: server `453cf48`, Chez 10.4.1, Emacs 30.2
+and Python 3.12.12, on 2026-12-02 (slice 0g). The server's `tags.sls` and
+`chars.sls` are byte for byte those at `eec26de`, where it first ran on
+2026-11-30. The first run used a newer Python on a
 macOS machine, whose Unicode tables generate a wider corpus; its figures are
 kept beside it.
 
@@ -65,6 +67,46 @@ can be reused without folding it. `techo-tag-preview-with-known` checks that
 membership before the restricted preview. Its known-word argument must come
 from server data, not local drafts. The prototype does not yet assemble a
 whole-set wire payload or implement the request worker.
+
+## Provably refused words (slice 0g)
+
+[tag-normalize.el](tag-normalize.el) now ports the server's written-out
+lists of refused characters: controls, line and paragraph separators,
+noncharacters, 4,196 invisible characters and 137,468 private-use ones,
+and the 17 spaces a word may not consist of. `techo-tag-refusal` says why a
+raw word is refused whatever it folds to; `techo-tag-strip-fe0f` offers the
+word without U+FE0F; `techo-tag-classify` orders the three classes (a word
+equal to a stored tag first). The design and its product choice G1 are
+[tags.md's](tags.md#proven-refused-unproven).
+
+The same probe, now `make check-tag-normalization` on the host, holds them
+to the server's `(techo chars)` and `(techo tags)` at the pin:
+
+| Measure | Pinned run |
+|---|---|
+| The client's lists against the server's, code point by code point | equal, for each of the four |
+| Refused code points in eight folding contexts | 1,134,376 strings, none taken |
+| One or two of the server's spaces, and the empty word | 307 strings, none taken |
+| Corpus words the client calls refused and the server takes | 0 |
+| The server's refusals in the corpus the client proves | 9,418; 5,038 left to the server |
+| Stored forms in the corpus that fold to another | 0 |
+
+Each check was watched failing on a mutated copy: U+FE0F dropped from the
+lists, `❤` claimed refused, a non-refused letter fed to the contexts, a
+refold that appends a letter, and a changed source hash. The run fails
+when `tags.sls` or `chars.sls` differ from the hashes recorded in
+[tag-normalization-results.json](tag-normalization-results.json) until a new
+record is written with `--report`.
+
+The record keeps the server's lists as ranges, so `make test` checks them
+without the server: `techo-tags-refused-lists-match-the-recorded-server`
+compares tag-normalize.el's lists and spaces with them, and
+`techo-tags-refused-characters-survive-folding` reads Emacs's Unicode data
+(15.1 in the pinned container) for what folding could do to a listed
+character: none is in a canonical decomposition, none is a Hangul jamo
+that composes, and each folds inside the lists. A non-string, nil among
+them, and a unibyte string of non-ASCII bytes are no word: the judges
+signal `wrong-type-argument`.
 
 ## Actual file and SQLite probes
 
@@ -109,7 +151,7 @@ The normalization probe expects a sibling `../techo` with its pinned
 checkout. It does not fetch dependencies. Its Unicode corpus follows the
 generator's tables, so compare the recorded corpus hash when changing Python.
 
-**56 ERT specifications pass.** The mutation run reports **77 mutants: 77 killed, 0 survived**. Two
+**70 ERT specifications pass**, 14 of them slice 0g's. The mutation run reports **105 mutants: 105 killed, 0 survived**, 28 of them slice 0g's. Two
 blind sets are among them, each written without reading the tests: of the
 first, all 6 survived; of the second, written after the first set's specs,
 12 of 13 did. A third set would likely find more. Each mutant runs against the whole suite ([mutation_runner.py](mutation_runner.py)); a syntax or load error is not evidence.

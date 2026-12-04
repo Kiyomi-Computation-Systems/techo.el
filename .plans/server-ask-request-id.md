@@ -3,11 +3,13 @@
 Status: **proposed**. Written 2026-11-30 during [M0](m0.md) slice 0c, for
 the Techo server's planning session. The ask at the top is as first
 written. The later sections record, in order, the server's plan, the
-client's reviews and the owner's rulings; the server slice is planned, not
-built.
+client's reviews and the owner's rulings. Techo built it as its slice 10,
+merged on 2026-12-01; it is at the pin, `453cf48`, and its guide, "Request
+IDs", is the contract.
 
-Server facts are cited at Techo `main` `eec26de`; paths are in the Techo
-repository.
+Server facts were cited at Techo `main` `eec26de`, before slice 10; slice
+0g re-checked each at the pin, `453cf48`, and gives its lines there. Paths
+are in the Techo repository.
 
 ## The problem
 
@@ -22,9 +24,9 @@ data-losing ways the guess goes wrong:
 
 - **A peer writes the same content.** Its revision looks like ours.
 - **Some revisions keep no copy:** a state change, a move, a tag rename or
-  removal (`docs/api.md:240-243`). There is nothing to compare.
+  removal (`docs/api.md:242-245`). There is nothing to compare.
 - **One 404 means two things** on `GET /revisions/{n}`: no copy was kept, or
-  the node was purged (`src/techo/node-routes.sls:846-851`).
+  the node was purged (`src/techo/node-routes.sls:978-983`).
 - **A create's ID is the client's own,** so "is this node mine?" is the same
   guess. A create refused for `invalid_parent` can land later, from an
   earlier copy still in flight, and the client no longer knows its own node.
@@ -106,7 +108,7 @@ names if the write landed, else the revision the request expected.
   (`src/techo/app.sls:70-73`). Does replay hold after them, that is, is the
   ID committed in the same transaction as the write?
 - **Links.** `PUT` and `DELETE` of a link are already safe to repeat
-  (`docs/api.md:451-461`). Do they need the ID at all?
+  (`docs/api.md:461-474`). Do they need the ID at all?
 - **Bulk tag rename and removal.** One request changes many nodes. One ID
   for the whole command?
 - **Which machines and models** on the server does this touch, and is it a

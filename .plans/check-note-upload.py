@@ -1,7 +1,7 @@
 """Executable design model for one existing Note. Run with Python 3.10+.
 
 Slice 0c, round 5: every PUT carries a request ID (Techo-Request-Id), the
-server's planned slice 10, not built and not at the pin eec26de. One frozen
+server's slice 10, at the pin 453cf48 (slice 0g moved it there). One frozen
 request keeps one ID; after a lost answer it is sent again, the same, and a
 server that keeps the contract replays a write that landed. An answer
 without the echo comes from a server that ignored the header: the client
@@ -35,7 +35,7 @@ class Doc(NamedTuple):
 INITIAL = Version(7, "original", ("work",))
 FOLDER = "019ae000-0000-7000-8000-0000000000f0"  # where a peer moves the node
 HOME = "019ae000-0000-7000-8000-0000000000e0"    # a parent the base starts under, in one seed
-EMOJI = ("❤️",)   # U+2764 U+FE0F: a tag the server refuses (400)
+EMOJI = ("\u2764\ufe0f",)   # U+2764 U+FE0F: a tag the server refuses (400)
 HUGE = "huge"    # stands for a body over 1 MiB (413)
 KIND = "kind"    # stands for a replace that names another kind (409 kind_fixed)
 
@@ -719,7 +719,7 @@ def peer_actions(w):
         renamed = tuple(sorted(set(head.tags) - {"work"} | {"office"}))
         yield peer(w, "peer retag", up._replace(tags=renamed), copy=False)
     # DELETE /v1/nodes/{id} purges only a trashed node, at its revision + 1
-    # (docs/api.md:271): a peer purging an active node trashes it first.
+    # (docs/api.md:273): a peer purging an active node trashes it first.
     history, bare = w.history, w.bare
     if head.state != "trashed":
         history, bare = history + (up._replace(state="trashed"),), bare | {up.revision}

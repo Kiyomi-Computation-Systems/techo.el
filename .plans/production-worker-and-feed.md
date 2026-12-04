@@ -24,8 +24,8 @@ general serialization, feed ingestion or editor responsiveness.
 
 The sibling Techo checkout was first inspected at
 `2f0075a4b77ed54deb292384b9704f883aa99d6e`, on `slice-7b-search` (historical:
-that commit is on no branch now). The server pin is `eec26de`, `main` after
-slice 8 ([server_pin.py](server_pin.py)).
+that commit is on no branch now). The server pin is `453cf48`, `main` after
+slice 10, the request ID ([server_pin.py](server_pin.py)).
 Its [API](../../techo/docs/api.md),
 [routes](../../techo/src/techo/node-routes.sls),
 [store](../../techo/src/techo/node-store.sls) and
@@ -185,7 +185,7 @@ separately sampled final cursor. See [the corrected contract](feed-contract.md).
 | Move | Apply newer head/parent/index metadata and refresh derived collections; reuse proven-fresh body |
 | Archive/trash/reactivation | Lifecycle reconciliation with newer metadata; preserve local edits and missing-local decisions |
 | Link/unlink | Apply non-null payloads in seq order regardless of held revisions; legacy null payloads require outgoing-links refresh |
-| Any item with null node | Record epoch-scoped terminal identity, clear remote node/body/incident edges, ignore link payload, retain local edits/copies; ordinary 404 alone is insufficient (the server's `docs/api.md:1028` says a 404 means purged; M0 slice 0h decides) |
+| Any item with null node | Record epoch-scoped terminal identity, clear remote node/body/incident edges, ignore link payload, retain local edits/copies; ordinary 404 alone is insufficient (the server's `docs/api.md:1047` says a 404 means purged; M0 slice 0h decides) |
 | Unknown operation | Treat supplied current node as changed data; unknown kind/representation remains an unsupported projection obligation |
 
 A node first met through a non-create event requires an outgoing-links read,

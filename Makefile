@@ -17,7 +17,7 @@ GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
 
 # One physical line: check-help reads it with awk, and fails if it ends in
 # a backslash.
-.PHONY: help check-help check-guix check-guix-inside test check-models check-probes check-mutations mutation-records check-records check-server check-all
+.PHONY: help check-help check-guix check-guix-inside test check-models check-probes check-mutations mutation-records check-records check-tag-normalization check-server check-all
 
 .DEFAULT_GOAL := help
 
@@ -75,6 +75,7 @@ test: ## Run the named protocol cases and the Org/incoming/contract/identity ERT
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-tag-nodes.py
 	$(PYTHON) -B $(PLANS)/check-operations-specs.py
+	$(PYTHON) -B $(PLANS)/check-tag-bulk-specs.py
 	$(PYTHON) -B $(PLANS)/check-feed-contract.py
 	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
 	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -f ert-run-tests-batch-and-exit
@@ -84,6 +85,7 @@ check-models: ## Run the bounded protocol state explorations
 	$(PYTHON) -B $(PLANS)/check-note-create.py
 	$(PYTHON) -B $(PLANS)/check-note-upload.py
 	$(PYTHON) -B $(PLANS)/check-operations.py
+	$(PYTHON) -B $(PLANS)/check-tag-bulk.py
 	$(PYTHON) -B $(PLANS)/check-request-traces.py
 	$(PYTHON) -B $(PLANS)/check-incoming.py
 	$(PYTHON) -B $(PLANS)/check-bootstrap.py
@@ -102,6 +104,7 @@ check-mutations: ## Run every mutant against its whole suite, in scratch copies
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-runner-mutations.py
 	$(PYTHON) -B $(PLANS)/check-tag-mutations.py
+	$(PYTHON) -B $(PLANS)/check-tag-bulk-mutations.py
 	$(PYTHON) -B $(PLANS)/check-org-tag-mutations.py
 	$(PYTHON) -B $(PLANS)/check-incoming-write-mutations.py
 	$(PYTHON) -B $(PLANS)/check-feed-mutations.py
@@ -112,6 +115,7 @@ check-mutations: ## Run every mutant against its whole suite, in scratch copies
 mutation-records: ## Rerun the mutants and rewrite the mutation records under .plans/
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-tag-mutations.py --report $(PLANS)/tag-model-mutations.md
+	$(PYTHON) -B $(PLANS)/check-tag-bulk-mutations.py --report $(PLANS)/tag-bulk-mutations.md
 	$(PYTHON) -B $(PLANS)/check-org-tag-mutations.py --report $(PLANS)/org-tag-mutations.md
 	$(PYTHON) -B $(PLANS)/check-incoming-write-mutations.py --report $(PLANS)/incoming-write-mutations.md
 	$(PYTHON) -B $(PLANS)/check-feed-mutations.py --report $(PLANS)/feed-contract-mutations.md
@@ -123,11 +127,15 @@ check-records: ## Fail if a plan record contradicts the server pin, the containe
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-records.py
 
-# Needs git and the sibling ../techo checkout with its dependencies built,
-# so it cannot run in the container. scripts/server-env puts both pinned
+# Need git and the sibling ../techo checkout with its dependencies built,
+# so they cannot run in the container. scripts/server-env puts both pinned
 # toolchains on PATH instead.
-check-server: ## (host) Run both probes against a real Techo server at the pin in .plans/server_pin.py
+check-tag-normalization: ## (host) Hold tag-normalize.el to the server's own tag library (tags.sls, chars.sls) at the pin
 	@scripts/require-tools "$(GOAL)" guix git
-	scripts/server-env sh -c 'python3 -B $(PLANS)/check-tag-normalization.py > /dev/null && python3 -B $(PLANS)/check-incoming-http.py'
+	scripts/server-env python3 -B $(PLANS)/check-tag-normalization.py > /dev/null
+
+check-server: check-tag-normalization ## (host) Run both probes against a real Techo server at the pin in .plans/server_pin.py
+	@scripts/require-tools "$(GOAL)" guix git
+	scripts/server-env python3 -B $(PLANS)/check-incoming-http.py
 
 check-all: check-help test check-models check-probes check-mutations check-records ## Run every check that needs no server
