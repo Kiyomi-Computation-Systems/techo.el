@@ -1,0 +1,853 @@
+# The Org contract
+
+Status: **proposed**. Slice 0e of [M0](m0.md): what a Techo node is in an
+Org file, byte for byte. It closes the [review's](reviews/2026-11-29/README.md)
+D1, D2, D3, D4, D5, D7, D10, T2, T6, L5 and L10, and the Org half of D6.
+Other Techo clients inherit this format.
+
+**The contract, and this build.** The server's guide, `docs/api.md` in the
+Techo repository, is the only contract; it is cited by section ("Props, by
+kind", "A Task"). Where the guide is silent the client is built to be
+right whichever way a server behaves, and the question is in
+[Questions for the guide](#questions-for-the-guide). Org's side is what
+Org 9.7.11's own parser reads, in the pinned container: the prototype asks
+that parser what each line is, and fixtures hold it to Org
+([verification](#executable-verification)).
+
+The prototype is [body-contract.el](body-contract.el): pure functions, no
+file or network I/O; Org's parser runs in a temporary buffer.
+`techo-body-project` reads a node's Org text into a node value;
+`techo-body-inject` writes a node value into the node's current text.
+Their laws, checked on every fixture:
+
+1. `project (inject (text, v))` is `v`, normalised ([normal values](#normal-values)).
+2. `inject (text, project (text))` is `text`, byte for byte. A write
+   changes only the lines whose value changed.
+3. Injecting a remote value never moves, drops or duplicates local-only
+   text: every run of it keeps the headings it was under, or the write is
+   refused.
+4. Every fixture round-trips or is refused by a [named rule](#named-rules).
+
+## What it closes
+
+| Gap | How |
+|---|---|
+| D1, body undecided (Reported; the escape reproduced) | Per kind, the exact title, body and props ([below](#per-kind)). Heading levels are relative; an incoming heading goes under its node, never beside it. Nested managed headings, file keywords, planning lines and LOGBOOK each have a rule. |
+| D2, Task status (Checked) | The keyword maps to `status` (decision 5); a change is a Task command, never content; a replace leaves `status` and `closed` out. `closed` is the server's (decision 6). Repeaters and moments have a rule ([dates](#dates)). |
+| D3, archive (Reproduced) | `org-archive-subtree` queues an archive; the archive file is scanned, so the node is never "missing" ([delete and archive](#delete-and-archive)). |
+| D4, trash does not cascade (Checked) | Org half: a node under a trashed folder keeps its text, stays writable, and is shown as in the trash with its folder. Fetching trashed folders is 0h's (I8). |
+| D5, existing IDs are v4 (Checked) | Decision 1: an enrolled node keeps its `ID` and gains `TECHO_ID` ([identity](#identity)). |
+| D6, Org half (Reported) | `mentions` from the body's `id:` links; `related` and `blocks` in properties ([links](#links-and-the-parent)). |
+| D7, non-Org content (Reported) | Decision 7: a read-only source block ([content types](#a-body-that-is-not-org)). |
+| D10, prose conflicts (Reported) | Decision 4: a three-way line merge on projected bodies, so clock churn never conflicts ([prose merge](#prose-merge)). |
+| T2, tags cleared by Org commands (Reproduced) | A missing `TECHO_TAGS` is restored; an empty value clears ([tags](#tags)). |
+| T6, native tag tools (Reported; reproduced here) | `C-c C-q` edits Techo tags in a managed node; native tags are local text ([tags](#tags)). |
+| L5, links through Org (Reproduced) | Org `ID`s are registered with `org-id`; a `TECHO_ID` resolves through the index ([identity](#identity)). |
+| L10, final newline and coding (Reproduced) | What the client writes is UTF-8, Unix line ends, a final newline; a file Emacs would read otherwise is refused ([bytes](#writing-bytes)). |
+
+Rule 1 of M0: the Reported findings were reproduced first, with scripts
+under the review's untracked `work/0e/`. D1: a body with `* Section`
+inserted under a level-1 Task leaves the Task's subtree; Org reads the
+section as the Task's sibling (it is a fixture now). T6: `org-set-tags`
+on a managed heading adds a native tag, `TECHO_TAGS` is unchanged, and
+Org's tag match for the Techo tag finds nothing. D6, D7 and D10 are
+absences in the records: `production-worker-and-feed.md` keeps `id:`
+links as prose and leaves an unsupported content type as a projection
+obligation forever; `sync.md` sends every concurrent prose change to
+Ediff "even when the text edits touch different lines".
+
+## A node in Org
+
+A node is a **file** (Note, Project, Journal) or a **heading** in a shared
+file (Task, Contact). The node's text is the whole file, or the heading's
+subtree. `techo-body-file-nodes` splits a shared file into its managed
+subtrees; a heading is managed when its own property drawer, as Org reads
+it, has `TECHO_KIND`.
+
+A file node, in normal form:
+
+```org
+# -*- mode: org -*-
+:PROPERTIES:
+:ID: 019ae000-0000-7000-8000-000000000001
+:TECHO_KIND: note
+:TECHO_PARENT: [[id:019ae000-0000-7000-8000-000000000002][Winter edition]]
+:TECHO_TAGS: ["c++","日本"]
+:TECHO_RELATED: ["019ae000-0000-7000-8000-000000000003"]
+:TECHO_AT: 2026-12-01T15:00
+:TECHO_CONTENT_TYPE: text/org
+:END:
+#+title: Study notes
+Opening prose.
+* Meeting
+:LOGBOOK:
+CLOCK: [2026-12-01 Tue 10:00]--[2026-12-01 Tue 11:00] =>  1:00
+:END:
+Agenda.
+```
+
+- **The head**: comment lines before the drawer, kept as they are. Org
+  sees no file drawer after a blank line ([trap](traps.md)), so neither
+  does the contract.
+- **The drawer** comes first. Its keys are read in any case.
+- **The title** is the `#+title:` keyword, wherever Org reads one; its
+  value is trimmed as Org trims it, of spaces, tabs and a carriage return.
+  A new title line goes first, right after the drawer.
+- **The body** is every other line after the drawer, without local-only
+  text ([below](#local-only-text)). Other keywords, such as `#+filetags:`
+  or `#+startup:`, are body text.
+
+A heading node, in normal form:
+
+```org
+** DONE [#A] Buy milk :errand:
+DEADLINE: <2026-12-04 Fri +1w> SCHEDULED: <2026-12-01 Tue 09:00> CLOSED: [2026-11-30 Mon 10:00]
+:PROPERTIES:
+:ID: 019ae000-0000-7000-8000-000000000004
+:TECHO_KIND: task
+:TECHO_TAGS: []
+:TECHO_BLOCKS: ["019ae000-0000-7000-8000-000000000005"]
+:TECHO_CONTENT_TYPE: text/org
+:CLIENT: Maya
+:END:
+:LOGBOOK:
+- State "DONE"       from "TODO"       [2026-11-30 Mon 10:00]
+:END:
+Body prose.
+*** Shop list
+- [ ] milk
+```
+
+- **The heading line** is read as Org reads it (`org-complex-heading-regexp`
+  with the file's keywords): stars, keyword, priority cookie, title,
+  native tags. The title is the part `org-get-heading` returns without
+  keyword, priority and tags; `COMMENT` and statistics cookies are title
+  text. A write changes only the title's or the keyword's span.
+- **The planning line**, only on a Task, then **the drawer**, which a
+  managed heading must have.
+- **The body** is the rest of the subtree without local-only text, with
+  every heading made relative: a heading `L + k` stars deep under a node
+  at level `L` has `k` stars in the body. Here the body is
+  `"Body prose.\n* Shop list\n- [ ] milk\n"`.
+
+## Per kind
+
+| Kind | Shape | Title | Body | Props |
+|---|---|---|---|---|
+| Note | file | `#+title:` | the file's body | `at` from `TECHO_AT`, a When kept as written |
+| Project, Journal | file | `#+title:` | the file's body | none |
+| Task | heading | the heading's title | the subtree's body | `status` from the keyword; `deadline` and `scheduled` from the planning line |
+| Contact | heading | the heading's title, the full name | the subtree's body after the block | the `:TECHO_CONTACT:` block |
+
+A Note is a file, and so is a Project and a Journal; a Task and a Contact
+are headings. `TECHO_KIND` in the wrong shape is refused
+(`kind-misplaced`); a word that is no kind, `kind-unknown`.
+
+### The field table
+
+Every server field, and where it lives. "Store" is the local SQLite store
+of 0f and 0i; it is never in the file.
+
+| Field | In Org | Notes |
+|---|---|---|
+| `id` | `TECHO_ID` when present, else `ID` | a v7 UUID, lower case, or `id-not-v7` |
+| `kind` | `TECHO_KIND` | fixed at create; a local edit is refused (`identity-changed`) |
+| `state` | store only | changed by commands and `org-archive-subtree` ([delete and archive](#delete-and-archive)) |
+| `parent` | `TECHO_PARENT`: `[[id:X][title]]`, `[[id:X]]` or `X`; absent or empty is the top level | `X` is a node ID, or an Org ID the index maps to one, else `parent-invalid`; the description is display only, and a write keeps the line while the parent is the same |
+| `title` | file: `#+title:`; heading: the heading's title | blanks at the ends are trimmed; a line break is refused |
+| `body` | the body as above; a body that is not Org, the source block's content | ends in a newline ([normal values](#normal-values)) |
+| `content_type` | `TECHO_CONTENT_TYPE`, always written | missing on an existing node keeps the agreed type and is restored; a new node with none is `text/org`; a local edit is refused (`content-type-changed`) |
+| `props.at` (Note) | `TECHO_AT`, the When as written | empty or absent is none |
+| `props.status` (Task) | the keyword, by the [status table](#task-status) | the keyword itself is local text |
+| `props.closed` (Task) | store only | the server's time (decision 6); Org's `CLOSED:` is local text |
+| `props.deadline`, `props.scheduled` (Task) | the planning line; a moment also in `TECHO_DEADLINE` or `TECHO_SCHEDULED` | [dates](#dates) |
+| Contact props | the `:TECHO_CONTACT:` block, one JSON object | members the client does not know stay in the block; compared in any order |
+| Task and Note props members the client does not know | store only | sent back as received ("Props, by kind": "send back what you do not know"); never a reason for a write |
+| `tags` | `TECHO_TAGS`, a JSON array | [tags](#tags) |
+| `revision`, `created`, `updated` | store only | |
+| `mentions` edges | the body's `id:` links for ours; the store for others' | [links](#links-and-the-parent) |
+| `related`, `blocks` edges from the node | `TECHO_RELATED`, `TECHO_BLOCKS`: JSON arrays of node IDs | edges into the node are in the store |
+
+## Normal values
+
+The projection gives a normalised value, and `project (inject (text, v))`
+is `v` normalised:
+
+- **`title-trim`**: spaces and tabs at either end of a title go, as Org
+  drops them from a heading and a keyword. The client sends the trimmed
+  title with its next content write.
+- **`final-newline`**: a body that is not empty ends in a newline. A file
+  ends in one, and so does every line before a heading. A server body
+  without one agrees with its normalised form; the next content write
+  sends the newline.
+- **`owned-props`**: props are the members the contract owns for the
+  kind (`at`; `status`, `deadline`, `scheduled`), in that order, and they
+  are compared as a set. A member the client does not know is the
+  store's: it never makes a write, a difference or a refusal.
+
+## Local-only text
+
+Decision 3: LOGBOOK drawers, CLOCK lines and logged notes are local-only:
+in no body, never sent, kept in the file where they are through every
+incoming change. What they are is what Org's own parser reads, asked
+line by line in a temporary buffer:
+
+- **A LOGBOOK drawer**: a drawer Org reads, named `LOGBOOK` in any case,
+  wherever Org reads one, in a quote block or a list item too. Text that
+  only looks like one is prose: one with no `:END:` before the next
+  heading, one inside a source, example, export, comment or verse block,
+  a LaTeX environment, or another drawer.
+- **A clock**: a clock element, which Org reads as `CLOCK:` in any case,
+  blanks, then an inactive date stamp, or `=>` and a duration
+  (`CLOCK: =>  1:00`), wherever Org reads one ([trap](traps.md)).
+  `CLOCK: x` and `CLOCK:[2026-12-01]` are prose.
+- **A logged note**: a list item Org reads at a heading's log position
+  whose first line is a default `org-log-note-headings` heading (`- State
+  "DONE" from …`, also with no keyword, `- Note taken on […]`,
+  `- CLOSING NOTE […]`, `- Rescheduled from …`, `- Not scheduled, was …`,
+  `- New deadline from …`, `- Removed deadline, was …`, `- Refiled on
+  […]`). It goes on as far as Org's item does, past a blank line to its
+  indented lines. The log position starts after the heading's planning
+  line and property drawer and runs through LOGBOOK drawers, clocks, a
+  Contact's block and note items; the first other element ends it, and
+  so does an item that is no note. The same line elsewhere is prose.
+
+Other text that is local, by this contract's choice (flagged, F1): the
+keyword's spelling, the priority cookie, native heading tags, the
+`CLOSED:` timestamp, a timestamp's repeater, warning and time-range end,
+properties the contract does not own (`:CLIENT:`, `:CATEGORY:`), and a
+file's head comments. Each stays in place; none is sent.
+
+**How local text stays in place.** An incoming body is aligned with the
+old one, line by line, twice: by a longest common subsequence that
+prefers early matches and by one that prefers late ones. A line's
+**image** is its match when both alignments agree; where duplicate lines
+leave a choice, it has none.
+
+- A run of local text at a heading's log position is anchored to that
+  heading. It goes after the heading's image and after the incoming
+  planning line and property drawer that follow it, so Org still reads
+  them as the heading's (review round 2, f06).
+- Any other run is anchored to the body line before it, and goes right
+  after that line's image. A run at the top stays at the top, so a Task's
+  own LOGBOOK never blocks a write.
+- A run whose anchor has no image is refused (`local-anchor-lost`).
+- After writing, each run's heading chain (the headings above it) must be
+  the image of its old chain; otherwise the write is refused
+  (`local-anchor-lost`), never re-homed. This catches a heading above
+  the run renamed or deleted, a heading come in between, and twin
+  headings whose survivor is ambiguous. It also refuses a body that only
+  moves a section with local text in it: under the two alignments the
+  moved heading has two images. The review shows the clock data that
+  would have moved.
+
+An incoming body that holds local-only syntax, as Org would read it in
+the node (a LOGBOOK, a clock, a note at a log position), is refused
+(`body-local-syntax`): written, it would vanish from the body on the next
+read. Inject checks its own output against the value; any field that
+would read back otherwise is refused as `unrepresentable`, naming the
+field.
+
+## Heading levels
+
+A body's headings are relative to the node. An incoming body's heading
+with `k` stars is written `L + k` deep under a node at level `L`, so it
+is always inside the node's subtree: never a sibling (D1). Org reads a
+heading at level 15 or deeper as an inline task when `org-inlinetask` is
+loaded, so a heading that would reach `:inline-level` (15) is refused
+(`heading-too-deep`), in a file's text and in an incoming body. A heading
+in a node's text at or above the node's own level means the text is not
+one subtree (`not-a-subtree`).
+
+A managed heading inside another node's text is refused for the outer
+node (`nested-managed`); the inner one syncs on its own. Its drawer is
+read as Org reads it: a broken property drawer is no drawer, and makes no
+managed heading. Flagged, F5.
+
+## Identity
+
+Decision 1, closing D5. A node Techo creates has Org `ID` equal to its v7
+node ID. A heading or file enrolled with another `ID` (Org's default is a
+v4 UUID) keeps it and gains `TECHO_ID`, its node ID. The node's ID is
+`TECHO_ID` when present, else `ID`; it must be a v7 UUID with the RFC
+9562 variant in lower case (`id-not-v7`); no `ID` at all is `no-id`.
+Links are never rewritten. A value written into text with another ID or
+kind is refused (`identity-mismatch`), and a save that changed the kind,
+the `ID` or the `TECHO_ID` against the agreed node is a local refusal
+(`identity-changed`) that blocks the node.
+
+**Links resolve through Org (L5).** Org's `ID`s go to `org-id`: the
+shell (0i) adds the managed files to `org-id-extra-files`, so a lookup
+that misses rescans them, and calls `org-id-add-location` for each `ID`
+it writes (a promotion, a capture, an incoming node). A `TECHO_ID` cannot
+be found that way: Org searches the file for an `ID` property, so
+registering the v7 ID does nothing ([trap](traps.md)). The client
+resolves a `TECHO_ID` through its own index, hooked into `org-id`'s
+lookup, so `[[id:V7]]` from another client opens the heading.
+
+The index maps both IDs to the node. A link published as an edge names
+the node ID (decision 8): an `id:` link to an enrolled node's Org `ID` is
+mapped through the index. An `id:` link to an ID no node has is no edge.
+The pure functions take the index as an alist in their configuration
+(`:index`), so `TECHO_PARENT` can name a parent by its Org `ID`.
+
+## Tags
+
+The [accepted tag design](tags.md) stands: one direct `TECHO_TAGS`
+property, a JSON array, read as [org-tags.el](org-tags.el) reads it.
+Native tags are not Techo tags. Three rules are this contract's (T2, T6):
+
+- **A missing `TECHO_TAGS` on an existing node keeps the agreed tags,
+  and is restored.** The value is `:keep`: no tag change is sent. The
+  next write of the node (an incoming change, or the guarded metadata
+  write the save queues) puts the line back with the agreed set, and the
+  user is told: "TECHO_TAGS restored; to clear the tags, leave the value
+  empty or write []". `org-entry-delete` is no longer a silent no-op.
+- **An empty value clears**: `:TECHO_TAGS:` with nothing after it, which
+  is what `org-entry-put` writes for "", reads as `[]` and sends a clear.
+  Before this rule it read as malformed and blocked the node. Here the
+  contract refines tags.md, whose malformed-JSON rule now excludes the
+  empty value; the tag prototype `org-tags.el` still reads it invalid,
+  and the production reader follows this contract.
+- **`C-c C-q` in a managed node edits its Techo tags.** The client's
+  minor mode remaps `org-set-tags-command` there (also reached by `C-c
+  C-c` on a heading) to the tag editor: completion from the account's
+  tags, the JSON written for the user. Outside a managed node, and through
+  `org-set-tags` or the agenda, native tags are set as always; on a
+  managed heading they are local text, shown in a face that says so.
+  Org's tag searches see native tags only; `techo-tags-view` searches
+  Techo tags. Flagged, F7.
+
+A tag line whose value did not change is never rewritten, so
+`["a", "b"]` stays spelt as the user wrote it.
+
+## Task status
+
+Decision 5. The keyword maps to `status`:
+
+| Keyword | `status` |
+|---|---|
+| a done keyword in the configured WONTDO set (default `CANCELLED`) | `WONTDO` |
+| any other done keyword (`DONE`) | `DONE` |
+| any other keyword (`TODO`, `NEXT`, `WAITING`), or none | `TODO` |
+
+The keyword itself stays in the text. A save whose keyword maps to
+another status queues a Task command: `done`, `wontdo` or `reopen`
+([steps](#where-each-queue-step-comes-from)). `TODO` to `NEXT` is no
+change. A replace leaves `status` and `closed` out, so it can never meet
+`status_fixed` ("A Task": "Send them back as you read them, or leave them
+out").
+
+An incoming status is shown by the keyword: one that maps to it already
+stays (`NEXT` stays for `TODO`, and a heading with no keyword stays
+without one); otherwise the first not-done keyword, the first done
+keyword not in the WONTDO set, or the first WONTDO keyword that is a done
+keyword. A new Task Techo writes always gets that first keyword, so
+`TODO` shows as `* TODO`. A status with no keyword to show it is refused
+(`no-todo-keyword`, `no-done-keyword`, `no-wontdo-keyword`); the client's
+setup adds `CANCELLED` to a capture file's `#+TODO:` line at enrolment,
+with consent (F9).
+
+**`closed`** (decision 6) is the server's time, kept in the store. Org's
+`CLOSED:` timestamp is local text: an incoming status change never adds,
+changes or removes it. A Task created already finished sends `closed`
+(operations.md's create row): from its `CLOSED:` line in the local zone
+when it has one, else the time of the save. That is the one place an Org
+timestamp becomes a moment.
+
+## Dates
+
+`deadline` and `scheduled` are Whens ("Dates and times you set: a When"):
+a date, a local time or a moment in UTC.
+
+| Planning timestamp | When |
+|---|---|
+| `<2026-12-01 Tue>` | `2026-12-01` |
+| `<2026-12-01 Tue 9:05>` | `2026-12-01T09:05` |
+| `<2026-12-01 Tue 15:00-16:30 .+1d -2d>` | `2026-12-01T15:00`; the range end, repeater and warning are local text |
+| an inactive `[…]`, a date range, an impossible date, an hour past 23, junk on the line, a key given twice | refused, `planning-unreadable` |
+| a key in lower or mixed case: `deadline:`, `Scheduled:` | refused, `planning-unreadable`: Org's parser reads the line as the planning line but not its timestamp, and the agenda does not show it ([trap](traps.md)) |
+
+The day name is not read; Org writes it from the date, and so does a
+write (in English). A write replaces only the timestamp whose When
+changed, keeping its repeater and warning, and its range end while it
+has a time; it removes a timestamp the value no longer has, adds one at
+the end of the line (or on a new line right after the heading), and
+removes a line left empty. A planning line on a Contact is refused
+(`planning-not-task`).
+
+**Repeaters (F2).** The guide: "A time in a named zone, a repeat and a
+range are not props: keep them in the body." A repeat is local text in
+the planning line, not body: Org advances a repeating Task's date itself
+when it is marked done, and that new date goes out as a plain
+`deadline`. Nothing is lost on this device and nothing the server
+refuses is sent; other devices see the next date, not the rule.
+
+**Moments (F3).** Org has local times only. A moment is shown in the
+planning line as the local time at the device's zone when it is written,
+and kept whole in `TECHO_DEADLINE` or `TECHO_SCHEDULED` with the offset
+used, minutes and sign included: `2026-12-01T23:30:15Z +0530` beside
+`<2026-12-02 Wed 05:00>`. While the timestamp shows that time, the value
+is the moment, read anywhere in any zone. When the user moves the
+timestamp it becomes a local time, and the next write removes the stale
+property. Seconds survive.
+
+A Note's `at` is `TECHO_AT`, the When exactly as written; one that is
+none of the three forms is refused (`when-invalid`).
+
+## Contacts
+
+The [accepted Contact design](org-format.md#contacts) stands: one heading
+in `contacts.org`, the heading the full name, the body ordinary prose, a
+folded block for the props. The block is a drawer, which Org folds:
+
+```org
+* Maya Chen
+:PROPERTIES:
+:ID: 019ae000-0000-7000-8000-000000000006
+:TECHO_KIND: contact
+:TECHO_TAGS: ["friends"]
+:TECHO_CONTENT_TYPE: text/org
+:END:
+:TECHO_CONTACT:
+{"name":{"components":[{"kind":"given","value":"Maya"}]},"emails":{"e1":{"address":"maya@example.com","pref":1}}}
+:END:
+Met at the fair.
+```
+
+- The block is a drawer Org reads at the node's log position: after the
+  property drawer and any local text there. One later in the subtree, or
+  one Org does not read as a drawer, is prose. It holds one JSON object,
+  written as `json-serialize` writes it, on one line; a multi-line object
+  is read. Not an object, or not JSON: `contact-invalid`. Members the
+  client does not know stay in it ("send back what you do not know").
+  Members are compared in any order, so the server's own order never
+  rewrites the block.
+- No block on an existing Contact keeps the agreed props and is restored,
+  as for tags. `{}` is a Contact with no details.
+- The summary line (preferred email and phone above the prose) is display
+  only: an overlay, never file text.
+
+**Local checks** (`techo-body-contact-problems`) list what today's guide
+refuses, only in members whose value differs from the agreed ones: what
+the server sent, it took, and "a later Techo may accept what this one
+refuses". An unknown member, an empty or blank string, an empty list or
+map, a control character or line separator (a newline only in an
+address's `full`), a map entry ID outside `[A-Za-z0-9_-]{1,255}`, an
+entry missing its required member, a `pref` outside 1 to 100. A problem
+blocks the save's dispatch with the problem shown; the props size is the
+server's 413.
+
+## A body that is not Org
+
+Decision 7. Techo stores any content type; another client may make a
+`text/markdown` Note. Emacs never converts it.
+
+**What the user sees.** The node is in its usual place, with its title,
+tags, parent and planning line as for any node. Its body is one source
+block, read-only, its language from the content type (`markdown`, `text`,
+`html`, `json`; anything else `text`), escaped as Org escapes a source
+block (`,* apples`), so no line inside is read as a heading or ends the
+block:
+
+```org
+:PROPERTIES:
+:ID: 019ae000-0000-7000-8000-000000000007
+:TECHO_KIND: note
+:TECHO_TAGS: []
+:TECHO_CONTENT_TYPE: text/markdown
+:END:
+#+title: Shopping
+#+begin_src markdown
+,* apples
+- pears
+#+end_src
+```
+
+**What the user can do.** Rename it, change its tags, move it (its
+parent), archive, trash, purge it, and on a Task change its keyword and
+planning line: none of these touches the body. Clock it and take notes in
+it: the LOGBOOK sits outside the block. Read and copy the body, and view
+it in its own mode with `C-c '`.
+
+**What the user cannot do.** Edit the body, or the content type. The
+block is read-only text in the buffer. A body edited anyway
+(`inhibit-read-only`, another editor) is never sent: the save asks for
+`(refused read-only-body)` in place of a replace, the node shows
+"read-only body edited: revert it", and that local refusal blocks the
+node's later steps, as a refused step does (operations.md C), until the
+block equals the agreed body again. An edited `TECHO_CONTENT_TYPE` is
+`(refused content-type-changed)`, which blocks the node the same way: an
+edit to `text/org` would send the escaped block as an Org body. A
+deleted `TECHO_CONTENT_TYPE` line changes nothing: the agreed type is
+kept, the block is read against it, and the next write restores the
+line, as for `TECHO_TAGS`.
+
+**What Emacs sends for it.** A replace must carry the whole content
+("replace a node's content": "Send the whole content: title, body and
+content_type"), so a title, tag or props change sends the agreed body and
+content type exactly as the server last gave them, from the store, never
+read back from the block. Task commands, moves and lifecycle commands send
+no body. If another client changes the body meanwhile, our body did not
+change, so the merge takes theirs. `mentions` are never read from such a
+body: it is not Org.
+
+**What Emacs sends for its own nodes.** `content_type` is `text/org`, and
+`TECHO_CONTENT_TYPE: text/org` is written on every node, so that a
+missing line can be told from an Org node. Emacs never makes a node of
+another type: a new node whose text says another type is refused
+(`content-type-changed`). When another client makes a node Org, its body
+becomes an ordinary body. A value outside the guide's rule (1 to 255
+printable ASCII characters, with a `/`) is refused
+(`content-type-invalid`); a non-Org node whose body is not exactly one
+source block is refused (`foreign-body-malformed`).
+
+## Links and the parent
+
+Decision 8, the Org half of D6.
+
+- **`mentions`** come from the body's `id:` links, as Org's parser finds
+  them with the body in a node (`techo-body-mentions` reads it under a
+  heading and its drawer): not in a source block or a comment, not in
+  local text, not in a property of the node; in a drawer the body starts
+  with, yes. A save whose body adds or removes a link records the intent;
+  it is born when that content write becomes the base (operations.md G).
+  An edge another client made, which no body of ours held, is left
+  alone.
+- **`related` and `blocks`** from this node are `TECHO_RELATED` and
+  `TECHO_BLOCKS`, JSON arrays of node IDs, merged by set membership as
+  tags are. Missing or empty is no edge; the property is written only
+  when the set is not empty (F6). A member that is not a v7 ID is
+  refused (`links-invalid`). Edges into the node are shown from the
+  store, never written into it.
+- **The parent** is `TECHO_PARENT`, a link or a bare ID, naming a node
+  ID in lower case or an Org ID the index maps to one; anything else is
+  `parent-invalid`, and no move is asked for. A move comes from a change
+  of this property (the `techo-move` command writes it with title
+  completion). `org-refile` changes only where a node is stored, as
+  moving a Note's file does (org-format.md, "Project membership").
+  Flagged, F4.
+
+## Delete and archive
+
+Decision 2, closing D3; the Org half of D4.
+
+- **A killed heading or a deleted file** is missing locally. It is never
+  trashed silently: the missing-nodes list shows it with one key to trash
+  it, one to restore the local copy (sync.md, "Local removal").
+- **`org-archive-subtree`** archives on the server. It moves the subtree
+  into the archive file (`%s_archive` by default), which the review
+  showed is outside the scan; the client scans each managed file's
+  archive file too, so the node keeps its ID and its place, and a node
+  moved into an archive file queues an archive, one moved back an
+  unarchive. `org-archive-hook` runs in the source buffer with the
+  entry's ID still readable, which 0i can use to queue it at once. An
+  incoming archive moves nothing: the node shows as archived where it is.
+- **A trashed folder above a node (D4).** The node keeps its file or
+  heading and stays writable: it is active ("Trashing a folder does not
+  trash what is in it"). The buffer says "in the trash with Winter
+  edition", and lists and completion hide it, as the guide asks. A move
+  or create into the trashed folder is refused at the command
+  (operations.md C).
+- **An incoming trash** of a node with no local edits: flagged, F8.
+
+## Writing bytes
+
+Closing L10 for what the client writes; the save itself is 0i's.
+
+- **A managed file is UTF-8 with Unix line ends, no BOM and no NUL.**
+  `techo-body-decode` refuses (`file-encoding`) a file starting with a
+  BOM, one that is not valid UTF-8, one holding a NUL byte (Emacs visits
+  it as binary), one whose every line ends in CR LF (Emacs reads it as
+  DOS and rewrites it), and one with carriage returns and no line feed
+  (Emacs reads it as old Mac). Enrolment converts such a file once, with
+  consent. A carriage return inside a line is a character: Emacs reads a
+  file with any LF-only line as Unix and keeps it, so a body holding
+  `\r\n` round-trips exactly.
+- **Inject never writes U+0000**: a title or body holding one is refused
+  (`unrepresentable`), so it never makes such a file.
+- **Inject's output always ends in a newline**, so `require-final-newline`
+  adds nothing and the acknowledgment compares what was meant with what
+  is on disk. `techo-body-encode` writes UTF-8, Unix, with a final
+  newline. 0i's save binds `coding-system-for-write` to `utf-8-unix` and
+  compares bytes before acknowledging.
+- **A line whose value did not change is never rewritten.** Spelling,
+  indentation and order survive a write; a new property takes its
+  drawer's indentation and goes last.
+
+## Prose merge
+
+Decision 4, closing D10. `techo-body-merge` merges two edits of a body:
+
+- **The unit is a line.** Bodies are normalised and split into lines;
+  each side is matched to the base by a longest common subsequence.
+- **The rule is diff3's.** A base line kept by both sides is stable. Each
+  stretch between stable lines is a hunk: changed on one side, that
+  side's lines win; changed alike on both, taken once; changed
+  differently on both, a conflict. A one-sided insertion before a stable
+  line is a hunk of its own, taken.
+- **Overlapping** means not separated by a stable base line. Changes to
+  adjacent lines overlap, and so do two insertions at the same place,
+  unless they are the same.
+- **It runs on projected bodies**, so local-only text is in neither
+  input. Clock churn, logged notes and a moved repeater never make a
+  conflict. The merged body is then injected into the local text, and its
+  local runs keep their anchors as for any incoming body.
+- **The undo record**, kept durable by the shell (0i), holds the base,
+  local and remote bodies, the merged result, the remote revision and the
+  hunks taken from each side (`(local 3 4)`, `(remote 7 7)`). Undoing an
+  automatic merge puts the local body back, marks the node for review
+  against that remote revision, and sends nothing on its own.
+- **A conflict** is a review `prose`, with the conflicting hunks.
+
+## Where each queue step comes from
+
+`techo-body-steps` compares the agreed value with the saved one and
+returns the steps the save asks for, in this order:
+
+| In Org | Step (operations.md) |
+|---|---|
+| a new managed file or heading (capture, enrolment, promotion) | create |
+| a change of title, body, tags, `at`, a planning timestamp, or the Contact block | the content slot: a replace |
+| a change of `TECHO_PARENT` | move |
+| a keyword that maps to another status | `done`, `wontdo` or `reopen` |
+| a change of `TECHO_RELATED` or `TECHO_BLOCKS` | a link or unlink per edge |
+| an `id:` link added or removed in the body | a `mentions` intent, born with the content write's base |
+| `org-archive-subtree`, or a heading moved out of the archive file | archive, unarchive (from the scan) |
+| a killed heading or deleted file | none: missing, then the user's one-key trash |
+| `techo-trash`, `techo-untrash`, `techo-purge` | trash, untrash, purge |
+| a keyword change within one status, the priority, native tags, `CLOSED:`, a repeater, a LOGBOOK, a clock, a note, other properties, a props member the client does not know, `org-refile` | nothing |
+| a missing `TECHO_TAGS`, `TECHO_CONTENT_TYPE` or Contact block | nothing sent; the line is restored |
+| an edited `TECHO_KIND`, `ID` or `TECHO_ID` | refused at the save: `identity-changed` |
+| an edited `TECHO_CONTENT_TYPE`, or a new node of another type | refused at the save: `content-type-changed` |
+| an edited body that is not Org | refused at the save: `read-only-body` |
+
+A local refusal asks for nothing else: it blocks the node until fixed.
+
+**How the queue shows in a buffer.** Never as file text. The mode line
+counts a buffer's nodes with steps not done (sync.md's `Techo ↓2` for
+incoming, `↑3` for outgoing). Each node shows one mark: a file node in
+its header line, a heading in an overlay after its line.
+
+| State | Mark | Keys on the mark |
+|---|---|---|
+| queued, frozen | `↑` | none |
+| waiting on X | `waiting: Winter edition` | jump to X |
+| held | `held: in the trash` | untrash |
+| refused | `refused: <the server's detail>` | retry, cancel |
+| review | `review: prose` (or `state`, `parent`, `status`, `identity`, `has_children`, `orphaned`) | open the review |
+| a local refusal of this contract | `blocked: <rule>`, the line it names | jump to the line |
+
+`techo-status` lists every node with a mark, with the same keys.
+
+## Named rules
+
+Each refusal names its rule; `:detail` names the line or field.
+
+| Rule | Raised by | When |
+|---|---|---|
+| `not-managed` | project | no drawer first in a file (only comments before it), none on a heading, or no `TECHO_KIND` |
+| `kind-unknown`, `kind-misplaced` | project | `TECHO_KIND` is no kind, or a heading kind in a file or the reverse |
+| `no-id`, `id-not-v7` | project | no `ID`; the node ID is not a lower-case v7 UUID |
+| `drawer-invalid` | project | the node's own property drawer has no `:END:` before the next heading, or a line Org does not take in a property drawer |
+| `property-invalid` | project | a contract key given twice in any case, or continued with `+` |
+| `tags-invalid`, `links-invalid`, `parent-invalid` | project | a value the property cannot hold; a parent that is no node ID and that the index does not map |
+| `content-type-invalid`, `foreign-body-malformed` | project | as [above](#a-body-that-is-not-org) |
+| `contact-invalid` | project | the block is not one JSON object |
+| `planning-unreadable`, `planning-not-task`, `when-invalid` | project | as in [dates](#dates) |
+| `title-twice` | project | a file's text holds two `#+title:` keywords |
+| `body-has-title` | project, inject | a heading node's text holds a `#+title:`, where it would be the file's title; or an incoming body of any node holds one |
+| `nested-managed` | project, inject | a managed heading inside the node's text |
+| `not-a-subtree`, `heading-too-deep` | project, inject | as in [heading levels](#heading-levels) |
+| `body-local-syntax` | inject | an incoming body holds local-only syntax, as Org would read it in the node |
+| `local-anchor-lost` | inject | a run of local text whose anchor has no image, or whose heading chain would change ([above](#local-only-text)) |
+| `identity-mismatch` | inject | the value's ID, Org ID or kind is not the text's |
+| `no-todo-keyword`, `no-done-keyword`, `no-wontdo-keyword` | inject | no keyword shows the status |
+| `unrepresentable` | inject | the written text would read back otherwise: a title with a line break, a title or body with U+0000, a heading title Org would read as tags or a keyword, a body that would join a block; `:detail` names the field |
+| `identity-changed`, `content-type-changed`, `read-only-body` | steps | a save that edited the node's identity or content type, or a body that is not Org |
+| `file-encoding` | decode | a BOM, invalid UTF-8, a NUL byte, CR LF on every line, or CRs with no LF |
+
+A refusal on project or steps blocks that node's dispatch and shows the
+rule; the saved file and other nodes go on. A refusal on inject keeps
+the file and puts the incoming change in review.
+
+`techo-body-precheck` adds note-upload.md's local pre-checks a value can
+show: a non-v7 ID, U+0000 in the title or body, a title over 1,000
+characters, a body over 1,048,576 bytes of UTF-8.
+
+## Executable verification
+
+```sh
+scripts/guix-env sh -c 'make test'                    # includes the ERT file below
+scripts/guix-env python3 -B .plans/check-body-contract-mutations.py
+```
+
+[check-body-contract.el](check-body-contract.el) holds 75 ERT
+specifications on [body-contract.el](body-contract.el):
+
+- **Per kind**, the exact value and residue of a Note, a Task, a Contact,
+  a Project and a Journal; a new node of each kind, a new TODO Task with
+  its keyword.
+- **The two laws** on every normal fixture and on a change of every field
+  of every kind; odd spellings and indentation kept byte for byte.
+- **The review's hostile bodies**, thirty-four incoming bodies:
+  top-level headings, a planning line or a property drawer as the first
+  line, a LOGBOOK, an unterminated one, a clock line and one that only
+  looks like one, logged notes at and away from a log position, a managed
+  heading, a `#+title:`, local syntax inside a verbatim block, a quote
+  block, a LaTeX environment and another drawer, a heading inside an
+  unterminated block, a lone `:END:`, `*bold*`, an empty body, blank
+  lines, CR LF, no final newline, U+0000, a heading too deep, a Contact
+  block. Each round-trips or is refused by the named rule.
+- **Heading levels**: relative at three levels, demoted in a shared file,
+  with the second Task's text untouched and Org reading the same tree;
+  the D1 escape, shown on Org itself.
+- **Local-only text in every position**, as Org reads it: drawers, clocks
+  of both forms, every default note heading, a note past a blank line, a
+  state note with no keyword, notes then an item that is no note, export,
+  comment and verse blocks, a LaTeX environment, a drawer in a drawer, a
+  broken sub-heading drawer. An incoming body that adds, edits and
+  deletes around it; twin headings, a renamed heading above, a heading
+  come in between, a moved section, a lost anchor, local text that would
+  land in a block; a sub-heading's incoming planning line and drawer
+  written before its LOGBOOK.
+- **Every named rule**, both ID cases, an edited identity, the parent by
+  node ID and through the index, tags missing, empty, malformed and
+  native, the keyword table and the keyword kept or chosen, planning
+  lines read and written, keys in any case, moments at offsets east and
+  west with minutes, Whens, `at`, the Markdown Note and a plain-text Task,
+  a missing or edited content type, props in any order and members the
+  client does not know, the Contact block and its checks, links in a
+  leading drawer, the steps from Org edits, the merge (separate, adjacent,
+  same, one side, an insertion before a stable line, and on projected
+  bodies with clock churn), the byte rules and the pre-checks.
+- **Agreement with Org**: on every fixture and twenty-four variants, what
+  the prototype reads equals what Org 9.7.11 reads: the `ID`, the title,
+  the keyword, native tags, `DEADLINE` and `SCHEDULED` by `org-entry-get`
+  and by the planning element, and the lines that start a LOGBOOK or a
+  clock.
+- **A seeded fuzz**, Org's parser the oracle: 150 random bodies, where
+  every line Org reads as a clock or LOGBOOK is local and every local
+  line is one or a note item, and law 2 holds; then 100 incoming bodies
+  written into a node with local text under two headings, where the same
+  holds of the written text, no heading escapes the node, and the local
+  text is unchanged. It runs in about a second.
+
+**Each specification was watched failing.** The mutation run fails when a
+named specification is failed by no mutant, and fails on a kill by an
+error rather than an assertion; it passes. The [mutation
+record](body-contract-mutations.md) lists each mutant's first failing
+specifications: 158 mutants: 158 killed, 0 survived. They are logic
+mutants written from the contract by the author of the specifications,
+each run against the whole suite; ten of them are the blind set's,
+below. Running them this round found six gaps, each closed with a case
+that kills its mutant (notes after another drawer, a lower-case `:end:`,
+a lost anchor with no heading above it, the exact placement of a run, a
+heading removed above a kept anchor, a run under a second sibling); two
+kills by an error, which the specification now turns into failed
+assertions; and two redundant forms, removed.
+
+**The blind set.** Before this round, a reviewer wrote twelve mutants of the
+first prototype without reading the specifications; all 12 survived its
+56 specifications, and a read-only review found 5 serious and 11 lesser
+defects behind them, each with a script. Each script reproduced here but
+one (f03, whose run of Org stores no note in batch); its pattern is a
+specification now. This round rebuilt
+what is local text on Org's own parser and fixed each defect. Of the 12,
+ten are in the run above, adapted where the code moved: B1 to B10, B8
+now mutating the case rule, which is what refuses a mixed-case duplicate
+key. B11 (an export block parsed) and B12 (a note going on past a blank
+line) mutated line rules that no longer exist, since Org's parser now
+decides what a block or an item is. Their specifications stay: an
+export, comment or verse block's lines are prose, and a note goes on past
+a blank line (which the first prototype failed). Of this round's 75
+specifications, 19 fail on the first prototype; the rest held there and
+are failed by their mutants. On the reviewer's own fuzz
+corpus (the same seed: 2,717 texts read, 3,149 written) the prototype
+and Org's parser disagree on no line; the reviewer's helper still counts
+11, each a line inside a local element that merely starts with
+`:LOGBOOK:` or `CLOCK:`.
+
+`checkdoc` finds nothing in the prototype, and it byte-compiles with no
+warning.
+
+## Open
+
+- **0i:** the save policy that writes inject's output (coding, final
+  newline, the acknowledgment by bytes), the scan of archive files, the
+  `org-archive-hook` queueing, `org-id` registration and the `TECHO_ID`
+  lookup hook, the guarded metadata write that restores `TECHO_TAGS`,
+  `TECHO_CONTENT_TYPE` and a Contact block, the read-only source block,
+  the marks in the buffer.
+- **0h:** fetching trashed folders above a node (I8); an incoming
+  `mentions` edge another client made; the feed's content type change.
+- **The production code** (0j and M1 on): `C-c C-q`'s remap, the tag
+  editor, `techo-move`, `techo-tags-view`, `techo-status`, the merge's
+  undo record and its UI, and a finished Task's `closed` from its
+  `CLOSED:` line at create, which the prototype does not compute. The
+  merge and the anchors here are a prototype; production should use
+  Myers' diff with a size bound, since this LCS is quadratic, and parse
+  each text with Org once, not per check.
+- **Not decided here:** `org-odd-levels-only` (relative levels assume
+  one star a level); Org's inline tasks inside a body; a clocktable's
+  output, which is device-local clock data written as body text;
+  per-heading `LOG_INTO_DRAWER` properties; custom `org-log-note-headings`
+  (the contract reads the default ones).
+- **The tag prototype** `org-tags.el` reads an empty `TECHO_TAGS` value as
+  invalid; this contract reads it as `[]`. The prototype is left as it
+  is (accepted); production follows the contract.
+
+## Decisions flagged for the owner
+
+Each is built as recommended; the fixtures show it works, not that it is
+the right product.
+
+| # | Choice | Recommendation, built | The alternative |
+|---|---|---|---|
+| F1 | Org metadata with no server field: the priority cookie, native heading tags, unowned properties | Local text: other clients see a clean title, nothing is lost on this device | Carry the priority and native tags in the title: every client sees them, as literal text |
+| F2 | Repeaters, warnings and time ranges | Local text in the planning line; the next date is sent | Also copy the planning line into the body, as the guide suggests: other Org clients see the rule; two copies of each date to keep equal, and echo writes |
+| F3 | Moments in a planning line | Local time at write, the moment kept whole in `TECHO_DEADLINE`; a user edit makes it a local time | Show it in UTC: exact, but the agenda shows the wrong hour |
+| F4 | What `org-refile` means | Location only; a move is a `TECHO_PARENT` change | Refiling into a Project's file sets the parent: location becomes membership, though a Project's file body is its description |
+| F5 | A managed heading inside another node's text | Refused for the outer node | Kept as text like local-only text, so both sync; costs a rule for incoming text placed after it |
+| F6 | Missing `TECHO_RELATED`, `TECHO_BLOCKS` | No edges; written only when not empty | Tags' rule: always written, a missing line restored |
+| F7 | `C-c C-q` in a managed node | Remapped to the Techo tag editor; native tags stay local | Native as always, with a warning when a managed node's native tags change |
+| F8 | An incoming trash of a node with no local edits | Move its text, with its local-only text, out of the managed file into a local trash file beside it, so the agenda stops showing it; an untrash moves it back | Leave it in place, marked trashed: simpler, but the agenda shows a trashed Task's deadline |
+| F9 | A status with no keyword to show it | Add `CANCELLED` to the capture file's `#+TODO:` at enrolment, with consent | Refuse every incoming `WONTDO` until the user configures one |
+| F10 | `TECHO_CONTENT_TYPE` on every node | Always written, `text/org` included, so a deleted line is told from an Org node and restored | Written only for another type, and a missing line judged against the store's agreed type alone: a cleaner drawer, but the text no longer says what it is |
+
+## Questions for the guide
+
+Where the guide is silent; each is in the slice's report to the owner.
+
+1. **Bodies byte for byte.** Add: "A body is stored as sent, byte for
+   byte: `\r\n`, a lone `\r`, and a final newline or its absence are
+   kept." The client writes a body's CRs into Org as characters and
+   compares bytes. Today it assumes byte for byte ("Techo never reads
+   it"); if a server changed line ends, the client would take the
+   server's form as the base and send the file's form again on each save.
+2. **Titles.** Add: "A title may hold any character but U+0000, line
+   breaks and leading or trailing spaces included; Techo stores it as
+   sent, with no Unicode normalisation." Org cannot show a line break in
+   a title or keep its edge spaces. Today the client refuses an incoming
+   title with a line break (review) and trims edge blanks, sending the
+   trimmed title with its next content write.
+3. **ID case.** Add: "An id is lower case; an upper-case UUID is a
+   `400`" (or "is the same node as its lower-case form"). The client
+   writes lower case and refuses an upper-case node ID locally, so it
+   never sends one; it cannot tell whether a server would.
+4. **Times in a When.** Add: "Hours are 00 to 23 and seconds 00 to 59;
+   `24:00` and a leap second are a `400`." The guide says only "a real
+   date". The client never sends either and refuses both when read from
+   Org.
+5. **Content type parameters.** Add: "`text/org` is Org; a parameter
+   (`text/org; charset=utf-8`) is another content type to Techo." The
+   client compares the string exactly; anything but `text/org` is shown
+   read-only. Today a client that adds a parameter would make the node
+   read-only in Emacs.
+6. **A replace's required fields.** Add: "A replace must send `title`,
+   `body` and `content_type`; leaving one out is a `400`." The guide says
+   to send the whole content, but not whether a missing body is refused
+   or kept. The client sends the agreed body for a non-Org node's title
+   or tag change, which is right either way.
+7. **An empty body.** Add: "A body may be empty." The client sends `""`
+   for a Task with no prose; the guide says only "Text, up to 1 MiB".

@@ -58,10 +58,12 @@ close-out under **Close-outs**, newest first.
 ## Next
 
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
-  review gap, ten owner decisions and five asks of the server. Decision 8
-  (link edges) is made, and 0d stays in M0; the other decisions are open. Slices 0a,
-  0b, 0c and 0d are done; 0e, the Org contract, is next. It needs owner
-  decisions 1 to 7.
+  review gap, ten owner decisions and five asks of the server. Decisions 1
+  to 8 are made, and 0d stays in M0; decision 9 is open. Slices 0a,
+  0b, 0c, 0d and 0e are done; 0f, identity and credentials, is next. The
+  owner made decisions 1 to 7 on 2026-12-01, each as recommended. The
+  [Org contract](body-contract.md) flags product choices of its own, F1
+  to F10, each built as recommended and awaiting the owner.
 - **Move the server pin** to `2cc2c59`, where the request ID is merged, as
   its own step: the cited lines and both server probes are checked at the
   pin.
@@ -95,6 +97,41 @@ close-out under **Close-outs**, newest first.
   Slice 0i owns it.
 
 ## Close-outs
+
+### M0 slice 0e: the Org contract, PR #8 (2026-12-02)
+
+- **Delivers:** [body-contract.md](body-contract.md), proposed; the pure
+  prototype `body-contract.el` (project, inject, merge, steps); 75
+  body-contract ERT specifications in `make test`, with a seeded fuzz
+  that uses Org's parser as oracle; its own mutation runner
+  ([record](body-contract-mutations.md): 158 mutants: 158 killed, 0
+  survived); five traps, each reproduced.
+- **Closes:** D1, D2, D3, D5, D7, D10, T2, T6, L5, L10 and the Org halves
+  of D4 and D6, in design and prototype.
+- **Checked:** `make check-all` in the container.
+- **Local text is what Org's parser says it is.** The first prototype
+  used its own line rules and disagreed with Org; a clock, a LOGBOOK, a
+  logged note, a title and a Contact block are now asked of Org in a
+  temporary buffer.
+- **Reviewed once, read-only, bounded.** Five serious defects, each
+  reproduced and repaired: a logged note's second paragraph sent as body;
+  a deleted content-type line converting a Markdown node; clock data
+  re-homed under a twin heading; an incoming planning line written where
+  Org does not read it; two clock spellings sent as body. Eleven lesser
+  ones repaired too. The reviewer's blind set of twelve mutants all
+  survived the first 56 specifications; ten are in the runner now and
+  killed, two mutated rules that no longer exist.
+- **Consequences of the repairs:** `TECHO_CONTENT_TYPE` is written on
+  every node (F10); a heading renamed or removed above clocked text
+  sends the next incoming body change to review; local text between a
+  heading and its planning line moves after it on the next body write.
+- **Refines accepted tags.md:** an empty `TECHO_TAGS` value clears. The
+  tag prototype `org-tags.el` still reads it as invalid; production
+  follows the contract.
+- **Not done:** the owner's F1 to F10; seven guide questions; the save
+  policy, archive-file scan, `org-id` hook, restore writes and read-only
+  block (0i); trashed folders above a node (0h); named-zone DST,
+  duplicate IDs in a shared file, `org-odd-levels-only` and inline tasks.
 
 ### M0 slice 0d: one operation queue, PR #7 (2026-12-01)
 

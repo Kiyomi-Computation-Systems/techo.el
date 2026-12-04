@@ -71,13 +71,13 @@ check-guix-inside: ## (inside the container) Assert the pinned toolchain, isolat
 # .plans/README.md says what each one covers. Production ERT suites join
 # `test` as their modules are introduced.
 
-test: ## Run the named protocol cases and the Org/incoming ERT suites
+test: ## Run the named protocol cases and the Org/incoming/contract ERT suites
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-tag-nodes.py
 	$(PYTHON) -B $(PLANS)/check-operations-specs.py
 	$(PYTHON) -B $(PLANS)/check-feed-contract.py
 	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
-	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -f ert-run-tests-batch-and-exit
+	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-body-contract.el -f ert-run-tests-batch-and-exit
 
 check-models: ## Run the bounded protocol state explorations
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
@@ -105,6 +105,7 @@ check-mutations: ## Run every mutant against its whole suite, in scratch copies
 	$(PYTHON) -B $(PLANS)/check-incoming-write-mutations.py
 	$(PYTHON) -B $(PLANS)/check-feed-mutations.py
 	$(PYTHON) -B $(PLANS)/check-operations-mutations.py
+	$(PYTHON) -B $(PLANS)/check-body-contract-mutations.py
 
 mutation-records: ## Rerun the mutants and rewrite the mutation records under .plans/
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
@@ -113,6 +114,7 @@ mutation-records: ## Rerun the mutants and rewrite the mutation records under .p
 	$(PYTHON) -B $(PLANS)/check-incoming-write-mutations.py --report $(PLANS)/incoming-write-mutations.md
 	$(PYTHON) -B $(PLANS)/check-feed-mutations.py --report $(PLANS)/feed-contract-mutations.md
 	$(PYTHON) -B $(PLANS)/check-operations-mutations.py --report $(PLANS)/operations-mutations.md
+	$(PYTHON) -B $(PLANS)/check-body-contract-mutations.py --report $(PLANS)/body-contract-mutations.md
 
 check-records: ## Fail if a plan record contradicts the server pin, the container's versions or the models' counts
 	@scripts/require-tools "$(GOAL)" $(PYTHON)

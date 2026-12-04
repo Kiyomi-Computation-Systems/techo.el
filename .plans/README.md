@@ -44,6 +44,7 @@ This index describes existing files; update it when adding new ones.
 | [tags.md](tags.md) | Accepted tag representation/merge decisions and proposed durable bulk operations |
 | [note-create.md](note-create.md) | Frozen offline creation, occupied IDs, refusals, and lost-response recovery from revision 1 |
 | [note-upload.md](note-upload.md) | Existing Note uploads: refusals, the attempt budget, the true merge base from `/revisions`, lifecycle hand-off |
+| [body-contract.md](body-contract.md) | The Org contract: what a node is in an Org file, byte for byte, per kind; local-only text, status, dates, non-Org bodies, prose merge and where each queue step comes from |
 | [operations.md](operations.md) | The operation queue: every outgoing step class, the per-node order, dependencies across nodes, cancel, links and bulk tag commands |
 | [incoming.md](incoming.md) | Content-feed obligations, prepared writes, dirty buffers and acknowledgment |
 | [bootstrap.md](bootstrap.md) | Replay or scan-plus-replay, page-sequence catch-up and live-feed handoff |
@@ -64,6 +65,8 @@ modules. All commands in this index run from the **repository root**.
 | [check-note-create.py](check-note-create.py), [check-note-upload.py](check-note-upload.py) | Bounded creation/upload state exploration and named recovery traces |
 | [check-operations.py](check-operations.py), [check-operations-specs.py](check-operations-specs.py) | The operation queue: bounded explorations of two nodes and a parent with every step class, and its named specifications |
 | [check-operations-mutations.py](check-operations-mutations.py) | Mutates the operations model in scratch copies; every named spec must be failed by some mutant |
+| [body-contract.el](body-contract.el), [check-body-contract.el](check-body-contract.el) | The Org contract's pure prototype (project, inject, merge, steps) and its ERT specifications, held to Org's own parser; part of `make test` |
+| [check-body-contract-mutations.py](check-body-contract-mutations.py) | Mutates the contract prototype in scratch copies; every named spec must be failed by some mutant, by an assertion |
 | [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create, upload and operations servers against the Techo server's slice 10 protocol traces (creates, replaces, moves, links, two nodes). The traces are what that build does, not the contract |
 | [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Historical: bounded models of the superseded content-apply/two-cursor design, not the feed contract |
 | [feed_model.py](feed_model.py), [check-feed-contract.py](check-feed-contract.py) | Pure observation-cache model and named cases for corrected page/head/body/graph/reset decisions |
@@ -112,6 +115,7 @@ Read their bounds before extending a claim.
 | [tag-verification.md](tag-verification.md) | 231 named tag specifications and four bounded model explorations |
 | [tag-model-mutations.md](tag-model-mutations.md) | 294 mutants: 293 killed, 1 survived (it is equivalent) |
 | [operations.md](operations.md), [operations-mutations.md](operations-mutations.md) | 109 named operations specifications and fifteen explorations run to a fixpoint; 100 mutants: 100 killed, 0 survived |
+| [body-contract.md](body-contract.md), [body-contract-mutations.md](body-contract-mutations.md) | 75 body-contract ERT specifications, a seeded fuzz with Org as oracle; 158 mutants: 158 killed, 0 survived |
 | [org-tag-boundary.md](org-tag-boundary.md) | 56 ERT specifications, local-save/promotion probes and normalization findings |
 | [org-tag-mutations.md](org-tag-mutations.md) | 77 mutants: 77 killed, 0 survived |
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |

@@ -141,3 +141,85 @@ rule that avoids it.
   run with that line's error. Reproduced 2026-11-30.
 - **Rule:** do not edit a suite's files while its mutants run. Run long
   suites from a copy when the work must go on.
+
+## Registering a `TECHO_ID` with `org-id` does not make its links resolve
+
+- **Expected:** after `(org-id-add-location V7 FILE)`, a link `[[id:V7]]`
+  opens the heading in FILE that carries `:TECHO_ID: V7`.
+- **Happened:** `org-id-find` returns nil. It finds the file from the
+  locations table, then searches that file for an `ID` property equal to
+  V7; a heading enrolled with an Org ID of its own has V7 only in
+  `TECHO_ID`. The same heading's own `ID` resolves once registered.
+- **See it again:** write a file holding a heading with `:ID:` a v4 UUID
+  and `:TECHO_ID:` a v7 one, bind `org-id-locations` to an empty table,
+  call `org-id-add-location` for both IDs, then `org-id-find` each: the
+  v4 one is found, the v7 one is nil. Reproduced 2026-12-01 on Org 9.7.11.
+- **Rule:** resolve a `TECHO_ID` through the client's own index, hooked
+  into `org-id`'s lookup; register only Org's `ID`s with `org-id`
+  ([body-contract.md](body-contract.md), "Identity").
+
+## Org sees no file drawer after a blank line
+
+- **Expected:** a file whose first line is blank, then `:PROPERTIES:`,
+  has a file-level property drawer, as one after a comment line does.
+- **Happened:** `org-entry-get` at the start of the buffer returns nil
+  for `ID`. Comment lines (`# …`, a bare `#`, indented) may come first;
+  a blank line may not. The first prototype accepted blank lines, so it
+  read a node Org does not see.
+- **See it again:** in an `org-mode` buffer insert `"\n:PROPERTIES:\n:ID:
+  x\n:END:\n"`, go to the start and evaluate `(org-entry-get nil "ID")`:
+  nil. With `"# c\n"` first it is `"x"`; with `"# c\n\n"` first, nil
+  again. Reproduced 2026-12-01 on Org 9.7.11.
+- **Rule:** a managed file's head is comment lines only. The contract's
+  agreement fixture (`techo-body-agrees-with-org`) holds the prototype to
+  what Org reads.
+
+## A clock line is what Org's parser reads, not what `org-clock-line-re` matches
+
+- **Expected:** a line matching `org-clock-line-re`, `"^[ \t]*CLOCK:"`,
+  is a clock, and `CLOCK:` is upper case.
+- **Happened:** Org's element parser reads a clock only as `CLOCK:`,
+  blanks, then an inactive date stamp or `=>` and a duration (`CLOCK:
+  =>  1:00`); `CLOCK:[2026-12-01 Tue]` and `CLOCK: x` are paragraphs.
+  It reads `clock:` in lower case as a clock. A lower-case `deadline:`
+  line is another matter: `org-entry-get` returns its timestamp, but
+  Org's parser reads the line as the planning line with no deadline in
+  it, and the agenda does not show it. The first prototype followed the
+  regexp variable and was case-sensitive, so it disagreed with Org on
+  four lines; its second version read the lower-case `deadline:` and sent
+  it, which a review caught.
+- **See it again:** under a heading, insert each of those lines and map
+  `(org-element-parse-buffer)` for `clock` elements, and for the
+  `planning` element's `:deadline`. Reproduced 2026-12-01 on Org 9.7.11.
+- **Rule:** ask `org-element` what a line is, not a regexp variable or
+  `org-entry-get`; the contract's prototype classifies lines with Org's
+  own parser. Keep the case-varied forms in the agreement fixture.
+
+## A hex escape takes every hex digit after it: `"\xe2c"` is one character
+
+- **Expected:** `"T\xe2ches"` in Elisp source is the bytes of
+  `Tâches` in Latin-1: T, E2, c, h, e, s.
+- **Happened:** the reader takes every hex digit after `\x`, so `\xe2c`
+  is U+0E2C and the string is `"Tฬhes"`. A test meant to feed invalid
+  UTF-8 fed valid text instead and failed for the wrong reason.
+- **See it again:** evaluate `(length "T\xe2ches")`: 5, not 6, and its
+  second character is U+0E2C. Reproduced 2026-12-01 on Emacs 30.2.
+- **Rule:** end a hex escape with `"\ "` or build bytes with
+  `unibyte-string`.
+
+## The Write tool turns `\uXXXX` into the character, and `splitlines` hides some
+
+- **Expected:** writing Elisp source with the agent's Write tool keeps
+  `"\ufeff"` and `"[\u2028\u2029]"` as escapes, and a Python scan of the
+  file's lines for invisible characters finds any that slip in.
+- **Happened:** the file held a literal byte-order mark and literal line
+  and paragraph separators. The code still ran, but the source carried
+  invisible characters. A scan over `str.splitlines()` missed the
+  separators, because Python splits lines on them.
+- **See it again:** with the Write tool, write a file holding
+  `(setq a "\ufeff")` and `(setq b "[\u2028\u2029]")`, then `od -c` it:
+  the escapes are bytes `357 273 277` and `342 200 250`. In Python,
+  `open(f).read().splitlines()` gives more lines than `split("\n")`.
+  `"\N{U+2028}"` is written as it was typed. Reproduced 2026-12-01.
+- **Rule:** in source written by the tool, build such characters with
+  `(string #x2028)`; scan a file's characters, not its `splitlines()`.
