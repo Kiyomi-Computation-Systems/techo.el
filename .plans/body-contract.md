@@ -180,6 +180,11 @@ is `v` normalised:
   ends in one, and so does every line before a heading. A server body
   without one agrees with its normalised form; the next content write
   sends the newline.
+
+**Decided 2026-12-03:** the owner kept both rules. Techo keeps a title and
+a body as sent, but this client does not hand another client's outer
+spaces or missing final newline back: its next content write sends Org's
+form. A sentence saying so was proposed for the guide.
 - **`owned-props`**: props are the members the contract owns for the
   kind (`at`; `status`, `deadline`, `scheduled`), in that order, and they
   are compared as a set. A member the client does not know is the

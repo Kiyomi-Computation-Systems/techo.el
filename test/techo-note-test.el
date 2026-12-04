@@ -1,0 +1,375 @@
+;;; techo-note-test.el --- Tests for techo-note.el -*- lexical-binding: t; -*-
+
+;;; Commentary:
+
+;; The Note file's Org projection, held to the Org contract's prototype,
+;; `.plans/body-contract.el': where the port gives a value, the
+;; prototype gives the same; where the port refuses by a contract rule,
+;; the prototype refuses by the same rule; where the port refuses as
+;; outside slice 0k, the prototype takes the text.  Then the file's
+;; bytes and the worker's write, ported from `.plans/local-boundary.el'.
+;;
+;; `make test' runs it, with the other ERT suites.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'ert)
+(require 'seq)
+
+(eval-and-compile
+  (defconst techo-note-test-directory
+    (file-name-directory
+     (or load-file-name byte-compile-current-file buffer-file-name))
+    "The directory this file is in."))
+
+(require 'techo-note
+         (eval-when-compile
+           (expand-file-name "../techo-note.el" techo-note-test-directory)))
+
+;; The prototype, to hold the port to.  Its names are techo-body-*.
+(load (expand-file-name "../.plans/body-contract.el" techo-note-test-directory)
+      nil t)
+(declare-function techo-body-project "body-contract" (text &optional config))
+(declare-function techo-body-inject "body-contract"
+                  (text value &optional config))
+
+(defconst techo-note-test-text
+  (concat "# -*- mode: org -*-\n"
+          ":PROPERTIES:\n"
+          ":ID: 019ae000-0000-7000-8000-000000000001\n"
+          ":TECHO_KIND: note\n"
+          ":TECHO_TAGS: [\"errands\",\"日本\"]\n"
+          ":TECHO_AT: 2026-12-01T15:00\n"
+          ":TECHO_CONTENT_TYPE: text/org\n"
+          ":CUSTOM: kept\n"
+          ":END:\n"
+          "#+title: Shopping\n"
+          "* apples\n"
+          "- pears\n")
+  "A Note file in normal form, with a local property and a comment head.")
+
+(defconst techo-note-test-value
+  (list :id "019ae000-0000-7000-8000-000000000001" :kind "note"
+        :title "Shopping"
+        :body "* apples\n- pears\n" :content-type "text/org"
+        :tags ["errands" "日本"]
+        :props '((at . "2026-12-01T15:00")))
+  "What `techo-note-test-text' projects to.")
+
+(defconst techo-note-test-fields
+  '(:id :kind :title :body :content-type :tags :props)
+  "The fields the port's value and the prototype's share.")
+
+(defun techo-note-test-drawer (&rest lines)
+  "Return a Note file with LINES in its drawer, after the ID and kind."
+  (concat
+   ":PROPERTIES:\n:ID: 019ae000-0000-7000-8000-000000000002\n:TECHO_KIND: note\n"
+   (mapconcat (lambda (line) (concat line "\n")) lines "")
+   ":END:\n"))
+
+(defconst techo-note-test-texts
+  (list
+   techo-note-test-text
+   (concat (techo-note-test-drawer) "#+title: Plain\nOne line.\n")
+   (concat (techo-note-test-drawer) "No title, no tags.\n")
+   (concat (techo-note-test-drawer ":TECHO_TAGS: []")
+           "#+TITLE:   Spaced  \nBody\n** Deep\n")
+   (concat (techo-note-test-drawer) "#+title:\n")
+   (concat (techo-note-test-drawer)
+           "#+title: t\n#+begin_src org\n#+title: inside\n#+end_src\n")
+   ;; Contract refusals.
+   "#+title: No drawer\n"
+   (concat ":PROPERTIES:\n:ID: 019ae000-0000-4000-8000-000000000002\n"
+           ":TECHO_KIND: note\n:END:\n")
+   (concat ":PROPERTIES:\n:ID: 019ae000-0000-7000-8000-000000000002\n"
+           ":TECHO_KIND: task\n:END:\n")
+   (concat (techo-note-test-drawer ":TECHO_TAGS: [1]") "x\n")
+   (concat (techo-note-test-drawer ":TECHO_AT: 2026-02-30") "x\n")
+   (concat (techo-note-test-drawer) "#+title: a\n#+title: b\n")
+   (concat (techo-note-test-drawer)
+           "* Child\n:PROPERTIES:\n:ID: 019ae000-0000-7000-8000-000000000009\n"
+           ":TECHO_KIND: task\n:END:\n")
+   ;; Outside slice 0k.
+   (concat
+    (techo-note-test-drawer)
+    "#+title: t\n* Log\n:LOGBOOK:\n- Note taken on [2026-12-01 Tue 10:00]\n:END:\n")
+   (concat (techo-note-test-drawer) "Prose first.\n#+title: Late\n")
+   (concat
+    (techo-note-test-drawer
+     ":TECHO_PARENT: [[id:019ae000-0000-7000-8000-000000000005]]") "x\n")
+   (concat
+    (techo-note-test-drawer
+     ":TECHO_ID: 019ae000-0000-7000-8000-000000000006") "x\n")
+   (concat
+    (techo-note-test-drawer
+     ":TECHO_RELATED: [\"019ae000-0000-7000-8000-000000000007\"]") "x\n")
+   (concat (techo-note-test-drawer ":TECHO_CONTENT_TYPE: text/markdown")
+           "#+begin_src markdown\n# Hi\n#+end_src\n"))
+  "Note texts the port and the prototype both read.")
+
+(defun techo-note-test-pick (value)
+  "Return the shared fields of VALUE, as a plist."
+  (cl-loop for key in techo-note-test-fields append
+           (list key (plist-get value key))))
+
+(ert-deftest techo-note-test-projects-a-note ()
+  "A Note in normal form projects to its value, as the prototype reads it."
+  (should (equal (techo-note-project techo-note-test-text)
+                 (list :value techo-note-test-value)))
+  (should
+   (equal
+    (techo-note-test-pick (plist-get (techo-body-project techo-note-test-text)
+                                     :value))
+    techo-note-test-value)))
+
+(ert-deftest techo-note-test-agrees-with-the-prototype ()
+  "Every text: the same value, the same contract refusal, or a slice limit."
+  (dolist (text techo-note-test-texts)
+    (let ((ours (techo-note-project text))
+          (theirs (techo-body-project text)))
+      (cond ((plist-get ours :value)
+             (should (equal (list text (plist-get ours :value))
+                            (list text
+                                  (techo-note-test-pick (plist-get theirs
+                                                                   :value))))))
+            ((eq (plist-get ours :refused) 'outside-slice)
+             (should (equal (list text (plist-get theirs :refused))
+                            (list text nil))))
+            (t (should (equal (list text (plist-get ours :refused))
+                              (list text (plist-get theirs :refused)))))))))
+
+(ert-deftest techo-note-test-names-each-slice-limit ()
+  "A text the slice cannot write back is refused, naming what it holds."
+  (should (equal (mapcar (lambda (text)
+                           (plist-get (techo-note-project text) :detail))
+                         (last techo-note-test-texts 6))
+                 '(local-text title-not-first "TECHO_PARENT" "TECHO_ID"
+                              "TECHO_RELATED"
+                              "TECHO_CONTENT_TYPE"))))
+
+(ert-deftest techo-note-test-contract-refusals ()
+  "The contract's own rules, as the prototype names them."
+  (should (equal (mapcar (lambda (text)
+                           (plist-get (techo-note-project text) :refused))
+                         (seq-subseq techo-note-test-texts 6 13))
+                 '(not-managed id-not-v7 kind-misplaced tags-invalid
+                               when-invalid title-twice
+                               nested-managed))))
+
+(ert-deftest techo-note-test-injects-a-remote-value ()
+  "Title, body and tags change; the head, a local property and the rest stay."
+  (let* ((value (list :id "019ae000-0000-7000-8000-000000000001" :kind "note"
+                      :title "Errands"
+                      :body "* apples\n- plums\n* bread"
+                      :content-type "text/org"
+                      :tags ["errands"] :props '((at . "2026-12-01T15:00"))))
+         (want (concat
+                "# -*- mode: org -*-\n:PROPERTIES:\n"
+                ":ID: 019ae000-0000-7000-8000-000000000001\n:TECHO_KIND: note\n"
+                ":TECHO_TAGS: [\"errands\"]\n:TECHO_AT: 2026-12-01T15:00\n"
+                ":TECHO_CONTENT_TYPE: text/org\n:CUSTOM: kept\n:END:\n"
+                "#+title: Errands\n* apples\n- plums\n* bread\n")))
+    (should (equal (techo-note-inject techo-note-test-text value)
+                   (list :text want)))
+    (should (equal (techo-body-inject techo-note-test-text value)
+                   (list :text want)))
+    (should (equal (plist-get (plist-get (techo-note-project want) :value)
+                              :body)
+                   "* apples\n- plums\n* bread\n"))))
+
+(ert-deftest techo-note-test-injects-props-and-a-first-title ()
+  "A title into a file with none goes first; props and tags as the prototype writes them."
+  (let* ((text (concat (techo-note-test-drawer) "Body.\n"))
+         (value (list :id "019ae000-0000-7000-8000-000000000002" :kind "note"
+                      :title "New"
+                      :body "Body.\n" :content-type "text/org" :tags ["a" "b"]
+                      :props '((at . "2026-12-02"))))
+         (ours (techo-note-inject text value)))
+    (should (equal ours (techo-body-inject text value)))
+    (should (string-match-p "\\`:PROPERTIES:\n" (plist-get ours :text)))
+    (should (equal (plist-get (techo-note-project (plist-get ours :text))
+                              :value)
+                   (techo-note-normal value)))))
+
+(ert-deftest techo-note-test-inject-refuses-what-org-would-misread ()
+  "A body Org would read as a title or a clock, a title with a line break, a NUL."
+  (let ((value (copy-sequence techo-note-test-value)))
+    (should (eq (plist-get (techo-note-inject techo-note-test-text
+                                              (plist-put (copy-sequence value)
+                                                         :body "#+title: x\n"))
+                           :refused)
+                'body-has-title))
+    (should (eq (plist-get (techo-note-inject
+                            techo-note-test-text
+                            (plist-put (copy-sequence value)
+                                       :body
+                                       "CLOCK: [2026-12-01 Tue 10:00]\n"))
+                           :refused)
+                'body-local-syntax))
+    (should (eq (plist-get (techo-note-inject techo-note-test-text
+                                              (plist-put (copy-sequence value)
+                                                         :title "a\nb"))
+                           :refused)
+                'unrepresentable))
+    (should (eq (plist-get (techo-note-inject
+                            techo-note-test-text
+                            (plist-put (copy-sequence value)
+                                       :id
+                                       "019ae000-0000-7000-8000-00000000000f"))
+                           :refused)
+                'identity-mismatch))))
+
+(ert-deftest techo-note-test-enrols-a-plain-file ()
+  "Enrolment puts the drawer after the comment head; the text projects as a Note."
+  (let* ((id "019ae000-0000-7000-8000-0000000000aa")
+         (text (techo-note-enrol-text "# a comment\n#+title: Plain\nWords.\n"
+                                      id)))
+    (should
+     (equal text
+            (concat
+             "# a comment\n:PROPERTIES:\n:ID: " id
+             "\n:TECHO_KIND: note\n"
+             ":TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: Plain\nWords.\n")))
+    (should (equal (plist-get (techo-note-project text) :value)
+                   (list :id id :kind "note" :title "Plain" :body "Words.\n"
+                         :content-type "text/org" :tags :keep :props nil)))))
+
+(ert-deftest techo-note-test-decodes-strict-utf-8 ()
+  "A managed file is UTF-8 with Unix line ends, no BOM and no NUL."
+  (should (equal (techo-note-decode (encode-coding-string "日本\n" 'utf-8))
+                 '(:text "日本\n")))
+  (should (equal (mapcar (lambda (bytes)
+                           (plist-get (techo-note-decode bytes) :detail))
+                         (list (concat "\357\273\277" "x\n") "\377x\n" "a\0b\n"
+                               "a\r\nb\r\n" "a\rb"))
+                 '(bom not-utf-8 nul crlf cr))))
+
+(defmacro techo-note-test-in-directory (&rest body)
+  "Run BODY with `default-directory' a new temporary directory, then remove it."
+  (declare (indent 0) (debug t))
+  `(let
+       ((default-directory
+         (file-name-as-directory (make-temp-file "techo-note-test" t))))
+     (unwind-protect (progn ,@body)
+       (delete-directory default-directory t))))
+
+(ert-deftest techo-note-test-reads-a-file-and-refuses-a-cookie ()
+  "The read gives the text, its hash and its attributes; a Latin-1 cookie refuses."
+  (techo-note-test-in-directory
+   (with-temp-file "a.org" (set-buffer-multibyte nil)
+                   (insert (encode-coding-string "é\n" 'utf-8)))
+   (let ((read (techo-note-read "a.org")))
+     (should (equal (plist-get read :text) "é\n"))
+     (should (equal (plist-get read :hash)
+                    (secure-hash 'sha256 (encode-coding-string "é\n" 'utf-8))))
+     (should (techo-note-same-version-p (plist-get read :attributes)
+                                        (file-attributes "a.org"))))
+    (with-temp-file "b.org" (insert "# -*- coding: latin-1 -*-\nx\n"))
+    (should (eq (plist-get (techo-note-read "b.org") :detail) 'coding-cookie))))
+
+(ert-deftest techo-note-test-writes-exact-bytes-with-no-hook ()
+  "The worker's write: exact UTF-8 bytes, the mode kept, no hook, the directory synced."
+  (techo-note-test-in-directory
+   (with-temp-file "n.org" (insert "old\n"))
+   (set-file-modes "n.org" #o640)
+   (let* ((synced nil) (hooked nil)
+          (techo-note-sync-function (lambda (paths) (setq synced paths)))
+          (before-save-hook (list (lambda () (setq hooked t))))
+          (write-file-functions (list (lambda () (setq hooked t) nil)))
+          (receipt (techo-note-write "n.org" "日本\nno newline at end")))
+     (should (equal (with-temp-buffer (set-buffer-multibyte nil)
+                                      (insert-file-contents-literally "n.org")
+                                      (buffer-string))
+                    (encode-coding-string "日本\nno newline at end" 'utf-8)))
+     (should (= (file-modes "n.org") #o640))
+     (should-not hooked)
+     (should (equal synced
+                    (list
+                     (file-name-as-directory
+                      (file-truename default-directory)))))
+     (should (equal (plist-get receipt :hash)
+                    (secure-hash 'sha256
+                                 (encode-coding-string "日本\nno newline at end"
+                                                       'utf-8))))
+     (should (equal (directory-files "." nil "\\`[^.]\\|\\`\\.[^.]")
+                    '("n.org"))))))
+
+(defconst techo-note-test-scripts
+  (concat "café 日本語 " (string #x1F600) " e" (string #x301))
+  "Latin, CJK, an emoji and a combining sequence.")
+
+(ert-deftest techo-note-test-holds-every-script ()
+  "Text in every script projects and injects as the prototype does, byte for byte."
+  (techo-note-test-in-directory
+    (let* ((text (concat (techo-note-test-drawer ":TECHO_TAGS: [\"日本\"]")
+                         "#+title: " techo-note-test-scripts "\n"
+                         "* " techo-note-test-scripts "\n"))
+           (value (list :id "019ae000-0000-7000-8000-000000000002" :kind "note"
+                        :title (concat "Z " techo-note-test-scripts)
+                        :body (concat techo-note-test-scripts "\n* "
+                                      techo-note-test-scripts "\n")
+                        :content-type :keep :tags ["日本" "café"] :props nil))
+           (ours (techo-note-inject text value))
+           (techo-note-sync-function #'ignore))
+      (should (equal (plist-get (techo-note-project text) :value)
+                     (techo-note-test-pick (plist-get (techo-body-project text) :value))))
+      (should (equal ours (techo-body-inject text value)))
+      (techo-note-write "n.org" (plist-get ours :text))
+      (should (equal (with-temp-buffer (set-buffer-multibyte nil)
+                                       (insert-file-contents-literally "n.org")
+                                       (buffer-string))
+                     (encode-coding-string (plist-get ours :text) 'utf-8)))
+      (should (equal (plist-get (techo-note-read "n.org") :text)
+                     (plist-get ours :text))))))
+
+(ert-deftest techo-note-test-a-failed-sync-says-the-file-is-replaced ()
+  "A directory sync that fails after the rename says the file is replaced.
+The file holds the text, and the signal carries the receipt."
+  (techo-note-test-in-directory
+    (with-temp-file "n.org" (insert "old\n"))
+    (let* ((techo-note-sync-function
+            (lambda (_) (signal 'techo-note-write-failed '(sync))))
+           (problem (condition-case problem (techo-note-write "n.org" "new\n")
+                      (techo-note-not-synced problem))))
+      (should (eq (car problem) 'techo-note-not-synced))
+      (should (equal (plist-get (nth 2 problem) :hash)
+                     (secure-hash 'sha256 "new\n")))
+      (should (equal (with-temp-buffer (insert-file-contents "n.org") (buffer-string))
+                     "new\n")))))
+
+(ert-deftest techo-note-test-write-refuses-a-file-changed-since-the-read ()
+  "Another program's write between the read and the rename is kept, and the write stops."
+  (techo-note-test-in-directory
+   (with-temp-file "n.org" (insert "mine\n"))
+   (let ((techo-note-sync-function #'ignore)
+         (read (techo-note-read "n.org")))
+     (with-temp-file "other.org" (insert "theirs\n"))
+     (rename-file "other.org" "n.org" t)
+     (should (eq (car (should-error (techo-note-write "n.org" "new\n"
+                                                      (plist-get read
+                                                                 :attributes))
+                                    :type 'techo-note-changed-underneath))
+                 'techo-note-changed-underneath))
+     (should (equal (with-temp-buffer (insert-file-contents "n.org")
+                                      (buffer-string)) "theirs\n"))
+     (should (equal (directory-files "." nil "\\`[^.]\\|\\`\\.[^.]")
+                    '("n.org"))))))
+
+(ert-deftest techo-note-test-finds-a-buffer-through-a-symlink ()
+  "A buffer visiting the file under another name is found by truename."
+  (techo-note-test-in-directory
+   (with-temp-file "real.org" (insert "x\n"))
+   (make-symbolic-link "real.org" "link.org")
+   (let ((buffer (find-file-noselect "link.org")))
+     (unwind-protect
+         (progn
+           (should (equal (techo-note-buffers (expand-file-name "real.org"))
+                          (list buffer)))
+           (should-not
+            (techo-note-buffers (expand-file-name "no-such-note.org"))))
+        (kill-buffer buffer)))))
+
+(provide 'techo-note-test)
+
+;;; techo-note-test.el ends here

@@ -7,12 +7,13 @@ Reads only test/traces/, which machine_traces.py writes from the models: each
 machine's named traces (NAME.json) and explored keys (NAME-explored.json). A
 key is a step: (state, event, facts, next, effects).
 
-For each state and event a named step reaches, the rows are a decision tree
-over the facts of every key there, named and explored. A set of keys with
-more than one outcome splits on the fact with the most information gain,
-the models' branch order (PREFER) breaking ties, until each leaf holds one
-outcome. A leaf a named step reaches is a row; a leaf only explored keys
-reach gets none: it is not covered (machines.md lists it). Then two rows of
+For each state and event a key reaches, the rows are a decision tree over
+the facts of every key there, named and explored. A set of keys with more
+than one outcome splits on the fact with the most information gain, the
+models' branch order (PREFER) breaking ties, until each leaf holds one
+outcome. Every leaf is a row, so every key of both corpora has one: an
+explored-only row is held by the ERT's check that each explored key gets
+its row's outcome, as a named one is by the replay. Then two rows of
 one outcome whose guards differ in one fact, f against (not f), merge, and a
 literal is dropped when no key witnesses it (a key the row would take without
 it and not with it, whose outcome differs) and the row stays exclusive of
@@ -140,11 +141,9 @@ def entropy(keys):
     return -sum(v / n * math.log2(v / n) for v in sorted(counts.values()))
 
 
-def grow(m, keys, named, guard, rows, state, event):
-    """Split KEYS until each part holds one outcome; a part a named step reaches is a row."""
+def grow(m, keys, guard, rows, state, event):
+    """Split KEYS until each part holds one outcome; each part is a row."""
     outs = {k[3:] for k in keys}
-    if not any(k in named for k in keys):
-        return                                  # only explored keys: not covered
     if len(outs) == 1:
         nxt, effects = next(iter(outs))
         rows.append({'state': state, 'event': event, 'guard': list(guard), 'next': nxt, 'effects': list(effects)})
@@ -163,8 +162,8 @@ def grow(m, keys, named, guard, rows, state, event):
             best = (gain, f, yes, no)
     assert best is not None, f'{m} {state} {event}: one fact set, two outcomes: {sorted(outs)}'
     _, f, yes, no = best
-    grow(m, yes, named, guard + [f], rows, state, event)
-    grow(m, no, named, guard + ['!' + f], rows, state, event)
+    grow(m, yes, guard + [f], rows, state, event)
+    grow(m, no, guard + ['!' + f], rows, state, event)
 
 
 def merge(rows):
@@ -217,19 +216,19 @@ def prune(m, rows, keys):
 
 
 def keys_of(m, traces):
-    """(named keys, every key) of machine M from the files under TRACES."""
+    """Every key of machine M, named and explored, from the files under TRACES."""
     named_data = json.loads((traces / f'{m}.json').read_text())
     explored_data = json.loads((traces / f'{m}-explored.json').read_text())
     named = {(s['state'], s['event'], tuple(sorted(s['facts'])), s['next'], tuple(s['effects']))
              for t in named_data['traces'] for s in t['steps'] if 'event' in s}
     explored = {(k['state'], k['event'], tuple(sorted(k['facts'])), k['next'], tuple(k['effects']))
                 for k in explored_data['keys']}
-    return named, named | explored
+    return named | explored
 
 
 def rows_of(m, traces):
     """Machine M's rows, in table order."""
-    named, keys = keys_of(m, traces)
+    keys = keys_of(m, traces)
     groups = defaultdict(list)
     for k in sorted(keys):
         groups[(k[0], k[1])].append(k)
@@ -237,8 +236,7 @@ def rows_of(m, traces):
     erank = {e: i for i, e in enumerate(EVENTS[m].split())}
     rows = []
     for state, event in sorted(groups, key=lambda se: (srank[se[0]], erank[se[1]])):
-        if any(k in named for k in groups[(state, event)]):
-            grow(m, groups[(state, event)], named, [], rows, state, event)
+        grow(m, groups[(state, event)], [], rows, state, event)
     for _ in range(2):
         merge(rows)
         prune(m, rows, keys)

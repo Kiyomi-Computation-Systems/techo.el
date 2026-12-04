@@ -1,0 +1,77 @@
+"""Deliberate breakages of slice 0k's shell, each of which `make check-e2e` must fail (host).
+
+Each breakage is one text change to the production Elisp in a scratch copy,
+then the whole round trip against a real, disposable Techo server at the pin
+(test/check-e2e.py, url.el, then curl when url.el passes). A breakage the round
+trip passes fails this run: the end-to-end check would not have seen it.
+
+    scripts/server-env python3 -B .plans/check-e2e-breakages.py [--only NAME]
+"""
+
+import os
+from pathlib import Path
+import sys
+
+from mutation_runner import Check, Mutant, Suite, main
+
+PLANS = Path(__file__).resolve().parent
+ROOT = PLANS.parent
+SERVER = Path(os.environ.get('TECHO_SERVER', ROOT.parent / 'techo')).resolve()
+SYNC, HTTP = 'techo-sync.el', 'techo-http.el'
+FILES = ('techo-machine.el', 'techo-store.el', HTTP, 'techo-note.el', SYNC, 'test/techo-e2e.el', 'test/check-e2e.py',
+         '.plans/server_pin.py', '.plans/check-incoming-http.py')
+
+BREAKAGES = (
+    (SYNC, 'wrong-if-match', '(format "\\"%d\\"" (plist-get attempt :if-match))',
+     '(format "\\"%d\\"" (1+ (plist-get attempt :if-match)))'),
+    (SYNC, 'body-not-sent',
+     "     (append `((title . ,(plist-get value :title))\n               (body . ,(plist-get value :body))\n"
+     "               (content_type . ,(plist-get (plist-get record :base)",
+     "     (append `((title . ,(plist-get value :title))\n"
+     "               (content_type . ,(plist-get (plist-get record :base)"),
+    (SYNC, 'cursor-not-advanced', '(when (> (length items) 0)', '(when nil'),
+    (SYNC, 'remote-edit-to-the-wrong-file',
+     '(techo-note-write file text (plist-get read :attributes))',
+     '(techo-note-write (concat file ".remote") text nil)'),
+    (SYNC, '412-taken-as-success', "(412 'precondition-failed)", "(412 'applied)"),
+    (SYNC, 'request-id-not-sent', '("Techo-Request-Id" . ,(plist-get attempt :rid)))',
+     '("X-Not-Techo" . ,(plist-get attempt :rid)))'),
+    (SYNC, 'create-request-id-not-sent', '("Techo-Request-Id" . ,(plist-get record :rid)))',
+     '("X-Not-Techo" . ,(plist-get record :rid)))'),
+    (SYNC, 'probe-skipped',
+     "             (token (cl-incf techo-sync--tokens)))\n        (setq record (plist-put record :live token))",
+     "             (token (cl-incf techo-sync--tokens)))\n"
+     "        (when (eq kind 'probe) (setq request (techo-sync-create-request record) kind 'create))\n"
+     "        (setq record (plist-put record :live token))"),
+    (SYNC, 'race-not-redecided',
+     "     ((or (techo-sync-local-edit-p record)\n          (not (eql (plist-get record :generation)\n"
+     "                    (plist-get techo-sync--feed :generation))))",
+     '     (nil'),
+    (SYNC, 'edited-against-the-server-value',
+     "  (let ((save (plist-get record :save)) (agreed (plist-get record :agreed)))",
+     "  (let ((save (plist-get record :save)) (agreed (plist-get record :base)))"),
+    (SYNC, 'stored-key-ignored', '         (stored (techo-sync--key-read (car address) (cdr address)))',
+     '         (stored nil)'),
+    (HTTP, 'bearer-not-registered', '(url-register-auth-scheme "bearer" #\'techo-http--url-no-bearer 1)', 'nil'),
+    (HTTP, 'url-headers-not-unibyte', '(url-request-extra-headers (plist-get sendable :headers))',
+     '(url-request-extra-headers (plist-get request :headers))'),
+    (HTTP, 'curl-reads-curlrc', '(list techo-http-curl-program "-q" "--silent"',
+     '(list techo-http-curl-program "--silent"'),
+)
+
+SUITE = Suite(
+    title="Slice 0k's end-to-end check: deliberate breakages",
+    intro='Each breakage must fail `make check-e2e` (url.el); see one-note.md.',
+    files=FILES,
+    checks=(Check('check-e2e', 'script',
+                  (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--transport', 'url'),
+                  timeout=900),
+            Check('check-e2e curl', 'script',
+                  (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--transport', 'curl'),
+                  timeout=900)),
+    mutants=tuple(Mutant(name, path, old, new) for path, name, old, new in BREAKAGES),
+    root=ROOT,
+)
+
+if __name__ == '__main__':
+    main(SUITE)

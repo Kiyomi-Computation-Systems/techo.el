@@ -1,0 +1,766 @@
+;;; techo-note.el --- A Techo Note as an Org file -*- lexical-binding: t; -*-
+
+;; Copyright (c) 2026, Kiyomi Computation Systems LLC
+
+;; Author: Kiyomi Computation Systems LLC
+;; Version: 0.0.0
+;; Package-Requires: ((emacs "29.1"))
+;; Keywords: outlines, hypermedia
+;; URL: https://github.com/Kiyomi-Computation-Systems/techo.el
+;; SPDX-License-Identifier: BSD-3-Clause
+
+;; This file is not part of GNU Emacs.
+
+;;; Commentary:
+
+;; One Note file, read into a node value and written back.  Slice 0k's
+;; port of the parts of two prototypes it needs:
+;;
+;; - The Org contract, `.plans/body-contract.el' (design
+;;   `.plans/body-contract.md'), for a Note file only:
+;;   `techo-note-project' reads a Note's text into a value and
+;;   `techo-note-inject' writes a value into a Note's text.  A refusal
+;;   is (:refused RULE :detail DETAIL), RULE named as the contract
+;;   names it.  What the slice cannot write back without the parts it
+;;   left in the prototype is refused as `outside-slice': local-only
+;;   text (its anchors), a title keyword after body text, a parent,
+;;   links, an enrolled Org ID and a body that is not Org.
+;; - The local boundary, `.plans/local-boundary.el' (design
+;;   `.plans/local-boundary.md'): the file's bytes read raw and decoded
+;;   as strict UTF-8 (`techo-note-read'), and the worker's write
+;;   (`techo-note-write'): a temporary file, fsync, a re-check of the
+;;   target, rename, a directory sync, and no hook.
+;;
+;; Each function says which prototype function it came from.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'org)
+(require 'org-element)
+(require 'seq)
+(require 'subr-x)
+(require 'time-date)
+
+;;;; The contract's lines
+
+(defconst techo-note--heading-start-re "\\`\\*+ "
+  "A heading line, as `org-outline-regexp' reads one.")
+
+(defconst techo-note--properties-re "\\`[ \t]*:PROPERTIES:[ \t]*\\'"
+  "The first line of a property drawer.")
+
+(defconst techo-note--end-re "\\`[ \t]*:END:[ \t]*\\'"
+  "The last line of a drawer.")
+
+(defconst techo-note--title-re "\\`[ \t]*#\\+title:\\(.*\\)\\'"
+  "A title keyword, matched without regard to case.")
+
+(defconst techo-note--comment-re "\\`[ \t]*#\\(?: .*\\)?\\'"
+  "A comment line.  Comments, and no blank line, may come before the drawer.")
+
+(defconst techo-note--property-re
+  "\\`\\([ \t]*\\):\\(\\S-+\\):\\(?:\\(\\)\\|[ \t]+\\(.*?\\)\\)[ \t]*\\'"
+  "A property line, as `org-property-re' reads one.")
+
+(defconst techo-note--v7-re
+  "\\`[0-9a-f]\\{8\\}-[0-9a-f]\\{4\\}-7[0-9a-f]\\{3\\}-[89ab][0-9a-f]\\{3\\}-[0-9a-f]\\{12\\}\\'"
+  "A version 7 UUID with the RFC 9562 variant, in lower case.")
+
+(defconst techo-note--managed-keys
+  '("ID" "TECHO_ID" "TECHO_KIND" "TECHO_TAGS" "TECHO_PARENT" "TECHO_RELATED"
+    "TECHO_BLOCKS" "TECHO_AT" "TECHO_CONTENT_TYPE" "TECHO_DEADLINE"
+    "TECHO_SCHEDULED")
+  "Property keys the contract owns.  Any other key is local text.")
+
+(defconst techo-note--inline-level 15
+  "The heading level at which Org reads an inline task.")
+
+(defun techo-note--refuse (rule &optional detail)
+  "Stop with the named RULE, and DETAIL if any."
+  (throw 'techo-note-refused (list :refused rule :detail detail)))
+
+(defun techo-note--match (regexp string &optional fold)
+  "Match REGEXP against STRING; ignore case only when FOLD."
+  (let ((case-fold-search fold))
+    (string-match regexp string)))
+
+(defun techo-note--lines (text)
+  "Split TEXT into lines, each with its newline; the last may lack one.
+From `techo-body--lines'."
+  (let ((start 0) (end (length text)) lines)
+    (while (< start end)
+      (let ((newline (string-search "\n" text start)))
+        (push (substring text start (if newline (1+ newline) end)) lines)
+        (setq start (if newline (1+ newline) end))))
+    (nreverse lines)))
+
+(defun techo-note--bare (line)
+  "Return LINE without its newline."
+  (string-remove-suffix "\n" line))
+
+(defun techo-note-v7-p (id)
+  "Return non-nil when ID is a version 7 UUID as Techo takes one.
+From `techo-body-v7-p'."
+  (and (stringp id) (techo-note--match techo-note--v7-re id) t))
+
+(defun techo-note--normal-body (body)
+  "Return BODY ending in a newline, unless it is empty."
+  (if (or (equal body "") (string-suffix-p "\n" body)) body (concat body "\n")))
+
+(defun techo-note--normal-title (title)
+  "Return TITLE without spaces or tabs at either end."
+  (string-trim title "[ \t]+" "[ \t]+"))
+
+(defun techo-note-normal (value)
+  "Return the Note VALUE as the projection gives it back.
+The title loses spaces and tabs at its ends and the body ends in a
+newline.  From `techo-body-normal'; a Note owns only the prop `at'."
+  (let ((copy (copy-sequence value)))
+    (plist-put copy :title (techo-note--normal-title (plist-get value :title)))
+    (plist-put copy :body (techo-note--normal-body (plist-get value :body)))
+    (when (plist-member value :props)
+      (plist-put copy :props (and (assq 'at (plist-get value :props))
+                                  (list (assq 'at (plist-get value :props))))))
+    copy))
+
+(defun techo-note--when-p (when)
+  "Return non-nil when WHEN is a When: a date, a local time or a moment.
+From `techo-body-when-form'."
+  (and
+   (stringp when)
+   (techo-note--match
+    (concat
+     "\\`\\([0-9]\\{4\\}\\)-\\([0-9]\\{2\\}\\)-\\([0-9]\\{2\\}\\)"
+     "\\(?:T\\([0-9]\\{2\\}\\):\\([0-9]\\{2\\}\\)\\(?::\\([0-9]\\{2\\}\\)Z\\)?\\)?\\'")
+    when)
+   (let ((year (string-to-number (match-string 1 when)))
+         (month (string-to-number (match-string 2 when)))
+         (day (string-to-number (match-string 3 when)))
+         (hour (match-string 4 when)) (minute (match-string 5 when))
+         (second (match-string 6 when)))
+     (and (<= 1 month 12) (<= 1 day (date-days-in-month year month))
+          (or (null hour)
+              (and (<= (string-to-number hour) 23)
+                   (<= (string-to-number minute) 59)
+                   (or (null second)
+                       (<= (string-to-number second) 59))))))))
+
+;;;; The drawer
+
+(defun techo-note--drawer-end (lines)
+  "Return the index of the drawer end in LINES, which start at a drawer.
+From `techo-body--drawer-end'."
+  (cl-loop for line in (cdr lines) for index from 1
+           when (techo-note--match techo-note--end-re (techo-note--bare line) t)
+           return index))
+
+(defun techo-note--drawer-parse (lines)
+  "Read LINES, a whole property drawer, into (:begin :entries :end).
+Refuse a line Org would not take in a property drawer, and a key the
+contract owns given twice or continued with +.  From
+`techo-body--drawer-parse'."
+  (let (entries)
+    (dolist (line (butlast (cdr lines)))
+      (let ((bare (techo-note--bare line)))
+        (unless (techo-note--match techo-note--property-re bare)
+          (techo-note--refuse 'drawer-invalid bare))
+        (let* ((key (match-string 2
+                                  bare))
+               (base (upcase (string-remove-suffix "+"
+                                                   key))))
+          (when (and (member base techo-note--managed-keys)
+                     (or (string-suffix-p "+" key)
+                         (cl-find base entries
+                                  :key (lambda (e) (plist-get e :key))
+                                  :test #'equal)))
+            (techo-note--refuse 'property-invalid key))
+          (push (list :line line :key (upcase key) :spelled key
+                      :indent (match-string 1 bare)
+                      :value (or (match-string 4 bare) ""))
+                entries))))
+    (list :begin (car lines) :entries (nreverse entries)
+          :end (car (last lines)))))
+
+(defun techo-note--drawer-get (drawer key)
+  "Return the value of property KEY in DRAWER, or nil when it is absent."
+  (plist-get (cl-find key (plist-get drawer :entries)
+                      :key (lambda (e) (plist-get e :key))
+                      :test #'equal)
+             :value))
+
+(defun techo-note--drawer-set (drawer key value)
+  "Return DRAWER with property KEY set to the string VALUE.
+VALUE nil removes the property.  A line whose value is already VALUE is
+kept as it is; a new property goes last.  From `techo-body--drawer-set'."
+  (let* ((entries (plist-get drawer :entries))
+         (entry (cl-find key entries :key (lambda (e) (plist-get e :key))
+                         :test #'equal))
+         ;; A new property takes the drawer's own indentation.
+         (indent (progn (string-match "\\`[ \t]*" (plist-get drawer :begin))
+                        (match-string 0 (plist-get drawer :begin))))
+         (fresh (lambda (indent spelled)
+                  (list :line (concat indent ":" spelled ":"
+                                      (if (equal value "") ""
+                                        (concat " " value)) "\n")
+                        :key key :spelled spelled :indent indent
+                        :value value))))
+    (list :begin (plist-get drawer :begin)
+          :entries (cond ((and entry (null value)) (remq entry entries))
+                         ((null value) entries)
+                         ((not entry)
+                          (append entries (list (funcall fresh indent key))))
+                         ((equal (plist-get entry :value) value) entries)
+                         (t (mapcar (lambda (e)
+                                      (if (eq e entry)
+                                          (funcall fresh (plist-get e :indent)
+                                                   (plist-get e :spelled))
+                                        e))
+                                    entries)))
+          :end (plist-get drawer :end))))
+
+(defun techo-note--drawer-render (drawer)
+  "Return DRAWER as text."
+  (concat (plist-get drawer :begin)
+          (mapconcat (lambda (e) (plist-get e :line))
+                     (plist-get drawer :entries) "")
+          (plist-get drawer :end)))
+
+;;;; What Org reads
+
+(defun techo-note--org-read (text)
+  "Return a vector: what Org takes each line of TEXT, a Note file, for.
+A line is nil, `local' (a clock, a LOGBOOK drawer, or a logged note at
+a heading's log position) or `title' (a title keyword).  Refuse a
+managed heading inside the Note.  From `techo-body--org-read', for a
+file and no Contact block."
+  (with-temp-buffer
+    (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+    (insert text)
+    (let
+        ((tree (org-element-parse-buffer 'element))
+         (roles (make-vector (max 1 (length (techo-note--lines text))) nil))
+         (note-re
+          (concat
+           "\\`[ \t]*- \\(?:State +\\(?:\"[^\"\n]*\" +\\)?from \\|Note taken on \\["
+           "\\|CLOSING NOTE \\[\\|Rescheduled from \"\\|Not scheduled, was \""
+           "\\|New deadline from \"\\|Removed deadline, was \"\\|Refiled on \\[\\)")))
+      (cl-labels ((line (pos) (1- (line-number-at-pos pos)))
+                  (last (element)
+                    (save-excursion
+                      (goto-char (org-element-property :end element))
+                      (skip-chars-backward " \t\n")
+                      (line (point))))
+                  (mark (element role)
+                    (cl-loop for i from
+                             (line (org-element-property :begin element)) to
+                             (last element)
+                             do (aset roles i role)))
+                  (name (element)
+                    (upcase (or (org-element-property :drawer-name element)
+                                ""))))
+        (org-element-map tree '(clock drawer)
+                         (lambda (element)
+                           (when (or (eq (org-element-type element) 'clock)
+                                     (equal (name element) "LOGBOOK"))
+                             (mark element 'local))))
+        (org-element-map tree 'keyword
+                         (lambda (element)
+                           (when (equal (org-element-property :key element)
+                                        "TITLE") (mark element 'title))))
+        (org-element-map
+         tree 'headline
+         (lambda (headline)
+           (let*
+               ((section (car (org-element-contents headline)))
+                (children (and (eq (org-element-type section)
+                                   'section)
+                               (org-element-contents section)))
+                (open t))
+             (dolist (child children)
+               (when (eq (org-element-type child)
+                         'property-drawer)
+                 (org-element-map child 'node-property
+                                  (lambda (property)
+                                    (when
+                                        (equal
+                                         (upcase
+                                          (org-element-property
+                                           :key property))
+                                         "TECHO_KIND")
+                                      (techo-note--refuse
+                                       'nested-managed
+                                       (org-element-property
+                                        :raw-value headline)))))))
+             ;; The log position: after the planning line and the
+             ;; property drawer, LOGBOOK drawers, clocks and logged notes.
+             (dolist (child children)
+               (when open
+                 (pcase (org-element-type child)
+                   ((or 'planning 'property-drawer 'clock) nil)
+                   ('drawer (unless (equal (name child)
+                                           "LOGBOOK")
+                              (setq open nil)))
+                   ('plain-list
+                    (dolist (item (org-element-contents child))
+                      (if (and open (techo-note--match
+                                     note-re
+                                     (buffer-substring-no-properties
+                                      (org-element-property
+                                       :begin item)
+                                      (save-excursion
+                                        (goto-char
+                                         (org-element-property
+                                          :begin item))
+                                        (line-end-position)))))
+                          (mark item 'local)
+                        (setq open nil))))
+                   (_ (setq open nil)))))))))
+      roles)))
+
+(defun techo-note--classify (text skip)
+  "Sort the lines of TEXT after its first SKIP lines into elements.
+Each is (TYPE . LINE), TYPE being `body', `local' or `title' as Org
+reads the whole TEXT.  From `techo-body--classify', for a file."
+  (let ((roles (techo-note--org-read text)) (index skip) out)
+    (dolist (line (nthcdr skip (techo-note--lines text)))
+      (when (and (techo-note--match techo-note--heading-start-re
+                                    (techo-note--bare line))
+                 (>= (1- (match-end 0)) techo-note--inline-level))
+        (techo-note--refuse 'heading-too-deep (techo-note--bare line)))
+      (push (cons (or (aref roles index) 'body) line) out)
+      (setq index (1+ index)))
+    (nreverse out)))
+
+(defun techo-note--parse (text)
+  "Parse TEXT, a Note file: its comment head, drawer and elements.
+From `techo-body--parse-file' and `techo-body--kind'."
+  (let ((lines (techo-note--lines text)) head)
+    (while (and lines
+                (techo-note--match techo-note--comment-re
+                                   (techo-note--bare (car lines))))
+      (push (car lines) head)
+      (setq lines (cdr lines)))
+    (unless (and lines
+                 (techo-note--match techo-note--properties-re
+                                    (techo-note--bare (car lines)) t))
+      (techo-note--refuse 'not-managed))
+    (let* ((end (or (techo-note--drawer-end lines)
+                    (techo-note--refuse 'drawer-invalid)))
+           (drawer (techo-note--drawer-parse (seq-take lines (1+ end))))
+           (kind (techo-note--drawer-get drawer "TECHO_KIND")))
+      (cond ((null kind) (techo-note--refuse 'not-managed))
+            ((not (member kind '("note" "project" "journal" "task" "contact")))
+             (techo-note--refuse 'kind-unknown kind))
+            ((member kind
+                     '("task" "contact")) (techo-note--refuse 'kind-misplaced
+                     kind))
+            ((not (equal kind "note")) (techo-note--refuse 'outside-slice
+                                                           kind)))
+      (list :head (nreverse head) :drawer drawer
+            :elements (techo-note--classify text (+ (length head) end 1))))))
+
+(defun techo-note--render (doc)
+  "Return the Note DOC as text."
+  (concat (apply #'concat (plist-get doc :head))
+          (techo-note--drawer-render (plist-get doc :drawer))
+          (mapconcat #'cdr (plist-get doc :elements) "")))
+
+(defun techo-note--tags (value)
+  "Read the TECHO_TAGS property VALUE: :keep when absent, [] when empty.
+From `techo-body--tags' and `techo-org-tags-decode'."
+  (cond ((null value) :keep)
+        ((equal value "") [])
+        (t (let ((tags (condition-case nil (json-parse-string value)
+                         (json-error nil))))
+             (if (and (vectorp tags) (cl-every #'stringp tags)
+                      (<= (length tags) 50)
+                      (cl-every (lambda (s) (<= (length s) 256)) tags))
+                 tags
+               (techo-note--refuse 'tags-invalid value))))))
+
+(defun techo-note--content-type (value)
+  "Read the content type property VALUE: :keep when absent or empty.
+From `techo-body--content-type'."
+  (cond ((or (null value) (equal value "")) :keep)
+        ((and (techo-note--match "\\`[ -~]\\{1,255\\}\\'" value)
+              (string-search "/" value)) value)
+        (t (techo-note--refuse 'content-type-invalid value))))
+
+(defun techo-note--source-block-p (lines)
+  "Return non-nil when LINES are exactly one source block.
+From `techo-body--block-length' and `techo-body--source-block'."
+  (and lines
+       (techo-note--match "\\`[ \t]*#\\+begin_src\\(?:[ \t].*\\)?\\'"
+                          (techo-note--bare (car lines)) t)
+       (cl-loop for line in (cdr lines) for count from 2
+                for text = (techo-note--bare line)
+                when (techo-note--match techo-note--heading-start-re text)
+                return nil
+                when (techo-note--match "\\`[ \t]*#\\+end_src[ \t]*\\'" text t)
+                return (= count (length lines)))))
+
+(defun techo-note--parent-p (value)
+  "Return non-nil when VALUE is a parent the contract takes with no index.
+An `id:' link to a node ID, or a bare one.  From `techo-body--parent'."
+  (techo-note-v7-p
+   (if
+       (techo-note--match
+        "\\`\\[\\[id:\\([^]\n]+\\)\\]\\(?:\\[[^]\n]*\\]\\)?\\]\\'" value)
+       (match-string 1 value)
+     value)))
+
+(defun techo-note--links-p (value)
+  "Return non-nil when VALUE is a JSON array of node IDs.
+From `techo-body--json-ids'."
+  (let ((ids (condition-case nil (json-parse-string value) (json-error nil))))
+    (and (vectorp ids) (cl-every #'techo-note-v7-p ids))))
+
+(defun techo-note--value (doc)
+  "Return the Note value in DOC, or refuse.
+From `techo-body--value', for a Note, checking in its order.  Then the
+slice's own limits: no `TECHO_ID', parent, links, body that is not
+Org, local-only text, or title keyword after body text."
+  (let* ((drawer (plist-get doc :drawer))
+         (elements (plist-get doc :elements))
+         (get (lambda (key) (techo-note--drawer-get drawer key)))
+         (org-id (or (funcall get "ID") (techo-note--refuse 'no-id)))
+         (id (or (funcall get "TECHO_ID") org-id))
+         (titles (cl-loop for e in elements when (eq (car e) 'title) collect
+                          (cdr e)))
+         (lines (cl-loop for e in elements when (eq (car e) 'body) collect
+                         (cdr e)))
+         (type (techo-note--content-type (funcall get "TECHO_CONTENT_TYPE")))
+         (at (funcall get "TECHO_AT")))
+    (unless (techo-note-v7-p id) (techo-note--refuse 'id-not-v7 id))
+    (when (cdr titles) (techo-note--refuse 'title-twice))
+    (unless (or (member type '("text/org" :keep))
+                (techo-note--source-block-p lines))
+      (techo-note--refuse 'foreign-body-malformed))
+    (let ((parent (funcall get "TECHO_PARENT")))
+      (unless (or (null parent) (equal parent "") (techo-note--parent-p parent))
+        (techo-note--refuse 'parent-invalid parent)))
+    (let ((tags (techo-note--tags (funcall get "TECHO_TAGS"))))
+      (dolist (key '("TECHO_RELATED" "TECHO_BLOCKS"))
+        (let ((links (funcall get key)))
+          (unless (or (null links) (equal links "") (techo-note--links-p links))
+            (techo-note--refuse 'links-invalid links))))
+      (unless (or (null at) (equal at "") (techo-note--when-p at))
+        (techo-note--refuse 'when-invalid at))
+      ;; The slice's own limits, after every contract rule.
+      (dolist (key '("TECHO_ID" "TECHO_PARENT" "TECHO_RELATED" "TECHO_BLOCKS"))
+        (unless (member (funcall get key) '(nil "" "[]"))
+          (techo-note--refuse 'outside-slice key)))
+      (unless (member type '("text/org" :keep))
+        (techo-note--refuse 'outside-slice "TECHO_CONTENT_TYPE"))
+      (when (assq 'local elements)
+        (techo-note--refuse 'outside-slice 'local-text))
+      (when (and titles (not (eq (car (car elements)) 'title)))
+        (techo-note--refuse 'outside-slice 'title-not-first))
+      (list :id id :kind "note"
+            ;; Org trims a keyword's value of blanks, a CR included.
+            :title (if titles
+                       (progn (techo-note--match techo-note--title-re
+                                                 (techo-note--bare (car titles))
+                                                 t)
+                              (string-trim (match-string 1
+                                                         (techo-note--bare
+                                                          (car titles)))
+                                           "[ \t\r]+" "[ \t\r]+"))
+                     "")
+            :body (techo-note--normal-body (apply #'concat lines))
+            :content-type type
+            :tags tags
+            :props (and at (not (equal at "")) (list (cons 'at at)))))))
+
+(defun techo-note-project (text)
+  "Read TEXT, a Note file, into a value.
+Return (:value VALUE), or (:refused RULE :detail DETAIL).  VALUE is a
+plist of :id :kind :title :body :content-type :tags :props.  :tags is
+:keep when the file has no TECHO_TAGS, and :content-type :keep when it
+has no TECHO_CONTENT_TYPE.  From `techo-body-project'."
+  (catch 'techo-note-refused
+    (list :value (techo-note--value (techo-note--parse text)))))
+
+;;;; Writing a value into the text
+
+(defun techo-note--apply (doc value)
+  "Return DOC changed to hold the Note VALUE.
+From `techo-body--apply', for a Note whose title, if any, comes first."
+  (let* ((now (techo-note--value doc)) (drawer (plist-get doc :drawer))
+         (elements (plist-get doc :elements)))
+    (unless (and (equal (plist-get now :id) (plist-get value :id))
+                 (equal (plist-get now :kind) (plist-get value :kind)))
+      (techo-note--refuse 'identity-mismatch))
+    ;; The title, first, as the prototype puts a title with no anchor.
+    (unless (equal (plist-get now :title) (plist-get value :title))
+      (let ((line (concat "#+title:" (if (equal (plist-get value :title) "") ""
+                                       (concat " " (plist-get value :title)))
+                          "\n"))
+            (old (assq 'title elements)))
+        (setq elements (if old
+                           (progn (techo-note--match "\\`[ \t]*#\\+title:"
+                                                     (cdr old) t)
+                                  (cons (cons 'title
+                                              (concat (match-string 0 (cdr old))
+                                                      (substring line 8)))
+                                        (cdr elements)))
+                         (cons (cons 'title line) elements)))))
+    ;; The properties the contract owns, in the prototype's order.
+    (let ((tags (plist-get value :tags)))
+      (unless (or (eq tags :keep) (equal tags (plist-get now :tags)))
+        (setq drawer (techo-note--drawer-set drawer "TECHO_TAGS"
+                                             (decode-coding-string
+                                              (json-serialize tags) 'utf-8)))))
+    (unless (equal (plist-get value :props) (plist-get now :props))
+      (setq drawer
+            (techo-note--drawer-set drawer "TECHO_AT"
+                                    (alist-get 'at (plist-get value :props)))))
+    (let ((type (plist-get value :content-type)))
+      (unless (or (eq type :keep) (equal type (plist-get now :content-type)))
+        (setq drawer
+              (techo-note--drawer-set drawer "TECHO_CONTENT_TYPE" type))))
+    ;; The body: no local text is in the slice, so the body is every line
+    ;; but the title.
+    (let ((lines (techo-note--lines (plist-get value :body)))
+          (title (assq 'title elements)))
+      (unless (equal lines
+                     (cl-loop for e in elements when (eq (car e) 'body) collect
+                              (cdr e)))
+        (let* ((meta (concat (apply #'concat (plist-get doc :head))
+                             (techo-note--drawer-render drawer)))
+               (checked (techo-note--classify (concat meta
+                                                      (apply #'concat lines))
+                                              (length
+                                               (techo-note--lines meta)))))
+          (when (assq 'local checked)
+            (techo-note--refuse 'body-local-syntax (cdr (assq 'local checked))))
+          (when (assq 'title checked)
+            (techo-note--refuse 'body-has-title (cdr (assq 'title checked)))))
+        (setq elements (append (and title (list title))
+                               (mapcar (lambda (line) (cons 'body line))
+                                       lines)))))
+    (thread-first doc (plist-put :drawer drawer)
+                  (plist-put :elements elements))))
+
+(defun techo-note-inject (text value)
+  "Write the Note VALUE into TEXT, the Note file's current text.
+Return (:text NEW), or (:refused RULE :detail DETAIL).  NEW ends in a
+newline and projects back to VALUE, normalised.  From
+`techo-body-inject', for a Note."
+  (catch 'techo-note-refused
+    (cond ((string-search "\n" (plist-get value :title))
+           (techo-note--refuse 'unrepresentable :title))
+          ((or (string-search "\0" (plist-get value :title))
+               (string-search "\0" (plist-get value :body)))
+           (techo-note--refuse 'unrepresentable :nul)))
+    (let* ((want (techo-note-normal value))
+           (new (techo-note--render (techo-note--apply (techo-note--parse text)
+                                                       want)))
+           (back (techo-note-project new)))
+      (cond ((plist-get back :refused)
+             (techo-note--refuse 'unrepresentable (plist-get back :refused)))
+            ((cl-loop for (key field) on want by #'cddr
+                      thereis
+                      (not (or (eq field :keep)
+                               (equal field
+                                      (plist-get (plist-get back :value)
+                                                 key)))))
+             (techo-note--refuse 'unrepresentable :changed))
+            (t (list :text (techo-note--normal-body new)))))))
+
+(defun techo-note-enrol-text (text id)
+  "Return TEXT, a plain Org file, with a Note's drawer for ID.
+The drawer goes after the comment head, as `techo-body--fresh' makes
+one, with the content type the contract always writes.  Refuse a text
+that already starts with a drawer."
+  (catch 'techo-note-refused
+    (let ((lines (techo-note--lines text)) head)
+      (while (and lines
+                  (techo-note--match techo-note--comment-re
+                                     (techo-note--bare (car lines))))
+        (push (car lines) head)
+        (setq lines (cdr lines)))
+      (when (and lines
+                 (techo-note--match techo-note--properties-re
+                                    (techo-note--bare (car lines)) t))
+        (techo-note--refuse 'outside-slice 'existing-drawer))
+      (concat (apply #'concat (nreverse head))
+              ":PROPERTIES:\n:ID: " id
+              "\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"
+              (apply #'concat lines)))))
+
+;;;; The file's bytes
+
+(define-error 'techo-note-error "Techo Note file")
+(define-error 'techo-note-write-failed "A worker write failed"
+              'techo-note-error)
+(define-error 'techo-note-changed-underneath
+              "The file changed after the worker read it"
+              'techo-note-error)
+(define-error 'techo-note-reentered "A worker write began inside another"
+              'techo-note-error)
+(define-error 'techo-note-not-synced
+              "The file is replaced, but its directory sync failed"
+              'techo-note-error)
+
+(defun techo-note-decode (bytes)
+  "Return BYTES, a Note file's, as text: (:text TEXT), or a refusal.
+A refusal is (:refused file-encoding :detail WHY): a BOM, bytes that
+are not UTF-8, a NUL, CR LF line ends or bare CRs.  From
+`techo-lb-decode'."
+  (let ((text (decode-coding-string bytes 'utf-8-unix t)))
+    (cond ((string-prefix-p (string #xfeff) text) (list :refused 'file-encoding
+                                                        :detail 'bom))
+          ((string-match-p (concat "[" (string #x3fff80) "-" (string #x3fffff)
+                                   "]") text)
+           (list :refused 'file-encoding :detail 'not-utf-8))
+          ((string-search "\0" text) (list :refused 'file-encoding
+                                           :detail 'nul))
+          ((and (string-search "\n" text)
+                (not (string-match-p "\\(?:\\`\\|[^\r]\\)\n" text)))
+           (list :refused 'file-encoding :detail 'crlf))
+          ((and (not (string-search "\n" text)) (string-search "\r" text))
+           (list :refused 'file-encoding :detail 'cr))
+          (t (list :text text)))))
+
+(defun techo-note--attributes (file)
+  "Return the attributes of the file FILE names, through a symbolic link.
+From `techo-lb-attributes'."
+  (let* ((non-essential t)
+         (file (file-name-unquote file))
+         (attributes (file-attributes file)))
+    (if (stringp (file-attribute-type attributes))
+        (file-attributes (file-truename file))
+      attributes)))
+
+(defun techo-note-same-version-p (a b)
+  "Return non-nil when attributes A and B are one version of one file.
+One inode and device, one size, one modification time.  From
+`techo-lb-same-version-p'."
+  (and a b
+       (equal (file-attribute-file-identifier a)
+              (file-attribute-file-identifier b))
+       (eql (file-attribute-size a) (file-attribute-size b))
+       (time-equal-p (file-attribute-modification-time a)
+                     (file-attribute-modification-time b))))
+
+(defun techo-note-read (file)
+  "Return FILE's text by the contract's byte rules, and what a write needs.
+\(:text TEXT :attributes ATTRIBUTES :hash HASH), or (:refused
+file-encoding :detail WHY).  The bytes are read raw and decoded as
+strict UTF-8, never by Emacs's coding detection; a coding cookie for
+anything but UTF-8 refuses.  The attributes are taken before the bytes.
+From `techo-lb-read-text'."
+  (let* ((non-essential t)
+         (attributes (techo-note--attributes file))
+         (bytes (with-temp-buffer
+                  (set-buffer-multibyte nil)
+                  (insert-file-contents-literally file)
+                  (buffer-string)))
+         (decoded (techo-note-decode bytes)))
+    (if (plist-get decoded :refused)
+        decoded
+      (let ((coding (with-temp-buffer
+                      (insert (plist-get decoded :text))
+                      (goto-char (point-min))
+                      (let ((inhibit-message t) (message-log-max nil))
+                        (car (find-auto-coding file (buffer-size)))))))
+        (if (and coding
+                 (not (and (memq (coding-system-type coding) '(utf-8 undecided))
+                           (not (coding-system-get coding :bom))
+                           (let ((eol (coding-system-eol-type coding)))
+                             (or (vectorp eol) (eq eol 0))))))
+            (list :refused 'file-encoding :detail 'coding-cookie)
+          (list :text (plist-get decoded :text) :attributes attributes
+                :hash (secure-hash 'sha256 bytes)))))))
+
+(defvar techo-note-sync-function #'techo-note--sync
+  "The function that makes a list of files and directories durable.")
+
+(defun techo-note--sync (paths)
+  "Flush each of PATHS, files or directories, to stable storage.
+Elisp can fsync only a file it writes; a directory goes through
+coreutils' `sync'.  From `techo-lb--sync'."
+  (let ((status (apply #'call-process "sync" nil nil nil paths)))
+    (unless (eq status 0)
+      (signal 'techo-note-write-failed (list 'sync paths status)))))
+
+(defvar techo-note--writing nil
+  "The file a worker write is replacing, while it does.")
+
+(defun techo-note-write (file text &optional expected)
+  "Replace FILE's contents with TEXT exactly, as UTF-8 with Unix line ends.
+The text goes to a temporary dot file beside FILE's truename, written
+with fsync on, then is renamed over it with FILE's mode bits, and the
+directory is synced.  No hook runs, no lock file is made, no final
+newline is added.  EXPECTED, when given, is the file's attributes when
+it was read: another version just before the rename abandons the write
+with `techo-note-changed-underneath'.  Return the receipt
+\(:attributes ATTRIBUTES :hash HASH).  From `techo-lb-write-file'.
+A directory sync that fails after the rename signals
+`techo-note-not-synced' with (FILE RECEIPT PROBLEM): the file holds
+TEXT, but its durability is not confirmed."
+  (when techo-note--writing
+    (signal 'techo-note-reentered (list techo-note--writing file)))
+  (let* ((non-essential t)
+         (techo-note--writing file)
+         (real (file-truename (file-name-unquote file)))
+         (dir (file-name-directory real))
+         (attributes (file-attributes real))
+         (temp nil))
+    (when (and attributes (> (file-attribute-link-number attributes) 1))
+      (signal 'techo-note-write-failed (list 'hard-linked file)))
+    (unwind-protect
+        (let (receipt)
+          (setq temp (make-temp-file (expand-file-name ".techo-write-" dir)))
+          (let ((coding-system-for-write 'utf-8-unix)
+                (write-region-inhibit-fsync nil)
+                (write-region-annotate-functions nil)
+                (write-region-post-annotation-function nil)
+                (create-lockfiles nil))
+            (write-region text nil temp nil 'silent))
+          (set-file-modes temp
+                          (if attributes (file-modes real)
+                            (logand #o666 (default-file-modes))))
+          (setq receipt (list :attributes (file-attributes temp)
+                              :hash (secure-hash 'sha256
+                                                 (encode-coding-string
+                                                  text
+                                                  'utf-8-unix))))
+          (when (and expected
+                     (not (techo-note-same-version-p expected
+                                                     (file-attributes real))))
+            (signal 'techo-note-changed-underneath (list file)))
+          (rename-file temp real t)
+          (setq temp nil)
+          (condition-case problem
+              (funcall techo-note-sync-function (list dir))
+            (error (signal 'techo-note-not-synced (list file receipt problem))))
+          receipt)
+      (when (and temp (file-exists-p temp))
+        (delete-file temp)))))
+
+(defun techo-note-buffers (file)
+  "Return every live buffer visiting FILE under any name.
+By truename, through a symbolic link, or by inode, through a hard link.
+A remote buffer is never looked at.  From `techo-lb-buffers'."
+  (let* ((non-essential t)
+         (truename (file-truename (file-name-unquote file)))
+         (attributes (techo-note--attributes file))
+         (identity (and attributes
+                        (file-attribute-file-identifier attributes))))
+    (cl-remove-if-not
+     (lambda (buffer)
+       (let ((name (buffer-file-name buffer)))
+         (and name
+              (not (file-remote-p name))
+              (or (equal (file-truename (file-name-unquote name)) truename)
+                  (and identity
+                       (equal (buffer-local-value 'buffer-file-number buffer)
+                              identity))))))
+     (buffer-list))))
+
+(provide 'techo-note)
+
+;;; techo-note.el ends here
