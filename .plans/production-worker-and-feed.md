@@ -185,7 +185,7 @@ separately sampled final cursor. See [the corrected contract](feed-contract.md).
 | Move | Apply newer head/parent/index metadata and refresh derived collections; reuse proven-fresh body |
 | Archive/trash/reactivation | Lifecycle reconciliation with newer metadata; preserve local edits and missing-local decisions |
 | Link/unlink | Apply non-null payloads in seq order regardless of held revisions; legacy null payloads require outgoing-links refresh |
-| Any item with null node | Record epoch-scoped terminal identity, clear remote node/body/incident edges, ignore link payload, retain local edits/copies; ordinary 404 alone is insufficient (the server's `docs/api.md:1047` says a 404 means purged; M0 slice 0h decides) |
+| Any item with null node | Record epoch-scoped terminal identity, clear remote node/body/incident edges, ignore link payload, retain local edits/copies; a node or links read's 404 means the same (the guide's rule 4), its reads stop and the feed's purge row confirms it ([incoming.md](incoming.md#purges-and-a-reads-404)) |
 | Unknown operation | Treat supplied current node as changed data; unknown kind/representation remains an unsupported projection obligation |
 
 A node first met through a non-create event requires an outgoing-links read,
@@ -284,7 +284,7 @@ backpressure; never advance the cursor while dropping obligations.
 ## Server feed acceptance contract
 
 The [decided contract](feed-contract.md) specifies the two routes, opaque
-48-digit cursor, page `latest.seq`, current head/snapshot, ordered/legacy edge
+cursor, page `latest.seq`, current head/snapshot, ordered/legacy edge
 payloads, null-node semantics and `410 cursor_expired`. Verify those through a
 pinned built server before enabling the adapter. Include empty accounts,
 exact-limit/empty pages, same-revision edges, first non-create discovery,
@@ -292,10 +292,11 @@ unknown operations, authentication and malformed/non-JSON error responses.
 Record response-byte and responsiveness measurements separately.
 
 On 410, rebuild the remote cache in a new epoch using the
-[corrected bootstrap](bootstrap.md). Preserve local generations, missing-local
-records and old merge/request inputs in quarantine; do not resend stale
-conditional attempts automatically. Active-only listing is not a full remote
-inventory. V1 retains every feed row, so full replay is available and legacy
+[corrected bootstrap](bootstrap.md). Preserve local generations and
+missing-local records; settle each node holding a base by a current read
+before it sends anything, resending a frozen attempt only when the server
+still holds its base ([incoming.md](incoming.md#settling-after-a-rebuild)).
+Active-only listing is not a full remote inventory. V1 retains every feed row, so full replay is available and legacy
 edge payloads can fall back to links reads.
 
 The server documents an undetectable rollback window between a page's checked
@@ -311,7 +312,7 @@ be fenced on a *detected* reset; stronger server lineage remains future work.
 | M2 — existing Note round trip | Complete Note projection, save observation, frozen conditional upload, current-node recovery and incoming guarded application | A sent/B saved/A acknowledged; timeout plus late commit; tag-only current revision with no snapshot; no echo upload from incoming save; stale callbacks; disk/SQLite kill matrix against production code |
 | M3 — reconciliation and remaining node kinds | Pure merge connected to durable handoff and guarded resolution; per-kind projections; reservations shared with promotion; lifecycle handling | Independent fields merge; competing prose uses review; >50 tags preserved for review; newer local/remote edit guards; Task/Contact siblings survive; missing files/save errors isolated; unknown props retained |
 | M4 — durable mixed-feed adapter | Built contract pinned; atomic ingestion; current-head/body provenance; ordered edges, fallback refresh and lifecycle/projection work; signaled reset recovery | Lost/duplicate/stale pages; before/after-commit SIGKILL; equal-revision edges; legacy null links; first non-create discovery; purge clears incident cache while local edits survive; no cursor movement on node ACK |
-| M5 — bootstrap and production readiness | Replay or measured scan-plus-replay; page-seq catch-up/live handoff; active notebook availability and graph status | Create/reactivate behind scan; purge before GET; body read ahead; exact-limit/empty pages; 410/restart quarantine; occupied destinations; shared files; responsiveness and documented rollback/durability limits |
+| M5 — bootstrap and production readiness | Replay or measured scan-plus-replay; page-seq catch-up/live handoff; active notebook availability and graph status | Create/reactivate behind scan; purge before GET; body read ahead; exact-limit/empty pages; 410 and restart with every node settled by a current read ([incoming.md](incoming.md#settling-after-a-rebuild)); occupied destinations; shared files; responsiveness and documented rollback/durability limits |
 
 M1 is the next implementation step and has no feed dependency. Keep M2's
 existing-Note scope explicit; creation retains its

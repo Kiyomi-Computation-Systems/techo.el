@@ -148,15 +148,15 @@ stateDiagram-v2
     Waiting --> Checking: 412, base e if final
     Waiting --> Refused: 400, 409, 413, latest save is the request; ID given up
     Waiting --> Compare: 400, 409, 413, latest save differs; ID given up
-    Waiting --> Dead: 404, or a replay of a purged node
+    Waiting --> Dead: 404 with the echo, or a replay of a purged node
     Fetching --> Fetching: 503, 500, 504, timeout or restart, read again
     Fetching --> Checking: Our write as stored is the base
-    Fetching --> Dead: 404, purged
+    Fetching --> Dead: a read's 404: a tombstone, then the feed's purge row
     Checking --> Checking: 503, 500, 504, timeout or restart, read again
     Checking --> Looking: The head, given-up IDs to settle (rule 9)
     Checking --> Fetching: The head, a given-up ID known to have landed
     Checking --> Decide: The head, no given-up ID
-    Checking --> Dead: 404, purged
+    Checking --> Dead: a read's 404: a tombstone, then the feed's purge row
     Looking --> Looking: Not so far, ask about the next; a fault or restart, ask again
     Looking --> Fetching: Found, or a late 200 or replay for it: that write landed at r
     Looking --> Dead: Found, purged since
@@ -198,7 +198,7 @@ is still refused: a merge it makes takes the refusal with it, so nothing is
 sent on its own (H2). A review `settled` decides nothing: its re-check goes
 the ordinary way, reads then Decide (H1). Unsettled resumes on a save or a
 late applied answer; Dead waits for
-re-keying (slice 0h). A callback whose token was retired changes nothing,
+re-keying (slice 0h, [incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)). A callback whose token was retired changes nothing,
 unless it is an applied answer or a replay for a given-up ID. A 412 that is
 not final, for an uncovered request or without the echo, decides
 differently: see [An uncovered request](#an-uncovered-request).
@@ -236,10 +236,10 @@ ID's `If-Match` is the base's revision: none outlives a base advance (D2).
 | Waiting, replay, node `null` | Our write landed; the node was purged since. | Dead |
 | Waiting, 412 | With the echo, for a covered request: final, this request did not land and no copy of it ever can; the base is `e`. Otherwise nothing is final. Read the head. | Checking |
 | Waiting, 400, 409, 413 | Record the refusal; retire the request; give its ID up, always (D1). | Refused if the latest save is the request; else unsettled or pending |
-| Waiting, 404 | The node is gone: the ID is dead. It says nothing of whether our write landed (L2). Retire the request. | Dead |
+| Waiting, 404 | With the echo (L2): the node is gone, the ID is dead. It says nothing of whether our write landed; the request's ID stays with the Dead record. Without the echo (a router's or a proxy's 404, or a server older than request IDs) nothing is learnt: it is a fault, the same request goes again within the budget, and the feed's purge row decides. The models' 404 to a PUT, on either server, stands for the echoed one. | Dead |
 | Waiting, 409 `request_id_reused` | The client's fault: stop, recording the error. Never met: each freeze takes a new ID. | Stopped |
 | Fetching, the copy | Our write as stored is the base: prose, title, stored tags; state and parent are `e`'s, which a replace keeps. | Checking |
-| Fetching or checking, 404 | A content write always keeps its copy, so either 404 is a purge. | Dead |
+| Fetching or checking, 404 | A read's 404 makes a read tombstone ([incoming.md](incoming.md#purges-and-a-reads-404)): the read waits; the feed's purge row then makes the node Dead, and a caught-up page with no such row makes the read again. The model takes the 404 straight to Dead, which stands for "a tombstone, then the purge row". | Waits, then Dead |
 | Any read or lookup, 503, 500, 504 | Nothing learned. Send the same read again; never a `PUT`. | The same |
 | Any request, 401 | Not applied. Keep the request; record why. | Stalled |
 | Checking, the head, given-up IDs | Rule 9, whatever the 412 carried: the head is past `e`. One known to have landed: read its copy; it is the true base, and no other ID at `e`, this request's included, landed. Else ask the lookup about each in turn. | Fetching or looking |
@@ -256,9 +256,9 @@ ID's `If-Match` is the base's revision: none outlives a base advance (D2).
 | Merging, review or handoff, a late 200 or replay | The record learns: a 200, or a replay at `r` (with the body sent), is its true base; a replay past `r` keeps the landing, and that ID stays recorded, so its 200 still teaches the base (G4). A 200, or a replay at `r`, of a request it holds as sent gives the acknowledgment, as the live adopt does; holding none (a landing learnt before), it gives none (D4). A review `unresolved` becomes `settled`: the question that opened it is answered, nothing is decided (H1). It stays (E5). A review with a conflict's reason is reached only by Decide, with the true base known, so a late answer is no news to it. | The same |
 | Review `settled`, re-check | A command: the [queue's](operations.md#the-re-check-i-and-a-child-waiting-on-a-review-j), as the node's next dispatch, or the user's: leave the review the ordinary way. Read our write's copy if only its landing is known, then the head; then Decide on the true base: rebase, merging, a review with its real reason, or a hand-off (H1). Never resolve a settled review without it. | Fetching or checking |
 | Any state but Dead and Stopped, a replay whose node is `null` | Purged: the ID is dead, whatever ID of ours it names (E3). | Dead |
-| Dead or Stopped, any late answer | Nothing (E5): 0h re-keys from the file, so no record is kept. | The same |
+| Dead or Stopped, any late answer | Nothing (E5): 0h re-keys from the file ([incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)), so no record is kept. | The same |
 | Any state, a late 200 or replay for an ID no longer recorded, or naming a revision at or below the base, or a landing already known | No news (D3). | The same |
-| Unsettled | The latest save equals the base, but a given-up ID's copy may still land. Settled by the next write's rule 9, a late answer (as above, at rest), or the feed (slice 0h), which names our request ID on the change (D6). Never rests with a given-up ID known to have landed. | Unsettled |
+| Unsettled | The latest save equals the base, but a given-up ID's copy may still land. Settled by the next write's rule 9, a late answer (as above, at rest), or the feed (slice 0h, [incoming.md](incoming.md#our-own-writes-in-the-feed)), which names our request ID on the change (D6). Never rests with a given-up ID known to have landed. | Unsettled |
 | Dead, save | Keep the save. Nothing is sent; the node is never clean or pending. | Dead |
 | Decide, state or parent changed | Hand on the true base, the head, the request and the latest save. Never PUT. | Handoff |
 | Decide | Merge the true base, the latest save and the head. A conflict reviews. A merge equal to the latest save rebases: the head becomes the base, the save stays pending. Otherwise record the true base, the head and the merge. | Clean, pending, merging or review |
@@ -278,7 +278,8 @@ client cannot always predict (`Server Future`). Reading the copy gives the
 exact stored tags, so the merge needs no "unprovable" case, and the tag
 acknowledgment for the raw tags we sent is set from it. A content write
 always keeps a copy (`api.md:242-245`), so a 404 there means purged
-(`node-routes.sls:978-983`). When the replay's node is at `r`, nothing is
+(`node-routes.sls:978-983`), as a 404 on any read does: a read tombstone,
+which the feed's purge row confirms ([incoming.md](incoming.md#purges-and-a-reads-404)). When the replay's node is at `r`, nothing is
 read: the node shown is what our request made, and its body is ours (the
 plan, "A replay's answer").
 
@@ -433,7 +434,7 @@ still records is taken, by any copy (see the transitions):
   without a re-check**: the re-check reads (our write's copy if needed, then
   the head) and makes the one Decide every other path makes (H1);
 - a replay whose node is `null` is a dead ID, whatever ID of ours it names
-  (E3); Dead and Stopped take nothing (E5): re-keying (0h) starts from the
+  (E3); Dead and Stopped take nothing (E5): re-keying (0h, [incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)) starts from the
   file, so no record of the landing is kept.
 
 One for an ID the client no longer records, naming a revision at or below
@@ -450,7 +451,7 @@ for its successor.
 **Unsettled (D6).** A node whose latest save equals the base while an ID is
 given up is not clean: a copy may still land, after an upgrade or a looser
 deploy. It is settled by the next write's rule 9, a late answer (which
-recovers the write at once, E2), or the feed (slice 0h), which names our
+recovers the write at once, E2), or the feed (slice 0h, [incoming.md](incoming.md#our-own-writes-in-the-feed)), which names our
 request ID on the change. Its landed write is ours, never merged as a
 peer's.
 
@@ -464,11 +465,13 @@ no intermediary duplicates a PUT. A cached lookup 404 would defeat rule 9;
 the lookup's answers carry `Cache-Control: no-store`, a promise of the
 server's draft guide (`docs/api.md`, "Request IDs", unmerged).
 
-**A dead ID.** A 404 to a replace or to a read of a node we held means it was
-purged (`api.md:296-297`): every later request to the ID is a 404. A replay
-whose node is `null` says the same. The node goes to Dead: nothing more is
+**A dead ID.** A 404 to a replace, with the echo, means it was purged
+(`api.md:296-297`): every later request to the ID is a 404. A replay whose
+node is `null` says the same. A 404 to a read makes a read tombstone, and
+the feed's purge row makes the node Dead ([incoming.md](incoming.md#purges-and-a-reads-404)); the model takes that read's
+404 straight to Dead, standing for both. The node goes to Dead: nothing more is
 sent, whatever is saved; it is never clean or pending, and waits for
-re-keying (slice 0h).
+re-keying (slice 0h, [incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)).
 
 ## Agreement
 
@@ -765,7 +768,7 @@ run against the whole suite: [mutation record](tag-model-mutations.md),
 - **A given-up ID with no successor** (the user reverted after the refusal)
   leaves the node unsettled, not clean: a copy may still land. Nothing is
   sent for it; the next write's rule 9, a late answer or the feed's request
-  ID (slice 0h) settles it. Until then the mark stays visible.
+  ID (slice 0h, [incoming.md](incoming.md#our-own-writes-in-the-feed)) settles it. Until then the mark stays visible.
 - **The re-check.** A review `settled` decides nothing until it is
   re-checked; the [operation queue](operations.md#the-re-check-i-and-a-child-waiting-on-a-review-j)
   issues it, as the node's next dispatch. The models re-check every settled
@@ -775,12 +778,12 @@ run against the whole suite: [mutation record](tag-model-mutations.md),
   past the size limit; nothing is read from one on a 401. The models give
   these none, and the flag ignores them.
 - **A restore from a backup** undoes a "final" answer (the plan, rule 7). The
-  feed's `410` tells the client; what it then does is the lineage ask's.
+  feed's `410` tells the client; what it then does is slice 0h's settle ([incoming.md](incoming.md#settling-after-a-rebuild)).
 - **O3, re-keying:** a 404 retires the request and records the dead ID. What
-  happens to the Note and its links is slice 0h's.
+  happens to the Note and its links is slice 0h's ([incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)).
 - **Handoff**, for state and parent, is the operation queue's
   [rebase](operations.md#the-rebase-d) (slice 0d); incoming apply is slice
-  0h's. The rebase takes an archived head and goes on writing.
+  0h's ([incoming.md](incoming.md#applying-a-node)). The rebase takes an archived head and goes on writing.
 - **Props and the content type** are not modelled: a Note's `at`, and a
   peer's change of content type, which this machine would overwrite. Slice
   0e defines both.

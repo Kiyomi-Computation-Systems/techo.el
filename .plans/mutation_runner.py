@@ -41,6 +41,9 @@ class Mutant:
     # Tests the author predicts will fail, without their prefix. Checked
     # when given; a mutant written blind gives none.
     tests: tuple = ()
+    # The checks it runs against, by name, when not the whole suite: to show
+    # that one check alone kills it. Empty is the whole suite.
+    checks: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -134,7 +137,7 @@ def judge(suite, mutant, baseline, scratch):
     copy_suite(suite, directory)
     target = directory / mutant.file
     target.write_text(target.read_text().replace(mutant.old, mutant.new, 1))
-    for check in suite.checks:
+    for check in [c for c in suite.checks if not mutant.checks or c.name in mutant.checks]:
         result = run_check(check, directory)
         if result.verdict == 'invalid' or (result.ran is not None and result.ran != baseline[check.name]):
             return 'invalid', check.name, result
@@ -164,6 +167,9 @@ def main(suite, argv=None):
             raise SystemExit(f'{mutant.name}: expected one mutation site in {mutant.file}, found {sites}')
         if mutant.old == mutant.new:
             raise SystemExit(f'{mutant.name}: the replacement changes nothing')
+        for name in mutant.checks:
+            if name not in [c.name for c in suite.checks]:
+                raise SystemExit(f'{mutant.name}: no check named {name}')
     for name in args.only or ():
         if name not in names:
             raise SystemExit(f'{name}: no such mutant')
@@ -207,7 +213,8 @@ def main(suite, argv=None):
             shown = ', '.join(f'`{t}`' for t in result.failed[:3])
             more = f' and {len(result.failed) - 3} more' if len(result.failed) > 3 else ''
             how = '' if result.how == 'assertion' else f' ({result.how})'
-            rows.append((mutant, 'killed' + how, f'{check}: {shown}{more}'))
+            alone = f' (run against {", ".join(mutant.checks)} alone)' if mutant.checks else ''
+            rows.append((mutant, 'killed' + how, f'{check}: {shown}{more}{alone}'))
             print(f'KILLED   {mutant.name}: {check}: {", ".join(result.failed[:3])}{more}{how}', flush=True)
         else:
             if not expected:

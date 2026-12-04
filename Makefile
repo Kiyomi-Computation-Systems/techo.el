@@ -71,7 +71,7 @@ check-guix-inside: ## (inside the container) Assert the pinned toolchain, isolat
 # .plans/README.md says what each one covers. Production ERT suites join
 # `test` as their modules are introduced.
 
-test: ## Run the named protocol cases and the Org/incoming/contract/identity ERT suites
+test: ## Run the named protocol and incoming cases and the Org/incoming/contract/identity ERT suites
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-tag-nodes.py
 	$(PYTHON) -B $(PLANS)/check-operations-specs.py
@@ -80,12 +80,13 @@ test: ## Run the named protocol cases and the Org/incoming/contract/identity ERT
 	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
 	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -f ert-run-tests-batch-and-exit
 
-check-models: ## Run the bounded protocol state explorations
+check-models: ## Run the bounded protocol and incoming state explorations
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-note-create.py
 	$(PYTHON) -B $(PLANS)/check-note-upload.py
 	$(PYTHON) -B $(PLANS)/check-operations.py
 	$(PYTHON) -B $(PLANS)/check-tag-bulk.py
+	$(PYTHON) -B $(PLANS)/check-feed.py
 	$(PYTHON) -B $(PLANS)/check-request-traces.py
 	$(PYTHON) -B $(PLANS)/check-incoming.py
 	$(PYTHON) -B $(PLANS)/check-bootstrap.py

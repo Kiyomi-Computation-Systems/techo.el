@@ -791,7 +791,7 @@ byte-compile with no warning.
   Under a busy or damaged store they would read nothing, or part, with no
   error. Decision 9's "two running clients on one tree": the tree lock
   is per machine; across machines it is 0i's.
-- **0h:** a new address that is a restored server: the feed's `410`. A
+- **0h:** a new address that is a restored server: the feed's `410` ([incoming.md](incoming.md#after-a-410-starting-again)). A
   database swapped in by hand is outside what the guide promises.
 - **0k and M1:** the transport's logging (`key-never-logged`), plain
   `http:` (decision I9), `techo-keys`, the refusal message's details, the

@@ -14,7 +14,8 @@ gaps before M1; the steps below predate it.
 
 1. Read [Org format](org-format.md), [sync behavior](sync.md) and the
    [accepted tag decisions](tags.md) before changing node handling. For feed
-   or bootstrap work, also read [Techo's corrected contract](feed-contract.md).
+   or bootstrap work, also read [what the client relies on](feed-contract.md)
+   and [the incoming machine](incoming.md).
 2. Read the [production worker and feed plan](production-worker-and-feed.md).
    **M1, the production foundation, is the next documented step:** package
    skeleton, scoped SQLite store, worker ownership/session lifecycle and an
@@ -47,9 +48,9 @@ This index describes existing files; update it when adding new ones.
 | [body-contract.md](body-contract.md) | The Org contract: what a node is in an Org file, byte for byte, per kind; local-only text, status, dates, non-Org bodies, prose merge and where each queue step comes from |
 | [identity.md](identity.md) | Identity, credentials and ownership: the account scope, explicit login, the key in `auth-source`, the owner locks, the store's place and busy timeout, and the supervisor table |
 | [operations.md](operations.md) | The operation queue: every outgoing step class, the per-node order, dependencies across nodes, cancel, links and bulk tag commands |
-| [incoming.md](incoming.md) | Content-feed obligations, prepared writes, dirty buffers and acknowledgment |
-| [bootstrap.md](bootstrap.md) | Replay or scan-plus-replay, page-sequence catch-up and live-feed handoff |
-| [feed-contract.md](feed-contract.md) | Decided wire contract, corrections to our proposal, focused checks and the v1 rollback limit |
+| [incoming.md](incoming.md) | The incoming machine (slice 0h, proposed): cursor, pages, heads, links fences, the 410 rebuild and settle, rollback proofs, 404 and purge, re-key, applying a node by state, and the durable records |
+| [bootstrap.md](bootstrap.md) | Replay or a scan of all three states plus replay, catch-up and live-feed handoff |
+| [feed-contract.md](feed-contract.md) | What the client relies on from the guide's change feed, what this build does beyond it, and the rollback limit |
 | [server-ask-request-id.md](server-ask-request-id.md) | Proposed ask of the server: a request ID on writes, so a lost reply needs no guessing |
 | [task-promotion.md](task-promotion.md) | Extracting a TODO across two files, reservations and crash recovery |
 | [m0.md](m0.md) | Proposed M0: twelve slices that answer the review before M1, owner decisions and server asks |
@@ -72,8 +73,8 @@ modules. All commands in this index run from the **repository root**.
 | [check-identity-mutations.py](check-identity-mutations.py) | Mutates the identity prototypes, the lock probe and the document's tables in scratch copies |
 | [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create, upload and operations servers against the Techo server's protocol traces at `f0122af` (creates, replaces, moves, links, two nodes, trash and purge, create then replace). The traces are what that build does, not the contract |
 | [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Historical: bounded models of the superseded content-apply/two-cursor design, not the feed contract |
-| [feed_model.py](feed_model.py), [check-feed-contract.py](check-feed-contract.py) | Pure observation-cache model and named cases for corrected page/head/body/graph/reset decisions |
-| [check-feed-mutations.py](check-feed-mutations.py) | Scratch mutation replay for the corrected feed model |
+| [feed_model.py](feed_model.py), [check-feed-contract.py](check-feed-contract.py), [check-feed.py](check-feed.py) | The incoming core, its named specifications and its bounded explorations with a drain property |
+| [check-feed-mutations.py](check-feed-mutations.py) | Mutation run for the incoming core; a mutant can name the checks it runs against |
 | [tag_model.py](tag_model.py), [check-tag-nodes.py](check-tag-nodes.py) | Symbolic tag fixtures, pure merge decisions and named protocol specifications |
 | [check-tag-mutations.py](check-tag-mutations.py) | Mutates the Python models in scratch copies and checks named failures/restored passes |
 | [org-tags.el](org-tags.el), [check-org-tags.el](check-org-tags.el) | Direct tag-property parser, guarded buffer writer and ERT specifications |
@@ -108,7 +109,7 @@ modules. All commands in this index run from the **repository root**.
 | Files | Role |
 |---|---|
 | [reviews/2026-11-29/README.md](reviews/2026-11-29/README.md) | Consolidated findings against the built server, each marked reproduced, checked or reported |
-| [reviews/2026-11-29/run-all.sh](reviews/2026-11-29/run-all.sh) | Reruns 32 of the 36 review scripts in the container (the four outgoing ones ran against the models slice 0c replaced) and rewrites `output/` |
+| [reviews/2026-11-29/run-all.sh](reviews/2026-11-29/run-all.sh) | Reruns 29 of the 36 review scripts in the container (the four outgoing ones ran against the models slice 0c replaced, the three incoming ones against the model slice 0h replaced) and rewrites `output/` |
 
 ## Verification records and limits
 
@@ -129,7 +130,7 @@ Read their bounds before extending a claim.
 | [incoming-write-verification.md](incoming-write-verification.md) | 44 ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 65 mutants: 65 killed, 0 survived |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
-| [feed-contract.md](feed-contract.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 24 named cases; 42 mutants: 24 killed, 18 survived (the survivors wait for 0h); explicit model bounds |
+| [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 111 named incoming specifications and nine explorations, each state drained; 168 mutants: 168 killed, 0 survived |
 
 Important boundaries to carry into implementation:
 
@@ -138,10 +139,12 @@ Important boundaries to carry into implementation:
   authoritative server responses.
 - The HTTP probe injects the fetched observation after feed ingestion. It does
   **not** test a public feed endpoint or bootstrap over HTTP.
-- The old bootstrap exploration covers the original two-cursor proposal; the
-  new feed suite covers named cases, not an exhaustive bootstrap or real wire
-  integration. Techo v1 leaves some restores undetectable; a valid cursor is
-  not proof of complete rollback detection.
+- The old bootstrap exploration covers the original two-cursor proposal. The
+  incoming explorations are bounded (2 nodes, 1 edge, 2 items a page, 3
+  messages on the wire) and touch no real wire. After a server restore, a
+  write of ours can land over another device's version without the client
+  ever learning ([incoming.md](incoming.md) counts those ends); closing that
+  window needs a promise from the guide.
 - Process crashes around successful saves do not establish power-loss safety
   or safety inside a physical file replacement. General body projection,
   guarded resolution and production worker coordination remain milestone work.
@@ -185,6 +188,7 @@ Run the bounded state explorations when changing protocol transitions:
 python3 -B .plans/check-note-create.py
 python3 -B .plans/check-note-upload.py
 python3 -B .plans/check-request-traces.py
+python3 -B .plans/check-feed.py
 # historical models of the superseded design:
 python3 -B .plans/check-incoming.py
 python3 -B .plans/check-bootstrap.py

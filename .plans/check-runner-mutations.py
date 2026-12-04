@@ -23,8 +23,10 @@ SUITE = Suite(
         Mutant('test-count-ignored', FILE, "result.ran != baseline[check.name]", "False"),
         Mutant('prediction-ignored', FILE, "            if missing:", "            if False:"),
         Mutant('first-check-only', FILE,
-               "    for check in suite.checks:\n        result = run_check(check, directory)\n        if result.verdict == 'invalid'",
-               "    for check in suite.checks[:1]:\n        result = run_check(check, directory)\n        if result.verdict == 'invalid'"),
+               "    for check in [c for c in suite.checks if not mutant.checks or c.name in mutant.checks]:\n"
+               "        result = run_check(check, directory)",
+               "    for check in [c for c in suite.checks if not mutant.checks or c.name in mutant.checks][:1]:\n"
+               "        result = run_check(check, directory)"),
         Mutant('site-count-unchecked', FILE, "        if sites != 1:", "        if False:"),
         Mutant('error-kill-unmarked', FILE, "'assertion' if asserted else 'error'", "'assertion'"),
         Mutant('mutant-not-applied', FILE, ".replace(mutant.old, mutant.new, 1))",
@@ -55,6 +57,13 @@ SUITE = Suite(
                "for m, v, note in rows if v != 'survived']\n            lines += ['']"),
         Mutant('report-summary-omitted', FILE, "lines = [f'# {suite.title}', '', suite.intro, '', summary, '',",
                "lines = [f'# {suite.title}', '', suite.intro, '', '', '',"),
+        # Slice 0h: a mutant run against named checks alone.
+        Mutant('named-checks-ignored', FILE, "if not mutant.checks or c.name in mutant.checks]:\n",
+               "if True]:\n"),
+        Mutant('unknown-check-allowed', FILE, "            if name not in [c.name for c in suite.checks]:",
+               "            if False:"),
+        Mutant('alone-not-recorded', FILE, "rows.append((mutant, 'killed' + how, f'{check}: {shown}{more}{alone}'))",
+               "rows.append((mutant, 'killed' + how, f'{check}: {shown}{more}'))"),
         Mutant('report-kills-omitted', FILE, "for m, v, note in rows if v != 'survived']\n        args.report", "for m, v, note in rows if False]\n        args.report"),
     ),
 )
