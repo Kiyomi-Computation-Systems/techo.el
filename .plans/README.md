@@ -42,11 +42,12 @@ This index describes existing files; update it when adding new ones.
 | [org-format.md](org-format.md) | Managed files/headings, IDs, references, parents, tags and node kinds |
 | [sync.md](sync.md) | Offline saves, merge rules, missing-local records, trash and shared-file deferral |
 | [tags.md](tags.md) | Accepted tag representation/merge decisions and proposed durable bulk operations |
-| [note-create.md](note-create.md) | Frozen offline creation, occupied IDs and lost-response recovery |
-| [note-upload.md](note-upload.md) | Existing Note uploads, newer saves, conditional retries and callback ownership |
+| [note-create.md](note-create.md) | Frozen offline creation, occupied IDs, refusals, and lost-response recovery from revision 1 |
+| [note-upload.md](note-upload.md) | Existing Note uploads: refusals, the attempt budget, the true merge base from `/revisions`, lifecycle hand-off |
 | [incoming.md](incoming.md) | Content-feed obligations, prepared writes, dirty buffers and acknowledgment |
 | [bootstrap.md](bootstrap.md) | Replay or scan-plus-replay, page-sequence catch-up and live-feed handoff |
 | [feed-contract.md](feed-contract.md) | Decided wire contract, corrections to our proposal, focused checks and the v1 rollback limit |
+| [server-ask-request-id.md](server-ask-request-id.md) | Proposed ask of the server: a request ID on writes, so a lost reply needs no guessing |
 | [task-promotion.md](task-promotion.md) | Extracting a TODO across two files, reservations and crash recovery |
 | [m0.md](m0.md) | Proposed M0: twelve slices that answer the review before M1, owner decisions and server asks |
 | [production-worker-and-feed.md](production-worker-and-feed.md) | Production module/storage boundaries, mixed-feed requirements, M1–M5 and exit checks |
@@ -60,6 +61,7 @@ modules. All commands in this index run from the **repository root**.
 | Files | Role |
 |---|---|
 | [check-note-create.py](check-note-create.py), [check-note-upload.py](check-note-upload.py) | Bounded creation/upload state exploration and named recovery traces |
+| [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create and upload servers against the Techo server's slice 10 protocol traces |
 | [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Historical: bounded models of the superseded content-apply/two-cursor design, not the feed contract |
 | [feed_model.py](feed_model.py), [check-feed-contract.py](check-feed-contract.py) | Pure observation-cache model and named cases for corrected page/head/body/graph/reset decisions |
 | [check-feed-mutations.py](check-feed-mutations.py) | Scratch mutation replay for the corrected feed model |
@@ -95,7 +97,7 @@ modules. All commands in this index run from the **repository root**.
 | Files | Role |
 |---|---|
 | [reviews/2026-11-29/README.md](reviews/2026-11-29/README.md) | Consolidated findings against the built server, each marked reproduced, checked or reported |
-| [reviews/2026-11-29/run-all.sh](reviews/2026-11-29/run-all.sh) | Reruns the 36 review scripts in the container and rewrites `output/` |
+| [reviews/2026-11-29/run-all.sh](reviews/2026-11-29/run-all.sh) | Reruns 32 of the 36 review scripts in the container (the four outgoing ones ran against the models slice 0c replaced) and rewrites `output/` |
 
 ## Verification records and limits
 
@@ -104,8 +106,8 @@ Read their bounds before extending a claim.
 
 | Record | Evidence |
 |---|---|
-| [tag-verification.md](tag-verification.md) | 64 named tag specifications and four bounded model explorations |
-| [tag-model-mutations.md](tag-model-mutations.md) | 86 mutants: 83 killed, 3 survived (two wait for 0c, one is equivalent) |
+| [tag-verification.md](tag-verification.md) | 231 named tag specifications and four bounded model explorations |
+| [tag-model-mutations.md](tag-model-mutations.md) | 294 mutants: 293 killed, 1 survived (it is equivalent) |
 | [org-tag-boundary.md](org-tag-boundary.md) | 56 ERT specifications, local-save/promotion probes and normalization findings |
 | [org-tag-mutations.md](org-tag-mutations.md) | 77 mutants: 77 killed, 0 survived |
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |
@@ -166,6 +168,7 @@ Run the bounded state explorations when changing protocol transitions:
 ```sh
 python3 -B .plans/check-note-create.py
 python3 -B .plans/check-note-upload.py
+python3 -B .plans/check-request-traces.py
 # historical models of the superseded design:
 python3 -B .plans/check-incoming.py
 python3 -B .plans/check-bootstrap.py

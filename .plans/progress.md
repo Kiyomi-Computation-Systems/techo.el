@@ -26,8 +26,19 @@ close-out under **Close-outs**, newest first.
   Org boundary and tag suites. Of the second set, written after the first
   set's specs existed, 19 of 25 still survived, so a third would likely
   find more: the suites are stronger, not finished. Listed survivors: 18
-  in the feed model for slice 0h, 2 in the outgoing models for slice 0c,
-  and 1 equivalent. The designs are unchanged.
+  in the feed model for slice 0h and 1 equivalent.
+- **The outgoing protocol has a second version** (M0 slice 0c, 2026-11-30),
+  design and model only: [note-create.md](note-create.md) and
+  [note-upload.md](note-upload.md). It rests on a request ID the server
+  has planned as its slice 10 ([the ask and its history](server-ask-request-id.md));
+  that slice is not built and not at the pin. One ID per frozen request;
+  recovery is "send it again"; a replay names the revision our write made;
+  a 412 with the echo is final. Against a server without the echo the
+  client reviews whenever an outcome is uncertain. Our model of the server
+  agrees with the server's own protocol traces wherever the two are
+  compared (not: a restore from backup, links, moves, two nodes).
+  The server has since built that slice on a branch; it is not merged
+  ([check-request-traces.py](check-request-traces.py)).
 - **The build scaffolding is merged**, squashed from
   [PR #2](https://github.com/Kiyomi-Computation-Systems/techo.el/pull/2) on
   2026-11-29: a Makefile, and a pinned Guix container sharing Techo's Guix
@@ -37,9 +48,9 @@ close-out under **Close-outs**, newest first.
 ## Next
 
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
-  review gap, ten owner decisions and four asks of the server. Slices 0a
-  and 0b are done; 0c, the outgoing protocol, is next and needs no owner
-  decision.
+  review gap, ten owner decisions and five asks of the server. Slices 0a,
+  0b and 0c are done; 0d, the operation queue, is next. It shares owner
+  decision 8 with 0e.
 - **Act on the review before M1.** Decide the missing design (body contract,
   Task status, delete/archive, IDs, authentication, the operation queue),
   fix the stale merge base and the missing Refused state, and run a thin
@@ -70,6 +81,123 @@ close-out under **Close-outs**, newest first.
   Slice 0i owns it.
 
 ## Close-outs
+
+### M0 slice 0c: outgoing protocol, second version, PR #6 (2026-11-30)
+
+- **Delivers:** the create and upload designs and models rewritten; 167
+  more named specs in `check-tag-nodes.py` (64 to 231); the
+  two survivors listed for this slice killed and new mutants of both
+  models added ([record](tag-model-mutations.md): 294 mutants: 293
+  killed, 1 survived, the equivalent one); two traps.
+- **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
+- **Checked:** `make check-all` in the container. The review's stale-base,
+  refusal and oracle scripts were rerun against the old models first and
+  matched their recorded output. Server facts were read at the pin,
+  the vendored `circuit` worker included. One run of the third round's design at deeper bounds than
+  the routine ones (three peer actions to depth 6, two to depth 7, one
+  with every fault to depth 7; 13 minutes) found nothing.
+- **Reviewed nine times in all, read-only.** The first three, on the
+  design before the request ID: Each review found data-losing
+  defects in the round before it. First: a peer's tag change deleted when
+  tags are omitted, the stale base returning after a merge or hand-off,
+  title unmodelled, an oracle sharing the machine's rule. Second: Review
+  keeping the stale base, a write refused with 412 taken as landed, a
+  create base the server never held. Third: a refused create landing
+  later from a copy in flight and not recognised, and a crash hiding a
+  send. Each ran eight fresh mutants; three, five and three survived. All
+  were fixed or adopted.
+- **What the reviews showed.** The defects share one cause: after a lost
+  reply the client can only guess from content whether its write landed.
+  The [ask for a request ID](server-ask-request-id.md) came from this.
+  The server planned it as its slice 10 and modelled it; its model found
+  two more client rules (settle a given-up ID before a merge, head first;
+  no refusal is final without the echo).
+- **Rebuilt on the request ID** (the owner's decision, with a simple
+  fallback). The probe, the confirming read, the candidate base and the
+  list of unproven creates are gone. The models hold the server plan's
+  properties (at most once; a final belief is true; no blind write; mine
+  is mine; the echo is the promise). With the ID no review comes from
+  uncertainty; without it the fallback never merges wrongly and counts
+  its needless reviews. The server's 1,472 traces replay against our
+  server model with no disagreement in what is compared. This rebuild had its
+  first adversarial review on 2026-12-01: a server upgraded between two
+  copies of one request broke it, and the oracle read the client's own
+  tag acknowledgment. Both are fixed: a durable per-server flag, a probe
+  before the first write, and a request "covered" only if every send of it
+  went out with the flag set; an uncovered request's refusals are never
+  final. A refused replace's ID is now given up and settled by rule 9.
+- **Fifth review (2026-12-01), fixed in a ninth round.** The covered rule and the
+  probe held. The upload's new given-up IDs did not: a tag
+  acknowledgment taken from a given-up request's copy, a base that moves
+  back when a given-up ID outlives it, a clean node whose refused copy
+  can still land after an upgrade, and a late answer while asking the
+  lookup. The model's own checks catch each once a seed reaches it; the
+  seeds and depths did not, and most of its fresh code changes went
+  uncaught. The fix: a refused request's ID is always given up; no
+  given-up ID outlives a base advance (settled first, else Review); a
+  node reverted after a refusal is "unsettled", not clean, until the next
+  write or the feed settles it.
+- **Sixth review (2026-12-01), fixed in a tenth round.** That rule held: no path
+  was found where the base advances past an unsettled ID. What failed is
+  narrower, all of it answers that arrive late: an applied answer for
+  the current request dropped because an older copy carried it, then a
+  refusal believed; a late replay on an unsettled node that leaves the
+  revert unsent; a late replay while a create asks the lookup. The fix
+  is one rule: an applied answer or replay for any ID still recorded is
+  taken, whichever copy carried it, and no node rests holding an ID known
+  to have landed.
+- **Seventh review (2026-12-01), fixed in an eleventh round.** That rule held. Found:
+  a regression (a live 200 no longer sets or clears the server flag, so
+  later writes stay uncovered and review needlessly); an identity review
+  that learns the node is ours and still says identity; a late 201 and a
+  late replay for the same facts ending differently when the parent
+  changed; refused content sent again after an older request's late 200;
+  an oracle exception that lets one wrong hand-off pass the model. The
+  server session's four-ID trace (an edit merged in twice by its
+  reference client) is a named spec here and passes: this client merges
+  whole content from the true base.
+- **Eighth review (2026-12-01): no data-losing trace found.** Within the
+  contract and the stated assumptions it found no trace where the client
+  loses an edit, overwrites a peer's, duplicates a Note or rests with a
+  false belief about a landing. Left, not yet fixed: a review re-judged
+  in place can say `settled` where the true decision is a conflict or a
+  hand-off (a label; a review never writes); a node Refused although
+  its content has landed; re-judged reviews and the Refused rule have no
+  model property, only specs. A twelfth round fixed these by removing
+  the in-place re-judging: a review that learns the truth says `settled`
+  and stays, and a re-check takes it through the one ordinary decision.
+  Who issues the re-check is 0d's.
+- **Ninth review (2026-12-01), of the twelfth round only: no data-losing
+  trace.** Left: the "Refused is moot" property claims more than the
+  client can prove when tags were omitted; three guards no run reaches;
+  and the designs wrongly say an oversized body's 413 carries no echo
+  (the built server echoes it; only a request refused before any route
+  does not). A thirteenth round fixed these; it changed no decision
+  and was not reviewed again.
+- **Changed from the plan:**
+  - The plan's "read `/revisions/{expected+1}` to find the merge base" was
+    built, reviewed three times and then replaced by the request ID. It
+    could not be made sound by content alone: a 404 there is also a purge
+    ([trap](traps.md)), a peer can write the same content, and a refused
+    create can land later.
+  - Added: title as a merged field, an apply step out of Merging, 401
+    (stall), faults on reads, an explicit retry out of Refused. The budget
+    counts every request, 4 per attempt between resumes.
+  - `refusals.py`, `stale_base.py` and `base_oracle.py` do not run against
+    the new models. Their traces are named specs, and `run-all.sh` reruns
+    32 of the review's 36 scripts.
+- **Not done:** props and a peer's content-type change (0e);
+  authentication after a 401 (0f); tags the client cannot prove still
+  review when the remote changed (T1, 0g); re-keying after a 404 (0h);
+  what the queue does with a hand-off (0d). An archived head hands off.
+  A create's identity past revision 1 rests on a copy, which shows no
+  parent. Routine depths are 5, 4 and 3 (upload) and 7, 6, 5 and 4 (create);
+  each model takes a little over four minutes and the full tag mutation
+  run about twenty. Unmodelled and stated as assumptions: a server
+  downgrade, validation that tightens, and an intermediary that
+  duplicates a PUT on a server without the echo. Who issues a settled
+  review's re-check, and a child create held by a parent in review, are
+  0d's.
 
 ### M0 slice 0b: honest mutation runners, PR #5 (2026-11-30)
 

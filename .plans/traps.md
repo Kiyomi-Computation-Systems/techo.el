@@ -109,3 +109,35 @@ rule that avoids it.
   refuses it. To test a content check, make the difference one Emacs
   cannot see by time: edit the buffer and clear its modified flag, or
   write the same size and restore the time (`techo-in-write-unseen`).
+
+## A 404 from `/revisions/{n}` does not say the write did not land
+
+- **Expected:** after a lost reply, a 404 for revision `expected + 1`
+  means our write is not in the history, so the head can be merged against
+  the old base.
+- **Happened:** the server answers the same 404 for a revision that kept
+  no copy (a state change, a move, a tag rename or removal) and for a node
+  purged after the head was read (`node-routes.sls:846-851` at the pin).
+  The two-peer exploration found the trace: our PUT lands, a peer writes,
+  the head is read, a peer purges, the revision read answers 404, and the
+  client reviews a node that no longer exists.
+- **See it again:** `scripts/guix-env python3 -B .plans/check-tag-mutations.py
+  --only upload-probe-404-skips-confirm`. The mutant drops the second head
+  read and two named cases fail. Reproduced 2026-11-30.
+- **Rule:** a revision 404 decides nothing alone. Read the head again:
+  any head means the node lives, so no copy was kept; a 404 means purged
+  ([note-upload.md](note-upload.md), the `confirming` phase).
+
+## Editing a suite's files during a mutation run spoils the run
+
+- **Expected:** a mutation run judges the files as they were when it
+  started.
+- **Happened:** the runner copies the suite's files from the working tree
+  for each mutant, when it reaches that mutant. An edit made while the run
+  is going lands in every later mutant's copy.
+- **See it again:** start `check-runner-mutations.py --jobs 1` on a copy
+  of the three runner files, and append a line to
+  `check-mutation-runner.py` a few seconds in. The second mutant stops the
+  run with that line's error. Reproduced 2026-11-30.
+- **Rule:** do not edit a suite's files while its mutants run. Run long
+  suites from a copy when the work must go on.
