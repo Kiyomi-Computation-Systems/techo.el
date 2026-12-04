@@ -38,7 +38,8 @@ shows 64 hex digits and says a 48-character cursor from before gets one
 or longer than **65,536 bytes** is refused like any malformed page:
 nothing is taken, the stored cursor stays, and the protocol error is
 shown. The bound is the client's own, a thousand times this build's
-cursor; the guide gives none ([gaps](#questions-for-the-guide)).
+cursor and far above the guide's at the pin: "It is at most 255
+characters." ([gaps](#questions-for-the-guide)).
 
 ## Receiving a page
 
@@ -70,7 +71,7 @@ A head is the newest bodyless node seen: from a page's `node`, a node read
 replaces it; an older one never does. **A node read is a head too** (I6):
 its answer's metadata replaces an older head, so no target pairs a
 revision-5 title with a revision-6 body (T1). A node read has no
-`snapshot` (this build's `node->json`, `node-routes.sls:290-310`): a head
+`snapshot` (this build's `node->json`, `node-routes.sls:311-331`): a head
 it makes keeps the snapshot the feed last gave, and a page at the same
 revision fills it in.
 
@@ -162,7 +163,9 @@ find it. That is one row per such node.
 replay, a lookup's found) records the revision and `updated` it gave, and
 asks for a poll. Until an accepted page carries that request's row, the
 landing is provisional: no target is built for the node, because the
-answer may come from a lineage the server has lost. Each page is asked
+answer may come from a lineage the server has lost. The guide at the pin
+says the same of an applied answer and a replay ("What you may rely on",
+2): "True of the database that made them". Each page is asked
 with the set of landings already answered then. A caught-up page asked
 after the answer that does not carry the row proves the row is gone: a
 rollback. A page asked earlier, or not caught up, proves nothing. An
@@ -189,9 +192,9 @@ starts again exactly as on a 410:
 
 - **The fingerprint.** One revision of a node seen with two `updated`
   values, in a page, a node read, a listing or our write's answer. This
-  rests on `updated` changing only with `revision`, which this build does
-  and the guide does not say (Q1). A false proof would cost a needless
-  rebuild, never data.
+  rests on `updated` changing only with `revision`, which the guide says
+  at the pin: "`updated` changes only when `revision` does." (Q1). A false
+  proof would cost a needless rebuild, never data.
 - **Our rows.** A page item of an op that makes a revision, at the revision
   our write's answer gave, carrying another request; or carrying our
   request at another revision. A link row carries its source's revision,
@@ -213,7 +216,11 @@ it what it overwrote, and the base it settles is our write, which this
 lineage holds. The model counts these writes in every restore run, the
 `techo restore` ones included, and asserts that none was sent while the
 client knew of every restore with none happening while it was out (Q3,
-and the candidate question on `created`). A read made after a
+and the candidate question on `created`). The guide at the pin now offers
+the restore mark ("The restore mark"), which closes this window for a
+client that sends it; M1r2 and M1r3 adopt it. Until then the client sends
+none, and the guide says of that: "Its write can still land on another
+device's edit after a restore, unseen." A read made after a
 hand-swap's last cursor can stay wrong for good, the guide's own limit;
 the model holds that to an exact ghost predicate.
 
@@ -241,7 +248,10 @@ node), each after the head was read (the guide, "Giving a request up");
 then the copy of the base's content revision (`/revisions/{snapshot}`).
 The settle record keeps, per lookup, the head revision read before it. A
 lookup that found nothing counts only for that head: once the head has
-moved, it is asked again. It decides (`settle` in
+moved, it is asked again. At the pin the guide adds, after a restore,
+that "the read and the lookup must show one mark"; settle reads no mark
+until M1r2, so a lookup answered by the database a restore replaced is
+part of the window above. It decides (`settle` in
 [feed_model.py](feed_model.py)):
 
 | Found | Decision |
@@ -474,7 +484,8 @@ the four restore runs. A write of ours landed over another's version,
 never learned, can happen in every restore run, the `techo restore` ones
 included: each such write was sent before the client learned of the
 restore, or was out across it, and nothing the client can read shows it
-(Q3; the candidate question on `created` would catch it). After the
+(Q3; the candidate question on `created` would catch it; the guide's
+restore mark at the pin closes it, adopted in M1r2). After the
 client has started again it never happens. In the hand-swap run it is the
 guide's own limit, counted with the node reads the swap leaves wrong. The
 runs take about three minutes in the container.
@@ -504,11 +515,16 @@ took every recommendation, H1 to H4.
 The one list for this slice. Each: the sentence to add, why the client
 needs it, what the client does today.
 
-**Answered 2026-12-02:** the guide on Techo `main` (`0af1484`) now says Q1,
-and that a cursor is at most 255 characters. Q3 is planned as the server's
-slice 11, a restore mark; it is a plan, not the contract, until the guide
-says it. The `created` candidate was left out. The pin has not moved to
-that commit yet.
+**Answered, and contract at the pin since slice M1r1** (`6c2d7a1`): Q1,
+since `0af1484`: "`updated` changes only when `revision` does." The
+cursor's bound, too: "It is at most 255 characters." Q3, as the server's
+slice 11, in another shape than asked: the mark is its own header, not
+part of `If-Match`. "A mark that is not the database's is a `412` with the
+code `restored`. Nothing is written." ("The restore mark".) The client
+sends no mark until M1r3, and a write without one "behaves as it always
+did", so the window stays until then; M1r2 and M1r3 adopt the mark. The
+`created` candidate was left out. The questions stay below as they were
+asked.
 
 1. **Q1. "A node's `updated` changes only when its `revision` does."** The
    fingerprint proves a rollback by one revision seen with two `updated`
@@ -540,9 +556,9 @@ that commit yet.
    only the snapshot the feed last gave, so settle may read the wrong copy
    and review needlessly. Today: the feed fills it in at the next page.
 
-**A gap, not a question (Q2 before):** the guide at the pin gives no
-bound on a cursor's length. The client's own bound is 65,536 bytes, above
-the 255 characters the guide on `main` now promises.
+**A gap, not a question (Q2 before), closed at the pin:** the guide now
+bounds a cursor at 255 characters. The client's own bound is 65,536 bytes,
+above it, so it is right either way.
 
 **Withdrawn:** M0's "a distinct answer for a cursor format change". Settle
 makes that 410 cost reads, not reviews.

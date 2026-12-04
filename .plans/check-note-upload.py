@@ -1,9 +1,9 @@
 """Executable design model for one existing Note. Run with Python 3.10+.
 
 Slice 0c, round 5: every PUT carries a request ID (Techo-Request-Id), the
-server's slice 10, at the pin 453cf48 (slice 0g moved it there). One frozen
-request keeps one ID; after a lost answer it is sent again, the same, and a
-server that keeps the contract replays a write that landed. An answer
+server's slice 10, at the pin 6c2d7a1 (there since 453cf48, slice 0g). One
+frozen request keeps one ID; after a lost answer it is sent again, the same,
+and a server that keeps the contract replays a write that landed. An answer
 without the echo comes from a server that ignored the header: the client
 falls back to reviewing whatever it cannot know. The oracle knows which
 request made each revision.
@@ -719,7 +719,7 @@ def peer_actions(w):
         renamed = tuple(sorted(set(head.tags) - {"work"} | {"office"}))
         yield peer(w, "peer retag", up._replace(tags=renamed), copy=False)
     # DELETE /v1/nodes/{id} purges only a trashed node, at its revision + 1
-    # (docs/api.md:273): a peer purging an active node trashes it first.
+    # (docs/api.md:288): a peer purging an active node trashes it first.
     history, bare = w.history, w.bare
     if head.state != "trashed":
         history, bare = history + (up._replace(state="trashed"),), bare | {up.revision}

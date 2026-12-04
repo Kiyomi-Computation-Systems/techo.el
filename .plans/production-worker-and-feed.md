@@ -28,8 +28,8 @@ general serialization, feed ingestion or editor responsiveness.
 
 The sibling Techo checkout was first inspected at
 `2f0075a4b77ed54deb292384b9704f883aa99d6e`, on `slice-7b-search` (historical:
-that commit is on no branch now). The server pin is `453cf48`, `main` after
-slice 10, the request ID ([server_pin.py](server_pin.py)).
+that commit is on no branch now). The server pin is `6c2d7a1`, `main` after
+slice 11, the restore mark ([server_pin.py](server_pin.py)).
 Its [API](../../techo/docs/api.md),
 [routes](../../techo/src/techo/node-routes.sls),
 [store](../../techo/src/techo/node-store.sls) and
@@ -306,7 +306,8 @@ edge payloads can fall back to links reads.
 The server documents an undetectable rollback window between a page's checked
 high-water and later body/application observations. Do not promise complete
 rollback detection from cursor/revision monotonicity. Old callbacks must still
-be fenced on a *detected* reset; stronger server lineage remains future work.
+be fenced on a *detected* reset. Stronger lineage is now the guide's restore
+mark, at the pin; M1r2 and M1r3 adopt it.
 
 ## Implementation milestones and exit checks
 

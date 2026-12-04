@@ -118,7 +118,7 @@ rule that avoids it.
   the old base.
 - **Happened:** the server answers the same 404 for a revision that kept
   no copy (a state change, a move, a tag rename or removal) and for a node
-  purged after the head was read (`node-routes.sls:978-983` at the pin).
+  purged after the head was read (`node-routes.sls:1063-1068` at the pin).
   The two-peer exploration found the trace: our PUT lands, a peer writes,
   the head is read, a peer purges, the revision read answers 404, and the
   client reviews a node that no longer exists.
@@ -745,7 +745,7 @@ rule that avoids it.
 - **Expected:** `url-retrieve` calls its callback for every answer, a
   `401` included.
 - **Happened:** Techo answers every `401` with `WWW-Authenticate: Bearer`
-  (`src/techo/errors.sls:167-168` at the pin), the login's too. To a
+  (`src/techo/errors.sls:170-171` at the pin), the login's too. To a
   request with no `Authorization` header, url.el looks for a registered
   `bearer` scheme, finds none, writes "Sorry, but I do not know how to
   handle bearer authentication" into the buffer and never calls back. A

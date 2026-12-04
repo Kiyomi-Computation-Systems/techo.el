@@ -107,10 +107,10 @@ trees from the sibling checkout and never builds, fetches or edits that checkout
 The server listens on a dynamically selected loopback port and is stopped and
 reaped before temporary data is removed.
 
-The checked snapshot is the server pin, `453cf4804d2c7e49e5edf4be7552b0345f45c959`,
-rerun on 2026-12-02 in slice 0g with the same result. Before it the pin was
-`eec26de`, run on 2026-11-30; the first run was at `2f0075a` (historical: on
-no branch now).
+The checked snapshot is the server pin, `6c2d7a14b0852920e9a5e4f499f94cb9322932b7`,
+rerun on 2026-12-04 in slice M1r1 with the same result. Before it the pin
+was `453cf48`, run on 2026-12-02 in slice 0g, and `eec26de`, run on
+2026-11-30; the first run was at `2f0075a` (historical: on no branch now).
 The test migrates a new database, creates a temporary account, logs in and
 creates one Note tagged `work`. A real rename changes it to `office` at
 revision 2, leaving its title, body, content type, props, parent, state and

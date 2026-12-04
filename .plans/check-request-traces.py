@@ -34,6 +34,18 @@ is not judged, so each carries a body named after its ID.
 
 A wrong server (v1, v3, v4, v6-none, v6-wrong, v7) must disagree with our model
 somewhere in each of its traces: that is the check watching itself fail.
+
+Slice M1r1 took the export at the pin, techo 6c2d7a1 (slice 11, the restore
+mark): its 21 files above are byte for byte the ones held, and six more show
+the mark (MARKED). Our models keep no mark until M1r2. Before a trace's first
+restore every copy carries the file's own mark, m0, or none, so the server
+judges it as it judged one with no mark: those steps are replayed as above,
+and the check fails if a mark other than m0 or none, or a sync, comes before
+the restore. The mark on an answer is not compared. At the restore the
+replay stops: that and every later step, the end and the stamps are not
+compared. M1r2 replays them whole: once a listed file's trace is replayed
+past its restore, this check fails until the file leaves MARKED, and a file
+that shows a mark and is not listed fails when a trace stops at its restore.
 Run with Python 3.10+: python3 -B .plans/check-request-traces.py [TRACES-DIRECTORY]
 """
 
@@ -63,10 +75,37 @@ OUT_OF_SCOPE = {} if OPS else {s: NO_OPS for s in ("link", "move", "two-nodes", 
 NOT_OUR_CLIENT = {"pipeline": "sends a replace before its create is answered; ours never does"}
 FIELDS = ("status", "code", "replayed", "echo", "revision")
 PEERS = UPLOAD["Bounds"](peers=10 ** 6)
+# Slice 11's restore traces, replayed only up to each trace's first restore until our models keep the
+# mark. M1r2 replays them whole and empties this set; the check fails while a listed file replays past
+# its restore, and when a file that shows a mark, not listed, stops at one.
+MARKED = {"depth-restore-replace", "depth-restore-create", "depth-restore-link", "restore-hole",
+          "restore-clients", "restore-limits"}
+NO_MARK = "the mark: our models keep none until M1r2 (MARKED), so a restore run is replayed up to its restore"
+OWN_MARKS = {"m0", "none"}  # before a restore, the file's own mark, or none: judged as a copy with no mark
 
 
 class Missing(Exception):
     """A step our server model cannot express."""
+
+
+def marks_in(value):
+    """Every `mark` member's value in VALUE, a step, an answer or a whole file, at any depth."""
+    if isinstance(value, dict):
+        return ({value["mark"]} if "mark" in value else set()) | {m for v in value.values() for m in marks_in(v)}
+    if isinstance(value, list):
+        return {m for v in value for m in marks_in(v)}
+    return set()
+
+
+def before_restore(trace):
+    """The steps before TRACE's first restore, held to what makes their replay honest: no sync, and no
+    mark but the file's own or none. Returns the first restore's index, or None for a trace with none."""
+    for i, step in enumerate(trace["steps"]):
+        if step["step"] == "restore":
+            return i
+        assert step["step"] != "sync", f"{trace['name']}: a sync at step {i}, before any restore"
+        assert marks_in(step) <= OWN_MARKS, f"{trace['name']}: step {i} shows {marks_in(step) - OWN_MARKS}"
+    return None
 
 
 def start_node(start, name):
@@ -344,8 +383,9 @@ def compare_end(server, trace, compared, disagreements):
             disagreements.append((at, "end links", sorted(theirs), sorted(server.edges())))
 
 
-def replay(run, trace, modern):
-    """Drive our server through one trace. Returns (compared, disagreements, missing)."""
+def replay(run, trace, modern, marked=False):
+    """Drive our server through one trace. Returns (compared, disagreements, missing). MARKED: a trace of
+    a file in MARKED, whose restore stops the replay for the mark's sake."""
     modern = modern and run.get("mode", "new") != "old"  # an old build answers as v2 until the upgrade step
     server = {"upload": UploadServer, "create": CreateServer, "ops": OpsServer}[MODEL[run["scenario"]]](
         run["start"], modern)
@@ -401,7 +441,7 @@ def replay(run, trace, modern):
                 if ours != theirs:
                     disagreements.append((i, f"read {step['node']}", theirs, ours))
             elif kind == "restore":
-                raise Missing("no model server is restored from a backup (rule 7)")
+                raise Missing(NO_MARK if marked else "no model server is restored from a backup (rule 7)")
         except Missing as why:
             missing.append((i, kind, str(why)))
             if kind == "ask":
@@ -428,12 +468,16 @@ def replay(run, trace, modern):
 
 def main():
     totals, skipped, partial, found, findings, agreed = Counter(), Counter(), Counter(), [], [], []
-    conformance_only = Counter()
+    conformance_only, restores, past, unlisted = Counter(), Counter(), [], []
     files = runs = traces = 0
+    absent = MARKED - {path.stem for path in TRACES}
+    assert not absent, f"MARKED lists {sorted(absent)}, which the traces directory lacks"
     for path in TRACES:
         doc = json.loads(path.read_text())
         assert doc["format"] == "techo-request-traces/1", f"{path.name}: format {doc['format']}"
         files += 1
+        marked, shows_mark = path.stem in MARKED, bool(marks_in(doc))
+        restores["files"] += marked
         for run in doc["runs"]:
             runs += 1
             scenario, server = run["scenario"], run["server"]
@@ -446,7 +490,23 @@ def main():
                 conformance_only[f"{scenario} on {server}, whose client ({flag}) {NOT_OUR_CLIENT[flag]}"] += \
                     len(run["traces"])
             for trace in run["traces"]:
-                compared, disagreements, missing = replay(run, trace, SERVERS.get(server, True))
+                stop = before_restore(trace) if marked or shows_mark else None
+                compared, disagreements, missing = replay(run, trace, SERVERS.get(server, True), marked)
+                ended = next((i for i, kind, _ in missing if kind != "ask"), None)
+                where = f"  {path.name}, {scenario} on {server}, {trace['name']}"
+                if marked:
+                    restores["traces"] += 1
+                    if stop is None:
+                        restores["no restore"] += 1
+                    elif ended is None or ended > stop:
+                        past.append(where)
+                    elif ended == stop:
+                        restores["to the restore"] += 1
+                        restores["steps after"] += len(trace["steps"]) - stop
+                    else:
+                        restores["stopped before"] += 1
+                elif stop is not None and ended == stop:
+                    unlisted.append(where)
                 totals.update(compared)
                 for i, kind, why in missing:
                     (skipped if kind == "ask" else partial)[why] += 1
@@ -469,6 +529,10 @@ def main():
         print("\n".join(findings[:40] + ([f"  ... and {len(findings) - 40} more"] if len(findings) > 40 else [])))
     assert not findings, "a right or v2 trace disagrees with our model"
     assert not agreed, "a wrong server's trace that our model agrees with:\n" + "\n".join(agreed)
+    assert not past, ("traces replayed past their restore: take their files off MARKED (M1r2) and compare "
+                      "the mark:\n" + "\n".join(past))
+    assert not unlisted, ("traces that show the restore mark stop at their restore, and their files are not "
+                          "in MARKED:\n" + "\n".join(unlisted))
     assert TRACES, "no request traces found"
     print("Each wrong server's trace disagrees with our model:")
     print("\n".join(found))
@@ -497,6 +561,12 @@ def main():
     if parents or links:
         print(f"  Not compared, {parents} end parents and {links} traces' end links: the upload and create "
               f"models' traces; parents and links are compared on the operations model's server only.")
+    if restores["files"]:
+        print(f"  Slice 11's restore traces, {restores['files']} files of MARKED, {restores['traces']} traces: "
+              f"{restores['no restore']} with no restore, replayed as above; {restores['to the restore']} up to "
+              f"their first restore, every step before it agreeing; {restores['stopped before']} stopped "
+              f"earlier, for a reason above. The mark on an answer is not compared. Not replayed until M1r2: "
+              f"the restores and the {restores['steps after']} steps from them on, with those traces' ends.")
     if totals["not compared: end links absent"]:
         print(f"  Not compared, {totals['not compared: end links absent']} traces' end links: the operations "
               f"model's traces, from an export without end links.")

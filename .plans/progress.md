@@ -29,9 +29,11 @@ close-out under **Close-outs**, newest first.
   ([local-boundary.md](local-boundary.md)); the create and upload machines
   on the server's request ID ([note-create.md](note-create.md),
   [note-upload.md](note-upload.md)).
-- **The server pin is `453cf48`** ([server_pin.py](server_pin.py)). Both
-  server probes (`make check-server`) and `make check-e2e` pass there, on
-  the host, after slices 0i and 0k.
+- **The server pin is `6c2d7a1`** ([server_pin.py](server_pin.py)), Techo
+  `main` after its slice 11, the restore mark (moved from `453cf48` in
+  M1r1). Both server probes (`make check-server`), `make check-e2e` and
+  its breakages pass there, on the host, 2026-12-04. The client sends no
+  mark yet: a write without one "behaves as it always did".
 - **The mutation runs are measured, not paired** (0b): every mutant
   against its whole suite. Blind sets still found survivors when written,
   so the suites are stronger, not finished.
@@ -44,23 +46,24 @@ close-out under **Close-outs**, newest first.
 
 ## Next
 
-- **The owner accepts or changes the re-cut** ([milestones.md](milestones.md)),
-  with its two proposed "decided against" items and the incoming port
-  moved from M1 to M2a.
-- **M1a, the store,** is the first slice once it is accepted: SQLite
-  behind `techo-store.el`, a transaction per step, and the 0k round trip
-  surviving a kill at every step. Nothing is held.
-- **A window the client cannot close** (found in 0h): after a server
-  restore, a write of ours can land over another device's version and
-  nobody learns. The server plans a restore mark, its slice 11; it is
-  [blocked on the server](milestones.md#blocked-on-the-server) until the
-  guide on Techo `main` says it. So is the pin move to `0af1484` or later,
-  which holds the 0g and 0h guide sentences.
+- **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
+  with its two "decided against" items and the incoming port moved from
+  M1 to M2a.
+- **M1r2, the mark in the models, is next.** M1r, the restore mark, was
+  placed first in M1 by the owner on 2026-12-04: the pin moved to Techo
+  `6c2d7a1` (M1r1, done), the models take the mark (M1r2), then the shell
+  (M1r3). M1r2 replays the server's six restore traces whole and empties
+  `MARKED` in [check-request-traces.py](check-request-traces.py). M1r
+  closes the window found in 0h: after a server restore, a write of ours
+  could land over another device's version and nobody learned.
+- **M1a, the store,** follows: SQLite behind `techo-store.el`, a
+  transaction per step, and the 0k round trip surviving a kill at every
+  step.
 - **Decisions:** all made. M0's ten, F1 to F10, G1 to G5, H1 to H4, I1 to
   I14 and J1 to J12, each as recommended; the transport, url.el; incoming
   left out of 0j; an edit sends Org's form; a failed directory sync agreed
-  at once until M1c. The guide questions of 0e, 0f and 0k are Techo PR
-  #35.
+  at once until M1c. The guide questions of 0e, 0f and 0k are contract
+  at the pin since M1r1 (the guide's `76314ad`).
 
 ## Open
 
@@ -75,6 +78,46 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1r1: the pin moves to 6c2d7a1, PR #18 (2026-12-04)
+
+- **Delivers:** the server pin moved from `453cf48` to `6c2d7a1`, Techo
+  `main` after its slice 11 (the restore mark) and the guide sentences of
+  `0af1484` and `76314ad`:
+  - **Citations:** every `file:line` of the server re-checked at the new
+    pin. Only five source files and the guide changed between the pins;
+    68 citations into them renumbered, 4 unmoved. Six cited spans changed
+    text, none against the sentence relying on it: the order of checks
+    gained the mark (`node-routes.sls:79-121`, `99-118`, `111-112`), the
+    feed's job takes the mark from its wrapper (`node-routes.sls:1096-1107`),
+    the cursor's comment grew (`feed.sls:34-44`), and the guide's `id` row
+    now says "wherever an id is sent" (`api.md:157`). Every guide sentence
+    the plans quote is still in the guide, word for word.
+  - **The guide's new sentences, marked as contract** in the plans that
+    asked for them: [tags.md](tags.md#questions-for-the-guide) 1, 3 and 4,
+    and 2's "never refuses"; [incoming.md](incoming.md#questions-for-the-guide)
+    Q1, the cursor's 255 characters, and Q3 by the mark;
+    [body-contract.md](body-contract.md#questions-for-the-guide) id case and
+    "kept as sent"; [identity.md](identity.md#questions-for-the-guide)'s
+    three; [one-note.md](one-note.md#contract-questions)'s 401 challenge.
+  - **The restore mark** is the guide's at the pin; ours sends none, so
+    every write is judged as before. Where a plan said the restore window
+    could not be closed, it now says the mark closes it, in M1r2 and M1r3.
+  - **The server's traces:** its export at the pin, 27 files, from a `git
+    archive`: the 21 held are byte for byte the same, and the six restore
+    files are added to [request-traces/](request-traces/).
+    [check-request-traces.py](check-request-traces.py) replays them up to
+    each trace's first restore, where the mark starts to matter, and fails
+    once a listed file replays past it (M1r2 empties `MARKED`).
+- **Evidence:** at the new pin, on the host: `make check-tag-normalization`,
+  `make check-server`, `make check-e2e` and `make check-e2e-breakages`
+  (the fourteen breakages each fail the round trip). Both results files
+  differ from 0g's only in `server_revision`. In the container:
+  `make check-help`, `make test`, `make checkdoc`, `make check-records`.
+- **Not done:** the mark in the models (M1r2) and in the shell (M1r3); the
+  six restore traces past their restore; `make check-models` and
+  `make check-mutations` at this commit are the coordinator's.
+- **Traps:** none new.
 
 ### M0 slice 0l: close M0, PR #17 (2026-12-03)
 

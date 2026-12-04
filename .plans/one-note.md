@@ -2,8 +2,8 @@
 
 Status: **proposed**. Slice 0k of [M0](m0.md): the thin slice. An
 imperative shell around slice 0j's tables ([machines.md](machines.md)),
-run against a real Techo server at the pin (`453cf48`,
-[server_pin.py](server_pin.py)).
+run against a real Techo server at the pin (`6c2d7a1` since slice M1r1;
+built at `453cf48`; [server_pin.py](server_pin.py)).
 
 ## What it is
 
@@ -257,7 +257,6 @@ Read at the pin or seen on the wire; relied on only as said.
 
 | Fact | Where | The client either way |
 |---|---|---|
-| Every `401` carries `WWW-Authenticate: Bearer`, the login's too | `src/techo/errors.sls:167-168` | With it, url.el needs the Bearer scheme registered or never calls back; without it, url.el retries a refused login once with a Basic header, so a wrong password costs two of the email's 5 tries |
 | A login answers in about 100 to 170 ms | measured | not relied on |
 
 Everything else the round trip checks is in the guide. The harness builds
@@ -280,6 +279,11 @@ they come from the live checkout.
    on `unauthorized`: "Has `WWW-Authenticate: Bearer`." The login's own
    table does not repeat it. So this is contract, not only what this
    build does; the question was a miss in reading the guide.
+
+   **And of a login's 401 at the pin, `6c2d7a1`** (since `76314ad`), in
+   "Authenticate": "Every `401` has `WWW-Authenticate: Bearer`, a login's
+   too." So [what this build does](#what-this-build-does) no longer lists
+   it; this build does it at `src/techo/errors.sls:170-171`.
 
 ## Production differs
 
