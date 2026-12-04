@@ -784,13 +784,11 @@ byte-compile with no warning.
 
 ## Open
 
-- **0i:** telling the owner which files another process changed (L8); the
-  scan of a new or adopted tree; the transaction wrapper (L1), which must
-  read through a cursor. The earlier prototypes read their stores with
-  `sqlite-select` and `sqlite-execute` (`incoming-write.el` among them).
-  Under a busy or damaged store they would read nothing, or part, with no
-  error. Decision 9's "two running clients on one tree": the tree lock
-  is per machine; across machines it is 0i's.
+- **0i:** proposed in [local-boundary.md](local-boundary.md): change
+  detection (L8); the transaction wrapper (L1), with every prototype store
+  read through a cursor; decision 9's two running clients, by heartbeats
+  in the tree. The scan of a new or adopted tree runs the scan there, not
+  yet with the lock and marker steps.
 - **0h:** a new address that is a restored server: the feed's `410` ([incoming.md](incoming.md#after-a-410-starting-again)). A
   database swapped in by hand is outside what the guide promises.
 - **0k and M1:** the transport's logging (`key-never-logged`), plain

@@ -4,13 +4,13 @@ Mutants of the Org tag reader, writer, preview and the two probes against the
 whole ERT suite in [check-org-tags.el](check-org-tags.el). Persistence specs use
 real disposable Emacs children, SIGKILL, files and SQLite WAL transactions.
 
-105 mutants: 105 killed, 0 survived.
+107 mutants: 107 killed, 0 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `check-org-tags.el` 70 tests.
+Baseline: `check-org-tags.el` 71 tests.
 
 ## Killed
 
@@ -22,7 +22,7 @@ Baseline: `check-org-tags.el` 70 tests.
 | `reader-moves-point` | `org-tags.el` | killed | check-org-tags.el: `promotion-keeps-direct-server-tags`, `unicode-file-read-is-pure` |
 | `empty-array-means-absent` | `org-tags.el` | killed | check-org-tags.el: `crash-omitted-to-empty`, `empty-is-present` |
 | `borrow-native-tags` | `org-tags.el` | killed | check-org-tags.el: `crash-absent-is-not-empty`, `crash-omitted-to-empty`, `native-labels-are-not-node-tags` and 1 more |
-| `broken-drawer-means-absent` | `org-tags.el` | killed | check-org-tags.el: `drawer-after-planning-line`, `indented-unterminated-drawer-invalid`, `unterminated-drawer-invalid` and 1 more |
+| `broken-drawer-means-absent` | `org-tags.el` | killed | check-org-tags.el: `drawer-after-planning-line`, `file-drawer-after-comment-lines`, `indented-unterminated-drawer-invalid` and 2 more |
 | `bad-json-values-accepted` | `org-tags.el` | killed | check-org-tags.el: `fifty-one-raw-members-refused`, `invalid-json-shapes`, `raw-length-cap` |
 | `fifty-refused` | `org-tags.el` | killed | check-org-tags.el: `fifty-raw-members-accepted`, `write-member-count-cap` |
 | `fifty-one-accepted` | `org-tags.el` | killed | check-org-tags.el: `fifty-one-raw-members-refused` |
@@ -79,6 +79,8 @@ Baseline: `check-org-tags.el` 70 tests.
 | `classify-refuses-a-stored-word` | `tag-normalize.el` | killed | check-org-tags.el: `classify-stored-first-then-refused` |
 | `classify-unproven-as-refused` | `tag-normalize.el` | killed | check-org-tags.el: `classify-stored-first-then-refused`, `known-words-match-exactly`, `strip-fe0f-offer` and 1 more |
 | `classify-ascii-rule-ignored` | `tag-normalize.el` | killed | check-org-tags.el: `classify-stored-first-then-refused`, `strip-offers-nothing-the-classifier-refuses` |
+| `file-drawer-after-comments-unseen` | `org-tags.el` | killed | check-org-tags.el: `file-drawer-after-comment-lines` |
+| `file-drawer-after-a-blank-line` | `org-tags.el` | killed | check-org-tags.el: `file-drawer-after-comment-lines` |
 | `preview-64-to-65` | `tag-normalize.el` | killed | check-org-tags.el: `candidate-agrees-on-ascii`, `classify-stored-first-then-refused`, `safe-ascii-folded-length-cap` and 1 more |
 | `preview-raw-256-to-300` | `tag-normalize.el` | killed | check-org-tags.el: `candidate-agrees-on-ascii`, `safe-ascii-raw-length-cap` |
 | `preview-accepts-DEL` | `tag-normalize.el` | killed | check-org-tags.el: `candidate-agrees-on-ascii`, `safe-ascii-refuses-delete`, `safe-ascii-refuses-every-control` and 1 more |

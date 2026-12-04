@@ -89,8 +89,9 @@ rule that avoids it.
 - **See it again:** in the incoming fixture, notify revision 8, symlink
   `alias.org` to `tasks.org`, insert text in a buffer visiting the alias,
   and call `techo-in-prepare`. Reproduced 2026-11-30.
-- **Rule:** find a file's buffer by truename (`find-buffer-visiting`).
-  The prototype is not fixed yet: gap L14, [M0](m0.md) slice 0i.
+- **Rule:** find a file's buffer by truename, and by inode for a hard
+  link (`techo-lb-buffers` in [local-boundary.el](local-boundary.el)).
+  Fixed in slice 0i (L14): `techo-in-symlinked-buffer-defers-every-step`.
 
 ## In batch mode, an edit after an external write is an error, not a test result
 
@@ -566,4 +567,138 @@ rule that avoids it.
   landed write reviewed as a peer's change". Reproduced 2026-12-02.
 - **Rule:** a purge retires no request ID; they stay with the Dead record
   and its tombstone, across a rebuild, and settle looks each one up.
+
+## `file-attributes` describes a symbolic link, not the file it names
+
+- **Expected:** two names of one file, a file and a link to it, have one
+  inode, so the scan can list the file once by its inode and device.
+- **Happened:** `file-attributes` reads the link itself (`lstat`): its
+  type is the link's target as a string, and its inode is the link's. The
+  scan listed `alias.org` and `note.org` both, and found the Note's ID in
+  two files.
+- **See it again:** make `alias.org` a link to `tasks.org`, then compare
+  `(file-attribute-file-identifier (file-attributes NAME))` for the two:
+  they differ; through `(file-truename "alias.org")` they agree.
+  Reproduced 2026-12-02 on Emacs 30.2.
+- **Rule:** read a link's attributes through its truename, and only a
+  link's, since `file-truename` costs a call per directory
+  (`techo-lb-attributes`).
+
+## A `write-region` to a visited file asks the buffer's supersession question
+
+- **Expected:** writing a file from a temporary buffer, as another
+  program would, leaves the buffer visiting it alone.
+- **Happened:** when the visiting buffer's recorded modification time is
+  stale (the file was replaced since), `write-region` to the file's name
+  asks "changed on disk; really edit?" on the buffer's behalf, which
+  batch Emacs turns into `(error "Cannot resolve conflict in batch mode")`.
+  A spec standing in for a sync tool hit it. Renaming a new file over the
+  name asks nothing. Emacs skips the question only when the *current*
+  buffer's text equals the file (`userlock--check-content-unchanged`); for
+  a `write-region` from another buffer that is the writer's buffer, so it
+  asks. A change in the visiting buffer itself is compared with its own
+  text, so the worker's edit of a buffer equal to the disk asks nothing.
+- **See it again:** visit `tasks.org`, replace it by rename from outside,
+  then `(write-region "c\n" nil "tasks.org")` from a temporary buffer: the
+  error. Reproduced 2026-12-02 on Emacs 30.2.
+- **Rule:** in a spec, stand in for another program with a rename
+  (`techo-in-replace-externally`). In the worker, edit a live buffer only
+  after comparing its text with the disk, as every caller of
+  `techo-lb-replace-and-write` does.
+
+## Batch Emacs writes files without fsync
+
+- **Expected:** a save is synced to disk, as the store's commits are with
+  `synchronous=FULL`.
+- **Happened:** `write-region-inhibit-fsync` is t in batch Emacs, so
+  every probe's `save-buffer` wrote without fsync, and nothing failed (the
+  review's L2). Interactive Emacs defaults it to nil.
+- **See it again:** `scripts/guix-env emacs -Q --batch --eval
+  '(princ write-region-inhibit-fsync)'` prints t. The spec
+  `techo-in-write-is-durable-before-the-ack` failed with `(t)` on the
+  prototype before slice 0i. Reproduced 2026-12-02 on Emacs 30.2.
+- **Rule:** a worker write binds it to nil, and syncs the directory after
+  its rename ([local-boundary.md](local-boundary.md#l2-durable)).
+
+## The Org contract's decoder costs 0.3 ms a Note
+
+- **Expected:** checking a file's bytes against the Org contract's rules
+  (`techo-body-decode`) is cheap next to parsing it.
+- **Happened:** it walks every character in Lisp (`cl-some`): 573 to
+  670 ms for 2,000 Notes of 2 KB, most of a scan; the same rules as
+  regexps took 7 ms.
+- **See it again:** time `techo-body-decode` and `techo-lb-decode` over
+  2,000 such byte strings in `scripts/guix-env emacs -Q --batch`.
+  Reproduced 2026-12-02 on Emacs 30.2.
+- **Rule:** check bytes with a regexp (`techo-lb-decode`), held to the
+  contract's function by a spec (`techo-lb-decode-agrees-with-the-contract`).
+
+## Emacs decodes a file by its coding cookie; the contract does not
+
+- **Expected:** a UTF-8 file reads the same through `insert-file-contents`
+  as through the contract's strict UTF-8 decoding.
+- **Happened:** a cookie on the first line (`-*- coding: latin-1 -*-`), the
+  second after `#!`, or in a Local Variables list made Emacs read the UTF-8
+  bytes as Latin-1. The worker wrote that text back as UTF-8: the person's
+  other text double-encoded (`Café` became `CafÃ©`). A buffer visiting the
+  file read it the same way.
+- **See it again:** the 0i review's `exp1-coding-cookie.el`;
+  `techo-in-coding-cookie-file-is-not-rewritten` failed on slice 0i as it
+  was (`work/0i-fix/before/before-incoming.log`). Reproduced 2026-12-02 on
+  Emacs 30.2.
+- **Rule:** read a file's bytes and decode them by the contract
+  (`techo-lb-read-text`); refuse a file whose cookie names another coding,
+  and a buffer whose coding is not UTF-8. The source spec forbids
+  `insert-file-contents` in the prototypes.
+
+## A buffer visiting an ASCII-only file has no UTF-8 coding
+
+- **Expected:** a buffer visiting a UTF-8 file has a UTF-8
+  `buffer-file-coding-system`.
+- **Happened:** a file of ASCII only gets `undecided-unix`: Emacs decides
+  at the first save that needs it. A rule "the buffer's coding is UTF-8"
+  refused every such buffer.
+- **See it again:** visit a file holding `* a\nplain\n` and read
+  `buffer-file-coding-system`; one holding `Café` gets `utf-8-unix`.
+  Reproduced 2026-12-02 on Emacs 30.2 (`work/0i-fix/facts.el`).
+- **Rule:** count `undecided` with Unix line ends as UTF-8, and mark the
+  buffer `utf-8-unix` once the worker has written UTF-8 bytes into its
+  file (`techo-lb-utf-8-coding-p`).
+
+## A stub for the supersession question is replaced when `userlock` loads
+
+- **Expected:** `cl-letf` on `ask-user-about-supersession-threat` records
+  the question a spec expects Emacs to ask.
+- **Happened:** the function is autoloaded from `userlock.el`; the first
+  question loads it, and loading redefines the function over the stub, so
+  batch Emacs asked for real and failed with "Cannot resolve conflict".
+  `(require 'userlock)` fails: the file provides no feature.
+- **See it again:** stub the function, then edit a buffer whose file was
+  replaced behind it, in a fresh `emacs --batch`. Reproduced 2026-12-02 on
+  Emacs 30.2.
+- **Rule:** `(load "userlock" nil t)` before stubbing it.
+
+## A garbage collection forced before a timed run hides the worst chunk
+
+- **Expected:** collecting garbage before each timed scan makes the runs
+  comparable without changing what they measure.
+- **Happened:** it moved the collection out of the scan: the worst chunk
+  of 25 files read 34 ms with it and 45 ms without, a collection alone
+  being 25 to 29 ms here. The budget was met only because of it.
+- **See it again:** the 0i review's `exp7-scan-blocks.el`, with and without
+  `pre-gc`. Reproduced 2026-12-02 with the probe before and after.
+- **Rule:** time scans as they run, with no collection forced, over five
+  runs at least; choose the chunk so one with a collection in it fits the
+  budget (`probe-scan-budget.el`).
+
+## A spec helper named like a prototype function replaces it
+
+- **Expected:** a helper defined in a spec file is the spec's own.
+- **Happened:** `techo-in-blocked`, written as a spec helper, had the name
+  of the prototype function it was testing. Loading the spec file
+  replaced the prototype's: 39 specs failed with `wrong-number-of-arguments`.
+- **See it again:** define a function of the prototype's name in a spec
+  file and run the suite. Reproduced 2026-12-02 on Emacs 30.2.
+- **Rule:** name spec helpers apart (`techo-in-blocked-case`); the
+  prototype's names are its own.
 

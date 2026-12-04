@@ -7,7 +7,8 @@ from mutation_runner import Check, Mutant, Suite, main
 
 ROOT = Path(__file__).resolve().parent
 FILES = ('org-tags.el', 'tag-normalize.el', 'check-org-tags.el',
-         'probe-save-recovery.el', 'probe-task-promotion.el', 'tag-normalization-results.json')
+         'probe-save-recovery.el', 'probe-task-promotion.el', 'tag-normalization-results.json',
+         'local-boundary.el', 'body-contract.el', 'identity-shell.el')
 MUTATIONS = []
 
 
@@ -110,11 +111,11 @@ mutant('same-raw-ack-lost', 'probe-save-recovery.el',
 mutant('superseded-ack-kept', 'probe-save-recovery.el',
        'WHERE id=? AND raw_tags IS NOT ?', 'WHERE id=? AND raw_tags IS ?', 'crash-superseded-ack-retired')
 mutant('local-transaction-removed', 'probe-save-recovery.el',
-       '(with-sqlite-transaction db\n      (techo-probe-scan db dir)',
-       '(progn db\n      (techo-probe-scan db dir)', 'crash-transaction-rolls-back')
+       '(techo-lb-transaction db\n      (dolist (result results)',
+       '(progn db\n      (dolist (result results)', 'crash-transaction-rolls-back')
 mutant('absent-indexed-as-empty', 'probe-save-recovery.el',
-       "(tags (pcase (plist-get field :status)\n                     ('absent nil)",
-       "(tags (pcase (plist-get field :status)\n                     ('absent \"[]\")",
+       "(tags (pcase (plist-get field :status)\n                   ('absent nil)",
+       "(tags (pcase (plist-get field :status)\n                   ('absent \"[]\")",
        'crash-absent-is-not-empty')
 mutant('promoted-property-dropped', 'probe-task-promotion.el',
        '(org-entry-put nil "TECHO_KIND" "task"))',
@@ -197,6 +198,16 @@ mutant('classify-unproven-as-refused', 'tag-normalize.el',
        "(t (cons 'unproven raw))", "(t (cons 'refused nil))", 'classify-stored-first-then-refused')
 mutant('classify-ascii-rule-ignored', 'tag-normalize.el',
        "((eq preview 'invalid)", "((eq preview 'never)", 'classify-stored-first-then-refused')
+
+
+# Slice 0i: L15, written from the code.
+mutant('file-drawer-after-comments-unseen', 'org-tags.el',
+       '(while (looking-at-p "[ \\t]*#\\\\(?:[ \\t].*\\\\)?$") (forward-line 1))', 'nil',
+       'file-drawer-after-comment-lines')
+mutant('file-drawer-after-a-blank-line', 'org-tags.el',
+       '(while (looking-at-p "[ \\t]*#\\\\(?:[ \\t].*\\\\)?$") (forward-line 1))',
+       '(while (looking-at-p "[ \\t]*\\\\(?:#\\\\(?:[ \\t].*\\\\)?\\\\)?$") (forward-line 1))',
+       'file-drawer-after-comment-lines')
 
 
 # The 2026-11-29 review's mutants, written without reading the tests. A name in

@@ -71,14 +71,14 @@ check-guix-inside: ## (inside the container) Assert the pinned toolchain, isolat
 # .plans/README.md says what each one covers. Production ERT suites join
 # `test` as their modules are introduced.
 
-test: ## Run the named protocol and incoming cases and the Org/incoming/contract/identity ERT suites
+test: ## Run the named protocol and incoming cases and the Org/incoming/local-boundary/contract/identity ERT suites
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-tag-nodes.py
 	$(PYTHON) -B $(PLANS)/check-operations-specs.py
 	$(PYTHON) -B $(PLANS)/check-tag-bulk-specs.py
 	$(PYTHON) -B $(PLANS)/check-feed-contract.py
 	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
-	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -f ert-run-tests-batch-and-exit
+	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-local-boundary.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -f ert-run-tests-batch-and-exit
 
 check-models: ## Run the bounded protocol and incoming state explorations
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
@@ -91,12 +91,13 @@ check-models: ## Run the bounded protocol and incoming state explorations
 	$(PYTHON) -B $(PLANS)/check-incoming.py
 	$(PYTHON) -B $(PLANS)/check-bootstrap.py
 
-check-probes: ## Run the local-save, promotion and owner-lock probes, which kill child Emacs processes
+check-probes: ## Run the local-save, promotion and owner-lock probes, which kill child Emacs processes, and time the scan
 	@scripts/require-tools "$(GOAL)" $(EMACS)
 	$(BATCH) -l $(PLANS)/probe-save-recovery.el -f techo-probe-save-recovery
 	$(BATCH) -l $(PLANS)/probe-task-promotion.el -f techo-probe-task-promotion
 	$(BATCH) -l $(PLANS)/probe-promotion-hooks.el -f techo-probe-promotion-hooks
 	$(BATCH) -l $(PLANS)/probe-owner-lock.el -f techo-probe-owner-lock
+	$(BATCH) -l $(PLANS)/probe-scan-budget.el -f techo-probe-scan-budget
 
 # Each suite's mutants run against its whole suite (.plans/mutation_runner.py).
 # A survivor fails the run unless the suite lists it with the slice that
@@ -108,6 +109,7 @@ check-mutations: ## Run every mutant against its whole suite, in scratch copies
 	$(PYTHON) -B $(PLANS)/check-tag-bulk-mutations.py
 	$(PYTHON) -B $(PLANS)/check-org-tag-mutations.py
 	$(PYTHON) -B $(PLANS)/check-incoming-write-mutations.py
+	$(PYTHON) -B $(PLANS)/check-local-boundary-mutations.py
 	$(PYTHON) -B $(PLANS)/check-feed-mutations.py
 	$(PYTHON) -B $(PLANS)/check-operations-mutations.py
 	$(PYTHON) -B $(PLANS)/check-body-contract-mutations.py
@@ -119,6 +121,7 @@ mutation-records: ## Rerun the mutants and rewrite the mutation records under .p
 	$(PYTHON) -B $(PLANS)/check-tag-bulk-mutations.py --report $(PLANS)/tag-bulk-mutations.md
 	$(PYTHON) -B $(PLANS)/check-org-tag-mutations.py --report $(PLANS)/org-tag-mutations.md
 	$(PYTHON) -B $(PLANS)/check-incoming-write-mutations.py --report $(PLANS)/incoming-write-mutations.md
+	$(PYTHON) -B $(PLANS)/check-local-boundary-mutations.py --report $(PLANS)/local-boundary-mutations.md
 	$(PYTHON) -B $(PLANS)/check-feed-mutations.py --report $(PLANS)/feed-contract-mutations.md
 	$(PYTHON) -B $(PLANS)/check-operations-mutations.py --report $(PLANS)/operations-mutations.md
 	$(PYTHON) -B $(PLANS)/check-body-contract-mutations.py --report $(PLANS)/body-contract-mutations.md

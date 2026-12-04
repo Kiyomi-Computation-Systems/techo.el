@@ -77,6 +77,21 @@
                              "Prose.\n"))
                    '((:status present :tags ["work"]) (:status invalid) (:status absent))))))
 
+(ert-deftest techo-tags-file-drawer-after-comment-lines ()
+  ;; L15, found in slice 0b: Org reads a file node's drawer after comment
+  ;; lines (traps.md, "Org sees no file drawer after a blank line"), so an
+  ;; unterminated one there is invalid, as at the top; it read as absent.
+  ;; After a blank line or a keyword Org sees no drawer, and neither does
+  ;; the reader.
+  (should (equal (mapcar #'techo-org-test-read
+                         '("# c\n:PROPERTIES:\n:TECHO_TAGS: [\"work\"]\n:END:\n#+title: N\n"
+                           "# c\n:PROPERTIES:\n:TECHO_TAGS: [\"work\"]\n#+title: Broken\n"
+                           "#\n  # indented\n:PROPERTIES:\n:TECHO_TAGS: [\"work\"]\n#+title: Broken\n"
+                           "# c\n\n:PROPERTIES:\n:TECHO_TAGS: [\"work\"]\n#+title: Broken\n"
+                           "#+title: N\n:PROPERTIES:\n:TECHO_TAGS: [\"work\"]\n#+title: Broken\n"))
+                 '((:status present :tags ["work"]) (:status invalid) (:status invalid)
+                   (:status absent) (:status absent)))))
+
 (ert-deftest techo-tags-indented-unterminated-drawer-invalid ()
   (should (equal (mapcar #'techo-org-test-read
                          '("  :PROPERTIES:\n  :TECHO_TAGS: [\"work\"]\n#+title: Broken\n"

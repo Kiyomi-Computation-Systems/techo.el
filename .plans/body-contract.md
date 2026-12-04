@@ -569,8 +569,9 @@ Closing L10 for what the client writes; the save itself is 0i's.
 - **Inject's output always ends in a newline**, so `require-final-newline`
   adds nothing and the acknowledgment compares what was meant with what
   is on disk. `techo-body-encode` writes UTF-8, Unix, with a final
-  newline. 0i's save binds `coding-system-for-write` to `utf-8-unix` and
-  compares bytes before acknowledging.
+  newline. 0i's write puts exactly the target's UTF-8 bytes on disk and
+  compares the node's decoded text before acknowledging
+  ([local-boundary.md](local-boundary.md)).
 - **A line whose value did not change is never rewritten.** Spelling,
   indentation and order survive a write; a new property takes its
   drawer's indentation and goes last.
