@@ -1,0 +1,453 @@
+# Milestones M1 to M5
+
+Status: **accepted** by the owner, 2026-12-03. Re-cut in [M0](m0.md) slice 0l,
+2026-12-03, on the operation queue and the contracts M0 decided. It
+replaces the milestone table of
+[production-worker-and-feed.md](production-worker-and-feed.md#implementation-milestones-and-exit-checks),
+whose module, storage and feed contracts still stand.
+
+Each slice has an ID (M1a, M2b…). [m0.md's coverage table](m0.md#coverage)
+names the slice that owns whatever a review gap left open; the numbered
+items below are the 0l review's carried-forward list
+([placed](#the-carried-forward-list-placed)).
+
+## Rules for every slice
+
+M0's rules hold: reproduce first, model before code, independent mutants,
+one PR per slice with a close-out in [progress.md](progress.md), the
+server pin in [server_pin.py](server_pin.py). And:
+
+- **Production entry points are tested.** A rule a prototype holds gets a
+  production twin of its ERT case, watched failing first. Production never
+  loads `.plans/`.
+- **The owner's decisions are the spec.** Where production differs from
+  one, [one-note.md](one-note.md#production-differs) lists it until a slice
+  removes it.
+
+## Where each kind and command lands
+
+| Kind | Slice |
+|---|---|
+| Note | 0k (one Note, in memory); durable in M1a; incoming and merge in M2 |
+| Project and Journal (folders, parents) | M3b |
+| Task, including promotion | M3c |
+| Contact | M3d |
+| A body that is not Org | M3d |
+| Links (`mentions`, `related`, `blocks`) | M3d |
+
+| Command or action | Slice |
+|---|---|
+| `techo-sync-login`, enrol, save (create, replace) | 0k; durable in M1a; enrolling a file that has an Org ID in M4b |
+| Logout, `techo-keys`, `techo-rotate-key` | M1b |
+| Poll | 0k by hand; scheduled in M2c |
+| Resume, retry, cancel | resume 0k; retry and cancel in M3a |
+| Resolve a review | `prose` in M2b; every other reason in M4c |
+| `techo-restore-local-copy` | M2d |
+| Move (a `TECHO_PARENT` change) | M3b; the `techo-move` command in M4c |
+| `done`, `wontdo`, `reopen` (a keyword change) | M3c |
+| Promote a TODO | M3c |
+| Link and unlink (body `id:` links, `TECHO_RELATED`, `TECHO_BLOCKS`) | M3d |
+| Archive and unarchive (`org-archive-subtree`) | M3e |
+| `techo-trash`, `techo-untrash`, `techo-purge`, a folder's purge, the missing list's one-key trash | M3e |
+| Re-key or keep local after a purge | M3e |
+| The tag editor, `C-c C-q`, bulk rename and remove | M4a |
+| `techo-status`, `techo-tags-view`, the marks in a buffer | M4c |
+
+## M1, the durable foundation
+
+**Goal:** the 0k round trip keeps everything across a crash or a restart,
+under the identity and write rules the owner decided.
+**Depends on:** M0.
+
+### M1a. The store
+
+- **Delivers:** SQLite behind `techo-store.el`'s functions, with 0i's
+  transaction wrapper, reads through a cursor, WAL, `synchronous=FULL` and
+  the 100 ms busy wait ([local-boundary.md](local-boundary.md#l1-one-transaction-wrapper)).
+  One transaction per step: a Note's record and the server's fields
+  together. A page's decisions and its cursor in one commit. The
+  records 0k keeps in memory: base, agreement, frozen request, request ID
+  and covered mark, given-up IDs, the flag, the cursor, the enrolled
+  files. The SQLite 3.39.3 and Emacs 30.1 floors checked before the
+  database opens ([identity.md](identity.md#the-floor)).
+- **Done when:** the 0k round trip survives a SIGKILL after every durable
+  step, and an older SQLite or Emacs is refused by name.
+- Items 4, 10.
+
+### M1b. Scope, owner and keys
+
+- **Delivers:** the account ID as the scope; the scope lock and the tree
+  lock; `.techo-account`. Every login checks the account; another account
+  never resumes this one's cursor or records. The key and the store are
+  bound to the server's address (I6). Plain `http:` to a host that is not
+  loopback is refused (I9). A key that cannot be stored is revoked, or
+  named to the person (I5). Logout (I4), `techo-keys`, `techo-rotate-key`
+  (I7), the login-wait file. Whether url.el's Bearer registration stays
+  global ([one-note.md](one-note.md#decisions-to-revisit)).
+- **Done when:** identity.md's rules hold on the production entry points,
+  checked the way `check-identity.el` checks the prototypes, and
+  `probe-owner-lock.el` runs against the production store.
+- Items 5, 6, 7, 26 (the login-wait file), 36 (the Bearer registration).
+
+### M1c. The worker's write, as 0i decided
+
+- **Delivers:** a blocked write becomes a review with its reason:
+  `file-owner`, `file-unwritable`, `directory-unwritable`,
+  `file-hard-linked`, read-only text ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)).
+  J10: a newer auto-save file defers incoming writes. Leftover
+  `.techo-write-` files are removed at start-up. A write is acknowledged
+  only after its directory sync succeeds (the owner, 2026-12-03).
+  Start-up recovery: an untouched intent retired (L4), a written one
+  acknowledged.
+- **Done when:** each of these rules has a production twin of its 0i ERT
+  case, watched failing.
+- Items 8, 22, 25 (start-up recovery).
+- **Moved from M5:** J10. It guards the closed-file write that production
+  already does, so it cannot wait for M5.
+
+### M1d. Models and evidence
+
+- **Delivers:** the shell's facts and effect values (base, outcome,
+  given-up IDs, tag acknowledgment, request count) held to the models'
+  named traces, not only state and effect names
+  ([machines.md](machines.md#what-is-outside-the-tables)). Specs in the
+  models themselves for the two changes they miss: another Note's echo no
+  longer clearing `fresh`, and `settle` keeping `settled`. Today only the
+  export's comparison catches them, and `make machine-traces` overwrites
+  that comparison. Named traces for the two mutants no trace reaches
+  ([machine-mutations.md](machine-mutations.md)). The create's resend cap
+  moved from the shell into the create model. An Emacs 30.1 run in the
+  container; `make check-guix` rerun; CI. A third blind mutant set on the
+  suites M1 touches. A records rule that status words agree with the
+  decisions (S4).
+- **Done when:** a changed fact or value in the shell fails a model trace,
+  and the two model changes fail the models' own suites.
+- Items 11, 38, 39, 40, 41, 43.
+
+**M1 exit:** `make check-e2e` with a kill at every step; the two-process
+lock probe against production; mutation records for every new module; CI
+runs `make test` and `make checkdoc`.
+
+## M2, incoming and merge for Notes
+
+**Goal:** a Note edited on two devices ends merged, or in a review the
+person can leave, never lost; the feed runs by itself.
+**Depends on:** M1, for the store that incoming's records need.
+
+### M2a. The incoming core
+
+- **Delivers:** [feed_model.py](feed_model.py)'s core ported as it is
+  ([machines.md](machines.md#incoming-not-tabled)): heads and bodies; the
+  edge cache, kept, not yet published; purges and read tombstones; our
+  own writes provisional until a page carries them; the rollback proofs;
+  settle and the rebuild after a 410. A stop holds that node's items, not
+  the whole feed. The tag-aware apply and acknowledgment rules, held today
+  only by the historical models `check-incoming.py` and
+  `check-bootstrap.py`, become named specs of the current core.
+- **Done when:** the 111 named incoming specifications run against the
+  production core, and a 410 settles every node in `make check-e2e`.
+- Items 34, 35, 36 (one stop halts the feed).
+- **Moved from M1:** the owner decided on 2026-12-03 that M1 ports the
+  core. It needs M1's store first, so it is M2's first slice. The owner
+  approved the move on 2026-12-03.
+
+### M2b. Decide and merge after a 412
+
+- **Delivers:** the head read, recovery reads and rule 9's lookups the
+  tables already name; Decide; the three-way prose merge with its durable
+  undo record, and Myers' diff with a size bound
+  ([body-contract.md](body-contract.md#prose-merge)). A review `prose` can
+  be resolved ([sync.md](sync.md#reconciling-a-stale-write)), so no Note
+  rests where it cannot leave.
+- **Done when:** in `make check-e2e`, edits on separate lines merge with
+  no review, overlapping ones review and resolve, and undoing a merge puts
+  the local body back.
+- Item 16.
+- **Moved from M4:** resolving a `prose` review. Without it a Note in
+  conflict would wait for M4.
+
+### M2c. Live buffers and the poll
+
+- **Delivers:** a remote change written into an open, unmodified buffer:
+  view kept, no undo step, marked saved from the write's receipt
+  ([local-boundary.md](local-boundary.md#l9-l11-l14-live-buffers)). An open
+  buffer no longer stops the feed. A poll scheduler with back-off and
+  `Retry-After`.
+- **Done when:** 0i's live-buffer cases have production twins, and the
+  poll runs unattended through `make check-e2e`.
+- Items 36 (an open buffer stops the feed), 37 (the scheduler, live
+  buffers).
+
+### M2d. Local removal and remote trash, for Notes
+
+- **Delivers:** the missing-nodes list and `techo-restore-local-copy`
+  (decision 2). An incoming trash or purge of a Note with no local edits
+  moves its text into the local trash file; an untrash moves it back (F8,
+  H2). A Note purged elsewhere with unsent edits shows as purged, its text
+  kept; re-keying it is M3e's.
+- **Done when:** `make check-e2e` trashes, untrashes and purges a Note
+  from the other device, and a deleted file is listed, not trashed.
+- Items 18, 27.
+
+**M2 exit:** two devices editing one Note in `make check-e2e` end merged
+or resolved; a 410 and a restart settle every node; the kill matrix
+covers incoming writes.
+
+## M3, the queue and every kind
+
+**Goal:** everything Emacs sends goes through the per-node queue, for
+every kind and every command.
+**Depends on:** M2: Decide and the rebase's reads, and incoming for each
+kind.
+
+### M3a. The queue in production
+
+- **Delivers:** the queue table, which techo-machine.el already holds,
+  wired in: the content slot, dependencies across nodes, cancel, retry, the
+  re-check of a settled review, coalescing. The local pre-checks before a
+  freeze: v7 ID, sizes, title length, U+0000, tag count and length. Props
+  in the models before any kind with props ships: a Note's `at` and a
+  content type change in the upload model; a Task's dates, a Contact's
+  props and the depth cap in the operations model.
+- **Done when:** the 109 named operations specifications replay through
+  the production queue, as 0j's traces do, and each pre-check refuses
+  locally what the server would refuse.
+- Items 9, 29, 30.
+
+### M3b. Folders, parents and moves
+
+- **Delivers:** Project and Journal files; creates by kind, one machine
+  ([operations.md](operations.md#creates-by-kind)); `TECHO_PARENT` and the
+  move step. A node under a trashed folder is shown in the trash with its
+  folder, and a move or create into it is refused. Whether enrolment
+  sends at once.
+- **Done when:** B1's trace runs through `make check-e2e`: a Note filed
+  into a new local Project is created after it.
+- Items 19, 36 (enrol sends nothing).
+
+### M3c. Tasks and promotion
+
+- **Delivers:** Task headings in shared files; keyword to status (decision
+  5); `done`, `wontdo` and `reopen` as commands; planning lines, repeaters
+  and moments; a finished Task's `closed` from its `CLOSED:` line at
+  create; `CANCELLED` added at enrolment with consent (F9). Promotion
+  with 0i's rules and the buffer checks it still lacks: a moved buffer,
+  two buffers on one file, a buffer's coding. The Org questions
+  [body-contract.md](body-contract.md#open) left undecided, each decided by
+  the owner here.
+- **Done when:** `make check-e2e` finishes a Task offline and promotes a
+  TODO across two files with a kill between them.
+- Items 21, 24, 31.
+
+### M3d. Contacts, bodies that are not Org, links
+
+- **Delivers:** the Contact block and its JSContact checks; a body that is
+  not Org shown read-only in a source block (decision 7); `mentions` from
+  the body's `id:` links and `related` and `blocks` from properties, sent
+  as link steps (decision 8); edges into a node shown from the store.
+- **Done when:** `make check-e2e` adds and removes a link both ways, and a
+  Markdown Note made by another client stays read-only and unchanged.
+
+### M3e. Lifecycle, archive, purge and re-key
+
+- **Delivers:** archive, unarchive, trash, untrash, purge, and a folder's
+  purge with its move-children loop; `techo-trash`, `techo-untrash`,
+  `techo-purge` and the missing list's one-key trash. The archive scan:
+  each managed file's `_archive` file is scanned and `org-archive-hook`
+  queues the archive ([body-contract.md](body-contract.md#delete-and-archive));
+  the scan prototype's test that skips `_archive` files is changed to
+  match. Re-key and keep-local for a node purged with unsent edits (H1,
+  H3): modelled first, then the guarded write, its crash recovery and the
+  index's old-to-new row.
+- **Done when:** `org-archive-subtree` archives on the server, and a node
+  purged elsewhere with an unsent edit is re-keyed or kept local, as the
+  person chooses, across a kill.
+- Items 12, 17.
+- **Moved from M2:** re-key and keep-local. A re-key is a queue operation:
+  its create waits on a parent, and edges and children move to the new
+  ID ([incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)).
+
+**M3 exit:** every kind and every command in the tables above runs
+through `make check-e2e`; the operations specs replay against production.
+
+## M4, tags and Org tooling
+
+**Goal:** the person's own Org commands do what they look like they do,
+for tags, IDs, moves and reviews.
+**Depends on:** M3, for the queue the bulk command sits in.
+
+### M4a. Tags
+
+- **Delivers:** the tag classifier (proven, refused, unproven) and the
+  U+FE0F strip offered, never silent ([tags.md](tags.md#proven-refused-unproven));
+  a preview, so a tag the server folds costs no needless replace. The
+  Techo tag editor, with `C-c C-q` remapped in a managed node (F7). The
+  guarded metadata write that restores a missing `TECHO_TAGS`,
+  `TECHO_CONTENT_TYPE` or Contact block. The bulk rename and removal on
+  the feed's `tags` items with its step budget, and tags.md's unmodelled
+  bounds: saves after the rewrite, a server refusing the new name in a
+  node write, the record's end.
+- **Done when:** `日本` added offline syncs without review through
+  `make check-e2e`; a tag set with `C-c C-q` reaches the server; a bulk
+  rename survives a kill.
+- Items 14, 15 (the remap, the tag editor), 32, 36 (tags with no preview).
+
+### M4b. IDs and links through Org
+
+- **Delivers:** Org `ID`s registered with `org-id`; a `TECHO_ID` resolved
+  through the index by a lookup hook ([traps.md](traps.md)); enrolling a
+  file or heading that already has an Org ID (decision 1).
+- **Done when:** an `id:` link to an enrolled org-roam heading opens it,
+  by either ID.
+- Item 13.
+
+### M4c. Commands, views and reviews
+
+- **Delivers:** `techo-move` with title completion; `techo-status`;
+  `techo-tags-view`; the marks in a buffer
+  ([body-contract.md](body-contract.md#where-each-queue-step-comes-from)). A
+  resolution for every review reason but `prose` (M2b): state, parent,
+  status, identity, `has_children`, orphaned, restored, and the blocked
+  writes.
+- **Done when:** every reason the models can end in has a resolution that
+  `make check-e2e` drives.
+- Items 15 (commands, views, marks), 28.
+
+**M4 exit:** the tag and Org commands of body-contract.md's table each
+send what the table says, through `make check-e2e`.
+
+## M5, bootstrap and readiness
+
+**Goal:** a fresh install downloads the whole account, and the client is
+safe and quick enough to release.
+**Depends on:** M4.
+
+### M5a. Bootstrap
+
+- **Delivers:** the first download by replay, or a scan of all three
+  states then replay ([bootstrap.md](bootstrap.md)), with a check that all
+  three are listed, and the cutoff between the two measured. The first
+  scan of a new or adopted tree with the lock and marker steps; capture
+  files, which carry no marker; the scan's filters (lock, backup and
+  conflict files) in production; a check for a network file system.
+- **Done when:** a fresh client downloads an account with archived and
+  trashed nodes, and a tree adopted from another machine is checked first.
+- Items 20, 26 (all but the login-wait file).
+
+### M5b. Outside changes and two clients
+
+- **Delivers:** change detection as a worker: status then hash,
+  notifications, a rollback sent to review, the bulk guard (J4). The
+  heartbeat, and two running clients on one synced tree refused (decision
+  9). The display of a sync tool's conflict copies.
+- **Done when:** a git restore of an old version goes to review, and a
+  second client on a synced tree is refused.
+- Item 25 (the heartbeat, conflict copies).
+
+### M5c. Responsiveness
+
+- **Delivers:** J11: the index transaction and the routine pass split into
+  pieces that yield. A scan budget with a margin: the probe failed for the
+  0l review under load and passed for the coordinator. The directory sync
+  and a 1 MiB Note's projection off the main thread.
+- **Done when:** no measured block on the main thread passes 50 ms on
+  2,000 Notes, with the probe run under load.
+- Items 23, 37 (off the main thread).
+
+### M5d. Release
+
+- **Delivers:** packaging; user documentation under `docs/`;
+  `CHANGELOG.md`; the first release.
+- **Done when:** a person installs the package and syncs a notebook by
+  following `docs/` alone.
+
+**M5 exit:** the first release.
+
+## Blocked on the server
+
+Each is placed in a slice when the guide on Techo `main` says it.
+
+**Unblocked 2026-12-03, not yet placed:** the guide on Techo `main` now has
+the restore mark (`6c2d7a1`, the server's slice 11) and the six guide
+items (`76314ad`). The pin is still `453cf48`; the client relies on
+neither until the pin moves. The owner places the slice that moves the pin
+and adopts the mark.
+
+| Ask | The client then | Closes |
+|---|---|---|
+| A restore mark on answers and in `If-Match` (the server's slice 11; [incoming.md](incoming.md#questions-for-the-guide) Q3) | sends the mark; a write over a reused revision is a `412` | I4's window |
+| The pin moved to a commit with the 0g and 0h guide sentences, `0af1484` or later | re-check citations; rerun both server probes and `make check-e2e` at the new pin | — |
+| A `closed` argument on `done` and `wontdo` (issue 31) | sends the offline time (decision 6) | — |
+| A pure normalise route for tags (issue 33) | M4a's preview asks the server | — |
+| The six guide items of Techo PR #35 (the questions of 0e, 0f and 0k) | relies on each once it is contract | — |
+
+Items 44, 45.
+
+## Decided against
+
+The owner approved both on 2026-12-03, and the three moves marked
+"Moved from" above.
+
+- **0c's three unmodelled cases stay assumptions:** a server downgrade,
+  validation that tightens, an intermediary that duplicates a PUT to a
+  server without the request ID. The guide promises none. Without the
+  echo no refusal or `412` is final, so each ends in a review, not a loss;
+  modelling them grows every exploration. Item 33.
+- **A modified buffer still defers every node in its file** (the second
+  half of the review's D10; [sync.md](sync.md#incoming-changes)). Writing
+  into a buffer with unsaved edits risks the person's text, and M2b's
+  merge makes the reconcile after the save cheap.
+
+## Done since the review
+
+- Item 42: both server probes and `make check-e2e` passed on the host
+  after slices 0i and 0k (the coordinator's run, reported at 0l).
+
+## The carried-forward list, placed
+
+The 0l review's items, by number. Items 1 to 3 were 0l's own and are done.
+
+| Item | What | Slice |
+|---|---|---|
+| 4 | The Emacs 30.1 and SQLite floors checked | M1a |
+| 5 | Revoke or name an unstored key; logout, `techo-keys`, rotate | M1b |
+| 6 | Key and store bound to the host; the account checked at login | M1b |
+| 7 | Plain `http:` refused | M1b |
+| 8 | Blocked writes as reviews; leftover temporary files removed | M1c |
+| 9 | Local pre-checks | M3a |
+| 10 | A transaction per step; a page and its cursor in one commit | M1a |
+| 11 | The create's resend cap in the model | M1d |
+| 12 | The archive scan and hook; the scan test changed | M3e |
+| 13 | `org-id` registration; the `TECHO_ID` lookup | M4b |
+| 14 | The guarded metadata write | M4a |
+| 15 | `C-c C-q` and the tag editor; `techo-move`, `techo-status`, `techo-tags-view`, marks | M4a, M4c |
+| 16 | The prose merge's undo record; Myers' diff | M2b |
+| 17 | Re-key and keep-local, modelled first | M3e (moved from M2) |
+| 18 | The local trash file (F8, H2) | M2d |
+| 19 | A trashed folder above a node | M3b |
+| 20 | The three-state scan checked; the cutoff measured | M5a |
+| 21 | A Task's `closed` at create | M3c |
+| 22 | J10 | M1c (moved from M5) |
+| 23 | J11; the scan budget's margin | M5c |
+| 24 | Promotion's buffer checks | M3c |
+| 25 | Start-up recovery; the heartbeat's shell side; conflict copies | M1c; M5b |
+| 26 | The login-wait file; the first scan of a tree, capture files, network file systems | M1b; M5a |
+| 27 | The missing-nodes list, `techo-restore-local-copy` | M2d |
+| 28 | A resolution UI per review reason | M4c (`prose` in M2b) |
+| 29 | Coalescing | M3a |
+| 30 | Props in the models | M3a |
+| 31 | The Org questions left undecided | M3c |
+| 32 | The bulk command's unmodelled bounds | M4a |
+| 33 | 0c's unmodelled cases | [Decided against](#decided-against) |
+| 34 | The incoming core ported | M2a |
+| 35 | Tag-aware apply out of the historical models | M2a |
+| 36 | 0k's decisions to revisit | M1b (Bearer); M2a (one stop); M2c (open buffer); M3b (enrol); M4a (preview) |
+| 37 | The poll scheduler, live buffers; work off the main thread | M2c; M5c |
+| 38 | Model specs for the two changes the models miss | M1d |
+| 39 | Named traces for the two unreached mutants | M1d |
+| 40 | The shell's facts and values held to the models | M1d |
+| 41 | A third blind mutant set | M1d |
+| 42 | Both server probes rerun after 0i | [Done](#done-since-the-review) |
+| 43 | An Emacs 30.1 run; `make check-guix`; CI | M1d |
+| 44 | The pin move | [Blocked on the server](#blocked-on-the-server) |
+| 45 | The restore mark; issues 31 and 33; the guide items | [Blocked on the server](#blocked-on-the-server) |

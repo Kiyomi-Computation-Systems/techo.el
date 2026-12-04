@@ -32,7 +32,8 @@ in the replay. A node that changes state during the scan is in no list or
 two; either way its change is after the kept cursor, so the replay meets
 it (a non-create item: rule 5 reads its links). Choose the scan for large
 accounts once its per-node read cost is measured against replay's bytes;
-no cutoff is settled (0k measures).
+no cutoff is settled. 0k did not measure it; M5a does
+([milestones.md](milestones.md)).
 
 An empty scan still replays. Existing files are matched by node ID within
 the configured scope; occupied paths, unrelated text, unsaved buffers and

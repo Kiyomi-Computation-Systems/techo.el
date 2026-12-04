@@ -1,14 +1,17 @@
 # Production worker and feed integration
 
-Status: **proposed**. M1–M5 below are held until [M0](m0.md) closes and
-re-cuts them.
+Status: **proposed**. Its milestone table is superseded by
+[milestones.md](milestones.md), the re-cut of [M0](m0.md) slice 0l; the
+module, storage and feed contracts below still stand.
 
 Prepared 2026-11-28. This is the implementation sequence after the
 [incoming-write verification](incoming-write-verification.md), not a claim
-that a production worker exists. Existing product decisions in
-[sync.md](sync.md), [org-format.md](org-format.md) and [tags.md](tags.md)
-remain the requirements. Module boundaries, storage names and scheduling
-choices below are proposed implementation decisions.
+that a production worker exists. The requirements are the accepted
+decisions in [sync.md](sync.md) and [tags.md](tags.md), the accepted
+sections of [org-format.md](org-format.md) (Tags, Contacts), and the
+owner's decisions recorded in [m0.md](m0.md) and the M0 designs; where an
+older text disagrees, the later decision holds. Module boundaries, storage
+names and scheduling choices below are proposed implementation decisions.
 
 Amended 2026-11-29 for [Techo's decided slice-8 contract](feed-contract.md).
 That correction supersedes the original target-cursor requirement,
@@ -16,8 +19,9 @@ revision-only body fetching and refresh-only handling of link events.
 
 ## Current evidence and dependency gate
 
-The client starts from commit `1ae9bbb58c346bb6d626bc27715f2d6137b6c56b`.
-Its code is still probes under `.plans/`: 73 incoming-write ERT specifications,
+Production code exists since M0 slices 0j and 0k: the machine tables and
+a shell that runs one Note, its records in memory ([one-note.md](one-note.md)).
+Under it are the probes under `.plans/`: 73 incoming-write ERT specifications,
 its [mutation record](incoming-write-mutations.md) (110 mutants: 109 killed, 1 survived), six process-crash checkpoints and a live tag-only HTTP
 write/recovery case; slice 0i's [local boundary](local-boundary.md) is under it. These establish bounded behavior; they do not establish
 general serialization, feed ingestion or editor responsiveness.
@@ -32,9 +36,9 @@ Its [API](../../techo/docs/api.md),
 [migration schema](../../techo/src/techo/migrations.sls) provide current-node
 reads, conditional writes, flat paged lists and transactional change rows.
 Slice 8 added `GET /v1/changes` and is merged at the pin. The
-[contract record](feed-contract.md) holds what the client relies on. A client
-HTTP run against the real feed remains the implementation gate; none exists
-yet.
+[contract record](feed-contract.md) holds what the client relies on. Slice
+0k's `make check-e2e` runs a client against the real feed at the pin
+([one-note.md](one-note.md#the-feeds-wire-facts-through-http)).
 
 | Boundary | Available now | Work before production use |
 |---|---|---|
@@ -67,9 +71,9 @@ live owner. Separate scopes also need exclusive ownership of their managed
 files: overlapping trees/capture files must be rejected or explicitly resolved
 before either worker can apply changes.
 
-Start with local regular files and Emacs with native SQLite; Emacs 30.2 is
-the verified baseline, not yet a promised minimum. Check capabilities on
-startup.
+Start with local regular files and Emacs with native SQLite. Emacs 30.1 is
+the floor (decision I10, [identity.md](identity.md#the-floor)); 30.2 is the
+version tested. Check capabilities on startup.
 
 **SQLite floor, decided 2026-11-29: 3.39.3**, the version the pinned
 container's Emacs 30.2 links. Emacs links `libsqlite3` at build time and has
@@ -195,12 +199,12 @@ do not let it overwrite deltas accepted during the read. Retry or replay newer
 work, preserving the previous complete cache on partial failure. Test edges
 changing between pages; no graph snapshot is assumed.
 
-Graph refresh initially changes the derived index. The existing native Org
-`id:` links remain prose: inventing text from remote edges would be destructive.
-The mapping and ownership of server `mentions`/`related`/`blocks` versus local
-body links must be specified and tested before automatic edge publication or
-remote-driven prose changes. Until then, retain graph work/cache explicitly
-and advertise that limitation.
+Graph refresh changes the derived index. Decision 8 settled who owns the
+edges ([body-contract.md](body-contract.md#links-and-the-parent)): `mentions`
+follow the body's `id:` links, `related` and `blocks` live in properties,
+and an edge another client made stays in the cache as a backlink, never
+written into prose. Publishing edges is M3d's
+([milestones.md](milestones.md)).
 
 An unknown kind or unsupported content type retains full remote data and a
 projection obligation committed with the cursor; it cannot count as applied.
@@ -306,6 +310,9 @@ be fenced on a *detected* reset; stronger server lineage remains future work.
 
 ## Implementation milestones and exit checks
 
+Superseded on 2026-12-03 by [milestones.md](milestones.md), the re-cut of
+M0 slice 0l. The table and the paragraph after it are kept as history.
+
 | Step | Deliverable | Exit evidence |
 |---|---|---|
 | M1 — production foundation | Package skeleton; scope/owner/session lifecycle; migrated store with the SQLite 3.39.3 floor check; injected transport; one saved Note value and durable work record | Two-process ownership rejection; account/scope isolation; restart, migration rollback and index-rebuild preservation; an older reported SQLite refused before the database opens; no `.plans/` runtime imports |
@@ -337,6 +344,9 @@ SQLite/file boundaries. Interrupted physical writes and power loss are separate
 claims requiring a chosen native-save/replacement policy and additional tests.
 
 ## Resume checklist
+
+History, like the table above: [milestones.md](milestones.md) and
+[progress.md](progress.md) hold the current handoff.
 
 - [ ] Re-read this plan and the accepted sync/tag/Org decisions; inspect current
   client and sibling server status without discarding unrelated work.

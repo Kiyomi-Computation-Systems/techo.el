@@ -1,26 +1,30 @@
 # Plans and verification map
 
 Start here when picking up Techo.el in a new session. This directory contains
-designs, executable models and prototypes. The production Emacs package and
-sync worker are still to be built. Follow [AGENTS.md](../AGENTS.md) for project
-rules; each design and verification record states its own scope and status.
+designs, executable models and prototypes. Production code so far runs one
+Note round trip with its records in memory (M0 slices 0j and 0k); the
+package and its sync worker are M1 to M5's. Follow [AGENTS.md](../AGENTS.md)
+for project rules; each design and verification record states its own scope
+and status.
 
 ## Where to start
 
-**Read the [adversarial review of 2026-11-29](reviews/2026-11-29/README.md)
-first.** It found four blockers, reproduced protocol defects and mutation
-records that overstate what the suites catch. It recommends closing design
-gaps before M1; the steps below predate it.
+**Read [progress.md](progress.md), then [milestones.md](milestones.md).**
+M0 ([m0.md](m0.md)) answered the [adversarial review of
+2026-11-29](reviews/2026-11-29/README.md) and is closed; the owner
+accepted the re-cut on 2026-12-03. Its coverage table says where each gap
+closed and which slice owns what is left. M1a, the store, is next.
 
-1. Read [Org format](org-format.md), [sync behavior](sync.md) and the
-   [accepted tag decisions](tags.md) before changing node handling. For feed
-   or bootstrap work, also read [what the client relies on](feed-contract.md)
-   and [the incoming machine](incoming.md).
-2. Read the [production worker and feed plan](production-worker-and-feed.md).
-   **M1, the production foundation, is the next documented step:** package
-   skeleton, scoped SQLite store, worker ownership/session lifecycle and an
-   injectable transport. Later milestones cover Note sync, reconciliation,
-   remaining kinds, feed ingestion and bootstrap.
+1. Read the contract for what you will change: the
+   [Org contract](body-contract.md), [the operation queue](operations.md),
+   [identity](identity.md), [tags](tags.md), [incoming](incoming.md) and
+   [what the client relies on from the feed](feed-contract.md), and
+   [the local boundary](local-boundary.md).
+2. Read the slice in [milestones.md](milestones.md), and
+   [one-note.md](one-note.md) for the production code that exists and where
+   it differs from a decision. The [production worker and feed
+   plan](production-worker-and-feed.md) keeps the module, storage and feed
+   contracts; its milestone table is superseded.
 3. Read the verification record for the boundary you will change, then run its
    existing checks. Preserve the models and crash probes when introducing ERT
    tests against production modules.
@@ -32,8 +36,8 @@ the pin but does not read the feed. A client runs against the real feed in
 `make check-e2e` ([one-note.md](one-note.md)).
 
 [progress.md](progress.md) is the ledger: where the project stands and the
-next slice. [traps.md](traps.md) records reproduced traps. Use the production
-plan's milestones and resume checklist for the detail of the current handoff.
+next slice. [traps.md](traps.md) records reproduced traps. Use
+[milestones.md](milestones.md) for the slices that follow.
 This index describes existing files; update it when adding new ones.
 
 ## Design documents
@@ -49,15 +53,16 @@ This index describes existing files; update it when adding new ones.
 | [identity.md](identity.md) | Identity, credentials and ownership: the account scope, explicit login, the key in `auth-source`, the owner locks, the store's place and busy timeout, and the supervisor table |
 | [operations.md](operations.md) | The operation queue: every outgoing step class, the per-node order, dependencies across nodes, cancel, links and bulk tag commands |
 | [incoming.md](incoming.md) | The incoming machine (slice 0h, proposed): cursor, pages, heads, links fences, the 410 rebuild and settle, rollback proofs, 404 and purge, re-key, applying a node by state, and the durable records |
-| [one-note.md](one-note.md) | One Note end to end (slice 0k, proposed): the shell around the tables, the round trip, the stops, the transports measured, what a crash loses, what M1 replaces |
-| [machines.md](machines.md) | Machines as data (slice 0j, proposed): the create, upload and queue transition tables in `../techo-machine.el`, the first production module; the facts and effects they abstract; trace export and replay; what is not covered; incoming's open choice |
+| [one-note.md](one-note.md) | One Note end to end (slice 0k, proposed): the shell around the tables, the round trip, the stops, the transports measured, what a crash loses, where production differs from a decision, which later slices replace what |
+| [machines.md](machines.md) | Machines as data (slice 0j, proposed): the create, upload and queue transition tables in `../techo-machine.el`, the first production module; the facts and effects they abstract; trace export and replay; what is not covered; incoming, not tabled (decided 2026-12-03; ported in M2a) |
 | [local-boundary.md](local-boundary.md) | The local boundary (slice 0i, proposed): one transaction wrapper, durable worker writes with no hook, live buffers by truename, the scan and its budget, changes made outside Emacs, two clients on one synced tree, product choices J1 to J12 |
 | [bootstrap.md](bootstrap.md) | Replay or a scan of all three states plus replay, catch-up and live-feed handoff |
 | [feed-contract.md](feed-contract.md) | What the client relies on from the guide's change feed, what this build does beyond it, and the rollback limit |
 | [server-ask-request-id.md](server-ask-request-id.md) | Proposed ask of the server: a request ID on writes, so a lost reply needs no guessing |
 | [task-promotion.md](task-promotion.md) | Extracting a TODO across two files, reservations and crash recovery |
-| [m0.md](m0.md) | Proposed M0: twelve slices that answer the review before M1, owner decisions and server asks |
-| [production-worker-and-feed.md](production-worker-and-feed.md) | Production module/storage boundaries, mixed-feed requirements, M1–M5 and exit checks |
+| [m0.md](m0.md) | M0: twelve slices that answered the review, closed by slice 0l, the re-cut accepted by the owner on 2026-12-03; owner decisions, server asks, and the coverage of every review gap |
+| [milestones.md](milestones.md) | M1 to M5, re-cut in slice 0l (accepted by the owner, 2026-12-03): goal, slices and exit of each; where every kind and command lands; what is blocked on the server; what is proposed as decided against |
+| [production-worker-and-feed.md](production-worker-and-feed.md) | Production module/storage boundaries and mixed-feed requirements; its M1–M5 table is superseded by milestones.md |
 
 ## Models, prototypes and tests
 
@@ -94,7 +99,7 @@ modules. All commands in this index run from the **repository root**.
 | [local-boundary.el](local-boundary.el), [check-local-boundary.el](check-local-boundary.el) | The local boundary's prototype (transactions, worker writes, buffers, scan, detection, heartbeats) and its ERT specifications; part of `make test` |
 | [check-local-boundary-mutations.py](check-local-boundary-mutations.py) | Mutates the local boundary, the scan and the promotion fixes in scratch copies |
 | [probe-scan-budget.el](probe-scan-budget.el) | Times a scan of 2,000 Notes against the budget; part of `make check-probes` |
-| [check-incoming-http.py](check-incoming-http.py) | One tag-only revision applied from a real, temporary Techo server at the pin |
+| [check-incoming-http.py](check-incoming-http.py) | One tag-only revision applied from a real, temporary Techo server at the pin: the change, a current-node GET and file-save crash recovery |
 | [server_pin.py](server_pin.py) | The Techo commit the plans and both server probes are checked against |
 | [run_together.py](run_together.py), [model_output.py](model_output.py), [check-run-together.py](check-run-together.py), [check-model-output.py](check-model-output.py) | Run checks side by side; keep each exploration's output so the records check reuses it while no Python source has changed; their specifications |
 | [check-shell-mutations.py](check-shell-mutations.py) | Mutates the shell's production Elisp in scratch copies, against its ERT suites |
@@ -104,7 +109,6 @@ modules. All commands in this index run from the **repository root**.
 | [machine_traces.py](machine_traces.py), [check-machine-mutations.py](check-machine-mutations.py) | Exports the create, upload and queue models' named traces and explored transitions to `../test/traces/` (`make machine-traces`). `make test` checks the named traces are current and `make check-models` the explored ones. The second mutates the tables, the export and the models |
 | [mutation_runner.py](mutation_runner.py), [check-mutation-runner.py](check-mutation-runner.py), [check-runner-mutations.py](check-runner-mutations.py) | The one mutation runner, its toy-suite tests and its own mutants |
 | [check-records.py](check-records.py) | Fails when a record contradicts the pin, the container's versions or the models' printed counts |
-| [check-incoming-http.py](check-incoming-http.py) | Disposable real-server tag-only change, current-node GET and file-save crash recovery |
 
 ## Build and container scaffolding
 
@@ -168,7 +172,8 @@ Important boundaries to carry into implementation:
 ## Replaying checks
 
 Local checks require Python 3.10+ and Emacs with Org and native SQLite support.
-The recorded Emacs baseline is 30.2. Crash probes kill disposable child Emacs
+The Emacs floor is 30.1 ([identity.md](identity.md#the-floor), I10); the
+checks are recorded on 30.2. Crash probes kill disposable child Emacs
 processes and use temporary files/databases.
 
 On a Guix host, run them in the pinned container (Emacs 30.2 with its bundled

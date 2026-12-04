@@ -6,109 +6,61 @@ close-out under **Close-outs**, newest first.
 
 ## Now
 
-- **One Note goes round trip** (M0 slices 0j and 0k, 2026-12-03): the
-  first production code. `techo-machine.el` holds the create, upload and
-  queue machines as generated tables; the shell (`techo-sync.el`,
-  `techo-http.el`, `techo-note.el`, an in-memory `techo-store.el`) runs
-  one Note against a disposable Techo server at the pin
-  (`make check-e2e`, host). [one-note.md](one-note.md).
-- **Everything else is still design.** The repository holds designs, executable
-  models, prototypes and their verification records, all under `.plans/`.
-  The [plan map](README.md) indexes them and states their bounds.
-- **The change-feed contract is decided** (2026-11-29) and recorded in
-  [feed-contract.md](feed-contract.md). Techo merged slice 8 the same day.
-  The server pin is `453cf48` ([server_pin.py](server_pin.py)), moved from
-  `eec26de` in M0 slice 0g. Both server
-  probes pass there (`make check-server`); neither reads the feed, so no
-  client run against the real feed exists yet.
-- **The plans were reviewed adversarially** (2026-11-29):
-  [reviews/2026-11-29](reviews/2026-11-29/README.md). Four blockers, two of
-  them reproduced protocol defects that lose data.
-- **The records are repaired** (M0 slice 0a, 2026-11-30): they agree with
-  the pin, the container's versions and the models' printed counts, and
-  `make check-records` fails when they stop agreeing.
-- **The mutation runs are measured, not paired** (M0 slice 0b, 2026-11-30):
-  one runner, every mutant against its whole suite, survivors listed. Two
-  blind sets were adopted and killed by new specs in the incoming-write,
-  Org boundary and tag suites. Of the second set, written after the first
-  set's specs existed, 19 of 25 still survived, so a third would likely
-  find more: the suites are stronger, not finished. All 18 feed survivors were
-  killed in slice 0h; the survivors still listed are equivalents.
-- **The outgoing protocol has a second version** (M0 slice 0c, 2026-11-30),
-  design and model only: [note-create.md](note-create.md) and
-  [note-upload.md](note-upload.md). It rests on a request ID the server
-  planned as its slice 10 ([the ask and its history](server-ask-request-id.md)).
-  Techo merged that slice on 2026-12-01 (`main` `2cc2c59`); the pin holds
-  it since slice 0g. One ID per frozen request;
-  recovery is "send it again"; a replay names the revision our write made;
-  a 412 with the echo is final. Against a server without the echo the
-  client reviews whenever an outcome is uncertain. Our model of the server
-  agrees with the server's own protocol traces wherever the two are
-  compared (not: a restore from backup, links, moves, two nodes).
-  ([check-request-traces.py](check-request-traces.py)).
-- **Everything outgoing has one queue** (M0 slice 0d, 2026-12-01), design
-  and model only: [operations.md](operations.md). Creates of every kind,
-  moves, Task commands, archive and trash, purge, links and bulk tag
-  commands are steps of one per-node queue that reuses slice 0c's machine;
-  a step waits on another node only through that node's base.
-- **The server's trace export and guide moved on** (2026-12-02): Techo
-  `main` is `453cf48`, whose code is `f0122af`'s. The 21 trace files are adopted (3,193 traces
-  replayed, with end parents and end links compared), and the guide now
-  says six of the seven things [operations.md](operations.md) had read
-  from the build, and all seven of the Org contract's guide questions.
-  The pin moved there in slice 0g.
-- **Tags are corrected** (M0 slice 0g, 2026-12-02), design, prototype and
-  model only: [tags.md](tags.md). A tag word is proven, provably refused
-  or unproven; a tag difference goes to review only when an unproven word
-  meets a remote removal; the account-wide rename and removal run on the
-  server's routes and the feed's `tags` items.
+- **M0 is closed** (slice 0l, 2026-12-03); the owner accepted the
+  re-cut, [milestones.md](milestones.md), the same day. Every review
+  gap is Closed or names the milestone slice that owns what is left
+  ([m0.md's coverage](m0.md#coverage)). The twelve open M0 PRs were
+  squash-merged on 2026-12-03.
+- **One Note goes round trip** (slices 0j and 0k): `techo-machine.el`
+  holds the create, upload and queue machines as generated tables; the
+  shell (`techo-sync.el`, `techo-http.el`, `techo-note.el`, an in-memory
+  `techo-store.el`) runs one Note against a disposable Techo server at the
+  pin, through the real feed (`make check-e2e`, host;
+  [one-note.md](one-note.md)). A crash loses everything but the key.
+  Where the shell differs from an owner decision is listed in
+  [one-note.md](one-note.md#production-differs).
+- **Everything else is design, models and prototypes** under `.plans/`,
+  indexed by the [plan map](README.md) with their bounds.
+- **The contracts M0 decided:** one operation queue
+  ([operations.md](operations.md)); the Org contract
+  ([body-contract.md](body-contract.md)); identity and ownership
+  ([identity.md](identity.md)); tags ([tags.md](tags.md)); incoming
+  ([incoming.md](incoming.md)); the local boundary
+  ([local-boundary.md](local-boundary.md)); the create and upload machines
+  on the server's request ID ([note-create.md](note-create.md),
+  [note-upload.md](note-upload.md)).
+- **The server pin is `453cf48`** ([server_pin.py](server_pin.py)). Both
+  server probes (`make check-server`) and `make check-e2e` pass there, on
+  the host, after slices 0i and 0k.
+- **The mutation runs are measured, not paired** (0b): every mutant
+  against its whole suite. Blind sets still found survivors when written,
+  so the suites are stronger, not finished.
 - **The server's guide is the only contract** (the owner's rule,
   2026-12-01): `docs/api.md` in the Techo repository. What the source, the
-  tests or the traces show is "what this build does". Where the guide is
-  silent the client is designed to be correct either way; a slice's
-  contract questions go to the owner as one list.
-- **The build scaffolding is merged**, squashed from
-  [PR #2](https://github.com/Kiyomi-Computation-Systems/techo.el/pull/2) on
-  2026-11-29: a Makefile, and a pinned Guix container sharing Techo's Guix
-  revision. `make check-guix` passes; the container gives Emacs 30.2, its
-  bundled Org 9.7.11 and SQLite 3.39.3, and Python 3.12.
+  tests or the traces show is "what this build does". A slice's contract
+  questions go to the owner as one list.
+- **The build:** a Makefile and a pinned Guix container (Emacs 30.2, its
+  bundled Org 9.7.11, SQLite 3.39.3, Python 3.12); `make check-guix`.
 
 ## Next
 
-- **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
-  review gap, ten owner decisions and five asks of the server. Decisions 1
-  to 9 are made, and 0d stays in M0; none is open. Slices 0a,
-  0b, 0c, 0d, 0e, 0f, 0g, 0h and 0i are done. 0j, machines as data, is done for
-  create, upload and queue; incoming is left to M1 by the owner's decision.
-  0k, one Note end to end, is done; 0l, close M0, is next. The owner
-  chose url.el as the transport on 2026-12-03
-  ([one-note.md](one-note.md)). The
-  owner made decisions 1 to 7 on 2026-12-01, each as recommended. The
-  [Org contract](body-contract.md) flags product choices of its own, F1
-  to F10, and [identity.md](identity.md) flags I1 to I14. On 2026-12-02
-  the owner took every recommendation: F1 to F10, I1 to I14 and
-  decision 9.
-- **Product choices:** the owner took every recommendation for G1 to G5
-  ([tags.md](tags.md)) and H1 to H4 ([incoming.md](incoming.md)) on
-  2026-12-02, and for J1 to J12 ([local-boundary.md](local-boundary.md))
-  on 2026-12-03.
+- **The owner accepts or changes the re-cut** ([milestones.md](milestones.md)),
+  with its two proposed "decided against" items and the incoming port
+  moved from M1 to M2a.
+- **M1a, the store,** is the first slice once it is accepted: SQLite
+  behind `techo-store.el`, a transaction per step, and the 0k round trip
+  surviving a kill at every step. Nothing is held.
 - **A window the client cannot close** (found in 0h): after a server
   restore, a write of ours can land over another device's version and
-  nobody learns. The server plans a fix, its slice 11: a restore mark
-  shown on answers and sent back on writes. The client changes only once
-  that is in the guide on the server's `main`. The 0g and 0h guide
-  sentences are on the server's `main` (`0af1484`, Techo PR #34); the pin
-  has not moved to it yet.
-- **Act on the review before M1.** Decide the missing design (body contract,
-  Task status, delete/archive, IDs, authentication, the operation queue),
-  fix the stale merge base and the missing Refused state, and run a thin
-  slice against the real server. M1 below is held until then.
-- **M1, the production foundation**, from the
-  [production plan](production-worker-and-feed.md): package skeleton, scoped
-  SQLite store, worker ownership/session lifecycle, an injectable transport,
-  one saved Note value and a durable work record. It has no feed dependency.
-  The store refuses SQLite older than 3.39.3, the floor decided 2026-11-29.
-- **CI** is not set up. It waits until there is production code to check.
+  nobody learns. The server plans a restore mark, its slice 11; it is
+  [blocked on the server](milestones.md#blocked-on-the-server) until the
+  guide on Techo `main` says it. So is the pin move to `0af1484` or later,
+  which holds the 0g and 0h guide sentences.
+- **Decisions:** all made. M0's ten, F1 to F10, G1 to G5, H1 to H4, I1 to
+  I14 and J1 to J12, each as recommended; the transport, url.el; incoming
+  left out of 0j; an edit sends Org's form; a failed directory sync agreed
+  at once until M1c. The guide questions of 0e, 0f and 0k are Techo PR
+  #35.
 
 ## Open
 
@@ -116,15 +68,57 @@ close-out under **Close-outs**, newest first.
   3.15.2 and Unicode 17.0.0; the container has 3.39.3, 3.12.12 and 15.0.0.
   Both sets of figures are now recorded. The normalization probe's wider
   first corpus is not reproducible here.
-- M4's feed adapter and M5's cutover wait on a client HTTP run against the
-  built slice-8 server.
 - The tag suite still runs mutants of the two historical models
   (`check-incoming.py`, `check-bootstrap.py`). Its record says so. They
-  show those models are checked, not that the design is current. Slice 0h
-  kept them: they hold the tag-aware apply and acknowledgment rules the
-  tag specs and the incoming-write prototype use.
+  hold the tag-aware apply and acknowledgment rules the tag specs and the
+  incoming-write prototype use; M2a moves those rules into the current
+  core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M0 slice 0l: close M0, PR #17 (2026-12-03)
+
+- **Delivers:** the re-cut, [milestones.md](milestones.md), accepted by
+  the owner on 2026-12-03: M1 to M5 on the queue and the contracts, every kind
+  and command placed, and every item M0 carried forward in one milestone
+  slice, blocked on the server, or decided against.
+  [m0.md's coverage](m0.md#coverage) rewritten: one row per gap with its
+  status, the check that holds it, and the slice that owns what is left.
+  The contradictions between records fixed, later decision first. The
+  production headers raised to Emacs 30.1 (I10). Where production differs
+  from an owner decision: [one-note.md](one-note.md#production-differs).
+- **Review:** one read-only adversarial review of M0's output, which
+  opened each check. Of the 60 gaps: 31 Closed, 12 Prototype, 13 Partly,
+  4 Designed, none open. It found:
+  - 0l's own "Done when" could not be checked: the coverage table had no
+    status column.
+  - D3: the archive scan is designed, but the scan prototype's test holds
+    the opposite (it skips `_archive` files). Now M3e's.
+  - Work handed to 0i that 0i did not take, with no owner: the archive
+    scan, `org-id` registration, the metadata restore write, the re-key
+    write, the local trash file, the merge's undo record. Each now has a
+    slice.
+  - Production differs from four owner decisions (the Emacs floor, I5,
+    I6, the account scope) and from 0i's blocked writes. The floor is
+    fixed in the headers; the rest are M1b and M1c's.
+  - The two changes the models miss (another Note's echo no longer
+    clearing `fresh`; `settle` keeping `settled`) are caught only by the
+    export's comparison, which `make machine-traces` overwrites. M1d.
+  - Seventeen contradictions between documents, and status words that
+    disagreed with decisions.
+- **Spot checks:** ten close-out claims checked, all but one by running
+  them in the container. Nine held: the spec counts of every suite, the
+  review's five incoming traces, the runner's refusals, the batch-fsync
+  trap, a mutated table row failing the replay, and fourteen breakages
+  listed for `make check-e2e-breakages` (read, not run). The scan budget probe failed 3 of 4 runs for the reviewer
+  under load (worst chunk 40.9 to 41.9 ms against 40) and passed 6 of 6
+  for the coordinator: its margin is thin (M5c).
+- **Merged:** the twelve open M0 PRs, squashed on 2026-12-03.
+- **Not done:** the owner's acceptance of the re-cut, and of its two
+  "decided against" items and the incoming port's move to M2a.
+- **After the re-cut was accepted:** the server's guide gained the restore
+  mark and the six guide items on its `main`. Both wait on a pin move;
+  [milestones.md](milestones.md#blocked-on-the-server) says so.
 
 ### M0 slice 0k: one Note end to end, PR #16 (2026-12-03)
 
@@ -195,14 +189,18 @@ close-out under **Close-outs**, newest first.
     leave it out: the core is ported in M1 and checked against its named
     specifications.
   - Explored transitions that no named specification reaches have no row
-    (most are stale answers); machines.md lists them by state.
+    (most are stale answers); machines.md lists them by state. (Note,
+    2026-12-03: since slice 0k every explored transition has a row;
+    machines.md, "What is outside the tables".)
   - The tables are generated from the exported evidence
     (`machine_tables.py`, `make machine-tables`); `make test` checks the
     committed tables are what the generator gives.
 - **Found in earlier models:** two changes that the create and queue
   models' own specifications and explorations do not notice (another
   Note's echo no longer clearing `fresh`; `settle` keeping `settled`).
-  The machine export now catches both.
+  The machine export now catches both. (Note, 2026-12-03, slice 0l: only
+  until `make machine-traces` regenerates the export; M1d adds specs to
+  the models.)
 - **Traps:** two, in [traps.md](traps.md).
 
 ### M0 slice 0i: the local boundary, PR #13 (2026-12-02)
@@ -295,7 +293,8 @@ close-out under **Close-outs**, newest first.
 - **Not done:** no production code. Not modelled, and listed as bounds in
   tags.md: saves after the rewrite, a server refusing the new name in a
   node write, the record's end. Product choices G1 to G5 and four guide
-  questions wait on the owner.
+  questions wait on the owner. (Note, 2026-12-03: G1 to G5 were decided
+  on 2026-12-02, [tags.md](tags.md#product-choices).)
 - **Traps:** four, in [traps.md](traps.md).
 
 ### M0 slice 0f: identity, credentials and ownership, PR #9 (2026-12-02)
@@ -328,7 +327,9 @@ close-out under **Close-outs**, newest first.
   partial result with no error under a busy or corrupt database. The
   store must read through a cursor; the earlier prototypes
   (`incoming-write.el` among them) did not, until slice 0i.
-- **Not done:** the owner's I1 to I14; three guide questions; Emacs 30.1
+- **Not done:** the owner's I1 to I14 (decided 2026-12-02; note of
+  2026-12-03, [identity.md](identity.md#decisions-flagged-for-the-owner));
+  three guide questions; Emacs 30.1
   itself is not run (I10); the login UI, the transport's `http:` rule
   (I9) and change detection for a second Emacs's edits (0i).
 
@@ -362,7 +363,9 @@ close-out under **Close-outs**, newest first.
 - **Refines accepted tags.md:** an empty `TECHO_TAGS` value clears. The
   tag prototype `org-tags.el` still reads it as invalid; production
   follows the contract.
-- **Not done:** the owner's F1 to F10; seven guide questions; the save
+- **Not done:** the owner's F1 to F10 (decided 2026-12-02; note of
+  2026-12-03, [body-contract.md](body-contract.md#decisions-flagged-for-the-owner));
+  seven guide questions; the save
   policy, archive-file scan, `org-id` hook, restore writes and read-only
   block (0i); trashed folders above a node (0h); named-zone DST,
   duplicate IDs in a shared file, `org-odd-levels-only` and inline tasks.
@@ -565,7 +568,8 @@ close-out under **Close-outs**, newest first.
   container; all exit 0. Every finding marked Reproduced was rerun from
   the committed layout.
 - **Not done:** M0 is proposed, not accepted. The ten owner decisions are
-  unanswered.
+  unanswered. (Note, 2026-12-03: all ten were decided by 2026-12-02,
+  [m0.md](m0.md#decisions-the-owner-must-make).)
 
 ### Build scaffolding, PR #2 (2026-11-29)
 

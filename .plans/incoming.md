@@ -272,7 +272,7 @@ distinct answer for a format change" is not needed.
 Status: **proposed**, slice 0h (I5, O3). A Dead node whose local copy holds
 something the server never took: a save that differs from the base, or a
 request whose landing is unknown. The local text is always kept. What
-follows is the owner's choice, **H1**; the recommendation is to ask.
+follows is the owner's choice, **H1**: to ask, decided 2026-12-02.
 
 **Re-key** publishes the local copy as a new node:
 
@@ -564,9 +564,13 @@ makes that 410 cost reads, not reviews.
   Org `ID` wherever a node ID is read (H3).
 - **0g** ([tags.md](tags.md)): the bulk command's end and carriers from the
   feed, as above.
-- **0i**: the durable record above; the guarded writes for apply, re-key
-  and H2; the local-only mark.
-- **0j**: the core's transitions as data; these specs replay against it.
+- **0i**: the durable record above; the guarded write for apply. 0i did
+  not take the re-key write, H2's local trash file or the local-only mark
+  (local-boundary.md, "Not done here"): they are M3e's and M2d's
+  ([milestones.md](milestones.md)).
+- **0j**: decided 2026-12-03, the core is not tabled
+  ([machines.md](machines.md#incoming-not-tabled)). M2a ports it as it is,
+  and these specs run against the port.
 - **0k**: the cursor bound, the wire facts and a 410 through real HTTP.
 
 The superseded content-only design is kept as historical evidence in

@@ -474,13 +474,18 @@ and identity.md's records:
 | Heartbeats seen | per installation, the counter and when this clock saw it | memory only: a restart watches afresh |
 
 tags.md's "send anyway" and "rewrite owed" marks are durable per-node
-records of the same store; nothing here changes them. The "rewrite owed"
+records of the same store; nothing here changes them. Not in this table:
+the prose merge's undo record ([body-contract.md](body-contract.md#prose-merge)),
+which M2b adds. The "rewrite owed"
 rewrite happens in the person's save hook, never in a worker write.
 
 ## Product choices
 
 **Decided 2026-12-03:** the owner took every recommendation, J1 to J12. The
-prototype does each, but J10, which is not built.
+prototype does each but two. J10 is not built (M1c). J11 is not built
+either: the index transaction and the routine pass still run as one block
+each ([the budget](#the-budget-l12), `probe-scan-budget.el`); M5c splits
+them ([milestones.md](milestones.md)).
 
 | # | Choice | Recommendation | Alternative |
 |---|---|---|---|
@@ -528,21 +533,28 @@ names, B14 to B16 in the [incoming-write record](incoming-write-mutations.md).
 
 ## Not done here
 
-- **body-contract.md's other items for 0i**: scanning archive files,
-  queueing from `org-archive-hook`, `org-id` registration and the
-  `TECHO_ID` lookup hook, the guarded write that restores `TECHO_TAGS`,
-  `TECHO_CONTENT_TYPE` and a Contact block, the read-only source block,
-  the marks in the buffer. The acknowledgment compares the node's decoded
+Each item now has a slice in [milestones.md](milestones.md).
+
+- **body-contract.md's other items for 0i**: scanning archive files and
+  queueing from `org-archive-hook` (M3e; the scan above skips
+  `NAME.org_archive`, the opposite of body-contract.md's rule), `org-id`
+  registration and the `TECHO_ID` lookup hook (M4b), the guarded write
+  that restores `TECHO_TAGS`, `TECHO_CONTENT_TYPE` and a Contact block
+  (M4a), the read-only source block (M3d), the marks in the buffer (M4c). The acknowledgment compares the node's decoded
   text, which is its bytes for a file the contract reads.
-- **incoming.md's**: the re-key write and its crash recovery.
+- **incoming.md's**: the re-key write and its crash recovery (M3e); H2's
+  local trash file and the local-only mark (M2d, M3e).
 - **identity.md's**: the first scan of a new or adopted tree runs the
-  scan above, but not with the lock and marker steps.
+  scan above, but not with the lock and marker steps (M5a).
 - **Promotion** checks a modified or stale buffer, not a moved one, two
   buffers on a file, or a buffer's coding, which the incoming apply
-  checks.
+  checks (M3c).
 - Detection is a pure decision and a prototype pass; no timer, no
-  worker. The shell's side of a heartbeat decision (adopting a counter,
-  refusing) and of start-up recovery is not built.
+  worker (M5b). The shell's side of a heartbeat decision (adopting a
+  counter, refusing) (M5b) and of start-up recovery (M1c) is not built.
+- **Production differs:** slice 0k's worker write checks a hard link only;
+  the other blocked writes above end as an error that stops the feed
+  ([one-note.md](one-note.md#production-differs), M1c).
 - The live HTTP probe ([check-incoming-http.py](check-incoming-http.py))
-  uses the new write path and was not rerun: it needs the host and the
-  server.
+  uses the new write path; it needs the host and the server, and passed
+  there after slices 0i and 0k (reported at slice 0l).
