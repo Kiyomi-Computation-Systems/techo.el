@@ -223,3 +223,188 @@ rule that avoids it.
   `"\N{U+2028}"` is written as it was typed. Reproduced 2026-12-01.
 - **Rule:** in source written by the tool, build such characters with
   `(string #x2028)`; scan a file's characters, not its `splitlines()`.
+
+## `sqlite-select` can hide a busy database
+
+- **Expected:** a query on a database another process has locked
+  signals, as `sqlite-execute` does with `sqlite-locked-error`.
+- **Happened:** `sqlite-select` returned nil, no rows and no error, for a
+  table of three rows while another process held `BEGIN EXCLUSIVE`; the
+  connection had read the table before, so only the step failed.
+  `sqlite-select "BEGIN EXCLUSIVE"` on a locked file returned nil and
+  began nothing: the next `COMMIT` said no transaction was active. A
+  fresh connection's first `sqlite-select` did signal, but as
+  `sqlite-error` with SQLite's code 5 in its data, not
+  `sqlite-locked-error`. The review's S3 printed that second form.
+- **See it again:** the probe's `busy-reads-signal-only-through-the-helper`
+  (`make check-probes`) asserts each of these: the empty select, the
+  `BEGIN EXCLUSIVE` that begins nothing (its `COMMIT` signals), and the
+  fresh connection's `sqlite-error`. Reproduced 2026-12-02 on Emacs 30.2
+  and SQLite 3.39.3.
+- **Rule:** on the store and the locks, write through `sqlite-execute` and
+  read through a cursor ([identity.md](identity.md), `reads-signal`; the
+  trap on partial rows below). Read a busy database as
+  `sqlite-locked-error`, or `sqlite-error` with code 5 or 6 or with the
+  bare message "database is locked".
+
+## `sqlite-execute` returns a number for a query with no rows
+
+- **Expected:** a query with no rows returns nil.
+- **Happened:** after `INSERT INTO t VALUES (1),(2)`,
+  `(sqlite-execute db "SELECT x FROM t WHERE x > 9")` returned 2: the
+  last change count. A query with rows returns the rows.
+- **See it again:** in `scripts/guix-env emacs -Q --batch`, create a
+  table, insert two rows, and evaluate that query with `sqlite-execute`.
+  The probe asserts it (`busy-reads-signal-only-through-the-helper`), and
+  that the cursor helper returns nil. Reproduced 2026-12-02 on Emacs 30.2.
+- **Rule:** read through a cursor, which returns nil for no rows.
+
+## A malformed PRAGMA value is no error: it becomes 0
+
+- **Expected:** `PRAGMA busy_timeout=abc` signals.
+- **Happened:** it returned `((0))` and the busy timeout was 0, which is
+  the review's L13 again, silently. `(format "PRAGMA busy_timeout=%s"
+  nil)` is such a value.
+- **See it again:** the probe's `busy-timeout-is-bounded` asserts it.
+  Reproduced 2026-12-02 on Emacs 30.2 and SQLite 3.39.3.
+- **Rule:** read every pragma back after setting it, and signal unless
+  it took (`pragma-read-back`).
+
+## `auth-source` keeps an old netrc secret when asked to create a new one
+
+- **Expected:** `auth-source-search :create t` with a new `:secret` for
+  a host, port and user that already have an entry stores the new
+  secret, and the next search returns it.
+- **Happened:** it returned the existing entry with no `:save-function`;
+  the file kept its one line, and the next search returned the old
+  secret. `auth-source-delete` returned the entry and deleted nothing. On
+  a read-only file the save function signalled `permission-denied`.
+- **See it again:** with `auth-sources` a temporary file and
+  `auth-source-save-behavior` t, create and save an entry for host `h`,
+  port `443`, user `u`, secret `s1`; create again with `s2`; call
+  `auth-source-forget-all-cached` and search: the secret is `s1`.
+  Reproduced 2026-12-02 on Emacs 30.2.
+- **Rule:** one `auth-source` entry per key, its user the key ID, and a
+  key counts as stored only when a fresh search returns it
+  ([identity.md](identity.md), `key-by-id`, `key-read-back`).
+
+## Deleting a held lock file lets a second process own it
+
+- **Expected:** a lock database in `locking_mode=EXCLUSIVE` refuses
+  every other process while its holder lives.
+- **Happened:** with `lock.db` deleted under its holder, another process
+  created a new `lock.db` and took it: two owners. The first still holds
+  its lock, on a file no name reaches.
+- **See it again:** the probe's `lock-file-replaced-is-noticed`, which
+  deletes the file past the guard, as a shell's `rm` would. In the owning
+  Emacs the guard now refuses the delete itself (the review's
+  `t-traps.el` T5 stops there, on `techo-own-guarded`). Reproduced
+  2026-12-02 on Emacs 30.2 and SQLite 3.39.3.
+- **Rule:** nothing deletes a lock file, and the guard refuses it in the
+  owning Emacs; the owner compares the file's device and inode with those
+  it locked, before each worker turn and each store write, and stops on a
+  change (`lock-file-replaced`).
+
+## `sqlite-execute` returns the rows before a failing step, with no error
+
+- **Expected:** a query whose step fails partway signals.
+- **Happened:** on a store with one page overwritten, `(sqlite-execute db
+  "SELECT id FROM t")` returned 192 of 200 rows and no error; so did
+  `sqlite-select`. Emacs 30 checks the first step only, then collects rows
+  `while (sqlite3_step (stmt) == SQLITE_ROW)`, so a later failing step
+  reads as the end. A cursor, `sqlite-select` with `set` and then
+  `sqlite-next`, signalled `sqlite-error` "database disk image is
+  malformed" after the 192nd row; it signals on a busy step too, as
+  `sqlite-error` with the bare message "database is locked".
+- **See it again:** the probe's `broken-page-signals-through-the-helper`.
+  The read-only review's `s3-partial-rows.el` found it. Reproduced
+  2026-12-02 on Emacs 30.2 and SQLite 3.39.3.
+- **Rule:** read through a cursor ([identity.md](identity.md),
+  `reads-signal`).
+
+## Closing any descriptor of a held lock file frees the lock
+
+- **Expected:** a lock database held in EXCLUSIVE mode stays locked while
+  its connection is open.
+- **Happened:** in the owning Emacs, `insert-file-contents`, `copy-file`
+  or `find-file-noselect` of `lock.db` opened and closed the file. On Unix
+  a lock belongs to the process, and closing any descriptor of the file
+  frees all of the process's locks on it. A second process then took the
+  lock: two owners. `call-process` with `lock.db` as its INFILE does the
+  same, and a file-name handler is asked only to expand that name.
+  Another process reading the file (`cat`) frees nothing.
+- **See it again:** the probe's `stray-close-is-noticed` and
+  `call-process-infile-is-noticed`; the review's `l2-close-releases.el`.
+  Reproduced 2026-12-02 on Emacs 30.2 and SQLite 3.39.3.
+- **Rule:** guard the held lock files' names with a file-name handler,
+  and read the owner row's session token back from the file before each
+  worker turn and each store write ([identity.md](identity.md),
+  `lock-guard`, `lock-token`).
+
+## In EXCLUSIVE mode, a read serves the page SQLite already has
+
+- **Expected:** reading the owner row through the held connection shows
+  what the file holds now.
+- **Happened:** after a stray close freed the lock and a second owner
+  wrote its token, the first owner's `SELECT token FROM owner` returned
+  its own, stale token; `PRAGMA data_version` did not change. After
+  `PRAGMA shrink_memory` the same read returned the second owner's token.
+  Holding the lock, SQLite trusts its page cache.
+- **See it again:** with `PRAGMA shrink_memory` removed from
+  `techo-own-held-p`, the probe's `stray-close-is-noticed` fails (the
+  mutant `token-read-from-cache`). Reproduced 2026-12-02 on Emacs 30.2 and
+  SQLite 3.39.3.
+- **Rule:** drop the cache before reading the token back.
+
+## Locking an empty database file with a COMMIT writes its header
+
+- **Expected:** `BEGIN EXCLUSIVE` then `COMMIT`, with nothing changed,
+  writes nothing.
+- **Happened:** on an empty file it wrote a 4,096-byte header and changed
+  the file's time. `BEGIN EXCLUSIVE` then `ROLLBACK` wrote nothing, made
+  no journal with `journal_mode=MEMORY`, and still held the lock in
+  EXCLUSIVE mode.
+- **See it again:** the probe's `tree-lock-writes-nothing`; with `COMMIT`
+  in place of `ROLLBACK` it fails (the mutant `tree-lock-commits`).
+  Reproduced 2026-12-02 on Emacs 30.2 and SQLite 3.39.3.
+- **Rule:** take a lock on a file that must not change with a rolled-back
+  transaction.
+
+## `find-file-noselect` goes on after a `file-error` from reading
+
+- **Expected:** a file-name handler that refuses `insert-file-contents`
+  with a `file-error` stops `find-file-noselect`.
+- **Happened:** `find-file-noselect` took the `file-error` as an
+  unreadable file, carried on, and failed later with
+  `(wrong-type-argument arrayp nil)`.
+- **See it again:** the probe's `stray-open-is-refused`, with the guard's
+  error made a `file-error` (the mutant `guard-is-a-file-error`).
+  Reproduced 2026-12-02 on Emacs 30.2.
+- **Rule:** a refusal from a file-name handler is a plain `error`.
+
+## `auth-source-debug` prints the secret; its cache keeps it
+
+- **Expected:** `auth-source` keeps a secret out of `*Messages*`.
+- **Happened:** with `auth-source-debug` t, a search with `:create t`
+  logged its whole spec, `:secret` included, to `*Messages*`. With
+  `auth-source-do-cache` t (the default), the password cache kept that
+  spec, secret included, as a key, for `auth-source-cache-expiry`.
+- **See it again:** `techo-id-key-never-logged`, with either binding
+  removed from `techo-shell--quietly` (the mutants `debug-left-on`,
+  `cache-left-on`); the review's `a2-debug-leak.el`. Reproduced
+  2026-12-02 on Emacs 30.2.
+- **Rule:** bind `auth-source-debug` and `auth-source-do-cache` to nil,
+  and `debug-on-signal` too, around every call that carries a secret.
+
+## Emacs's default `auth-sources` writes a new secret in the clear
+
+- **Expected:** a key saved with the default settings is encrypted.
+- **Happened:** `auth-sources` defaults to `("~/.authinfo"
+  "~/.authinfo.gpg" "~/.netrc")`, and a create goes to the first source
+  that can create. With an empty home, the key was written to a plain
+  `~/.authinfo`.
+- **See it again:** the review's `a1-authsource.el`, its "create with the
+  default list" line. Reproduced 2026-12-02 on Emacs 30.2.
+- **Rule:** before a key is saved, find the file it would go to
+  (`techo-shell-plaintext-target`) and ask when it is not encrypted
+  ([identity.md](identity.md), decision I14).

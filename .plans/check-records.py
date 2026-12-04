@@ -26,7 +26,8 @@ DANGLING = ('2f0075a', '8db1085', '0ed7dde', '5649072')
 
 DESIGNS = ('sync.md', 'org-format.md', 'tags.md', 'note-create.md', 'note-upload.md',
            'incoming.md', 'bootstrap.md', 'task-promotion.md', 'feed-contract.md',
-           'production-worker-and-feed.md', 'm0.md', 'operations.md', 'body-contract.md')
+           'production-worker-and-feed.md', 'm0.md', 'operations.md', 'body-contract.md',
+           'identity.md')
 STATUS = re.compile(r'^Status: \*\*(\w+)\*\*', re.M)
 STATUS_WORDS = {'accepted', 'proposed', 'open', 'historical'}
 
@@ -169,7 +170,8 @@ MUTATION_RECORDS = {'tag-model-mutations.md': 'check-tag-mutations.py',
                     'incoming-write-mutations.md': 'check-incoming-write-mutations.py',
                     'feed-contract-mutations.md': 'check-feed-mutations.py',
                     'operations-mutations.md': 'check-operations-mutations.py',
-                    'body-contract-mutations.md': 'check-body-contract-mutations.py'}
+                    'body-contract-mutations.md': 'check-body-contract-mutations.py',
+                    'identity-mutations.md': 'check-identity-mutations.py'}
 SUMMARY = re.compile(r'\d+ mutants: \d+ killed, \d+ survived')
 
 
@@ -185,7 +187,8 @@ def rule_mutation_counts():
     specs = {'org': len(re.findall(r'^\(ert-deftest ', (HERE / 'check-org-tags.el').read_text(), re.M)),
              'incoming': len(re.findall(r'^\((?:ert-deftest|techo-in-crash-spec) ',
                                         (HERE / 'check-incoming-writes.el').read_text(), re.M)),
-             'body': len(re.findall(r'^\(ert-deftest ', (HERE / 'check-body-contract.el').read_text(), re.M))}
+             'body': len(re.findall(r'^\(ert-deftest ', (HERE / 'check-body-contract.el').read_text(), re.M)),
+             'identity': len(re.findall(r'^\(ert-deftest ', (HERE / 'check-identity.el').read_text(), re.M))}
     tags = len(re.findall(r'^    def test_', (HERE / 'check-tag-nodes.py').read_text(), re.M))
     operations = len(re.findall(r'^    def test_', (HERE / 'check-operations-specs.py').read_text(), re.M))
     for path in records():
@@ -202,10 +205,13 @@ def rule_mutation_counts():
             if re.search(r'\b\d+ (\w+ )?mutants\b(?!:)', text) and 'historical' not in text.lower():
                 bad('mutation-counts', where,
                     'quote a mutant count as "N mutants: K killed, S survived", so it can be checked')
-            for count in re.findall(r'(\d+) (?:[\w-]+ )?ERT specifications', text):
-                context = (text + ' ' + path.name).lower()
+            for count, word in re.findall(r'(\d+) (?:([\w-]+) )?ERT specifications', text):
+                # The word before "ERT" names the suite when it can; else the text around it does.
+                named = word.lower() in ('body-contract', 'incoming', 'org-tag', 'identity')
+                context = word.lower() if named else (text + ' ' + path.name).lower()
                 suite = ('body' if 'body-contract' in context else 'incoming' if 'incoming' in context
-                         else 'org' if 'org-tag' in context else None)
+                         else 'org' if 'org-tag' in context else 'identity' if 'identity' in context
+                         else None)
                 if suite is None:
                     bad('mutation-counts', where, 'name the suite an ERT count belongs to')
                 elif int(count) != specs[suite]:

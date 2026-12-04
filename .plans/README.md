@@ -45,6 +45,7 @@ This index describes existing files; update it when adding new ones.
 | [note-create.md](note-create.md) | Frozen offline creation, occupied IDs, refusals, and lost-response recovery from revision 1 |
 | [note-upload.md](note-upload.md) | Existing Note uploads: refusals, the attempt budget, the true merge base from `/revisions`, lifecycle hand-off |
 | [body-contract.md](body-contract.md) | The Org contract: what a node is in an Org file, byte for byte, per kind; local-only text, status, dates, non-Org bodies, prose merge and where each queue step comes from |
+| [identity.md](identity.md) | Identity, credentials and ownership: the account scope, explicit login, the key in `auth-source`, the owner locks, the store's place and busy timeout, and the supervisor table |
 | [operations.md](operations.md) | The operation queue: every outgoing step class, the per-node order, dependencies across nodes, cancel, links and bulk tag commands |
 | [incoming.md](incoming.md) | Content-feed obligations, prepared writes, dirty buffers and acknowledgment |
 | [bootstrap.md](bootstrap.md) | Replay or scan-plus-replay, page-sequence catch-up and live-feed handoff |
@@ -67,6 +68,8 @@ modules. All commands in this index run from the **repository root**.
 | [check-operations-mutations.py](check-operations-mutations.py) | Mutates the operations model in scratch copies; every named spec must be failed by some mutant |
 | [body-contract.el](body-contract.el), [check-body-contract.el](check-body-contract.el) | The Org contract's pure prototype (project, inject, merge, steps) and its ERT specifications, held to Org's own parser; part of `make test` |
 | [check-body-contract-mutations.py](check-body-contract-mutations.py) | Mutates the contract prototype in scratch copies; every named spec must be failed by some mutant, by an assertion |
+| [identity-machine.el](identity-machine.el), [identity-shell.el](identity-shell.el), [check-identity.el](check-identity.el) | The identity state machine, the shell's small decisions as pure functions, and their ERT specifications, which also check the document's tables; part of `make test` |
+| [check-identity-mutations.py](check-identity-mutations.py) | Mutates the identity prototypes, the lock probe and the document's tables in scratch copies |
 | [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create, upload and operations servers against the Techo server's slice 10 protocol traces (creates, replaces, moves, links, two nodes). The traces are what that build does, not the contract |
 | [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Historical: bounded models of the superseded content-apply/two-cursor design, not the feed contract |
 | [feed_model.py](feed_model.py), [check-feed-contract.py](check-feed-contract.py) | Pure observation-cache model and named cases for corrected page/head/body/graph/reset decisions |
@@ -79,6 +82,7 @@ modules. All commands in this index run from the **repository root**.
 | [probe-tag-format.el](probe-tag-format.el) | Exploratory printout of native Org tags versus direct JSON tag properties |
 | [check-tag-normalization.py](check-tag-normalization.py), [tag-oracle.sps](tag-oracle.sps) | Compare Emacs normalization with Techo's actual Chez tag library |
 | [probe-save-recovery.el](probe-save-recovery.el) | SIGKILL after local saves/around SQLite commits, followed by reopened-database rescans |
+| [probe-owner-lock.el](probe-owner-lock.el) | Two-process owner lock: a second owner refused, the lock free after SIGKILL, a busy store never failing a save, one winner of a bind race; part of `make check-probes` |
 | [probe-task-promotion.el](probe-task-promotion.el), [probe-promotion-hooks.el](probe-promotion-hooks.el) | Two-file promotion recovery, sibling edits and save-hook reservation checks |
 | [incoming-write.el](incoming-write.el), [check-incoming-writes.el](check-incoming-writes.el) | Incoming apply/ack/recovery prototype and ERT, including actual child-process crashes |
 | [check-incoming-write-mutations.py](check-incoming-write-mutations.py) | Scratch mutation replay for incoming file/SQLite guards |
@@ -116,6 +120,7 @@ Read their bounds before extending a claim.
 | [tag-model-mutations.md](tag-model-mutations.md) | 294 mutants: 293 killed, 1 survived (it is equivalent) |
 | [operations.md](operations.md), [operations-mutations.md](operations-mutations.md) | 109 named operations specifications and fifteen explorations run to a fixpoint; 100 mutants: 100 killed, 0 survived |
 | [body-contract.md](body-contract.md), [body-contract-mutations.md](body-contract-mutations.md) | 75 body-contract ERT specifications, a seeded fuzz with Org as oracle; 158 mutants: 158 killed, 0 survived |
+| [identity.md](identity.md), [identity-mutations.md](identity-mutations.md) | 55 identity ERT specifications, a 28-case two-process probe; 119 mutants: 118 killed, 1 survived (it is equivalent) |
 | [org-tag-boundary.md](org-tag-boundary.md) | 56 ERT specifications, local-save/promotion probes and normalization findings |
 | [org-tag-mutations.md](org-tag-mutations.md) | 77 mutants: 77 killed, 0 survived |
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |
@@ -187,6 +192,7 @@ Run the affected local-save/promotion probes when changing file boundaries:
 ```sh
 emacs -Q --batch -l .plans/probe-save-recovery.el -f techo-probe-save-recovery
 emacs -Q --batch -l .plans/probe-task-promotion.el -f techo-probe-task-promotion
+emacs -Q --batch -l .plans/probe-owner-lock.el -f techo-probe-owner-lock
 emacs -Q --batch -l .plans/probe-promotion-hooks.el -f techo-probe-promotion-hooks
 ```
 
