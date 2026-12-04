@@ -1,18 +1,14 @@
-"""Sabotage each named tag specification in a disposable copy, then restore.
+"""Mutants of the tag model and the protocol models, each against the whole suite.
 
 Run directly with Python 3.10+. Optional --report PATH writes the evidence.
-No mutation touches the source directory. Every test must have a listed mutant.
+See mutation_runner.py for what counts as killed.
 """
 
-import argparse
-import ast
 from dataclasses import dataclass
-import os
 from pathlib import Path
-import shutil
-import subprocess
 import sys
-import tempfile
+
+from mutation_runner import Check, Mutant, Suite, main
 
 ROOT = Path(__file__).resolve().parent
 FILES = ("check-tag-nodes.py", "check-note-create.py", "check-note-upload.py", "tag_model.py",
@@ -224,80 +220,124 @@ MUTATIONS = [
              'if isinstance(merged, Review):\n        return merged',
              'if isinstance(merged, Review):\n        return Content(text, remote.tags)',
              'reconcile_propagates_tag_cap_review'),
+    # Careless edits of the membership merge itself; the truth table is not
+    # special-cased, so each must differ from the accepted rule to be killed.
+    mutation("merge-drops-remote-additions", "tag_model.py",
+             '(b & l & r) | (l - b) | (r - b)', '(b & l & r) | (l - b)'),
+    mutation("merge-drops-kept-tags", "tag_model.py",
+             '(b & l & r) | (l - b) | (r - b)', '(l - b) | (r - b)', 'merge_membership_truth_table'),
+    mutation("merge-ignores-local-removals", "tag_model.py",
+             '(b & l & r) | (l - b) | (r - b)', '(b & r) | (l - b) | (r - b)'),
+    mutation("merge-ignores-remote-removals", "tag_model.py",
+             '(b & l & r) | (l - b) | (r - b)', '(b & l) | (l - b) | (r - b)'),
+    mutation("merge-intersects-additions", "tag_model.py",
+             '(b & l & r) | (l - b) | (r - b)', '(b & l & r) | (l - b) & (r - b)'),
+    mutation("merge-shared-addition-cancels", "tag_model.py",
+             '(b & l & r) | (l - b) | (r - b)', '(b & l & r) | (l - b) ^ (r - b)'),
+    mutation("merge-ignores-base", "tag_model.py",
+             'b, l, r = set(base), set(local), set(remote)', 'b, l, r = set(), set(local), set(remote)'),
+    mutation("merge-local-removal-as-addition", "tag_model.py",
+             '(b & l & r) | (l - b) | (r - b)', '(b & l & r) | (b - l) | (r - b)'),
+    mutation("merge-remote-removal-as-addition", "tag_model.py",
+             '(b & l & r) | (l - b) | (r - b)', '(b & l & r) | (l - b) | (b - r)'),
+    mutation("merge-swaps-local-and-remote", "tag_model.py",
+             'b, l, r = set(base), set(local), set(remote)', 'b, l, r = set(base), set(remote), set(local)'),
 ]
 
-# Independently sabotage every row of the accepted membership truth table.
-for bits in ("000", "001", "010", "011", "100", "101", "110", "111"):
-    inputs = tuple(("work",) if bit == "1" else () for bit in bits)
-    wrong = ("work",) if bits in ("000", "100", "101", "110") else ()
-    MUTATIONS.append(mutation(
-        "membership-" + bits, "tag_model.py", 'b, l, r = set(base), set(local), set(remote)',
-        f'if (base, local, remote) == {inputs!r}:\n        return {wrong!r}\n'
-        '    b, l, r = set(base), set(local), set(remote)', 'merge_membership_truth_table'))
+
+# The 2026-11-29 review's mutants, written without reading the tests. A name in
+# SURVIVORS is one the suite does not catch: either the slice that will, or
+# the proof that no input can tell it from the original.
+REVIEW = (
+    ('cap-on-input-union',
+     'tag_model.py',
+     'return Review("tag-cap") if len(result) > 50 else result',
+     'return Review("tag-cap") if len(l | r) > 50 else result'),
+    ('server-sorts-descending',
+     'tag_model.py',
+     'return tuple(sorted({oracle.get(name, name) for name in raw}))',
+     'return tuple(sorted({oracle.get(name, name) for name in raw}, reverse=True))'),
+    ('unverified-passes-raw-when-remote-unchanged',
+     'tag_model.py',
+     '    if tags == UNVERIFIED or base.tags is None:\n',
+     '    if tags == UNVERIFIED and remote.tags == base.tags and base.tags is not None:\n        return Content(text, base.tags)\n    if tags == UNVERIFIED or base.tags is None:\n'),
+    ('prose-review-loses-to-tag-review',
+     'tag_model.py',
+     '    else:\n        return Review("prose")\n',
+     '    else:\n        text = None\n'),
+    ('create-false-review-after-newer-save',
+     'check-note-create.py',
+     '        if node.state == "active" and agrees:\n',
+     '        if node.state == "active" and agrees and (msg.kind == "201" or node.revision == 1 or c.local == c.frozen):\n'),
+    ('upload-false-reconcile-past-next-revision',
+     'check-note-upload.py',
+     '        if msg.kind == "ok" or agrees:\n',
+     '        if msg.kind == "ok" or (agrees and msg.data.revision == self.attempt.expected + 1):\n'),
+    ('upload-false-reconcile-with-newer-save',
+     'check-note-upload.py',
+     '        if msg.kind == "ok" or agrees:\n',
+     '        if msg.kind == "ok" or (agrees and self.generation == self.attempt.generation):\n'),
+)
+SURVIVORS = {
+    'create-false-review-after-newer-save': 'slice 0c: the explorations accept any review as an end',
+    'upload-false-reconcile-past-next-revision': 'slice 0c: the explorations accept any reconcile as an end',
+    'merge-swaps-local-and-remote': 'equivalent: (b & l & r) | (l - b) | (r - b) and its cap are symmetric in l and r',
+}
 
 
-def run(directory, test=None):
-    args = [sys.executable, '-B', str(directory / 'check-tag-nodes.py')]
-    if test:
-        args += ['NodeTagTests.test_' + test, '-v']
-    return subprocess.run(args, text=True, capture_output=True, timeout=20,
-                          env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
+# A second blind set, from the 2026-11-30 review of slice 0b: written after the
+# first set's specs existed, without reading them.
+SECOND = (
+    ('merge-flips-row-100-only',
+     'tag_model.py',
+     '(b & l & r) | (l - b) | (r - b)',
+     '(b & l & r) | (l - b) | (r - b) | (b - l - r)'),
+    ('server-keeps-duplicates',
+     'tag_model.py',
+     'return tuple(sorted({oracle.get(name, name) for name in raw}))',
+     'return tuple(sorted([oracle.get(name, name) for name in raw]))'),
+    ('server-insertion-order',
+     'tag_model.py',
+     'return tuple(sorted({oracle.get(name, name) for name in raw}))',
+     'return tuple(dict.fromkeys(oracle.get(name, name) for name in raw))'),
+    ('preview-unverified-only-when-first',
+     'tag_model.py',
+     'if name == "Server Future":',
+     'if name == "Server Future" and not names:'),
+    ('preview-unverified-only-after-first',
+     'tag_model.py',
+     'if name == "Server Future":',
+     'if name == "Server Future" and names:'),
+    ('preview-none-as-empty',
+     'tag_model.py',
+     '    if raw is None:\n        return None\n',
+     '    if raw is None:\n        return ()\n'),
+    ('reconcile-merges-raw-local',
+     'tag_model.py',
+     'merged = merge_tags(base.tags, tags, remote.tags)',
+     'merged = merge_tags(base.tags, local.tags if local.tags is not None else tags, remote.tags)'),
+)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--report', type=Path)
-    args = parser.parse_args()
-    tree = ast.parse((ROOT / 'check-tag-nodes.py').read_text())
-    tests = {node.name[5:] for node in ast.walk(tree)
-             if isinstance(node, ast.FunctionDef) and node.name.startswith('test_')}
-    covered = {test for mutant in MUTATIONS for test in mutant.tests}
-    if tests != covered:
-        raise SystemExit(f'Mutation coverage differs: missing={tests-covered}; stale={covered-tests}')
-    baseline = run(ROOT)
-    if baseline.returncode:
-        raise SystemExit('Baseline failed:\n' + baseline.stdout + baseline.stderr)
-    rows = []
-    with tempfile.TemporaryDirectory(prefix='techo-tag-mutations-') as scratch:
-        directory = Path(scratch)
-        for name in FILES:
-            shutil.copy2(ROOT / name, directory / name)
-        for mutant in MUTATIONS:
-            path = directory / mutant.file
-            original = path.read_text()
-            if original.count(mutant.old) != 1:
-                raise SystemExit(f'{mutant.name}: mutation no longer has exactly one target')
-            path.write_text(original.replace(mutant.old, mutant.new, 1))
-            for test in mutant.tests:
-                result = run(directory, test)
-                output = result.stdout + result.stderr
-                named = f'FAIL: test_{test} ('
-                if result.returncode == 0 or named not in output or '\nERROR:' in output:
-                    raise SystemExit(f'{mutant.name} did not fail by the predicted assertion:\n{output}')
-                if mutant.name.startswith('membership-'):
-                    case = mutant.name[-3:]
-                    if f"(case='{case}')" not in output:
-                        raise SystemExit(f'{mutant.name}: wrong truth-table row failed:\n{output}')
-                rows.append((mutant.name, mutant.file, test))
-            path.write_text(original)
-            for test in mutant.tests:
-                restored = run(directory, test)
-                if restored.returncode:
-                    raise SystemExit('Restored test failed:\n' + restored.stdout + restored.stderr)
-            print(f'PASS {mutant.name}: named failure, restored pass', flush=True)
-    if args.report:
-        lines = ['# Node tag mutation evidence', '',
-                 'Each mutation ran in a disposable directory outside the repository.',
-                 'The indicated unittest failed by name with an assertion failure, not',
-                 'a syntax/import error; restoring the source made that test pass again.', '',
-                 f'{len(MUTATIONS)} mutants; {len(rows)} mutant/test pairs; {len(tests)} named tests.', '',
-                 '| Mutation | Source | Failing test (then restored pass) |', '|---|---|---|']
-        lines += [f'| `{name}` | `{file}` | `test_{test}` |' for name, file, test in rows]
-        args.report.write_text('\n'.join(lines) + '\n')
-    print(f'{len(MUTATIONS)} mutants caught; {len(rows)} named failures and restored passes.')
+def script(name, timeout):
+    return Check(name, 'script', (sys.executable, '-B', '{dir}/' + name), timeout=timeout)
 
+
+SUITE = Suite(
+    title='Node tag mutation evidence',
+    intro=('Mutants of [tag_model.py](tag_model.py) and the protocol models against the named\n'
+           'specifications in [check-tag-nodes.py](check-tag-nodes.py), then the four explorations. `check-incoming.py` and\n'
+           '`check-bootstrap.py` are historical models of a superseded design; their mutants\n'
+           'show those models are checked, not that the design is current.'),
+    files=FILES,
+    checks=(Check('check-tag-nodes.py', 'unittest', (sys.executable, '-B', '{dir}/check-tag-nodes.py'),
+                  prefix='test_'),
+            script('check-bootstrap.py', 60), script('check-incoming.py', 120),
+            script('check-note-create.py', 300), script('check-note-upload.py', 300)),
+    mutants=tuple(Mutant(m.name, m.file, m.old, m.new, m.tests) for m in MUTATIONS)
+    + tuple(Mutant(*row) for row in REVIEW + SECOND),
+    expected_survivors=SURVIVORS,
+)
 
 if __name__ == '__main__':
-    if not __debug__:
-        raise SystemExit('Run without -O so model assertions are enabled.')
-    main()
+    main(SUITE)

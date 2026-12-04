@@ -1,11 +1,9 @@
-"""Replay Org boundary and persistence defects outside the repository."""
+"""Mutants of the Org tag boundary, each against its whole ERT suite."""
 
-import argparse
-import re
+import os
 from pathlib import Path
-import shutil
-import subprocess
-import tempfile
+
+from mutation_runner import Check, Mutant, Suite, main
 
 ROOT = Path(__file__).resolve().parent
 FILES = ('org-tags.el', 'tag-normalize.el', 'check-org-tags.el',
@@ -130,61 +128,186 @@ mutant('promotion-borrows-source-tags', 'probe-task-promotion.el',
        'promotion-does-not-inherit-server-tags')
 
 
-def run(directory, test=None):
-    selector = "t" if test is None else "'techo-tags-" + test
-    return subprocess.run(['emacs', '-Q', '--batch', '-l', str(directory / 'check-org-tags.el'),
-                           '--eval', f'(ert-run-tests-batch-and-exit {selector})'],
-                          text=True, capture_output=True, timeout=40)
+# The 2026-11-29 review's mutants, written without reading the tests. A name in
+# SURVIVORS is one the suite does not catch: either the slice that will, or
+# the proof that no input can tell it from the original.
+REVIEW = (
+    ('preview-64-to-65',
+     'tag-normalize.el',
+     '(if (<= 1 (length tag) 64) tag',
+     '(if (<= 1 (length tag) 65) tag'),
+    ('preview-raw-256-to-300',
+     'tag-normalize.el',
+     '(if (or (> (length raw) 256) (cl-some',
+     '(if (or (> (length raw) 300) (cl-some'),
+    ('preview-accepts-DEL',
+     'tag-normalize.el',
+     '(or (< c 32) (= c 127))',
+     '(< c 32)'),
+    ('reader-case-sensitive',
+     'org-tags.el',
+     '(case-fold-search t)',
+     '(case-fold-search nil)'),
+    ('reader-heading-broken-drawer-absent',
+     'org-tags.el',
+     '(org-back-to-heading t) (forward-line 1)',
+     '(org-back-to-heading t)'),
+    ('reader-ignores-planning-lines',
+     'org-tags.el',
+     '(while (looking-at-p org-planning-line-re) (forward-line 1))',
+     'nil'),
+)
+SURVIVORS = {}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--report', type=Path)
-    args = parser.parse_args()
-    tests = set(re.findall(r'\(ert-deftest techo-tags-([^\s()]+)', (ROOT / 'check-org-tags.el').read_text()))
-    covered = {test for *_, names in MUTATIONS for test in names}
-    if tests != covered:
-        raise SystemExit(f'Mutation coverage differs: missing={tests-covered}, stale={covered-tests}')
-    baseline = run(ROOT)
-    if baseline.returncode:
-        raise SystemExit('Baseline failed:\n' + baseline.stdout + baseline.stderr)
-    rows = []
-    with tempfile.TemporaryDirectory(prefix='techo-org-tag-mutations-') as temp:
-        directory = Path(temp)
-        for name in FILES:
-            shutil.copy2(ROOT / name, directory / name)
-        for name, file, old, new, names in MUTATIONS:
-            target = directory / file
-            original = target.read_text()
-            if original.count(old) != 1:
-                raise SystemExit(f'{name}: expected one mutation site, found {original.count(old)}')
-            target.write_text(original.replace(old, new, 1))
-            for test in names:
-                result = run(directory, test)
-                output = result.stdout + result.stderr
-                if result.returncode != 1 or 'ert-test-failed' not in output or f'FAILED  techo-tags-{test}' not in output:
-                    raise SystemExit(f'{name}: not the predicted assertion failure:\n{output}')
-                if 'Invalid read syntax' in output or 'Cannot open load file' in output:
-                    raise SystemExit(f'{name}: syntax/import error is not evidence:\n{output}')
-                rows.append((name, file, test))
-            target.write_text(original)
-            for test in names:
-                restored = run(directory, test)
-                if restored.returncode:
-                    raise SystemExit(f'{name}: restored test failed:\n{restored.stdout}{restored.stderr}')
-            print(f'PASS {name}: named failure, restored pass', flush=True)
-    if args.report:
-        lines = ['# Org tag boundary mutation evidence', '',
-                 f'{len(MUTATIONS)} mutants; {len(rows)} named failure/restored-pass pairs; {len(tests)} ERT tests.', '',
-                 'Each mutation ran outside the repository. Syntax and import failures',
-                 'were rejected. Every targeted ERT assertion failed by name, then passed',
-                 'with the source restored. Persistence cases use actual disposable Emacs',
-                 'children, SIGKILL, files and SQLite WAL transactions.', '',
-                 '| Mutation | Source | Named test |', '|---|---|---|']
-        lines += [f'| `{name}` | `{file}` | `techo-tags-{test}` |' for name, file, test in rows]
-        args.report.write_text('\n'.join(lines) + '\n')
-    print(f'{len(MUTATIONS)} mutants caught; {len(rows)} named failures and restored passes.')
+# A second blind set, from the 2026-11-30 review of slice 0b: written after the
+# first set's specs existed, without reading them.
+SECOND = (
+    ('reader-unindented-broken-drawer-only',
+     'org-tags.el',
+     '"[ \\t]*:PROPERTIES:[ \\t]*$"',
+     '":PROPERTIES:[ \\t]*$"'),
+    ('reader-ignores-indented-property',
+     'org-tags.el',
+     '"^[ \\t]*:TECHO_TAGS',
+     '"^:TECHO_TAGS'),
+    ('encode-allows-51',
+     'org-tags.el',
+     '(<= (length tags) 50)',
+     '(<= (length tags) 51)'),
+    ('encode-allows-257',
+     'org-tags.el',
+     '(lambda (s) (<= (length s) 256)) tags)',
+     '(lambda (s) (<= (length s) 257)) tags)'),
+    ('write-ignores-narrowing',
+     'org-tags.el',
+     '(widen)',
+     'nil'),
+    ('write-not-atomic',
+     'org-tags.el',
+     '(atomic-change-group (org-entry-put nil "TECHO_TAGS" json))',
+     '(progn (org-entry-put nil "TECHO_TAGS" json))'),
+    ('reader-search-unbounded',
+     'org-tags.el',
+     '(cdr block) t)',
+     'nil t)'),
+    ('preview-accepts-empty',
+     'tag-normalize.el',
+     '(if (<= 1 (length tag) 64) tag',
+     '(if (<= 0 (length tag) 64) tag'),
+    ('preview-latin1-as-ascii',
+     'tag-normalize.el',
+     '(cl-every (lambda (c) (< c 128)) raw)',
+     '(cl-every (lambda (c) (< c 256)) raw)'),
+    ('preview-accepts-unit-separator',
+     'tag-normalize.el',
+     '(or (< c 32) (= c 127))',
+     '(or (< c 31) (= c 127))'),
+    ('preview-collapses-dashes',
+     'tag-normalize.el',
+     '(replace-regexp-in-string " +" "-"',
+     '(replace-regexp-in-string "[ -]+" "-"'),
+    ('preview-trims-dashes',
+     'tag-normalize.el',
+     '(string-trim lower " +" " +")',
+     '(string-trim lower "[ -]+" "[ -]+")'),
+    ('candidate-cap-65',
+     'tag-normalize.el',
+     '(if (and (<= 1 (length tag) 64)',
+     '(if (and (<= 1 (length tag) 65)'),
+    # Not blind: near neighbours of the set above, written with its specs,
+    # other wrong ways to break the same rules.
+    ('drawer-check-spaces-only',
+     'org-tags.el',
+     '"[ \\t]*:PROPERTIES:[ \\t]*$"',
+     '" *:PROPERTIES:[ \\t]*$"'),
+    ('drawer-check-bare-line-only',
+     'org-tags.el',
+     '"[ \\t]*:PROPERTIES:[ \\t]*$"',
+     '"[ \\t]*:PROPERTIES:$"'),
+    ('drawer-check-case-sensitive',
+     'org-tags.el',
+     '(looking-at-p "[ \\t]*:PROPERTIES:[ \\t]*$")',
+     '(let ((case-fold-search nil)) (looking-at-p "[ \\t]*:PROPERTIES:[ \\t]*$"))'),
+    ('drawer-check-unanchored',
+     'org-tags.el',
+     '(looking-at-p "[ \\t]*:PROPERTIES:[ \\t]*$")',
+     '(looking-at-p ".*:PROPERTIES:")'),
+    ('property-search-spaces-only',
+     'org-tags.el',
+     '"^[ \\t]*:TECHO_TAGS',
+     '"^ *:TECHO_TAGS'),
+    ('encode-counts-distinct',
+     'org-tags.el',
+     '(<= (length tags) 50)',
+     '(<= (length (delete-dups (append tags nil))) 50)'),
+    ('encode-checks-first-member-only',
+     'org-tags.el',
+     '(cl-every (lambda (s) (<= (length s) 256)) tags)',
+     '(cl-every (lambda (s) (<= (length s) 256)) (seq-take tags 1))'),
+    ('encode-counts-bytes',
+     'org-tags.el',
+     '(lambda (s) (<= (length s) 256)) tags)',
+     '(lambda (s) (<= (string-bytes s) 256)) tags)'),
+    ('decode-counts-bytes',
+     'org-tags.el',
+     '(cl-every (lambda (s) (<= (length s) 256)) value)',
+     '(cl-every (lambda (s) (<= (string-bytes s) 256)) value)'),
+    ('write-loses-narrowing',
+     'org-tags.el',
+     '(save-restriction\n        (widen)',
+     '(progn\n        (widen)'),
+    ('write-moves-point',
+     'org-tags.el',
+     '(save-excursion\n      (save-restriction',
+     '(progn\n      (save-restriction'),
+    ('write-widens-only-to-find',
+     'org-tags.el',
+     '(widen)\n        (let ((positions (techo-org-tags-positions id)))',
+     'nil\n        (let ((positions (save-restriction (widen) (techo-org-tags-positions id))))'),
+    ('write-swallows-interruption',
+     'org-tags.el',
+     '(atomic-change-group (org-entry-put nil "TECHO_TAGS" json))',
+     '(ignore-errors (atomic-change-group (org-entry-put nil "TECHO_TAGS" json)))'),
+    ('preview-empty-judged-before-trim',
+     'tag-normalize.el',
+     "(if (<= 1 (length tag) 64) tag 'invalid)",
+     "(if (and (> (length raw) 0) (<= (length tag) 64)) tag 'invalid)"),
+    ('preview-accepts-null',
+     'tag-normalize.el',
+     '(or (< c 32) (= c 127))',
+     '(or (<= 1 c 31) (= c 127))'),
+    ('preview-controls-judged-after-trim',
+     'tag-normalize.el',
+     '(= c 127))) raw))',
+     '(= c 127))) (string-trim raw)))'),
+    ('preview-c1-as-ascii',
+     'tag-normalize.el',
+     '(cl-every (lambda (c) (< c 128)) raw)',
+     '(cl-every (lambda (c) (<= c 128)) raw)'),
+    ('candidate-accepts-empty',
+     'tag-normalize.el',
+     '(if (and (<= 1 (length tag) 64)',
+     '(if (and (<= 0 (length tag) 64)'),
+    ('candidate-raw-cap-257',
+     'tag-normalize.el',
+     '(not (stringp raw)) (> (length raw) 256)',
+     '(not (stringp raw)) (> (length raw) 257)'),
+)
 
+
+SUITE = Suite(
+    title='Org tag boundary mutation evidence',
+    intro=('Mutants of the Org tag reader, writer, preview and the two probes against the\n'
+           'whole ERT suite in [check-org-tags.el](check-org-tags.el). Persistence specs use\n'
+           'real disposable Emacs children, SIGKILL, files and SQLite WAL transactions.'),
+    files=FILES,
+    checks=(Check('check-org-tags.el', 'ert',
+                  (os.environ.get('EMACS', 'emacs'), '-Q', '--batch', '-l', '{dir}/check-org-tags.el',
+                   '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-tags-'),),
+    mutants=tuple(Mutant(*row) for row in MUTATIONS) + tuple(Mutant(*row) for row in REVIEW + SECOND),
+    expected_survivors=SURVIVORS,
+)
 
 if __name__ == '__main__':
-    main()
+    main(SUITE)

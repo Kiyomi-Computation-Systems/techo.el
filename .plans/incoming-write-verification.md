@@ -29,6 +29,17 @@ both application and recovery. An unmodified cached buffer that disagrees with
 disk is conservatively handed off too; the probe does not implement automatic
 buffer refresh. Handoff records stay frozen until explicit resolution.
 
+Each handoff records why, for the person who resolves it. The reasons are
+part of the prototype's contract and the specs assert them:
+
+| Reason | Recorded when |
+|---|---|
+| `identity` | The node's ID is missing from the file, or appears more than once |
+| `local-diverged` | The saved node no longer equals the base the intent was prepared from |
+| `file-changed` | The file on disk differs from the buffer, or from what the cached buffer last read |
+| `disk-diverged` | At acknowledgment, the disk does not hold the target |
+| `uncertain-write` | Recovery finds an intent and cannot tell whether its write happened |
+
 ## Crash matrix
 
 Each disposable Emacs writer kills itself with SIGKILL at its named checkpoint.
@@ -90,9 +101,14 @@ the post-ingestion inbox boundary.
 
 ## Results and replay
 
-- **27 ERT specifications pass**, including six actual process-crash checkpoints.
-- **29 scratch mutants are caught**, with 30 named assertion failures followed
-  by restored passes. See [incoming-write-mutations.md](incoming-write-mutations.md).
+- **44 ERT specifications pass**, including six actual process-crash checkpoints.
+- The mutation run reports **65 mutants: 65 killed, 0 survived**. Two blind sets are among them,
+  each written without reading the tests: of the first, all 11 survived; of
+  the second, written after the first set's specs, 5 of 6 did and the sixth
+  was killed only by an Emacs error. A third set would likely find more. See [incoming-write-mutations.md](incoming-write-mutations.md).
+- A defect the new specs exposed is open: an unsaved buffer that visits the
+  file through a symlink is invisible to prepare, recovery and acknowledgment
+  ([traps.md](traps.md)). [M0](m0.md) slice 0i owns it.
 - The live HTTP tag-only revision/file-save-crash case passes.
 
 ```sh

@@ -106,11 +106,27 @@ class NodeTagTests(unittest.TestCase):
         server, _ = CREATE["Server"]().handle(msg)
         self.assertEqual(server.node.payload.tags, ("work-space",))
 
+    def test_create_response_tags_are_sorted_and_distinct(self):
+        payload = CREATE["Payload"](tags=("work", "Work Space", "WORK", "office"))
+        msg = CREATE["Message"]("create", 1, CREATE["NOTE_ID"], payload)
+        _, reply = CREATE["Server"]().handle(msg)
+        self.assertEqual(reply.data.payload.tags, ("office", "work", "work-space"))
+
     def test_preview_compares_sets(self):
         self.assertEqual(preview(("work-space", "WORK", "work")), ("work", "work-space"))
 
     def test_preview_unknown_is_unverified(self):
         self.assertEqual(preview(("Server Future",)), UNVERIFIED)
+
+    def test_preview_is_unverified_wherever_the_unprovable_name_sits(self):
+        for raw in (("Server Future", "work"), ("work", "Server Future"),
+                    ("work", "Server Future", "office")):
+            with self.subTest(raw=raw):
+                self.assertEqual(preview(raw), UNVERIFIED)
+
+    def test_preview_keeps_omitted_apart_from_empty(self):
+        self.assertIsNone(preview(None))
+        self.assertEqual(preview(()), ())
 
     def test_create_omitted_tags_default_empty(self):
         payload = CREATE["Payload"](tags=None)
@@ -297,6 +313,11 @@ class NodeTagTests(unittest.TestCase):
         tags = tuple(f"t{i:02}" for i in range(51))
         self.assertEqual(merge_tags((), tags[:25], tags[25:]), Review("tag-cap"))
 
+    def test_merge_cap_counts_the_result_not_the_inputs(self):
+        tags = tuple(f"t{i:02}" for i in range(51))
+        result = merge_tags(tags[:50], tags[1:50], tags[:49] + tags[50:])
+        self.assertEqual(result, tags[1:49] + tags[50:])
+
     def test_reconcile_local_prose_with_remote_rename(self):
         result = reconcile(Content("original", ("work",)), Content("A", ("work",)),
                            Content("original", ("office",)))
@@ -318,6 +339,12 @@ class NodeTagTests(unittest.TestCase):
     def test_reconcile_unverified_tags_requires_review(self):
         result = reconcile(Content("original", ("work",)), Content("A", ("Server Future",)),
                            Content("original", ("office",)))
+        self.assertEqual(result, Review("normalization"))
+
+    def test_reconcile_unverified_tags_requires_review_with_unchanged_remote_tags(self):
+        result = reconcile(Content("original", ("work",)),
+                           Content("original", ("Server Future", "work")),
+                           Content("peer", ("work",)))
         self.assertEqual(result, Review("normalization"))
 
     def test_reconcile_uses_acknowledged_raw_spelling(self):

@@ -9,6 +9,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 
@@ -162,6 +163,52 @@ def rule_figures(run_models):
                     bad('figures', f'{path.name}:{line}', f'{figure} is printed by no model')
 
 
+MUTATION_RECORDS = {'tag-model-mutations.md': 'check-tag-mutations.py',
+                    'org-tag-mutations.md': 'check-org-tag-mutations.py',
+                    'incoming-write-mutations.md': 'check-incoming-write-mutations.py',
+                    'feed-contract-mutations.md': 'check-feed-mutations.py'}
+SUMMARY = re.compile(r'\d+ mutants: \d+ killed, \d+ survived')
+
+
+def rule_mutation_counts():
+    """A mutant or spec count a record quotes is the one its suite has now."""
+    summaries = {}
+    for record, script in MUTATION_RECORDS.items():
+        suite = runpy.run_path(str(HERE / script))['SUITE']      # read, not run
+        total, survived = len(suite.mutants), len(suite.expected_survivors)
+        summaries[record] = f'{total} mutants: {total - survived} killed, {survived} survived'
+        if summaries[record] + '.' not in (HERE / record).read_text():
+            bad('mutation-counts', record, f'the suite has "{summaries[record]}"; run make mutation-records')
+    specs = {'org': len(re.findall(r'^\(ert-deftest ', (HERE / 'check-org-tags.el').read_text(), re.M)),
+             'incoming': len(re.findall(r'^\((?:ert-deftest|techo-in-crash-spec) ',
+                                        (HERE / 'check-incoming-writes.el').read_text(), re.M))}
+    tags = len(re.findall(r'^    def test_', (HERE / 'check-tag-nodes.py').read_text(), re.M))
+    for path in records():
+        if path.name in MUTATION_RECORDS:
+            continue
+        for line, text in units(path):
+            where = f'{path.name}:{line}'
+            linked = [record for record in MUTATION_RECORDS if record in text]
+            for quoted in SUMMARY.findall(text.replace('*', '')):
+                if len(linked) != 1:
+                    bad('mutation-counts', where, f'"{quoted}" must sit beside a link to exactly one mutation record')
+                elif quoted != summaries[linked[0]]:
+                    bad('mutation-counts', where, f'"{quoted}", but {linked[0]} has "{summaries[linked[0]]}"')
+            if re.search(r'\b\d+ (\w+ )?mutants\b(?!:)', text) and 'historical' not in text.lower():
+                bad('mutation-counts', where,
+                    'quote a mutant count as "N mutants: K killed, S survived", so it can be checked')
+            for count in re.findall(r'(\d+) (?:[\w-]+ )?ERT specifications', text):
+                context = (text + ' ' + path.name).lower()
+                suite = 'incoming' if 'incoming' in context else 'org' if 'org-tag' in context else None
+                if suite is None:
+                    bad('mutation-counts', where, 'name the suite an ERT count belongs to')
+                elif int(count) != specs[suite]:
+                    bad('mutation-counts', where, f'{count} ERT specifications; the {suite} suite has {specs[suite]}')
+            for count in re.findall(r'(\d+) named tag specifications', text):
+                if int(count) != tags:
+                    bad('mutation-counts', where, f'{count} named tag specifications; there are {tags}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--no-models', action='store_true')
@@ -173,12 +220,13 @@ def main():
     rule_historical_models()
     rule_not_found_means_purged()
     rule_tag_changes_need_no_fetch()
+    rule_mutation_counts()
     rule_figures(not args.no_models)
     for failure in failures:
         print(f'check-records: FAILED {failure}', file=sys.stderr)
     if failures:
         raise SystemExit(1)
-    print('check-records: no record contradicts the pin, the container or the models.')
+    print('check-records: no record contradicts the pin, the container, the models or the mutation records.')
 
 
 if __name__ == '__main__':

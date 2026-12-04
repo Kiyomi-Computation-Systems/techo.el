@@ -17,7 +17,7 @@ GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
 
 # One physical line: check-help reads it with awk, and fails if it ends in
 # a backslash.
-.PHONY: help check-help check-guix check-guix-inside test check-models check-probes check-mutations check-records check-server check-all
+.PHONY: help check-help check-guix check-guix-inside test check-models check-probes check-mutations mutation-records check-records check-server check-all
 
 .DEFAULT_GOAL := help
 
@@ -75,6 +75,7 @@ test: ## Run the named protocol cases and the Org/incoming ERT suites
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-tag-nodes.py
 	$(PYTHON) -B $(PLANS)/check-feed-contract.py
+	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
 	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -f ert-run-tests-batch-and-exit
 
 check-models: ## Run the bounded protocol state explorations
@@ -90,12 +91,23 @@ check-probes: ## Run the local-save and promotion crash probes, which kill child
 	$(BATCH) -l $(PLANS)/probe-task-promotion.el -f techo-probe-task-promotion
 	$(BATCH) -l $(PLANS)/probe-promotion-hooks.el -f techo-probe-promotion-hooks
 
-check-mutations: ## Replay the mutation runs in scratch copies
+# Each suite's mutants run against its whole suite (.plans/mutation_runner.py).
+# A survivor fails the run unless the suite lists it with the slice that
+# will kill it; a listed survivor that is now killed fails it too.
+check-mutations: ## Run every mutant against its whole suite, in scratch copies
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
+	$(PYTHON) -B $(PLANS)/check-runner-mutations.py
 	$(PYTHON) -B $(PLANS)/check-tag-mutations.py
 	$(PYTHON) -B $(PLANS)/check-org-tag-mutations.py
 	$(PYTHON) -B $(PLANS)/check-incoming-write-mutations.py
 	$(PYTHON) -B $(PLANS)/check-feed-mutations.py
+
+mutation-records: ## Rerun the mutants and rewrite the mutation records under .plans/
+	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
+	$(PYTHON) -B $(PLANS)/check-tag-mutations.py --report $(PLANS)/tag-model-mutations.md
+	$(PYTHON) -B $(PLANS)/check-org-tag-mutations.py --report $(PLANS)/org-tag-mutations.md
+	$(PYTHON) -B $(PLANS)/check-incoming-write-mutations.py --report $(PLANS)/incoming-write-mutations.md
+	$(PYTHON) -B $(PLANS)/check-feed-mutations.py --report $(PLANS)/feed-contract-mutations.md
 
 check-records: ## Fail if a plan record contradicts the server pin, the container's versions or the models' counts
 	@scripts/require-tools "$(GOAL)" $(PYTHON)

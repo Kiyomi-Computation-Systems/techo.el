@@ -19,8 +19,15 @@ close-out under **Close-outs**, newest first.
   them reproduced protocol defects that lose data.
 - **The records are repaired** (M0 slice 0a, 2026-11-30): they agree with
   the pin, the container's versions and the models' printed counts, and
-  `make check-records` fails when they stop agreeing. The designs
-  themselves are unchanged: every gap the review found is still open.
+  `make check-records` fails when they stop agreeing.
+- **The mutation runs are measured, not paired** (M0 slice 0b, 2026-11-30):
+  one runner, every mutant against its whole suite, survivors listed. Two
+  blind sets were adopted and killed by new specs in the incoming-write,
+  Org boundary and tag suites. Of the second set, written after the first
+  set's specs existed, 19 of 25 still survived, so a third would likely
+  find more: the suites are stronger, not finished. Listed survivors: 18
+  in the feed model for slice 0h, 2 in the outgoing models for slice 0c,
+  and 1 equivalent. The designs are unchanged.
 - **The build scaffolding is merged**, squashed from
   [PR #2](https://github.com/Kiyomi-Computation-Systems/techo.el/pull/2) on
   2026-11-29: a Makefile, and a pinned Guix container sharing Techo's Guix
@@ -30,8 +37,9 @@ close-out under **Close-outs**, newest first.
 ## Next
 
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
-  review gap, ten owner decisions and four asks of the server. Slice 0a is
-  done; 0b, honest mutation runners, is next and needs no owner decision.
+  review gap, ten owner decisions and four asks of the server. Slices 0a
+  and 0b are done; 0c, the outgoing protocol, is next and needs no owner
+  decision.
 - **Act on the review before M1.** Decide the missing design (body contract,
   Task status, delete/archive, IDs, authentication, the operation queue),
   fix the stale merge base and the missing Refused state, and run a thin
@@ -51,11 +59,39 @@ close-out under **Close-outs**, newest first.
   first corpus is not reproducible here.
 - M4's feed adapter and M5's cutover wait on a client HTTP run against the
   built slice-8 server.
-- The mutation logs still count mutants of the two historical models
-  (`check-incoming.py`, `check-bootstrap.py`). Slice 0b decides what they
-  are worth.
+- The tag suite still runs mutants of the two historical models
+  (`check-incoming.py`, `check-bootstrap.py`). Its record says so. They
+  show those models are checked, not that the design is current.
+- Gap L14, found in 0b: the incoming prototype's guards match a buffer by
+  file name and miss one that visits through a symlink
+  ([traps.md](traps.md)). Slice 0i owns it.
+- Gap L15, found in 0b: a file node whose unterminated property drawer
+  follows a comment line reads as absent, where the design says invalid.
+  Slice 0i owns it.
 
 ## Close-outs
+
+### M0 slice 0b: honest mutation runners, PR #5 (2026-11-30)
+
+- **Merged:** `mutation_runner.py`, its toy-suite tests and its own
+  mutants; the four suites converted to it; two blind mutant sets adopted;
+  new specs (incoming-write 27 to 44, Org boundary 37 to 56, tag model 59
+  to 64); ten logic mutants of the merge in place of eight that
+  special-cased a truth-table row; regenerated mutation records;
+  `make mutation-records`; a records rule tying every quoted count to its
+  suite; four traps.
+- **Checked:** `make check-all` in the container. Every new spec was
+  watched failing against its mutant. A read-only review then ran 31
+  fresh mutants: 21 survived or were killed only by an error or by
+  nothing in the runner's own tests. All were adopted and killed, and the
+  runner now refuses timeouts and error-only kills and fails when a test
+  is failed by no mutant.
+- **Changed from the plan:** the "Done when" count was corrected from 22
+  survivors to 20. The 22 had included the two outgoing survivors that
+  slice 0c owns.
+- **Not done:** the 18 feed survivors (0h) and 2 outgoing survivors (0c)
+  stay listed. Two prototype defects found on the way are recorded, not
+  fixed: L14 and L15, both for 0i. No third blind set was run.
 
 ### M0 slice 0a: repair the records, PR #4 (2026-11-30)
 
