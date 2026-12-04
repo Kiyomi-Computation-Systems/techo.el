@@ -799,8 +799,8 @@ warning.
 
 ## Decisions flagged for the owner
 
-Each is built as recommended; the fixtures show it works, not that it is
-the right product.
+**Decided 2026-12-02: the owner took every recommendation, F1 to F10.**
+Each is built as recommended.
 
 | # | Choice | Recommendation, built | The alternative |
 |---|---|---|---|
@@ -818,6 +818,24 @@ the right product.
 ## Questions for the guide
 
 Where the guide is silent; each is in the slice's report to the owner.
+The client is correct either way on each.
+
+**What the build at `f0122af` does** (the server's own probe on its
+routes, 2026-12-02; a fact about that build, not a promise): 1, 2, 4, 6
+and 7 are as the sentence says. On 3, an upper-case id is the same node
+as its lower-case form, and answers are lower case; in a `parent` this
+was read from source, not probed. On 5, a parameter is simply kept as
+part of the stored string; Techo never parses a content type.
+
+**The guide says all seven since Techo `453cf48`** (2026-12-02), so they
+are contract: a title and a body are "kept as sent", a body may be empty,
+upper and lower case name the same node, a content type's parameter "is
+kept as part of the string", a replace leaving a field out is a `400`,
+and a When has hours 00 to 23 and minutes and seconds 00 to 59. One gap
+is left: the guide says id case is ignored in the `id` row, not that this
+holds wherever an id is sent (a path, a `parent`, a link's target). The
+client sends lower case only, so it is right either way. The questions
+stay below as they were asked.
 
 1. **Bodies byte for byte.** Add: "A body is stored as sent, byte for
    byte: `\r\n`, a lone `\r`, and a final newline or its absence are
