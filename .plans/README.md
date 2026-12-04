@@ -44,6 +44,7 @@ This index describes existing files; update it when adding new ones.
 | [tags.md](tags.md) | Accepted tag representation/merge decisions and proposed durable bulk operations |
 | [note-create.md](note-create.md) | Frozen offline creation, occupied IDs, refusals, and lost-response recovery from revision 1 |
 | [note-upload.md](note-upload.md) | Existing Note uploads: refusals, the attempt budget, the true merge base from `/revisions`, lifecycle hand-off |
+| [operations.md](operations.md) | The operation queue: every outgoing step class, the per-node order, dependencies across nodes, cancel, links and bulk tag commands |
 | [incoming.md](incoming.md) | Content-feed obligations, prepared writes, dirty buffers and acknowledgment |
 | [bootstrap.md](bootstrap.md) | Replay or scan-plus-replay, page-sequence catch-up and live-feed handoff |
 | [feed-contract.md](feed-contract.md) | Decided wire contract, corrections to our proposal, focused checks and the v1 rollback limit |
@@ -61,7 +62,9 @@ modules. All commands in this index run from the **repository root**.
 | Files | Role |
 |---|---|
 | [check-note-create.py](check-note-create.py), [check-note-upload.py](check-note-upload.py) | Bounded creation/upload state exploration and named recovery traces |
-| [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create and upload servers against the Techo server's slice 10 protocol traces |
+| [check-operations.py](check-operations.py), [check-operations-specs.py](check-operations-specs.py) | The operation queue: bounded explorations of two nodes and a parent with every step class, and its named specifications |
+| [check-operations-mutations.py](check-operations-mutations.py) | Mutates the operations model in scratch copies; every named spec must be failed by some mutant |
+| [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create, upload and operations servers against the Techo server's slice 10 protocol traces (creates, replaces, moves, links, two nodes). The traces are what that build does, not the contract |
 | [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Historical: bounded models of the superseded content-apply/two-cursor design, not the feed contract |
 | [feed_model.py](feed_model.py), [check-feed-contract.py](check-feed-contract.py) | Pure observation-cache model and named cases for corrected page/head/body/graph/reset decisions |
 | [check-feed-mutations.py](check-feed-mutations.py) | Scratch mutation replay for the corrected feed model |
@@ -108,6 +111,7 @@ Read their bounds before extending a claim.
 |---|---|
 | [tag-verification.md](tag-verification.md) | 231 named tag specifications and four bounded model explorations |
 | [tag-model-mutations.md](tag-model-mutations.md) | 294 mutants: 293 killed, 1 survived (it is equivalent) |
+| [operations.md](operations.md), [operations-mutations.md](operations-mutations.md) | 109 named operations specifications and fifteen explorations run to a fixpoint; 100 mutants: 100 killed, 0 survived |
 | [org-tag-boundary.md](org-tag-boundary.md) | 56 ERT specifications, local-save/promotion probes and normalization findings |
 | [org-tag-mutations.md](org-tag-mutations.md) | 77 mutants: 77 killed, 0 survived |
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |

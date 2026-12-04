@@ -2,7 +2,7 @@
 
 Each rule names one way the records went stale before the 2026-11-29
 review. Run from anywhere; needs no server. `--no-models` skips the rule
-that reruns the four state explorations (about 30 seconds).
+that reruns the five state explorations (several minutes).
 """
 
 import argparse
@@ -26,11 +26,12 @@ DANGLING = ('2f0075a', '8db1085', '0ed7dde', '5649072')
 
 DESIGNS = ('sync.md', 'org-format.md', 'tags.md', 'note-create.md', 'note-upload.md',
            'incoming.md', 'bootstrap.md', 'task-promotion.md', 'feed-contract.md',
-           'production-worker-and-feed.md', 'm0.md')
+           'production-worker-and-feed.md', 'm0.md', 'operations.md')
 STATUS = re.compile(r'^Status: \*\*(\w+)\*\*', re.M)
 STATUS_WORDS = {'accepted', 'proposed', 'open', 'historical'}
 
-MODELS = ('check-note-create.py', 'check-note-upload.py', 'check-incoming.py', 'check-bootstrap.py')
+MODELS = ('check-note-create.py', 'check-note-upload.py', 'check-operations.py', 'check-incoming.py',
+          'check-bootstrap.py')
 FIGURE = re.compile(r'\b(\d[\d,]*) (?:distinct )?(?:states|transitions)\b')
 
 failures = []
@@ -166,7 +167,8 @@ def rule_figures(run_models):
 MUTATION_RECORDS = {'tag-model-mutations.md': 'check-tag-mutations.py',
                     'org-tag-mutations.md': 'check-org-tag-mutations.py',
                     'incoming-write-mutations.md': 'check-incoming-write-mutations.py',
-                    'feed-contract-mutations.md': 'check-feed-mutations.py'}
+                    'feed-contract-mutations.md': 'check-feed-mutations.py',
+                    'operations-mutations.md': 'check-operations-mutations.py'}
 SUMMARY = re.compile(r'\d+ mutants: \d+ killed, \d+ survived')
 
 
@@ -183,6 +185,7 @@ def rule_mutation_counts():
              'incoming': len(re.findall(r'^\((?:ert-deftest|techo-in-crash-spec) ',
                                         (HERE / 'check-incoming-writes.el').read_text(), re.M))}
     tags = len(re.findall(r'^    def test_', (HERE / 'check-tag-nodes.py').read_text(), re.M))
+    operations = len(re.findall(r'^    def test_', (HERE / 'check-operations-specs.py').read_text(), re.M))
     for path in records():
         if path.name in MUTATION_RECORDS:
             continue
@@ -207,6 +210,9 @@ def rule_mutation_counts():
             for count in re.findall(r'(\d+) named tag specifications', text):
                 if int(count) != tags:
                     bad('mutation-counts', where, f'{count} named tag specifications; there are {tags}')
+            for count in re.findall(r'(\d+) named operations specifications', text):
+                if int(count) != operations:
+                    bad('mutation-counts', where, f'{count} named operations specifications; there are {operations}')
 
 
 def main():

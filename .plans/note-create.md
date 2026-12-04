@@ -16,8 +16,8 @@ recover the saved ID.
 
 Server facts are cited as in [the upload](note-upload.md): by file and line
 at Techo `main` `eec26de`, and, for the request ID, from the server's
-**planned slice 10** (`techo/.plans/2026-11-30-slice-10-request-id.md`,
-2026-11-30), not built and not at `eec26de`, by section.
+**slice 10**, from its plan (`techo/.plans/2026-11-30-slice-10-request-id.md`,
+2026-11-30), by section. It is not at `eec26de`. Techo merged it on 2026-12-01 (`main` `2cc2c59`); the contract is its guide, `docs/api.md`, "Request IDs", and what the plan says beyond the guide is what that build does.
 
 ## The request ID, as a create uses it
 
@@ -160,8 +160,9 @@ and the tag correspondence to the [upload machine](note-upload.md).
 head and the true base. A review `settled` decides nothing: the question
 that opened it (is the node ours?) is answered, and its **re-check** takes
 the ordinary reads and the one Decide. It is never safe to resolve without
-one. **Handoff** goes to slice 0d (state, move) with the true base, or for a
-dead ID to slice 0h (re-keying); a dead ID gets no further request.
+one. **Handoff** goes to the operation queue's
+[rebase](operations.md#the-rebase-d) (state, move) with the true base, or for
+a dead ID to slice 0h (re-keying); a dead ID gets no further request.
 **Merging** keeps the frozen create, the head and the true base until apply.
 A 412 that is not final reads the head instead: see
 [An uncovered create](#an-uncovered-create).
@@ -232,7 +233,7 @@ The upload gives IDs up the same way
 | Late 201 for a given-up ID | True whenever it arrives, in every phase but review and handoff: the node is ours, as that create made it, judged as a live answer would be (G3). Revision 1's parent against the create frozen, or at rest the file: a difference hands off (O1); else establish from the node the 201 shows, the latest save going to the upload machine. Any create in flight is retired, its answers ignored. A late replay judges the head instead (below): the two differ only when a peer moved the node since, and both end safely, in a hand-off, or established at revision 1 with the upload's first write answered 412, whose recovery hands the move off (H4). |
 | Late replay for a given-up ID | The node is ours; no create for it is sent again. In Looking it is the lookup's found. With a create frozen, that create is retired into the node: read revision 1, then the head, then decide against it. At rest (queued, refused), the latest save is the record the head is judged against: read revision 1, then the head (E4). |
 | Review, a late 201 or replay for a recorded ID | The review learns that the node is ours: from a 201, revision 1 as made, its true base; from a replay, only the maker, which stays recorded, so a 201 after it still teaches revision 1 (G4). An `identity` or `unresolved` review becomes `settled`, deciding nothing (H1). It stays (E5). Merging, and any review reached by a decision, already holds revision 1: a late answer is no news (G4). |
-| Review `settled`, re-check | A command, the user's or slice 0d's: read revision 1 if no 201 showed it, then the head; then Decide against the latest save, as every other path does: established, merging, a review with its real reason, or a hand-off (H1). |
+| Review `settled`, re-check | A command: the [queue's](operations.md#the-re-check-i-and-a-child-waiting-on-a-review-j), as the node's next dispatch, or the user's: read revision 1 if no 201 showed it, then the head; then Decide against the latest save, as every other path does: established, merging, a review with its real reason, or a hand-off (H1). |
 | A replay whose node is `null`, for any ID of ours | Purged: hand off a dead ID for re-keying, in every phase but a handoff (E3). |
 | Handoff, any late answer | Nothing (E5): re-keying (0h) starts from the file. |
 | Other late callbacks | Ignore a retired token; a landing already known is no news. Other nodes keep syncing. |
@@ -486,14 +487,15 @@ The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
 
 ## Open
 
-- **The request ID is planned, not built**; until it lands the fallback is
-  what runs, and a create edited by another device before its lost 201 is
+- **The request ID is merged in Techo, not at our pin**; against a server
+  without it the fallback is what runs, and a create edited by another device before its lost 201 is
   read reviews.
 - **One upgrade, no downgrade.** The models upgrade once; a set flag never
   meets an older server.
 - **A cancelled create** (a given-up ID with no successor) is never settled
   by rule 9: it stays open until a lookup or the feed's `request` closes it.
-  The models do not explore cancel; slice 0d's operation queue owns it.
+  This model does not explore cancel; the operation queue's
+  [watch](operations.md#cancel-f) does.
 - **The given-up IDs grow** by one for each refused create (D1), until the
   node exists. Nothing bounds the user's retries; the model reaches two.
 - **An identity review carries no head** when rule 9 finds none of our IDs:
@@ -507,6 +509,7 @@ The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
   echo reviews; slice 0e defines the stored form.
 - **Authentication** (what resumes after a 401) is slice 0f's.
 - **The re-check.** A review `settled` decides nothing until it is
-  re-checked; slice 0d decides who issues the re-check and when. The models
-  re-check every settled review recovery reaches.
+  re-checked; the [operation queue](operations.md#the-re-check-i-and-a-child-waiting-on-a-review-j)
+  issues it, as the node's next dispatch. The models re-check every settled
+  review recovery reaches.
 - Parent rejection and identity review hand off; their UI is open.
