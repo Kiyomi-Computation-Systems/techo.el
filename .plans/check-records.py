@@ -2,7 +2,9 @@
 
 Each rule names one way the records went stale before the 2026-11-29
 review. Run from anywhere; needs no server. `--no-models` skips the rule
-that reruns the seven state explorations (several minutes).
+that reads the seven state explorations' output. That output is reused from
+`make check-models` while no Python source under .plans has changed since
+(model_output.py); otherwise the explorations run again (several minutes).
 """
 
 import argparse
@@ -10,9 +12,9 @@ import json
 from pathlib import Path
 import re
 import runpy
-import subprocess
 import sys
 
+import model_output
 from server_pin import SERVER_PIN
 
 HERE = Path(__file__).resolve().parent
@@ -166,9 +168,7 @@ def rule_figures(run_models):
         return
     printed = set()
     for model in MODELS:
-        out = subprocess.run([sys.executable, '-B', str(HERE / model)], check=True,
-                             capture_output=True, text=True).stdout
-        printed.update(FIGURE.findall(out))
+        printed.update(FIGURE.findall(model_output.output(model)))
     for path in records():
         for line, text in units(path):
             if 'historical' in text.lower() and 'baseline' in text.lower():

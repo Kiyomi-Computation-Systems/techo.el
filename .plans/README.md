@@ -94,6 +94,7 @@ modules. All commands in this index run from the **repository root**.
 | [probe-scan-budget.el](probe-scan-budget.el) | Times a scan of 2,000 Notes against the budget; part of `make check-probes` |
 | [check-incoming-http.py](check-incoming-http.py) | One tag-only revision applied from a real, temporary Techo server at the pin |
 | [server_pin.py](server_pin.py) | The Techo commit the plans and both server probes are checked against |
+| [run_together.py](run_together.py), [model_output.py](model_output.py), [check-run-together.py](check-run-together.py), [check-model-output.py](check-model-output.py) | Run checks side by side; keep each exploration's output so the records check reuses it while no Python source has changed; their specifications |
 | [mutation_runner.py](mutation_runner.py), [check-mutation-runner.py](check-mutation-runner.py), [check-runner-mutations.py](check-runner-mutations.py) | The one mutation runner, its toy-suite tests and its own mutants |
 | [check-records.py](check-records.py) | Fails when a record contradicts the pin, the container's versions or the models' printed counts |
 | [check-incoming-http.py](check-incoming-http.py) | Disposable real-server tag-only change, current-node GET and file-save crash recovery |
@@ -176,6 +177,10 @@ scripts/guix-env make check-all        # all of the above
 make check-server                      # (host) both probes against a real Techo server
 make check-tag-normalization          # (host) the refused lists and the fold against the server's tag library
 ```
+
+`check-models` runs its scripts side by side, and so do the model suites of
+`check-mutations`; the suites that run ERT go one after another. `TECHO_JOBS`
+sets how many mutants run at once. `check-all` takes under an hour on 18 cores.
 
 The container shares only this directory, so the server-dependent probes at
 the end of this section run on the host. The targets run the commands below.
