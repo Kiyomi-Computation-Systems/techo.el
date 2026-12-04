@@ -64,6 +64,8 @@ SUITE = Suite(
                "            if False:"),
         Mutant('alone-not-recorded', FILE, "rows.append((mutant, 'killed' + how, f'{check}: {shown}{more}{alone}'))",
                "rows.append((mutant, 'killed' + how, f'{check}: {shown}{more}'))"),
+        # Slice 0j: a suite spanning directories.
+        Mutant('copy-flattens-directories', FILE, "        (directory / name).parent.mkdir(parents=True, exist_ok=True)\n", ""),
         Mutant('report-kills-omitted', FILE, "for m, v, note in rows if v != 'survived']\n        args.report", "for m, v, note in rows if False]\n        args.report"),
     ),
 )

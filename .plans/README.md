@@ -49,6 +49,7 @@ This index describes existing files; update it when adding new ones.
 | [identity.md](identity.md) | Identity, credentials and ownership: the account scope, explicit login, the key in `auth-source`, the owner locks, the store's place and busy timeout, and the supervisor table |
 | [operations.md](operations.md) | The operation queue: every outgoing step class, the per-node order, dependencies across nodes, cancel, links and bulk tag commands |
 | [incoming.md](incoming.md) | The incoming machine (slice 0h, proposed): cursor, pages, heads, links fences, the 410 rebuild and settle, rollback proofs, 404 and purge, re-key, applying a node by state, and the durable records |
+| [machines.md](machines.md) | Machines as data (slice 0j, proposed): the create, upload and queue transition tables in `../techo-machine.el`, the first production module; the facts and effects they abstract; trace export and replay; what is not covered; incoming's open choice |
 | [local-boundary.md](local-boundary.md) | The local boundary (slice 0i, proposed): one transaction wrapper, durable worker writes with no hook, live buffers by truename, the scan and its budget, changes made outside Emacs, two clients on one synced tree, product choices J1 to J12 |
 | [bootstrap.md](bootstrap.md) | Replay or a scan of all three states plus replay, catch-up and live-feed handoff |
 | [feed-contract.md](feed-contract.md) | What the client relies on from the guide's change feed, what this build does beyond it, and the rollback limit |
@@ -95,6 +96,8 @@ modules. All commands in this index run from the **repository root**.
 | [check-incoming-http.py](check-incoming-http.py) | One tag-only revision applied from a real, temporary Techo server at the pin |
 | [server_pin.py](server_pin.py) | The Techo commit the plans and both server probes are checked against |
 | [run_together.py](run_together.py), [model_output.py](model_output.py), [check-run-together.py](check-run-together.py), [check-model-output.py](check-model-output.py) | Run checks side by side; keep each exploration's output so the records check reuses it while no Python source has changed; their specifications |
+| [machine_tables.py](machine_tables.py) | Generates the three tables in `../techo-machine.el` from `../test/traces/` (`make machine-tables`); `make test` checks the committed tables are its output |
+| [machine_traces.py](machine_traces.py), [check-machine-mutations.py](check-machine-mutations.py) | Exports the create, upload and queue models' named traces and explored transitions to `../test/traces/` (`make machine-traces`). `make test` checks the named traces are current and `make check-models` the explored ones. The second mutates the tables, the export and the models |
 | [mutation_runner.py](mutation_runner.py), [check-mutation-runner.py](check-mutation-runner.py), [check-runner-mutations.py](check-runner-mutations.py) | The one mutation runner, its toy-suite tests and its own mutants |
 | [check-records.py](check-records.py) | Fails when a record contradicts the pin, the container's versions or the models' printed counts |
 | [check-incoming-http.py](check-incoming-http.py) | Disposable real-server tag-only change, current-node GET and file-save crash recovery |
@@ -134,6 +137,7 @@ Read their bounds before extending a claim.
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
+| [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models replays through `../techo-machine.el`, and every explored transition a row takes agrees; 100 mutants: 96 killed, 4 survived |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
 | [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 111 named incoming specifications and nine explorations, each state drained; 168 mutants: 168 killed, 0 survived |
@@ -172,6 +176,7 @@ scripts/guix-env make test             # named protocol cases and ERT suites
 scripts/guix-env make check-models     # bounded state explorations
 scripts/guix-env make check-probes     # local-save/promotion crash probes
 scripts/guix-env make check-mutations  # every mutant against its whole suite
+scripts/guix-env make checkdoc         # checkdoc and the byte-compiler on the production Elisp
 scripts/guix-env make check-records    # the records against pin, versions and counts
 scripts/guix-env make check-all        # all of the above
 make check-server                      # (host) both probes against a real Techo server
@@ -180,7 +185,8 @@ make check-tag-normalization          # (host) the refused lists and the fold ag
 
 `check-models` runs its scripts side by side, and so do the model suites of
 `check-mutations`; the suites that run ERT go one after another. `TECHO_JOBS`
-sets how many mutants run at once. `check-all` takes under an hour on 18 cores.
+sets how many mutants run at once. `check-all` took 50 minutes on 18 cores,
+measured 2026-12-03.
 
 The container shares only this directory, so the server-dependent probes at
 the end of this section run on the host. The targets run the commands below.

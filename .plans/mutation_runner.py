@@ -130,6 +130,7 @@ def read_output(kind, prefix, returncode, output):
 
 def copy_suite(suite, directory):
     for name in suite.files:
+        (directory / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(suite.root / name, directory / name)
 
 

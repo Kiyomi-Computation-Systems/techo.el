@@ -72,7 +72,9 @@ close-out under **Close-outs**, newest first.
 - **[M0](m0.md) is proposed, not accepted:** twelve slices covering every
   review gap, ten owner decisions and five asks of the server. Decisions 1
   to 9 are made, and 0d stays in M0; none is open. Slices 0a,
-  0b, 0c, 0d, 0e, 0f, 0g, 0h and 0i are done; 0j, machines as data, is next. The
+  0b, 0c, 0d, 0e, 0f, 0g, 0h and 0i are done. 0j, machines as data, is done for
+  create, upload and queue; incoming is left to M1 by the owner's decision.
+  0k, one Note end to end, is next. The
   owner made decisions 1 to 7 on 2026-12-01, each as recommended. The
   [Org contract](body-contract.md) flags product choices of its own, F1
   to F10, and [identity.md](identity.md) flags I1 to I14. On 2026-12-02
@@ -80,8 +82,8 @@ close-out under **Close-outs**, newest first.
   decision 9.
 - **Product choices:** the owner took every recommendation for G1 to G5
   ([tags.md](tags.md)) and H1 to H4 ([incoming.md](incoming.md)) on
-  2026-12-02. J1 to J12 in [local-boundary.md](local-boundary.md) are
-  recommended, not decided.
+  2026-12-02, and for J1 to J12 ([local-boundary.md](local-boundary.md))
+  on 2026-12-03.
 - **A window the client cannot close** (found in 0h): after a server
   restore, a write of ours can land over another device's version and
   nobody learns. The server plans a fix, its slice 11: a restore mark
@@ -115,6 +117,42 @@ close-out under **Close-outs**, newest first.
   tag specs and the incoming-write prototype use.
 
 ## Close-outs
+
+### M0 slice 0j: machines as data, PR #15 (2026-12-03)
+
+- **Delivers:** `techo-machine.el`, the first production module: the
+  create, upload and queue machines as pure transition tables, read by
+  one step function. [machines.md](machines.md) is the design note.
+  - **The link to the models (V5):** the Python models export every named
+    specification that moves a machine, and every transition their
+    explorations take. ERT replays the first and checks the tables agree
+    with the second. A stale export fails `make test` or
+    `make check-models`.
+  - **Guards and effects:** every guard condition is shown needed; an
+    effect names one durable field and whether it is set or cleared.
+  - **Build:** `make checkdoc` (checkdoc and the byte-compiler, warnings
+    as errors) and `make machine-traces`.
+- **Evidence:** the [mutation record](machine-mutations.md), which
+  mutates the tables, the export and the models themselves.
+- **Review:** one read-only review found the first claim only narrowly
+  true: specifications that call the model directly were not exported,
+  most guard conditions were unchecked, and effects hid which value was
+  written. One fix round took all.
+- **Not done:**
+  - **Incoming.** The 0h core is pure functions over one record, with no
+    control state and no event traces. The owner decided on 2026-12-03 to
+    leave it out: the core is ported in M1 and checked against its named
+    specifications.
+  - Explored transitions that no named specification reaches have no row
+    (most are stale answers); machines.md lists them by state.
+  - The tables are generated from the exported evidence
+    (`machine_tables.py`, `make machine-tables`); `make test` checks the
+    committed tables are what the generator gives.
+- **Found in earlier models:** two changes that the create and queue
+  models' own specifications and explorations do not notice (another
+  Note's echo no longer clearing `fresh`; `settle` keeping `settled`).
+  The machine export now catches both.
+- **Traps:** two, in [traps.md](traps.md).
 
 ### M0 slice 0i: the local boundary, PR #13 (2026-12-02)
 

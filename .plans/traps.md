@@ -702,6 +702,28 @@ rule that avoids it.
 - **Rule:** name spec helpers apart (`techo-in-blocked-case`); the
   prototype's names are its own.
 
+## `runpy.run_path` hands back a copy of the module's globals
+
+- **Expected:** replacing a function in the dictionary `run_path` returns
+  changes what the module's own functions call.
+- **Happened:** it does not. The dictionary is a copy; the module's
+  functions still look names up in their own `__globals__`.
+- **See it again:** load a module with `f` calling `g`, set `ns["g"]`,
+  call `ns["f"]()`: the old `g` runs, and `ns is ns["f"].__globals__` is
+  false. Reproduced 2026-12-03 on Python 3.12.
+- **Rule:** to wrap a model's function, set it in
+  `function.__globals__` (`machine_traces.py`).
+
+## `checkdoc-file` in batch warns and exits 0
+
+- **Expected:** a batch `checkdoc-file` fails the build on a complaint.
+- **Happened:** a file with three complaints printed three warnings and
+  Emacs exited 0.
+- **See it again:** `emacs -Q --batch --eval '(checkdoc-file "bad.el")'`
+  on a function whose docstring is `"returns x"`. Reproduced 2026-12-03 on
+  Emacs 30.2.
+- **Rule:** collect the complaints and exit non-zero yourself
+  (`test/techo-lint.el`).
 
 ## A timed specification under a loaded machine reads as a kill
 

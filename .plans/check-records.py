@@ -186,7 +186,8 @@ MUTATION_RECORDS = {'tag-model-mutations.md': 'check-tag-mutations.py',
                     'operations-mutations.md': 'check-operations-mutations.py',
                     'body-contract-mutations.md': 'check-body-contract-mutations.py',
                     'identity-mutations.md': 'check-identity-mutations.py',
-                    'local-boundary-mutations.md': 'check-local-boundary-mutations.py'}
+                    'local-boundary-mutations.md': 'check-local-boundary-mutations.py',
+                    'machine-mutations.md': 'check-machine-mutations.py'}
 SUMMARY = re.compile(r'\d+ mutants: \d+ killed, \d+ survived')
 
 
