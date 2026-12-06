@@ -14,8 +14,11 @@ records live in memory only.
   transition tables, checked against the models' traces. `make checkdoc`
   and `make machine-traces`.
 - `techo-machine.el`: a fourth table, the sync that learns the server's
-  restore mark, and the restore mark in the other three. The shell does
-  not send or read the mark yet.
+  restore mark, and the restore mark in the other three.
+- The restore mark in the shell: `Techo-Mark` is read from every answer
+  and sent on every write, and after a server restore a waiting write
+  is held, its Note read again and its request looked up before it is
+  sent again. A hold that is interrupted stops the Note for now.
 - `techo-sync.el`, `techo-http.el`, `techo-note.el`, `techo-store.el`: one
   Note goes round trip against a real server (`make check-e2e`). Sync
   state is kept in memory only. Every package file requires Emacs 30.1.

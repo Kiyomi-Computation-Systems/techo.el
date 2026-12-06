@@ -25,15 +25,16 @@ BREAKAGES = (
     (SYNC, 'wrong-if-match', '(format "\\"%d\\"" (plist-get attempt :if-match))',
      '(format "\\"%d\\"" (1+ (plist-get attempt :if-match)))'),
     (SYNC, 'body-not-sent',
-     "     (append `((title . ,(plist-get value :title))\n               (body . ,(plist-get value :body))\n"
-     "               (content_type . ,(plist-get (plist-get record :base)",
-     "     (append `((title . ,(plist-get value :title))\n"
-     "               (content_type . ,(plist-get (plist-get record :base)"),
+     "      (append `((title . ,(plist-get value :title))\n                (body . ,(plist-get value :body))\n"
+     "                (content_type . ,(plist-get (plist-get record :base)",
+     "      (append `((title . ,(plist-get value :title))\n"
+     "                (content_type . ,(plist-get (plist-get record :base)"),
     (SYNC, 'cursor-not-advanced', '(when (> (length items) 0)', '(when nil'),
     (SYNC, 'remote-edit-to-the-wrong-file',
      '(techo-note-write file text (plist-get read :attributes))',
      '(techo-note-write (concat file ".remote") text nil)'),
-    (SYNC, '412-taken-as-success', "(412 'precondition-failed)", "(412 'applied)"),
+    (SYNC, '412-taken-as-success', "'restored\n                      'precondition-failed))",
+     "'restored\n                      'applied))"),
     (SYNC, 'request-id-not-sent', '("Techo-Request-Id" . ,(plist-get attempt :rid)))',
      '("X-Not-Techo" . ,(plist-get attempt :rid)))'),
     (SYNC, 'create-request-id-not-sent', '("Techo-Request-Id" . ,(plist-get record :rid)))',
@@ -52,6 +53,17 @@ BREAKAGES = (
      "  (let ((save (plist-get record :save)) (agreed (plist-get record :base)))"),
     (SYNC, 'stored-key-ignored', '         (stored (techo-sync--key-read (car address) (cdr address)))',
      '         (stored nil)'),
+    # M1r3: the restore mark.
+    (SYNC, 'mark-not-sent-on-a-replace', '     (plist-get record :base-mark))))', '     nil)))'),
+    (SYNC, 'mark-not-sent-on-a-create',
+     "('create (techo-sync-create-request\n                                  record (plist-get (techo-store-sync techo-sync--store)\n"
+     "                                                    :synced)))",
+     "('create (techo-sync-create-request record nil))"),
+    (HTTP, 'mark-never-read', '    (and (stringp mark) (string-match-p', '    (and nil (stringp mark) (string-match-p'),
+    (SYNC, 'restore-not-learned', '             (techo-sync--restore-learned)))', '             (ignore)))'),
+    (SYNC, 'sync-never-stalls', "'dispatch (and (>= (or (plist-get sync :sends) 0)",
+     "'dispatch (and nil (>= (or (plist-get sync :sends) 0)"),
+    (SYNC, 'stall-words-changed', "showed the restore mark; every \\\n", "showed no mark; every \\\n"),
     (HTTP, 'bearer-not-registered', '(url-register-auth-scheme "bearer" #\'techo-http--url-no-bearer 1)', 'nil'),
     (HTTP, 'url-headers-not-unibyte', '(url-request-extra-headers (plist-get sendable :headers))',
      '(url-request-extra-headers (plist-get request :headers))'),

@@ -32,15 +32,21 @@ close-out under **Close-outs**, newest first.
 - **The server pin is `6c2d7a1`** ([server_pin.py](server_pin.py)), Techo
   `main` after its slice 11, the restore mark (moved from `453cf48` in
   M1r1). Both server probes (`make check-server`), `make check-e2e` and
-  its breakages pass there, on the host, 2026-12-05. The shell sends no
-  mark yet: a write without one "behaves as it always did".
+  its breakages pass there, on the host, 2026-12-06.
 - **The models and the tables hold the restore mark** (M1r2,
   [restore-mark.md](restore-mark.md)): a mark kept with every base, a
   sync whose own read gives the mark, nothing settled or sent while it
   is due, the hold, the lookup and the re-send on the node as it was. A
   fourth generated table, `techo-machine-sync`, is shared by the three
-  machines. A row takes only combinations of facts a model met; any
-  other stops the Note with `techo-machine-no-transition`.
+  machines. A row takes only combinations of facts a model met, closed
+  over the facts of its event (M1r3; M1r2's closure let a late answer
+  through); any other stops the Note with
+  `techo-machine-no-transition`.
+- **The shell reads and sends the mark** (M1r3): `Techo-Mark` on every
+  answer and every write, the sync table, the hold, the read and the
+  lookup after a `412` `restored`. `make check-e2e` restores the server
+  three times with `techo restore`. Three ends stop where they should
+  recover; each needs the models (M1r4, proposed).
 - **The mutation runs are measured, not paired** (0b): every mutant
   against its whole suite. Blind sets still found survivors when written,
   so the suites are stronger, not finished.
@@ -56,18 +62,13 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1r3, the mark in the shell, is next.** The in-memory store keeps the
-  mark with each base and the node as it was with each waiting write;
-  the shell reads and sends `Techo-Mark`, runs the shared sync table,
-  and takes a `412` `restored`. What it implements is listed at the end
-  of [restore-mark.md](restore-mark.md#what-m1r3-implements); what its
-  end-to-end check must target, with a real `techo restore`, is listed
-  [there too](restore-mark.md#what-m1r3s-end-to-end-check-must-target).
-  First among them: a create the replaced database established ends
-  dead in upload, where it should be reviewed.
-- **Eight questions for the guide** from M1r2 are with the owner
-  ([restore-mark.md](restore-mark.md#questions-for-the-guide)); the
-  client is right either way on each.
+- **M1r4, what no model met after a restore, is proposed next**
+  ([milestones.md](milestones.md)): a hold that is interrupted, a `401`
+  to a write from an old base, the states with no row for a restore,
+  and the create that ends dead in upload. The owner has not accepted
+  it yet.
+- **A pin move to Techo `748a236`** is wanted: three sentences M1r2
+  asked for are contract there, and the tags normalise route.
 - **M1a, the store,** follows: SQLite behind `techo-store.el`, a
   transaction per step, and the 0k round trip surviving a kill at every
   step.
@@ -90,6 +91,64 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1r3: the restore mark in the shell (2026-12-06)
+
+- **Delivers:**
+  - **`techo-http.el`** reads `Techo-Mark` (16 lower-case hex digits, else
+    none), sends it on a write, and knows a `412` `restored`, on both
+    transports.
+  - **`techo-store.el`** (still in memory) keeps the client's one sync
+    record, the mark with each base, and with each waiting write its mark
+    and the node as it was.
+  - **`techo-sync.el`** runs `techo-machine-sync`: every answer goes
+    through it first, the feed's too; while a sync is due or stalled only
+    its read, `GET /v1/changes/latest`, goes out; a restore steps every
+    Note. Rule 1's read and rule 5's hold, read, lookup and re-send on the
+    node as it was. M1r2's stubs are gone.
+  - **The tables are closed over each event's facts.** M1r2's closure
+    named only facts some row of the event already named, so a table took
+    a late answer of the replaced database that no model let through. The
+    generator now asserts that no row takes an explored key with one fact
+    turned. Rows: 793 create, 1,384 upload, 565 queue, 21 sync.
+  - **A guard in the shell:** a step whose facts include one no key of its
+    event holds stops the Note. It is load-bearing: the export and the
+    shell compute `held` for every event.
+  - **Two shell faults the stricter tables found:** `pending` computed
+    outside `idle`; and the request ID read from the echo on a `401`,
+    which the guide says to read nothing from.
+- **Evidence:** `make check-all` in the container; on the host
+  `make check-e2e` (three real `techo restore`s: four Notes sharing one
+  sync; a proxy that strips the mark, the stall and a resume; a restore
+  from before any key) and `make check-e2e-breakages`. The records:
+  [shell](shell-mutations.md), [machine](machine-mutations.md).
+- **Review:** one read-only review found no wrong result. It found the
+  first gap below, seven specs that no mutant of their rule failed (each
+  now has one), and three stop messages that were false (now true).
+- **Not done; each stops a Note where it should recover, and is the
+  models' (M1r4, proposed):**
+  - **A hold met by anything but its own answers:** a timeout, a 5xx, a
+    save, a late answer or a second restore during the hold's read or
+    lookup. No model met it, so the Note stops; a held upload's resume
+    stops it again.
+  - **A `401` to a write from a base read before the last sync:** the Note
+    stops; it should stall to log in again. `make check-e2e` prints it as
+    a known gap, not a pass.
+  - **A create the replaced database established** ends dead in upload.
+    Also printed as a known gap.
+  - `restore-learned` has no row in upload's `refused`, `probing`,
+    `looking` and `stopped`, nor create's `probing`, `checking`, `merging`
+    and `review`.
+- **Also not done:** a held write the backup kept stops, saying it landed:
+  reading its revision back is M2b's. The sync record and each Note's
+  hold need one transaction (M1a).
+- **Guide:** M1r2's eight questions were answered; three are contract on
+  Techo `main` at `748a236`, past the pin
+  ([restore-mark.md](restore-mark.md#questions-for-the-guide)). One of
+  them misread the server's wrong-client traces as its reference client;
+  corrected there.
+- **Trap:** one, reproduced ([traps.md](traps.md)): a closure over the
+  facts a row names is not a closure over the facts a key holds.
 
 ### M1 slice M1r2: the restore mark in the models (2026-12-05)
 
@@ -267,7 +326,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 84 shell ERT specifications; the
+- **Evidence:** 124 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

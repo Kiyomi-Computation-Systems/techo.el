@@ -106,6 +106,48 @@
        "header = \"Authorization: Bearer k\"\n"
        "data-raw = \"{\\\"b\\\":\\\"a\\\\\\\\n\\\\\\\"\\tz\\r\\n\\v日\\\"}\"\n")))))
 
+(ert-deftest techo-http-test-reads-the-restore-mark ()
+  "An answer's mark is its `Techo-Mark': 16 lower-case hex digits, else none."
+  (cl-flet ((mark (&rest headers)
+              (techo-http-mark (list :status 200 :headers headers :body ""))))
+    (should (equal (mark '("techo-mark" . "3f9a1c0be77d2a54")) "3f9a1c0be77d2a54"))
+    (should (equal (techo-http-mark
+                    (techo-http-parse-response
+                     "HTTP/1.1 404 Not Found\r\nTecho-Mark: 0000000000000001\r\n\r\n"))
+                   "0000000000000001"))
+    (dolist (bad '("3F9A1C0BE77D2A54" "3f9a1c0be77d2a5" "3f9a1c0be77d2a545"
+                   "3f9a1c0be77d2a5g" " 3f9a1c0be77d2a54" "3f9a1c0be77d2a54\n0" ""))
+      (should-not (mark (cons "techo-mark" bad))))
+    (should-not (mark))
+    (should-not (techo-http-mark '(:error timeout)))))
+
+(ert-deftest techo-http-test-sends-the-mark-the-caller-gives ()
+  "A write carries `Techo-Mark' when the caller gives one, and none without."
+  (let ((request (techo-http-make-request "PUT" "http://h/v1/nodes/x"
+                                          '(("If-Match" . "\"2\"")) '((title . "t")))))
+    (should (equal (techo-http-with-mark request "3f9a1c0be77d2a54")
+                   (plist-put (copy-sequence request) :headers
+                              '(("If-Match" . "\"2\"")
+                                ("Content-Type" . "application/json")
+                                ("Techo-Mark" . "3f9a1c0be77d2a54")))))
+    (should (equal (techo-http-with-mark request nil) request))
+    (should (equal (plist-get request :headers)
+                   '(("If-Match" . "\"2\"") ("Content-Type" . "application/json"))))
+    (should (string-search "header = \"Techo-Mark: 3f9a1c0be77d2a54\"\n"
+                           (techo-http-curl-config
+                            (techo-http-with-mark request "3f9a1c0be77d2a54"))))))
+
+(ert-deftest techo-http-test-knows-a-restored-refusal ()
+  "A 412 whose code is `restored' is a restored refusal; no other answer is."
+  (cl-flet ((answer (status code)
+              (list :status status :headers nil
+                    :body (json-serialize `((code . ,code))))))
+    (should (techo-http-restored-p (answer 412 "restored")))
+    (should-not (techo-http-restored-p (answer 412 "precondition_failed")))
+    (should-not (techo-http-restored-p (answer 409 "restored")))
+    (should-not (techo-http-restored-p '(:status 412 :headers nil :body "")))
+    (should-not (techo-http-restored-p '(:error timeout)))))
+
 (ert-deftest techo-http-test-sends-through-the-chosen-transport ()
   "`techo-http-send' hands the request to `techo-http-transport' and the answer back."
   (let* ((seen nil) (got nil)
@@ -211,6 +253,26 @@ to answer never."
     (dolist (heard techo-http-test-heard)
       (should (string-suffix-p bytes heard))
       (should (string-search (concat "Bearer " techo-http-test-key) heard)))))
+
+(ert-deftest techo-http-test-url-carries-the-mark-both-ways ()
+  "Url.el sends the caller's `Techo-Mark' and reads the one an answer shows."
+  (let* ((techo-http-test-heard nil)
+         (port (techo-http-test-listen
+                (lambda (_)
+                  (concat "HTTP/1.1 412 Precondition Failed\r\n"
+                          "Techo-Mark: 00000000000000a2\r\n"
+                          "Content-Type: application/problem+json\r\n"
+                          "Content-Length: 19\r\n\r\n{\"code\":\"restored\"}"))))
+         (answer (techo-http-test-call
+                  #'techo-http-url-transport
+                  (techo-http-with-mark
+                   (techo-http-make-request
+                    "PUT" (format "http://127.0.0.1:%d/v1/nodes/x" port)
+                    '(("If-Match" . "\"1\"")) '((title . "t")))
+                   (string-to-multibyte "00000000000000a1")))))
+    (should (string-search "Techo-Mark: 00000000000000a1\r\n" (car techo-http-test-heard)))
+    (should (equal (techo-http-mark answer) "00000000000000a2"))
+    (should (techo-http-restored-p answer))))
 
 (ert-deftest techo-http-test-url-refuses-while-url-debug-is-on ()
   "With the variable `url-debug' on nothing is sent; the answer says why."

@@ -43,6 +43,21 @@
 ;; worker's write.  Anything else stops the feed with a message, and
 ;; the cursor stays where it was.
 ;;
+;; The restore mark (slice M1r3, `.plans/restore-mark.md').  Every
+;; answer's `Techo-Mark' goes through the client's one sync, the table
+;; `techo-machine-sync', before the Note's own table takes the answer:
+;; a mark that is neither the one synced to nor one left behind (or any
+;; while none is held) brings a sync, and the answer settles nothing.
+;; While a sync is due or stalled no answer settles anything and
+;; nothing is sent but the sync's own read, `GET /v1/changes/latest',
+;; whose mark decides: the same (the answer was late), the first, or
+;; another, a restore, which every Note's table takes as
+;; `restore-learned'.  A write carries a mark: a create the mark synced
+;; to, a replace its base's.  After a restore a request out is held,
+;; its node read again and its ID looked up; it goes again unchanged
+;; only on the node as it was.  Anything else after a restore (a
+;; merge, a recovery's copy) stops the Note, as before.
+;;
 ;; Everything but the key is in memory (`techo-store.el'): a restart
 ;; forgets it.  The key is in `auth-source'.
 
@@ -113,6 +128,14 @@ At most a minute."
   '((create empty queued probing creating refused established)
     (upload idle waiting probing refused))
   "For each machine, the states this slice carries a Note on from.")
+
+(defconst techo-sync--mark-reads
+  '((create checking looking) (upload checking looking))
+  "For each machine, the states of the restore mark's reads.
+The shell carries a Note on from these only while its record holds a
+request back after a restore (`:held') or reads its node before a
+first write under a mark (`:reading'): the node read again, then the
+lookup.  Any other read in them is M2b's, and the Note stops there.")
 
 (define-error 'techo-sync-outside-slice "Not in slice 0k")
 
@@ -299,38 +322,58 @@ that only normalises differently is no edit."
   (techo-http-make-request "GET" (techo-sync--url (concat "/v1/requests/" id))
                            nil nil))
 
-(defun techo-sync-create-request (record)
-  "Return the create of RECORD's frozen save, with its request ID."
+(defun techo-sync-create-request (record &optional mark)
+  "Return the create of RECORD's frozen save, with its request ID.
+MARK is the restore mark synced to, which a create carries (rule 2);
+nil before any mark is held, and the create goes with none."
   (let* ((value (plist-get record :frozen))
          (type (plist-get value :content-type)))
-    (techo-http-make-request
-     "PUT" (techo-sync--url (concat "/v1/nodes/" (plist-get record :id)))
-     `(("If-None-Match" . "*") ("Techo-Request-Id" . ,(plist-get record :rid)))
-     (append `((kind . "note") (title . ,(plist-get value :title))
-               (body . ,(plist-get value :body))
-               (content_type . ,(if (eq type :keep) "text/org" type))
-               (props . ,(techo-sync--props-object value)))
-             (unless (eq (plist-get value :tags) :keep)
-               `((tags . ,(plist-get value :tags))))))))
+    (techo-http-with-mark
+     (techo-http-make-request
+      "PUT" (techo-sync--url (concat "/v1/nodes/" (plist-get record :id)))
+      `(("If-None-Match" . "*") ("Techo-Request-Id" . ,(plist-get record :rid)))
+      (append `((kind . "note") (title . ,(plist-get value :title))
+                (body . ,(plist-get value :body))
+                (content_type . ,(if (eq type :keep) "text/org" type))
+                (props . ,(techo-sync--props-object value)))
+              (unless (eq (plist-get value :tags) :keep)
+                `((tags . ,(plist-get value :tags))))))
+     mark)))
 
 (defun techo-sync-put-request (record)
   "Return the replace RECORD's attempt froze: `If-Match' its base's revision.
 `If-Match' is built from the JSON's revision, as the guide says, never
 copied from an ETag header.  The values are the file's projection: a
 trimmed title and a body ending in a newline (body-contract.md,
-\"Normal values\")."
+\"Normal values\").  It carries the mark its base was read in, the
+record's `:base-mark', and none for a base kept with none (rule 2)."
   (let* ((attempt (plist-get record :attempt))
          (value (plist-get attempt :value)))
-    (techo-http-make-request
-     "PUT" (techo-sync--url (concat "/v1/nodes/" (plist-get record :id)))
-     `(("If-Match" . ,(format "\"%d\"" (plist-get attempt :if-match)))
-       ("Techo-Request-Id" . ,(plist-get attempt :rid)))
-     (append `((title . ,(plist-get value :title))
-               (body . ,(plist-get value :body))
-               (content_type . ,(plist-get (plist-get record :base)
-                                           :content-type)))
-             (unless (eq (plist-get value :tags) :keep)
-               `((tags . ,(plist-get value :tags))))))))
+    (techo-http-with-mark
+     (techo-http-make-request
+      "PUT" (techo-sync--url (concat "/v1/nodes/" (plist-get record :id)))
+      `(("If-Match" . ,(format "\"%d\"" (plist-get attempt :if-match)))
+        ("Techo-Request-Id" . ,(plist-get attempt :rid)))
+      (append `((title . ,(plist-get value :title))
+                (body . ,(plist-get value :body))
+                (content_type . ,(plist-get (plist-get record :base)
+                                            :content-type)))
+              (unless (eq (plist-get value :tags) :keep)
+                `((tags . ,(plist-get value :tags))))))
+     (plist-get record :base-mark))))
+
+(defun techo-sync-get-request (id)
+  "Return the read of node ID's head: the restore mark's read of its node."
+  (techo-http-make-request "GET" (techo-sync--url (concat "/v1/nodes/" id)) nil nil))
+
+(defun techo-sync-lookup-request (rid)
+  "Return the lookup of the request ID RID: did it land, and where?"
+  (techo-sync-probe-request rid))
+
+(defun techo-sync-sync-request ()
+  "Return the sync's own read: where the feed ends, with the database's mark.
+A changes answer shows the mark (the guide, \"The restore mark\")."
+  (techo-http-make-request "GET" (techo-sync--url "/v1/changes/latest") nil nil))
 
 (defun techo-sync-page-request (cursor limit)
   "Return the feed's page after CURSOR, LIMIT items at most."
@@ -342,20 +385,27 @@ trimmed title and a body ending in a newline (body-contract.md,
 
 (defun techo-sync-answer-event (machine kind answer)
   "Return the event ANSWER is for MACHINE, to a request of KIND; nil if none.
-KIND is `probe', `create' or `put'.  A lost answer (a timeout, a broken
-connection, nothing sent) is `restart' for the create machine and
-`recover' for the upload machine, the models' one event for a timeout
-or a restart; a 5xx is `fault'.  A request the transport refused to
-send has no event."
+KIND is `probe', `create', `put', `get' (the node read again) or
+`lookup'.  A lost answer (a timeout, a broken connection, nothing sent)
+is `restart' for the create machine and `recover' for the upload
+machine, the models' one event for a timeout or a restart; a 5xx is
+`fault'.  A 412 whose code is `restored' is `restored'.  A request the
+transport refused to send has no event."
   (let ((status (plist-get answer :status))
         (code (alist-get 'code (techo-sync--json answer))))
     (cond ((eq (plist-get answer :error) 'refused) nil)
           ((plist-get answer :error)
            (if (eq machine 'create) 'restart 'recover))
-          ((eq kind 'probe)
+          ((memq kind '(probe lookup))
            (pcase status
              (200 'found)
              (404 (if (equal code "unknown_request") 'not-so-far 'not-found))
+             (401 'unauthorized)
+             ((or 500 503 504) 'fault)))
+          ((eq kind 'get)
+           (pcase status
+             (200 'head)
+             (404 'not-found)
              (401 'unauthorized)
              ((or 500 503 504) 'fault)))
           (t (pcase status
@@ -364,7 +414,8 @@ send has no event."
                                   "true")
                            'replayed)
                           ((eq kind 'put) 'applied)))
-               (412 'precondition-failed)
+               (412 (if (techo-http-restored-p answer) 'restored
+                      'precondition-failed))
                (400 'refused)
                (409 (if (equal code "request_id_reused") 'request-id-reused
                       'refused))
@@ -379,6 +430,69 @@ send has no event."
       (techo-sync--node (alist-get 'node json))
     (techo-sync--node json)))
 
+;;;; The restore mark's facts, from the sync record and the answer
+
+(defun techo-sync--context-sync (context)
+  "Return the sync record CONTEXT carries, or that of a client with no mark."
+  (or (plist-get context :sync) techo-store-fresh-sync))
+
+(defun techo-sync-sync-answer-facts (sync answer unmarked-restored)
+  "Return the sync table's facts for ANSWER, any answer a node takes.
+SYNC is the client's sync record before it.  UNMARKED-RESTORED is the
+node's judgement of a 412 `restored' showing no mark: a sign of a
+restore with no mark to read.  `mark-old': the answer shows a mark
+left behind; `mark-new': another than the one synced to, or any while
+none is held.  From the record and the answer alone."
+  (let ((mark (techo-http-mark answer)))
+    (cond (unmarked-restored '(unmarked-restored))
+          ((null mark) nil)
+          ((member mark (plist-get sync :left)) '(mark-old))
+          ((not (equal mark (plist-get sync :synced))) '(mark-new)))))
+
+(defun techo-sync-sync-read-facts (sync answer round)
+  "Return the sync table's facts for ANSWER to the sync's own read of ROUND.
+SYNC is the client's sync record.  A 401; a fault, or no mark shown; a
+read of an earlier round than the sync now due; the first mark, none
+being held; the mark synced to.  A restore has none of these."
+  (let ((mark (techo-http-mark answer)))
+    (cond ((eql (plist-get answer :status) 401) '(unauthorized))
+          ((not (and (eql (plist-get answer :status) 200) mark)) '(mark-none))
+          ((not (eql round (plist-get sync :round))) '(other-round))
+          ((null (plist-get sync :synced)) '(mark-first))
+          ((equal mark (plist-get sync :synced)) '(mark-same)))))
+
+(defun techo-sync-marks-left (sync mark)
+  "Return the mark list left behind once the sync's read showed MARK, sorted.
+SYNC is the record before: the mark the answer that brought the sync
+showed and the mark synced to join the marks left, less MARK, the
+database's now.  One rule for the first mark, the same and a restore."
+  (sort (delete-dups
+         (seq-remove (lambda (m) (or (null m) (eq m :unshown) (equal m mark)))
+                     (append (list (plist-get sync :suspect) (plist-get sync :synced))
+                             (plist-get sync :left))))
+        #'string<))
+
+(defun techo-sync--note-mark-facts (sync answer event)
+  "Return a Note's mark facts for ANSWER to EVENT, with the sync record SYNC.
+`syncing' while a sync is due or stalled; `mark-old' and `mark-new' as
+for the sync; `mark-none' for a 412 `restored' that shows no mark."
+  (let ((mark (techo-http-mark answer)) (facts nil))
+    (when (plist-get sync :suspect) (push 'syncing facts))
+    (cond ((null mark))
+          ((member mark (plist-get sync :left)) (push 'mark-old facts))
+          ((not (equal mark (plist-get sync :synced))) (push 'mark-new facts)))
+    (when (and (eq event 'restored) (null mark)) (push 'mark-none facts))
+    (nreverse facts)))
+
+(defun techo-sync--as-it-was-p (was head)
+  "Return non-nil when HEAD is the node WAS as it was when the write was made.
+The same revision and everything else a read shows: kind, content,
+state, parent, tags and props (the guide, rule 5)."
+  (and was head
+       (cl-every (lambda (key) (equal (plist-get was key) (plist-get head key)))
+                 '(:revision :kind :title :body :content-type :state :parent
+                             :tags :props))))
+
 ;;;; Facts
 
 (defconst techo-sync-computed-facts
@@ -387,42 +501,39 @@ send has no event."
             flag-set covered may-have-landed may-have-applied echo
             given-up-open holds-frozen other-open budget-left at-rest
             uncertain-review refused-differs frozen stage-creating
-            stage-probing stage-checking stage-fetching
-            mark-new mark-old mark-none mark-unheld syncing held bare)
+            stage-probing stage-checking stage-fetching stage-looking
+            mark-new mark-old mark-none mark-unheld syncing held bare
+            asked-held no-node outcome-known adoptable life-changed
+            meta-changed merge-conflict merge-kept)
     (upload live purged own given-up maker no-news at-revision
             refusal-cleared refusal-stands tags-acknowledged own-write
             given-up-covered landed-covered echo holds-attempt
             given-up-landed budget-spent budget-left fresh flag-set covered
             may-have-landed may-have-applied refused-differs ack-kept pending
-            frozen at-rest unresolved-review stage-checking stage-fetching
-            stage-looking mark-new mark-old mark-none syncing
-            base-mark-stale base-unmarked reading held))
+            frozen at-rest unresolved-review stage-waiting stage-probing
+            stage-checking stage-fetching stage-looking given-up-open held-open
+            held-never asked given-up-unmarked mark-new mark-old mark-none syncing
+            base-mark-stale base-unmarked reading held as-it-was asked-held
+            marked given-up-unknown given-up-none true-base-known adoptable
+            life-changed merge-conflict merge-kept merge-changes))
   "The facts the shell computes, by machine, named as the tables name them.
-The facts of a head, a copy, a merge and rule 9's settle are not here:
-this slice reads no head.  The restore mark's facts (`mark-new',
-`mark-old', `mark-none', `mark-unheld', `syncing', `bare',
-`base-mark-stale', `base-unmarked', `reading', `held') are computed and
-never hold: the shell sends no mark and reads none until M1r3, so every
-answer is one that shows none, judged as before, and no record holds a
-mark, a read before its first write or a request held back, and no
-sync is due.  The sync's own table, `techo-machine-sync', is M1r3's,
-as `.plans/restore-mark.md' says.")
-
-(defconst techo-sync-absent-facts
-  '((create asked-held no-node)
-    (upload as-it-was asked-held given-up-unknown life-changed marked
-            merge-conflict merge-kept true-base-known))
-  "The facts no Note holds in this slice, by machine.
-A row the shell can take names each only as (not FACT), which holds.
-The facts of a head and a merge need a read of the head; the restore
-mark's (`asked-held', `no-node', `as-it-was', `given-up-unknown',
-`marked', `true-base-known') need a sync, and none is ever due here.
-The generator writes these negations where no model saw the fact at
-the row's state, as `.plans/machines.md' says.")
+The facts of a merge, and of an upload's head a recovery decides
+against (`life-changed', `meta-changed', `merge-conflict', `merge-kept',
+`merge-changes', upload's `adoptable', and `refusal-stands' after a
+merge), are never computed as holding: where the models would compute
+them the shell adds `undecided' instead, and stops the Note before the
+step (`techo-sync--take'), since a merge is M2b's.  Everywhere else
+they do not hold, and a row's negation of them is true.")
 
 (defun techo-sync--echo-p (answer rid)
   "Return non-nil when ANSWER carries RID back as `Techo-Request-Id'."
   (and rid (equal (techo-http-header answer "techo-request-id") rid)))
+
+(defun techo-sync--read-echo-p (event answer rid)
+  "Return non-nil when ANSWER to EVENT carries RID back, and it is read.
+The guide: read nothing from an echo on a 401; the models' 401 never
+carries one."
+  (and (not (eq event 'unauthorized)) (techo-sync--echo-p answer rid)))
 
 (defun techo-sync--live-p (record context)
   "Return non-nil when CONTEXT's answer is to RECORD's latest request.
@@ -441,12 +552,33 @@ where that cap stopped the Note; its reads count every request against
       (> (or (plist-get record :create-sends) 0) techo-sync-create-resends)
     (>= sends techo-sync-attempt-budget)))
 
+(defun techo-sync--create-agrees-p (record head)
+  "Return non-nil when every field RECORD's frozen create sent is in HEAD.
+The models' `agrees', as far as the shell can prove it: no tag
+preview, so raw tags compare as a set with the stored ones."
+  (let ((frozen (plist-get record :frozen)))
+    (and frozen head
+         (equal (plist-get head :kind) "note")
+         (equal (plist-get head :content-type)
+                (let ((type (plist-get frozen :content-type)))
+                  (if (eq type :keep) "text/org" type)))
+         (equal (plist-get head :body) (plist-get frozen :body))
+         (equal (plist-get head :title) (plist-get frozen :title))
+         (techo-sync--same-raw (let ((tags (plist-get frozen :tags)))
+                                 (if (eq tags :keep) [] tags))
+                               (plist-get head :tags))
+         (eql (plist-get head :revision) 1)
+         (equal (plist-get head :state) "active")
+         (null (plist-get head :parent)))))
+
 (defun techo-sync--create-facts (record server event context)
   "Return the facts for EVENT on the create RECORD.
 As `.plans/machine_traces.py' names them.  SERVER is the server's
-fields; CONTEXT the event's data."
+fields; CONTEXT the event's data, its `:sync' the client's sync
+record before the event."
   (let* ((frozen (plist-get record :frozen)) (save (plist-get record :save))
          (sends (or (plist-get record :sends) 0))
+         (sync (techo-sync--context-sync context))
          (answer (plist-get context :answer))
          (sent (plist-get context :rid-sent)) (rid (plist-get record :rid))
          (json (techo-sync--json answer))
@@ -456,6 +588,7 @@ fields; CONTEXT the event's data."
          (open (cl-remove-if (lambda (g) (plist-get g :landed)) given-up))
          (facts nil))
     (cl-flet ((add (fact) (push fact facts)))
+      (when (plist-get record :held) (add 'held))
       (pcase event
         ('save (when (and (plist-get record :refused)
                           (not (techo-sync--holds
@@ -463,6 +596,7 @@ fields; CONTEXT the event's data."
                                 (plist-get (plist-get record :refused) :value))))
                  (add 'refused-differs)))
         ((or 'dispatch 'restart)
+         (when (and (eq event 'dispatch) (plist-get sync :suspect)) (add 'syncing))
          (when frozen
            (add 'frozen)
            (when (techo-sync--create-budget-spent-p record sends)
@@ -470,11 +604,20 @@ fields; CONTEXT the event's data."
          (when (plist-get server :fresh) (add 'fresh))
          (when (plist-get server :keeps) (add 'flag-set))
          (when (plist-get record :covered) (add 'covered))
-         (when (plist-get record :may-have-landed) (add 'may-have-landed)))
+         (when (plist-get record :may-have-landed) (add 'may-have-landed))
+         (when (and (null (plist-get sync :synced)) (not (plist-get record :bare)))
+           (add 'mark-unheld)))
         ('resume (add (intern (format "stage-%s" (plist-get record :stage)))))
+        ('restore-learned (when (and frozen rid) (add 'frozen)))
         ((guard answer)
+         (when (plist-get record :bare) (add 'bare))
+         (dolist (fact (techo-sync--note-mark-facts sync answer event)) (add fact))
+         (when (and (plist-get record :held) (eq (plist-get record :state) 'looking)
+                    (null outcome) (null open))
+           (add 'asked-held)
+           (when (eq (plist-get record :head) 'none) (add 'no-node)))
          (when (techo-sync--live-p record context) (add 'live))
-         (when (techo-sync--echo-p answer sent) (add 'echo))
+         (when (techo-sync--read-echo-p event answer sent) (add 'echo))
          (when open (add 'given-up-open))
          (when (plist-get record :covered) (add 'covered))
          (when (and frozen (techo-sync--holds save frozen)) (add 'holds-frozen))
@@ -483,10 +626,17 @@ fields; CONTEXT the event's data."
          (when (memq (plist-get answer :status) '(500 504))
            (add 'may-have-applied))
          (when (and outcome rid (equal (car outcome) rid)) (add 'own-write))
-         (when (and (memq event '(created replayed)) frozen node
+         (when (and (memq event '(created replayed head)) frozen node
                     (techo-sync--holds-tags-otherwise save frozen node))
            (add 'tags-acknowledged))
          (pcase event
+           ('head
+            (when frozen
+              (cond (outcome (add 'outcome-known) (add 'undecided))
+                    ((and (plist-get record :may-have-landed)
+                          (techo-sync--holds save frozen)
+                          (techo-sync--create-agrees-p record node))
+                     (add 'adoptable)))))
            ((or 'created 'replayed)
             (when (and frozen rid (equal sent rid)) (add 'own))
             (when (cl-find sent given-up :key (lambda (g) (plist-get g :rid))
@@ -551,7 +701,7 @@ SERVER is the server's fields; CONTEXT the event's data.  As
                  (memq (plist-get record :state)
                        '(waiting checking fetching probing looking)))
         (add 'live))
-      (when (techo-sync--echo-p answer sent) (add 'echo))
+      (when (techo-sync--read-echo-p event answer sent) (add 'echo))
       (when (plist-get record :may-have-landed) (add 'may-have-landed))
       (when (memq (plist-get answer :status) '(500 504)) (add 'may-have-applied))
       (when (and outcome attempt (equal (car outcome) (plist-get attempt :rid)))
@@ -615,30 +765,159 @@ SERVER is the server's fields; CONTEXT the event's data.  As
                   (when budget (add 'budget-spent)))))))
         (when (and attempt (techo-sync--holds save (plist-get attempt :value)))
           (add 'holds-attempt))
-        (let ((landed (cl-find-if (lambda (g) (plist-get g :landed)) given-up)))
+        (let ((landed (cl-find-if (lambda (g) (natnump (plist-get g :landed)))
+                                  given-up)))
           (when landed
             (add 'given-up-landed)
             (when (plist-get landed :covered) (add 'landed-covered))))
-        (cond ((and (eq event 'fault) (eq (plist-get record :state) 'probing)
-                    (< sends (1- techo-sync-attempt-budget)))
-               (add 'budget-left)
-               (when (plist-get server :fresh) (add 'fresh)))
-              (budget (add 'budget-spent)))))
+        (dolist (fact (techo-sync--upload-read-facts record server event context))
+          (add fact))))
     (nreverse facts)))
+
+(defun techo-sync--pending (given-up)
+  "Return the first of GIVEN-UP not yet asked about: rule 9 asks it next."
+  (cl-find-if (lambda (g) (null (plist-get g :landed))) given-up))
+
+(defun techo-sync--settle-facts (record given-up head unresolved &optional sends)
+  "Return the facts of rule 9's settle on RECORD, with GIVEN-UP and HEAD.
+The models' `upload_settle_facts': a given-up ID landed, one still to
+ask, the held request's own lookup next, the unknown ones, none; then,
+with a HEAD, the held request's end (as it was, or decided), or the
+decision on the true base.  UNRESOLVED: a send may have landed.  SENDS
+counts the requests against the budget, the record's by default.
+Where the models would merge or adopt, `undecided'."
+  (let* ((attempt (plist-get record :attempt))
+         (sends (or sends (plist-get record :sends) 0))
+         (outcome (plist-get record :outcome))
+         (held (plist-get record :held))
+         (facts nil))
+    (cl-flet ((add (fact) (push fact facts)))
+      (when (and attempt (>= sends techo-sync-attempt-budget)) (add 'budget-spent))
+      (cond ((cl-some (lambda (g) (natnump (plist-get g :landed))) given-up)
+             (add 'given-up-landed))
+            ((techo-sync--pending given-up) (add 'given-up-open))
+            ((and held (null outcome)) (add 'held-open))
+            (given-up (add 'given-up-unknown))
+            (t (add 'given-up-none)
+               (cond ((null head))
+                     ((and held attempt
+                           (equal outcome (cons (plist-get attempt :rid) 'never)))
+                      (add 'held-never)
+                      (if (techo-sync--as-it-was-p (plist-get attempt :was) head)
+                          (add 'as-it-was)
+                        (add 'undecided)))
+                     ((or outcome (not unresolved))
+                      (add 'true-base-known)
+                      (add 'undecided))
+                     (t (add 'undecided))))))
+    (nreverse facts)))
+
+(defun techo-sync--upload-read-facts (record server event context)
+  "Return the upload facts of an answer EVENT that is not a 200 or a replay.
+A head, a lookup and a fault: the restore mark's reads, rule 1's and
+rule 5's, and rule 9's settle where they lead.  RECORD, SERVER and
+CONTEXT as `techo-sync-facts' takes them."
+  (let* ((attempt (plist-get record :attempt))
+         (state (plist-get record :state))
+         (sends (or (plist-get record :sends) 0))
+         (budget (and attempt (>= sends techo-sync-attempt-budget)))
+         (given-up (plist-get record :given-up))
+         (unresolved (plist-get record :may-have-landed))
+         (json (techo-sync--json (plist-get context :answer)))
+         (facts nil))
+    (cl-flet ((add (fact) (push fact facts))
+              (settle (rest head &optional over)
+                (dolist (fact (techo-sync--settle-facts (or over record) rest head
+                                                        unresolved))
+                  (push fact facts))))
+      (when (and (eq event 'head) attempt
+                 (techo-sync--holds-tags-otherwise (plist-get record :save)
+                                                   (plist-get attempt :value)
+                                                   (techo-sync--node json)))
+        (add 'tags-acknowledged))
+      (cond
+       ((and (eq event 'fault) (eq state 'looking))
+        (settle given-up (plist-get record :head)))
+       ((and (eq event 'fault) (eq state 'probing)
+             (< sends (1- techo-sync-attempt-budget)))
+        (add 'budget-left)
+        (when (plist-get server :fresh) (add 'fresh)))
+       ((and (eq event 'head) (plist-get record :reading)
+             (techo-sync--as-it-was-p (plist-get attempt :was) (techo-sync--node json)))
+        ;; Rule 1's read: the node as it was, the request goes now.
+        (add 'as-it-was)
+        (when (plist-get server :fresh) (add 'fresh))
+        (when budget (add 'budget-spent)))
+       ((eq event 'head) (settle given-up (techo-sync--node json)))
+       ((and (memq event '(found not-so-far not-found)) (eq state 'looking)
+             (plist-get record :held) (null (plist-get record :outcome))
+             (null (techo-sync--pending given-up)))
+        ;; Rule 5: the held request's own lookup.
+        (add 'asked-held)
+        (pcase event
+          ('found (if (null (techo-sync--answer-node event json)) (add 'purged)
+                    (when budget (add 'budget-spent))))
+          ('not-so-far
+           (when (plist-get attempt :mark)
+             (add 'marked)
+             (settle given-up (plist-get record :head)
+                     (plist-put (copy-sequence record) :outcome
+                                (cons (plist-get attempt :rid) 'never)))))))
+       ((and (memq event '(found not-so-far)) (not (eq state 'probing)))
+        (let ((asked (techo-sync--pending given-up)))
+          (if (null asked)
+              (settle given-up (plist-get record :head))
+            (add 'asked)
+            (let ((covered (plist-get asked :covered)))
+              (when (and (plist-get (techo-sync--context-sync context) :left)
+                         (eq event 'not-so-far))
+                (let ((sent (cl-find (plist-get asked :rid) (plist-get record :kept)
+                                     :key (lambda (k) (plist-get k :rid))
+                                     :test #'equal)))
+                  (unless (plist-get sent :mark)
+                    (add 'given-up-unmarked)
+                    (setq covered nil))))
+              (if (eq event 'found)
+                  (if (null (techo-sync--answer-node event json)) (add 'purged)
+                    (when budget (add 'budget-spent)))
+                (settle (techo-sync--given-up-asked given-up asked covered)
+                        (plist-get record :head)))))))
+       (budget (add 'budget-spent))))
+    (nreverse facts)))
+
+(defun techo-sync--given-up-asked (given-up asked covered)
+  "Return GIVEN-UP once ASKED's lookup said `unknown_request'.
+COVERED: every copy of it went on a set flag, with a mark after a
+sync, so it never lands and is dropped; else it stays, unknown."
+  (cl-loop for g in given-up
+           unless (and covered (equal (plist-get g :rid) (plist-get asked :rid)))
+           collect (if (equal (plist-get g :rid) (plist-get asked :rid))
+                       (plist-put (copy-sequence g) :landed 'unknown)
+                     g)))
 
 (defun techo-sync--upload-facts (record server event context)
   "Return the facts for EVENT on the upload RECORD.
 As `.plans/machine_traces.py' names them.  SERVER is the server's
-fields; CONTEXT the event's data.  The facts of a head, a copy and
-rule 9's settle are not computed: this slice reads no head."
+fields; CONTEXT the event's data, its `:sync' the client's sync
+record before the event.  The facts of a revision's copy are not
+computed: this slice reads none."
   (let* ((attempt (plist-get record :attempt)) (save (plist-get record :save))
          (sends (or (plist-get record :sends) 0))
          (budget (and attempt (>= sends techo-sync-attempt-budget)))
+         (sync (techo-sync--context-sync context))
+         (answer (plist-get context :answer))
          (new (plist-get context :value))
          (facts nil))
     (cl-flet ((add (fact) (push fact facts)))
       (when (plist-get server :keeps) (add 'flag-set))
       (when (plist-get record :covered) (add 'covered))
+      (unless (equal (plist-get record :base-mark) (plist-get sync :synced))
+        (add 'base-mark-stale))
+      (when (plist-get record :held) (add 'held))
+      (when (plist-get record :reading) (add 'reading))
+      (when (and (plist-get sync :suspect)
+                 (memq event '(dispatch recover resume retry recheck)))
+        (add 'syncing))
       (pcase event
         ((or 'save 'save-title 'save-tags)
          ;; The save after this event: the one field it writes.
@@ -653,23 +932,47 @@ rule 9's settle are not computed: this slice reads no head."
                                           (plist-get save :tags)))
            (add 'ack-kept)))
         ((or 'dispatch 'retry)
-         (when (techo-sync-pending-p record) (add 'pending))
-         (when (plist-get server :fresh) (add 'fresh)))
+         ;; The models' `pending' is a state of `idle': the save not the base.
+         (when (and (eq (plist-get record :state) 'idle) (techo-sync-pending-p record))
+           (add 'pending))
+         (when (plist-get server :fresh) (add 'fresh))
+         (when (and (null attempt) (null (plist-get record :base-mark))
+                    (plist-get sync :synced))
+           ;; Rule 1: a base kept from before any mark: its node is read first.
+           (add 'base-unmarked)))
         ('recover
          (when attempt (add 'frozen))
+         (cond ((eq (plist-get record :state) 'looking)
+                (dolist (fact (techo-sync--settle-facts
+                               record (plist-get record :given-up)
+                               (plist-get record :head) t))
+                  (add fact)))
+               (budget (add 'budget-spent))))
+        ('resume
+         (add (intern (format "stage-%s" (plist-get record :stage))))
+         (when (eq (plist-get record :stage) 'looking)
+           (dolist (fact (techo-sync--settle-facts
+                          record (plist-get record :given-up) (plist-get record :head)
+                          (plist-get record :may-have-landed) 0))
+             (add fact))))
+        ('restore-learned
+         (when attempt (add 'frozen))
          (when budget (add 'budget-spent)))
-        ('resume (add (intern (format "stage-%s" (plist-get record :stage)))))
-        ((guard (plist-get context :answer))
+        ((guard answer)
          (setq facts (append (reverse (techo-sync--upload-answer-facts
                                        record server event context))
-                             facts)))))
+                             facts))
+         (dolist (fact (techo-sync--note-mark-facts sync answer event))
+           (add fact)))))
     (nreverse facts)))
 
 (defun techo-sync-facts (record server event &optional context)
   "Return the facts that hold for EVENT on RECORD, with SERVER's fields.
 CONTEXT is the event's data: :value (a save's), :answer, :token and
-:rid-sent (an answer's).  Every fact of the event's kind is computed,
-whether a row reads it or not, as the models' export does."
+:rid-sent (an answer's), and :sync, the client's sync record before
+the event (a client with no mark when absent).  Every fact of the
+event's kind is computed, whether a row reads it or not, as the
+models' export does."
   (if (eq (plist-get record :machine) 'upload)
       (techo-sync--upload-facts record server event context)
     (techo-sync--create-facts record server event context)))
@@ -694,9 +997,10 @@ Some write a value only in the cases this slice knows, and signal
 `techo-sync-outside-slice' in any other: `set-base', `write-base',
 `set-outcome', `set-tag-ack', `write-given-up',
 `write-given-up-requests' and `set-refused' (see their branches).  The
-restore mark's (`write-base-mark', `set-held', `clear-held',
-`set-reading', `clear-reading', `set-sent-unmarked') always signal it:
-only rows a mark fact guards write them, and none holds until M1r3.")
+restore mark's write the base's mark (`write-base-mark', the mark
+synced to), the hold (`set-held', `clear-held'), rule 1's read
+\(`set-reading', `clear-reading') and a create sent with no mark
+\(`set-sent-unmarked').")
 
 (defun techo-sync--need (context key)
   "Return KEY of CONTEXT, or signal that the slice cannot give it."
@@ -729,33 +1033,103 @@ sent.  Any other signals `techo-sync-outside-slice'."
                       (plist-get (techo-sync--sent record) :body)))
           (t (signal 'techo-sync-outside-slice '(base))))))
 
-(defun techo-sync--outcome (context json)
+(defun techo-sync--read-base (record context json)
+  "Return the base a read of the node gives RECORD, or nil if none does.
+The node as it was, read again under the mark synced to: rule 1's read
+\(CONTEXT's event `head', its JSON the node) or rule 5's (its own
+lookup's `unknown_request', the head read before it).  The agreement
+does not move: the node is the one the file last agreed with."
+  (let ((event (plist-get context :event)) (facts (plist-get context :facts)))
+    (when (and (memq 'as-it-was facts) (memq 'live facts))
+      (pcase event
+        ('head (techo-sync--node json))
+        ('not-so-far (plist-get record :head))))))
+
+(defun techo-sync--outcome (record context json)
   "Return the outcome in an answer JSON: (REQUEST-ID . REVISION or `never').
-CONTEXT names the event, its facts and the request ID sent."
+CONTEXT names the event, its facts and the request ID sent; RECORD is
+the record before the step."
   (let ((sent (techo-sync--need context :rid-sent))
         (event (plist-get context :event)) (facts (plist-get context :facts)))
     (cond ((and (memq event '(created applied replayed)) (memq 'own facts))
            (cons sent (alist-get 'revision json)))
           ((and (eq event 'precondition-failed) (memq 'live facts))
            (cons sent 'never))
+          ((and (eq event 'found) (memq 'live facts))
+           ;; The lookup's ID landed, at that revision; a create's at 1.
+           (cons sent (if (eq (plist-get record :machine) 'create) 1
+                        (alist-get 'revision json))))
+          ((and (eq event 'not-so-far) (memq 'asked-held facts) (memq 'live facts))
+           ;; Rule 5: the held request's own lookup, under the new mark.
+           (cons sent 'never))
           (t (signal 'techo-sync-outside-slice '(outcome))))))
 
 (defun techo-sync--given-up (record context)
   "Return RECORD's given-up IDs after CONTEXT's answer.
 A live refusal gives the request's ID up, always; our own live answer
-that applied drops them all.  Any other signals."
-  (let ((event (plist-get context :event)) (facts (plist-get context :facts)))
+that applied drops them all.  A sync that learnt a restore, or a 412
+`restored' to a base read before it, asks every one anew; a lookup
+that found one landed drops them all, and one that said
+`unknown_request' settles the one it asked (rule 9).  Any other
+signals."
+  (let ((event (plist-get context :event)) (facts (plist-get context :facts))
+        (given-up (plist-get record :given-up)))
     (cond ((and (memq event '(created applied replayed))
                 (techo-sync--own-live-p context))
            nil)
           ((and (memq event '(refused too-large)) (memq 'live facts))
-           (append (plist-get record :given-up)
+           (append given-up
                    (list (list :rid (techo-sync--need context :rid-sent)
                                :if-match (plist-get (plist-get record :attempt)
                                                     :if-match)
                                :covered (plist-get record :covered)
                                :landed nil))))
+          ((or (eq event 'restore-learned)
+               (and (eq event 'restored) (memq 'base-mark-stale facts)))
+           ;; Held after a restore, or at the refusal of a base read
+           ;; before it: what the replaced database said of each given-up
+           ;; ID is asked anew.
+           (mapcar (lambda (g) (plist-put (copy-sequence g) :landed nil)) given-up))
+          ((and (eq event 'found) (memq 'live facts)) nil)
+          ((and (eq event 'head) (memq 'given-up-landed facts) (memq 'live facts)) nil)
+          ((and (eq event 'not-so-far) (memq 'live facts)
+                (techo-sync--pending given-up))
+           (let ((asked (techo-sync--pending given-up)))
+             (techo-sync--given-up-asked
+              given-up asked
+              (and (plist-get asked :covered)
+                   (not (memq 'given-up-unmarked facts))
+                   ;; A create sent with no mark is not final after a sync.
+                   (not (and (eq (plist-get record :machine) 'create)
+                             (plist-get record :bare)
+                             (plist-get (techo-sync--context-sync context) :left)))))))
           (t (signal 'techo-sync-outside-slice '(given-up))))))
+
+(defun techo-sync--head (context json)
+  "Return the head a read's JSON gives, by CONTEXT's event: the node, or `none'.
+A 404 to the node's read after a sync is `none': no node, as before a
+create; a lookup that found the ID landed on a node since purged,
+`gone'."
+  (pcase (plist-get context :event)
+    ('not-found 'none)
+    ('found (or (techo-sync--answer-node 'found json) 'gone))
+    (event (techo-sync--answer-node event json))))
+
+(defun techo-sync--stage (record event state facts)
+  "Return the live phase a stall from STATE on EVENT, with FACTS, resumes.
+The request the models' `issue' would have sent next names it, as
+RECORD's machine has it: after a restore the node read again; after a
+412, a read of the head; a landing, a read of its copy; rule 5's head
+or lookup, a PUT on the node as it was or the next lookup."
+  (cond ((eq event 'restore-learned) 'checking)
+        ((eq (plist-get record :machine) 'create) state)
+        ((memq event '(precondition-failed revision)) 'checking)
+        ((memq event '(replayed found)) 'fetching)
+        ((memq event '(head not-so-far))
+         (cond ((memq 'as-it-was facts) 'waiting)
+               ((and (eq event 'head) (memq 'given-up-landed facts)) 'fetching)
+               (t 'looking)))
+        (t state)))
 
 (defun techo-sync--save-field (record context key)
   "Return RECORD with its latest save's KEY taken from CONTEXT's save."
@@ -773,6 +1147,7 @@ cannot work out signals `techo-sync-outside-slice'."
   (let* ((json (techo-sync--json (plist-get context :answer)))
          (event (plist-get context :event))
          (facts (plist-get context :facts))
+         (synced (plist-get (techo-sync--context-sync context) :synced))
          (old (copy-sequence record))
          (record (copy-sequence record))
          (server (copy-sequence server))
@@ -801,11 +1176,20 @@ cannot work out signals `techo-sync-outside-slice'."
            (put :ids (append (plist-get old :ids)
                              (list (techo-sync--need context :rid-new)))))
           ('set-attempt
-           (put :attempt (list :value (plist-get old :save)
-                               :rid (techo-sync--need context :rid-new)
-                               :if-match (plist-get (plist-get old :base)
-                                                    :revision)
-                               :hash (plist-get old :hash))))
+           (put :attempt
+                (if (eq event 'head)
+                    ;; Rule 1's read: the same request, its copies now
+                    ;; carrying the mark synced to.
+                    (plist-put (copy-sequence (plist-get old :attempt)) :mark synced)
+                  ;; A freeze: its copies carry the base's mark, or the
+                  ;; mark synced to for a base kept with none (rule 2),
+                  ;; and it keeps the node as it was (rule 5).
+                  (list :value (plist-get old :save)
+                        :rid (techo-sync--need context :rid-new)
+                        :if-match (plist-get (plist-get old :base) :revision)
+                        :hash (plist-get old :hash)
+                        :mark (or (plist-get old :base-mark) synced)
+                        :was (plist-get old :base)))))
           ('clear-attempt (put :attempt nil))
           ('set-covered (put :covered t))
           ('clear-covered (put :covered nil))
@@ -816,15 +1200,21 @@ cannot work out signals `techo-sync-outside-slice'."
           ('clear-flag-fresh (setq server (plist-put server :fresh nil)))
           ('write-request-count nil)
           ((or 'set-base 'write-base)
-           (put :base (techo-sync--answer-base old context json))
-           ;; What the file held when it was sent is now agreed.
-           (put :agreed (techo-sync--sent old))
-           (put :agreed-hash (techo-sync--sent-hash old)))
-          ((or 'write-base-mark 'set-held 'clear-held 'set-reading 'clear-reading
-               'set-sent-unmarked)
-           ;; The restore mark is M1r3's: no answer shows one to this shell.
-           (signal 'techo-sync-outside-slice (list effect)))
-          ('set-outcome (put :outcome (techo-sync--outcome context json)))
+           (let ((read (techo-sync--read-base old context json)))
+             (if read
+                 (put :base read)
+               (put :base (techo-sync--answer-base old context json))
+               ;; What the file held when it was sent is now agreed.
+               (put :agreed (techo-sync--sent old))
+               (put :agreed-hash (techo-sync--sent-hash old)))))
+          ;; The base is a revision read under the mark synced to (rule 1).
+          ('write-base-mark (put :base-mark synced))
+          ('set-held (put :held t))
+          ('clear-held (put :held nil))
+          ('set-reading (put :reading t))
+          ('clear-reading (put :reading nil))
+          ('set-sent-unmarked (put :bare t))
+          ('set-outcome (put :outcome (techo-sync--outcome old context json)))
           ('clear-outcome (put :outcome nil))
           ('set-tag-ack
            (unless (memq 'own facts)
@@ -854,16 +1244,20 @@ cannot work out signals `techo-sync-outside-slice'."
           ('clear-refusal-code (put :refusal-code nil))
           ('set-result (put :result event))
           ('clear-result (put :result nil))
-          ('set-stage (put :stage (plist-get context :state)))
-          ('set-head (put :head (techo-sync--answer-node event json)))
+          ('set-stage (put :stage (techo-sync--stage old event
+                                                     (plist-get context :state)
+                                                     facts)))
+          ('set-head (put :head (techo-sync--head context json)))
           ('clear-head (put :head nil))
           (_ (signal 'techo-sync-outside-slice (list effect)))))
       ;; The request count: a freeze or a resume starts it again, each
       ;; request sent adds one, and a step that sends none retires it.
+      ;; Rule 1's read sends the request it froze: no new count.
       (when (memq 'write-request-count effects)
         (put :sends (if sends
                         (1+ (if (or (memq 'set-frozen effects)
-                                    (memq 'set-attempt effects)
+                                    (and (memq 'set-attempt effects)
+                                         (not (eq event 'head)))
                                     (eq event 'resume))
                                 0
                               (or (plist-get old :sends) 0)))
@@ -878,20 +1272,60 @@ cannot work out signals `techo-sync-outside-slice'."
       techo-machine-upload
     techo-machine-create))
 
+(defvar techo-sync--event-facts-cache (make-hash-table :test #'eq :weakness 'key)
+  "For each table, the facts its rows name for each event, kept once read.")
+
+(defun techo-sync--event-facts (machine event)
+  "Return the facts the rows of MACHINE name for EVENT, in any state.
+The tables are closed over each event's facts, so these are exactly
+the facts the models compute for EVENT (`.plans/machines.md').  Return
+t for an event no row takes: the table judges none of its facts."
+  (let ((by (or (gethash machine techo-sync--event-facts-cache)
+                (let ((by (make-hash-table :test #'eq)))
+                  (dolist (row (plist-get machine :rows))
+                    (dolist (literal (nth 2 row))
+                      (cl-pushnew (if (consp literal) (cadr literal) literal)
+                                  (gethash (nth 1 row) by))))
+                  (puthash machine by techo-sync--event-facts-cache)))))
+    (gethash event by t)))
+
 (defun techo-sync--take (record server event context)
   "Take EVENT, with CONTEXT, on RECORD and SERVER, changing nothing.
 Return (:record R :server S :sends SENDS :next STATE), or (:stop WHY)
-when no row takes it or its values are beyond this slice."
+when no row takes it or its values are beyond this slice.  CONTEXT's
+`:sync' is the sync record the facts are judged with, the store's own
+when it has none."
   (let* ((machine (techo-sync--machine record))
          (state (plist-get record :state))
+         (context (if (plist-member context :sync) context
+                    (append (list :sync (techo-store-sync techo-sync--store))
+                            context)))
          (facts (techo-sync-facts record server event context))
-         (step (condition-case nil
-                   (techo-machine-step machine state (cons event facts))
-                 (techo-machine-no-transition nil))))
-    (if (not step)
-        (list :stop (format "the %s table has no row for state `%s' and \
+         (known (techo-sync--event-facts machine event))
+         (stray (and (listp known)
+                     (seq-difference (remq 'undecided facts) known)))
+         (step (and (not (memq 'undecided facts)) (not stray)
+                    (condition-case nil
+                        (techo-machine-step machine state (cons event facts))
+                      (techo-machine-no-transition nil)))))
+    (cond
+     ((memq 'undecided facts)
+      (list :stop (format "`%s' on `%s': the node is not as it was when the write \
+was made, and a merge decides it, which is not in this slice; nothing was sent \
+and nothing was changed" event state)))
+     (stray
+      ;; A fact the rows of this event never name: no model met the event
+      ;; with it, whether no exploration reached the case or the shell
+      ;; computes a fact no model computes for the event.  No row could
+      ;; judge it.
+      (list :stop (format "the Note stopped: no model has met `%s' with %s yet, so \
+this case is not handled; nothing was changed"
+                          event (mapconcat (lambda (f) (format "`%s'" f)) stray ", "))))
+     ((not step)
+      (list :stop (format "the %s table has no row for state `%s' and \
 event `%s' %S; nothing was changed"
-                            (plist-get machine :name) state event facts))
+                          (plist-get machine :name) state event facts)))
+     (t
       (condition-case problem
           (let ((result (techo-sync-apply-effects
                          record server (cdr step)
@@ -905,7 +1339,7 @@ event `%s' %S; nothing was changed"
         (techo-sync-outside-slice
          (list :stop (format "the step `%s' -> `%s' on `%s' writes %S, which \
 this slice cannot compute; nothing was changed"
-                             state (car step) event (cdr problem))))))))
+                             state (car step) event (cdr problem)))))))))
 
 (defun techo-sync--commit (id taken)
   "Keep TAKEN, a step of node ID's record that `techo-sync--take' gave."
@@ -943,51 +1377,108 @@ change nothing."
       (techo-sync--after-step id (plist-get taken :next)
                               (plist-get taken :sends) context))))
 
+(defun techo-sync--landed (record)
+  "Return why RECORD stops with its write landed, to be read back: M2b's.
+A lookup found it, or a replay showed it, at a revision since moved on."
+  (let ((outcome (plist-get record :outcome)))
+    (format "the write%s landed at revision %s; reading that revision back, to \
+take it as the base, is not in this slice, so the Note stops and nothing more is sent"
+            (if (stringp (car outcome)) (format " (request %s)" (car outcome)) "")
+            (if (natnump (cdr outcome)) (cdr outcome) "unknown"))))
+
 (defun techo-sync--why (record state context)
-  "Return why RECORD, now in STATE after CONTEXT's answer, stops in this slice."
+  "Return why RECORD, now in STATE after CONTEXT's answer, stops in this slice.
+CONTEXT may hold no answer: a dispatch, a restore or a resume."
   (let* ((answer (plist-get context :answer))
          (status (or (plist-get answer :status) (plist-get answer :error)))
-         (code (or (alist-get 'code (techo-sync--json answer)) "")))
+         (code (or (alist-get 'code (techo-sync--json answer)) ""))
+         (said (if answer (format "%s %s: " status code) "")))
     (pcase state
       ('checking
-       (format "%s %s: the server holds a version this Note has not seen.  \
+       (format "%sthe server holds a version this Note has not seen.  \
 Merging is not in this slice: nothing was written, and the server's version \
-was not read" status code))
+was not read" said))
       ('stalled (cond ((eq (plist-get record :result) 'unauthorized)
                        "the server refused the key (401): log in again")
                       ((and (eq (plist-get record :machine) 'create)
                             (eq (plist-get record :stage) 'creating))
                        (format "the create got no answer after %d sends; \
 resume to try again" (or (plist-get record :create-sends) 0)))
+                      ((eq (plist-get record :stage) 'fetching)
+                       (techo-sync--landed record))
+                      ((null answer)
+                       ;; The budget was found spent before a request went:
+                       ;; nothing went unanswered at this step.
+                       (format "its budget of %d requests %s; resume to try again"
+                               techo-sync-attempt-budget
+                               (if (plist-get record :held)
+                                   "was spent before the restore"
+                                 "is spent")))
                       (t (format "no answer after %d requests"
                                  techo-sync-attempt-budget))))
-      ('dead (format "%s %s: the node is gone on the server; re-keying is \
-not in this slice" status code))
-      ('stopped (format "%s %s: a request ID was used for another request, \
-a client bug" status code))
-      (_ (format "%s %s: state `%s' is not in this slice" status code state)))))
+      ('fetching (techo-sync--landed record))
+      ('dead (format "%sthe node is gone on the server; re-keying is not in this \
+slice" said))
+      ('stopped (format "%sa request ID was used for another request, a client bug"
+                        said))
+      (_ (format "%sstate `%s' is not in this slice" said state)))))
 
 (defun techo-sync--backoff-delay (sends)
   "Return the seconds before a create's resend, after SENDS sends of it."
   (min 60 (* techo-sync-backoff (expt 2 (max 0 (1- sends))))))
 
+(defun techo-sync--mark-read-p (record)
+  "Return non-nil during RECORD's read of its node for the restore mark.
+A request held back after a restore (rule 5), or rule 1's read."
+  (or (plist-get record :held) (plist-get record :reading)))
+
+(defun techo-sync--carries-on-p (record state)
+  "Return non-nil when the shell carries RECORD on from STATE."
+  (let ((machine (plist-get record :machine)))
+    (or (memq state (alist-get machine techo-sync--continues))
+        (and (memq state (alist-get machine techo-sync--mark-reads))
+             (techo-sync--mark-read-p record)))))
+
+(defun techo-sync--sendable (record send)
+  "Return the kind of request the send effect SEND is, if the shell sends it.
+A probe, a create and a PUT always; a read of the node and a lookup
+only as the restore mark's reads of RECORD: any other is M2b's."
+  (pcase send
+    ('send-probe 'probe)
+    ('send-create 'create)
+    ('send-put 'put)
+    ('send-get (and (techo-sync--mark-read-p record) 'get))
+    ('send-lookup (and (techo-sync--mark-read-p record) 'lookup))))
+
+(defun techo-sync--owe (id kind)
+  "Owe node ID a request of KIND, and send it now if nothing stands in the way.
+The wire takes one request at a time, a sync due sends only its own
+read, and a stopped Note sends nothing until it is resumed: the pump
+sends what is owed once it can."
+  (let ((record (plist-put (techo-sync-record id) :owed kind)))
+    (techo-store-put-record techo-sync--store id record)
+    (unless (or techo-sync--out (plist-get record :stopped)
+                (plist-get (techo-store-sync techo-sync--store) :suspect))
+      (techo-sync--send-owed id))))
+
+(defun techo-sync--send-owed (id)
+  "Send the request node ID is owed."
+  (let* ((record (techo-sync-record id)) (kind (plist-get record :owed)))
+    (techo-store-put-record techo-sync--store id (plist-put record :owed nil))
+    (techo-sync--send-note id kind)))
+
 (defun techo-sync--after-step (id state sends context)
   "Carry node ID on after a step to STATE that asked for SENDS, CONTEXT's."
-  (let ((record (techo-sync-record id)))
-    (cond ((plist-get record :stopped) nil)
-          ((cdr sends)
+  (let* ((record (techo-sync-record id))
+         (kind (and sends (techo-sync--sendable record (car sends)))))
+    (cond ((cdr sends)
            (techo-sync--stop id (format "one step asked for two requests: %S"
                                         sends)))
-          ((memq (car sends) '(send-probe send-create send-put))
-           (techo-sync--send-note id (pcase (car sends)
-                                       ('send-probe 'probe)
-                                       ('send-create 'create)
-                                       (_ 'put))))
-          ((or (car sends)
-               (not (memq state (alist-get (plist-get record :machine)
-                                           techo-sync--continues))))
+          (kind (techo-sync--owe id kind))
+          ((plist-get record :stopped) nil)
+          ((or (car sends) (not (techo-sync--carries-on-p record state)))
            (techo-sync--stop id (techo-sync--why record state context)))
-          ((eq state 'refused)
+          ((and (eq state 'refused) (plist-get context :answer))
            (let* ((answer (plist-get context :answer))
                   (json (techo-sync--json answer)))
              (techo-sync--log
@@ -1022,6 +1513,8 @@ says."
            :agreed-hash (plist-get created :agreed-hash)
            :tag-ack (plist-get created :tag-ack) :ids (plist-get created :ids)
            :outcome (plist-get created :outcome) :live (plist-get created :live)
+           ;; The base was read under the mark synced to (rule 1).
+           :base-mark (plist-get (techo-store-sync techo-sync--store) :synced)
            :sends 0 :generation 0))
     (techo-sync--log 'step "%s: created at revision %s; the upload machine \
 takes it" (techo-sync--name created)
@@ -1090,48 +1583,98 @@ and clears the request: the person can resume."
 
 (defun techo-sync--pump ()
   "Put the next request on the wire, when it is free and the session signed in.
-A Note due a send goes first, then a page of the feed."
+While a sync is due its own read goes, and nothing else; while it is
+stalled, nothing.  Else a request a Note is owed goes first, then a
+Note due a send, then a page of the feed."
   (when (and techo-sync--key (not techo-sync--out))
-    (let ((id (cl-find-if (lambda (id) (techo-sync--due-p (techo-sync-record id)))
-                          (techo-store-ids techo-sync--store))))
-      (cond (id (condition-case problem
-                    (techo-sync--step id 'dispatch (list :rid-new (techo-sync-uuid)))
-                  (error (techo-sync--stop
-                          id (format "an error in the shell: %s"
-                                     (error-message-string problem))
-                          :in-flight nil))))
-            ((and (plist-get techo-sync--feed :wanted)
-                  (not (plist-get techo-sync--feed :stop))
-                  (not (plist-get techo-sync--feed :page)))
-             (techo-sync--send-page))))))
+    (let ((sync (techo-store-sync techo-sync--store)))
+      (if (plist-get sync :suspect)
+          (unless (or (plist-get sync :stalled)
+                      (and (plist-get sync :retry-at)
+                           (> (plist-get sync :retry-at) (float-time))))
+            (techo-sync--send-sync))
+        (techo-sync--pump-work)))))
 
-(defun techo-sync--due-p (record)
-  "Return non-nil when RECORD is due a dispatch now."
+(defun techo-sync--pump-work ()
+  "Put the next request of the work on the wire: an owed one, a due one, a page."
+  (let* ((ids (techo-store-ids techo-sync--store))
+         (owed (cl-find-if (lambda (id)
+                             (let ((record (techo-sync-record id)))
+                               (and (plist-get record :owed)
+                                    (not (plist-get record :stopped)))))
+                           ids))
+         (id (and (not owed)
+                  (cl-find-if (lambda (id) (techo-sync--due-p (techo-sync-record id)))
+                              ids))))
+    (cond ((or owed id)
+           (condition-case problem
+               (if owed (techo-sync--send-owed owed)
+                 (techo-sync--step id (techo-sync--due-event (techo-sync-record id))
+                                   (list :rid-new (techo-sync-uuid))))
+             (error (techo-sync--stop
+                     (or owed id) (format "an error in the shell: %s"
+                                          (error-message-string problem))
+                     :in-flight nil))))
+          ((and (plist-get techo-sync--feed :wanted)
+                (not (plist-get techo-sync--feed :stop))
+                (not (plist-get techo-sync--feed :page)))
+           (techo-sync--send-page)))))
+
+(defun techo-sync--due-event (record)
+  "Return the event RECORD is due now, `dispatch' or `recover'; or nil.
+A create's reads after a restore are dispatched as its sends are; an
+upload's, its node read again and its lookup, go again as after a
+timeout, the models' `recover'."
   (and record
        (not (plist-get record :stopped)) (not (plist-get record :conflict))
-       (not (plist-get record :in-flight))
+       (not (plist-get record :in-flight)) (not (plist-get record :owed))
        (not (and (plist-get record :retry-at)
                  (> (plist-get record :retry-at) (float-time))))
        (pcase (cons (plist-get record :machine) (plist-get record :state))
-         ((or '(create . queued) '(create . probing) '(create . creating)) t)
+         ((or '(create . queued) '(create . probing) '(create . creating)) 'dispatch)
+         ((or '(create . checking) '(create . looking))
+          (and (plist-get record :held) 'dispatch))
          ;; A frozen write with nothing out, after a stop and a resume:
          ;; the same request again.
-         ('(upload . waiting) t)
-         ('(upload . idle) (techo-sync-pending-p record)))))
+         ('(upload . waiting) 'dispatch)
+         ('(upload . idle) (and (techo-sync-pending-p record) 'dispatch))
+         ((or '(upload . checking) '(upload . looking))
+          (and (techo-sync--mark-read-p record) 'recover)))))
+
+(defun techo-sync--due-p (record)
+  "Return non-nil when RECORD is due a send now."
+  (and (techo-sync--due-event record) t))
 
 (defun techo-sync-busy-p ()
-  "Return non-nil while a request is out or work waits for the wire now."
-  (or techo-sync--out
-      (and techo-sync--key
-           (or (cl-some (lambda (id) (techo-sync--due-p (techo-sync-record id)))
-                        (techo-store-ids techo-sync--store))
-               (and (plist-get techo-sync--feed :wanted)
-                    (not (plist-get techo-sync--feed :stop)))))))
+  "Return non-nil while a request is out or work waits for the wire now.
+A stalled sync waits for the person, and the work behind it with it."
+  (let ((sync (techo-store-sync techo-sync--store)))
+    (or techo-sync--out
+        (and techo-sync--key
+             (if (plist-get sync :suspect)
+                 (not (plist-get sync :stalled))
+               (or (cl-some (lambda (id)
+                              (let ((record (techo-sync-record id)))
+                                (or (techo-sync--due-p record)
+                                    (and (plist-get record :owed)
+                                         (not (plist-get record :stopped))))))
+                            (techo-store-ids techo-sync--store))
+                   (and (plist-get techo-sync--feed :wanted)
+                        (not (plist-get techo-sync--feed :stop)))))))))
+
+(defun techo-sync--asking (record)
+  "Return the request ID RECORD's next lookup asks about.
+The first given-up ID not yet settled (rule 9); then, held back after
+a restore, the frozen request's own (rule 5)."
+  (or (plist-get (techo-sync--pending (plist-get record :given-up)) :rid)
+      (if (eq (plist-get record :machine) 'create) (plist-get record :rid)
+        (plist-get (plist-get record :attempt) :rid))))
 
 (defun techo-sync--send-note (id kind)
-  "Send node ID's request of KIND: `probe', `create' or `put'.
-A create sent more than `techo-sync-create-resends' times again stops
-the Note instead."
+  "Send node ID's request of KIND: `probe', `create', `put', `get' or `lookup'.
+A create carries the mark synced to, a PUT its base's.  A create sent
+more than `techo-sync-create-resends' times again stops the Note
+instead."
   (let* ((record (techo-sync-record id))
          (resends (or (plist-get record :create-sends) 0)))
     (if (and (eq kind 'create) (> resends techo-sync-create-resends))
@@ -1140,11 +1683,16 @@ resume to try again" resends))
       (let* ((probe (and (eq kind 'probe) (techo-sync-uuid)))
              (request (pcase kind
                         ('probe (techo-sync-probe-request probe))
-                        ('create (techo-sync-create-request record))
+                        ('create (techo-sync-create-request
+                                  record (plist-get (techo-store-sync techo-sync--store)
+                                                    :synced)))
+                        ('get (techo-sync-get-request id))
+                        ('lookup (techo-sync-lookup-request (techo-sync--asking record)))
                         (_ (techo-sync-put-request record))))
              (rid (pcase kind
                     ('create (plist-get record :rid))
-                    ('put (plist-get (plist-get record :attempt) :rid))))
+                    ('put (plist-get (plist-get record :attempt) :rid))
+                    ('lookup (techo-sync--asking record))))
              (token (cl-incf techo-sync--tokens)))
         (setq record (plist-put record :live token))
         (setq record (plist-put record :in-flight token))
@@ -1159,14 +1707,41 @@ resume to try again" resends))
 
 (defun techo-sync--note-answer (id kind rid answer token)
   "Feed ANSWER, to node ID's request of KIND with request ID RID, as an event.
-TOKEN is the request's callback token.  A stopped Note's answer still
-goes through its table, so what the server did is settled; when no row
-takes it, it is kept in the record's :late for the next start."
+TOKEN is the request's callback token.  The answer goes through the
+client's sync first (`techo-sync--sync-answer'), and the Note's table
+judges it with the sync record as it was before.  A stopped Note's
+answer still goes through its table, so what the server did is
+settled; when no row takes it, it is kept in the record's :late for
+the next start.  An answer showing a mark left behind settles nothing,
+and the request goes again after the shell's backoff."
   (let* ((record (plist-put (techo-sync-record id) :in-flight nil))
          (event (techo-sync-answer-event (plist-get record :machine) kind answer))
-         (context (list :answer answer :token token :rid-sent rid :kind kind)))
+         (sync (techo-store-sync techo-sync--store))
+         (context (list :answer answer :token token :rid-sent rid :kind kind
+                        :sync sync)))
     (techo-store-put-record techo-sync--store id record)
+    (when (plist-get answer :status)
+      (techo-sync--sync-answer
+       answer
+       ;; A 412 `restored' showing no mark is a sign of a restore when the
+       ;; copy carried the mark synced to: a create's always, a PUT's when
+       ;; its base was read under that mark.
+       (and (eq event 'restored) (null (techo-http-mark answer))
+            (or (eq (plist-get record :machine) 'create)
+                (equal (plist-get record :base-mark) (plist-get sync :synced))))))
+    (when (memq 'mark-old (techo-sync-sync-answer-facts sync answer nil))
+      (techo-sync--later id (techo-sync--backoff-delay
+                             (max 1 (or (plist-get record :sends) 1)))))
     (cond
+     ((cl-intersection '(syncing mark-old mark-new)
+                       (techo-sync--note-mark-facts sync answer event))
+      ;; Rules 3 and 4, before anything else, as the models' `judge_mark':
+      ;; a sync due, a mark left behind or another mark sets the answer
+      ;; aside, its request still out.  Most answer rows of the tables do
+      ;; not name these facts, so the table is not asked.
+      (techo-sync--log 'step "%s: %s set aside by its restore mark (%s)"
+                       (techo-sync--name record) (or event (plist-get answer :status))
+                       (or (techo-http-mark answer) "a sync is due")))
      ((and (memq event '(created applied))
            (not (natnump (alist-get 'revision (techo-sync--json answer)))))
       (techo-sync--stop id (format "the server's %s answer has no revision; \
@@ -1189,6 +1764,143 @@ it was not taken" (plist-get answer :status))))
           (techo-sync--log 'step "%s: an answer to a stopped Note settled: %s"
                            (techo-sync--name record) event))))
      (t (techo-sync--step id event context)))))
+
+(defun techo-sync--later (id delay)
+  "Make node ID due again only after DELAY seconds, and pump then."
+  (techo-store-put-record techo-sync--store id
+                          (plist-put (techo-sync-record id) :retry-at
+                                     (+ (float-time) delay)))
+  (run-at-time delay nil #'techo-sync--pump))
+
+;;;; The restore mark's sync
+
+(defun techo-sync--sync-state (sync)
+  "Return the sync table's state of the sync record SYNC."
+  (cond ((null (plist-get sync :suspect)) 'synced)
+        ((plist-get sync :stalled) 'stalled)
+        (t 'due)))
+
+(defun techo-sync-sync-effects (sync event effects mark)
+  "Return the sync record SYNC with the sync table's EFFECTS of EVENT written.
+MARK is the mark the event's answer showed, or nil.  A sync falls due
+with that mark, or `:unshown' for a 412 `restored' showing none; the
+count goes up with each read sent and starts again when the sync
+decides or is resumed; the marks left follow `techo-sync-marks-left'.
+The send and the fan-out of `restore-learned' are the caller's."
+  (let ((new (copy-sequence sync)))
+    (cl-flet ((put (key value) (setq new (plist-put new key value))))
+      (dolist (effect effects new)
+        (pcase effect
+          ('set-sync-due (put :suspect (or mark :unshown)))
+          ('clear-sync-due (put :suspect nil) (put :retry-at nil))
+          ('write-sync-round (put :round (1+ (or (plist-get sync :round) 0))))
+          ('write-sync-count (put :sends (if (eq event 'dispatch)
+                                             (1+ (or (plist-get sync :sends) 0))
+                                           0)))
+          ('set-sync-stalled (put :stalled (if (eq event 'dispatch) "unanswered"
+                                             "401")))
+          ('clear-sync-stalled (put :stalled nil) (put :retry-at nil))
+          ('write-synced-mark (put :synced mark))
+          ('write-marks-left (put :left (techo-sync-marks-left sync mark)))
+          ((or 'restore-learned 'send-sync) nil)
+          (_ (error "Techo: the sync table wrote `%s', which the shell does not know"
+                    effect)))))))
+
+(defun techo-sync--sync-take (event facts &optional mark)
+  "Take EVENT with FACTS on the client's sync record, and keep the step.
+MARK is the mark the event's answer showed.  Return the step's effects
+with the state before and after: (BEFORE AFTER . EFFECTS); nil when the
+sync table has no row, which changes nothing."
+  (let* ((sync (techo-store-sync techo-sync--store))
+         (before (techo-sync--sync-state sync))
+         (step (condition-case nil
+                   (techo-machine-step techo-machine-sync before (cons event facts))
+                 (techo-machine-no-transition nil))))
+    (when step
+      (techo-store-put-sync techo-sync--store
+                            (techo-sync-sync-effects sync event (cdr step) mark))
+      (techo-sync--log 'step "the sync: %s, %s %S -> %s %S" before event facts
+                       (car step) (cdr step))
+      (cons before (cons (car step) (cdr step))))))
+
+(defun techo-sync--sync-answer (answer unmarked-restored)
+  "Take ANSWER, any answer a Note takes, through the client's sync first.
+UNMARKED-RESTORED is the Note's judgement of a 412 `restored' showing
+no mark.  A mark another than the one synced to, or a first, brings a
+sync, which the sync's own read decides."
+  (let* ((sync (techo-store-sync techo-sync--store))
+         (taken (techo-sync--sync-take
+                 'answer (techo-sync-sync-answer-facts sync answer unmarked-restored)
+                 (techo-http-mark answer))))
+    (when (and taken (eq (car taken) 'synced) (eq (cadr taken) 'due))
+      (techo-sync--log 'user "an answer showed %s: a sync is due, and nothing \
+settles until its own read shows the mark"
+                       (if (techo-http-mark answer)
+                           (format "the restore mark %s" (techo-http-mark answer))
+                         "a restored refusal with no mark")))))
+
+(defun techo-sync-sync-stop ()
+  "Return why the sync of the restore mark stalled, for the person; or nil."
+  (pcase (plist-get (techo-store-sync techo-sync--store) :stalled)
+    ("unanswered" "no answer to the sync's read showed the restore mark; every \
+Note waits for it: resume (M-x techo-sync-resume) to read it again")
+    ("401" "the server refused the key on the sync's read (401): log in again, \
+then resume")))
+
+(defun techo-sync--send-sync ()
+  "Send the sync's own read, or stall the sync once its budget is spent."
+  (let* ((sync (techo-store-sync techo-sync--store))
+         (taken (techo-sync--sync-take
+                 'dispatch (and (>= (or (plist-get sync :sends) 0)
+                                    techo-sync-attempt-budget)
+                                '(budget-spent)))))
+    (cond ((memq 'send-sync (cddr taken))
+           (let ((round (plist-get sync :round)))
+             (techo-sync--send (techo-sync-sync-request) "sync"
+                               (lambda (answer _token)
+                                 (techo-sync--sync-answered answer round)))))
+          ((eq (cadr taken) 'stalled)
+           (techo-sync--log 'stop "%s" (techo-sync-sync-stop))))))
+
+(defun techo-sync--sync-answered (answer round)
+  "Take ANSWER to the sync's own read, sent for the sync of ROUND.
+A 401 stalls the sync, as any 401 is shown.  The mark it shows, if
+the read is of the sync now due, decides it: the same, the first, or
+a restore, which every Note takes as `restore-learned'.  A read that
+decides nothing goes again after the shell's backoff."
+  (let* ((sync (techo-store-sync techo-sync--store))
+         (mark (techo-http-mark answer))
+         (taken (techo-sync--sync-take
+                 'mark-read (techo-sync-sync-read-facts sync answer round) mark)))
+    (cond ((null taken))
+          ((and (eq (cadr taken) 'stalled)
+                (equal (plist-get (techo-store-sync techo-sync--store) :stalled) "401"))
+           (techo-sync--log 'stop "%s" (techo-sync-sync-stop)))
+          ((and (memq (car taken) '(due stalled)) (eq (cadr taken) 'synced))
+           (techo-sync--log 'user "the sync's read showed the restore mark %s: %s"
+                            mark (cond ((memq 'restore-learned (cddr taken))
+                                        "the server was restored")
+                                       ((plist-get sync :synced) "it was so already")
+                                       (t "the first mark held")))
+           (when (memq 'restore-learned (cddr taken))
+             (techo-sync--restore-learned)))
+          ((eq (cadr taken) 'due)
+           (let ((delay (techo-sync--backoff-delay
+                         (or (plist-get (techo-store-sync techo-sync--store) :sends) 1))))
+             (techo-store-put-sync techo-sync--store
+                                   (plist-put (techo-store-sync techo-sync--store)
+                                              :retry-at (+ (float-time) delay)))
+             (run-at-time delay nil #'techo-sync--pump))))))
+
+(defun techo-sync--restore-learned ()
+  "Every Note takes `restore-learned': the server was restored.
+A request out is held and its node read again; a Note at rest is
+unchanged.  A stopped Note takes it too, and sends once resumed."
+  (dolist (id (techo-store-ids techo-sync--store))
+    (condition-case problem
+        (techo-sync--step id 'restore-learned)
+      (error (techo-sync--stop id (format "an error in the shell: %s"
+                                          (error-message-string problem)))))))
 
 ;;;; Saves, enrolment, resume
 
@@ -1387,20 +2099,36 @@ in this slice" :hash hash))
 ;;;###autoload
 (defun techo-sync-resume (file)
   "Carry on FILE's stopped Note: clear its stop and send what is due.
-A stalled Note takes the table's `resume'."
+A stalled Note takes the table's `resume'.  A stalled sync of the
+restore mark, which every Note waits for, is resumed first: its read
+goes again, with a new budget, and a Note stopped while holding its
+request after a restore keeps its own stop and reason.  A Note in a
+state this slice sends nothing from stays stopped, saying why."
   (interactive (list (or (buffer-file-name)
                          (user-error "Techo: this buffer visits no file"))))
-  (let ((record (techo-sync--record-of-file file)))
+  (let ((record (techo-sync--record-of-file file)) (own nil))
     (unless record (user-error "Techo: %s is not synced" file))
+    (when (plist-get (techo-store-sync techo-sync--store) :stalled)
+      (techo-sync--sync-take 'resume nil)
+      (techo-sync--log 'user "the sync reads the restore mark again")
+      (when (and (plist-get record :stopped) (techo-sync--mark-read-p record))
+        (setq own (plist-get record :stopped))))
     (setq record (techo-sync--conflict-settled record))
-    (techo-store-put-record techo-sync--store (plist-get record :id)
-                            (thread-first record
-                                          (plist-put :stopped nil)
-                                          (plist-put :in-flight nil)
-                                          (plist-put :retry-at nil)
-                                          (plist-put :create-sends 0)))
-    (when (eq (plist-get record :state) 'stalled)
-      (techo-sync--step (plist-get record :id) 'resume))
+    (cond
+     (own (techo-sync--log 'user "%s stays stopped: %s" (techo-sync--name record) own))
+     ((not (or (eq (plist-get record :state) 'stalled)
+               (techo-sync--carries-on-p record (plist-get record :state))))
+      (techo-sync--stop (plist-get record :id)
+                        (techo-sync--why record (plist-get record :state) nil)))
+     (t
+      (techo-store-put-record techo-sync--store (plist-get record :id)
+                              (thread-first record
+                                            (plist-put :stopped nil)
+                                            (plist-put :in-flight nil)
+                                            (plist-put :retry-at nil)
+                                            (plist-put :create-sends 0)))
+      (when (eq (plist-get record :state) 'stalled)
+        (techo-sync--step (plist-get record :id) 'resume))))
     (techo-sync--pump)))
 
 ;;;; Login and the key
@@ -1725,10 +2453,30 @@ poll is kept for when the page ends."
                       (techo-sync--feed-guarded
                         (techo-sync--page-answer answer)))))
 
+(defun techo-sync--feed-marked-p (answer)
+  "Return non-nil when the feed may take ANSWER, judged by its mark first.
+The answer goes through the client's sync as a Note's does.  While a
+sync is due, or when it brings one, the answer is set aside and the
+feed asks again once the sync decides; one showing a mark left behind
+stops the feed, once."
+  (let* ((sync (techo-store-sync techo-sync--store))
+         (facts (techo-sync-sync-answer-facts sync answer nil)))
+    (when (plist-get answer :status) (techo-sync--sync-answer answer nil))
+    (cond ((memq 'mark-old facts)
+           (techo-sync--feed-stop "an answer of the database a restore replaced \
+came to the feed (its restore mark was left behind); poll again")
+           nil)
+          ((or (plist-get sync :suspect) (memq 'mark-new facts))
+           (setq techo-sync--feed (list :wanted t))
+           (techo-sync--log 'step "the feed waits for the sync of the restore mark")
+           nil)
+          (t t))))
+
 (defun techo-sync--page-answer (answer)
   "Check the page ANSWER, then apply its items in order."
   (let* ((json (techo-sync--json answer)) (status (plist-get answer :status)))
-    (cond ((plist-get answer :error)
+    (cond ((not (techo-sync--feed-marked-p answer)))
+          ((plist-get answer :error)
            (setq techo-sync--feed nil)
            (techo-sync--log 'user "no answer to the feed's page (%s): poll \
 again later" (plist-get answer :error)))
@@ -1806,12 +2554,13 @@ server; merging is not in this slice" (file-name-nondirectory file))))))
 
 (defun techo-sync--fetched (id answer)
   "Write into its file the node ID as ANSWER, a node read, gives it."
-  (if (eql (plist-get answer :status) 200)
-      (techo-sync--write-target id (techo-sync--node (techo-sync--json answer)))
-    (techo-sync--feed-stop
-     (format "the read of %s answered %s %s; that is not in this slice" id
-             (or (plist-get answer :status) (plist-get answer :error))
-             (or (alist-get 'code (techo-sync--json answer)) "")))))
+  (cond ((not (techo-sync--feed-marked-p answer)))
+        ((eql (plist-get answer :status) 200)
+         (techo-sync--write-target id (techo-sync--node (techo-sync--json answer))))
+        (t (techo-sync--feed-stop
+            (format "the read of %s answered %s %s; that is not in this slice" id
+                    (or (plist-get answer :status) (plist-get answer :error))
+                    (or (alist-get 'code (techo-sync--json answer)) ""))))))
 
 (defun techo-sync--write-target (id node)
   "Write NODE, a newer version of node ID, into its file; then go on.
@@ -1866,6 +2615,11 @@ but its directory sync failed: durability is not confirmed"
              techo-sync--store id
              (thread-first record
                            (plist-put :base node)
+                           ;; Read under the mark synced to: the feed's
+                           ;; answers that show another are set aside.
+                           (plist-put :base-mark
+                                      (plist-get (techo-store-sync techo-sync--store)
+                                                 :synced))
                            (plist-put :save agreed)
                            (plist-put :agreed agreed)
                            (plist-put :hash (plist-get receipt :hash))

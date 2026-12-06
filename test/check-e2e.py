@@ -8,6 +8,14 @@ word no guide lists. Then runs Emacs in batch through test/techo-e2e.el, once
 per transport (url.el, and curl when it is installed), and fails loudly.
 The server stops, and the temporary directory goes, even on a failure.
 
+The proxy also answers the round trip's own control requests, under
+`/__e2e/`, never forwarded (slice M1r3, the restore mark): `backup` runs
+`techo backup` while the server serves; `restore` stops the server, runs a
+real `techo restore` from such a backup and starts the server again on the
+same port, holding every request meanwhile; `strip` makes the proxy drop
+`Techo-Mark` from every answer on one route, as a proxy that drops custom
+headers would.
+
     scripts/server-env python3 -B test/check-e2e.py [--transport url|curl|both]
                                                     [--report PATH] [--script FILE]
 
@@ -102,32 +110,59 @@ class Server:
         self.process = None
 
     def __enter__(self):
-        snapshot, listening = probe_helpers()
+        snapshot, self.listening = probe_helpers()
         chez = shutil.which('chez') or shutil.which('scheme')
         if not chez:
             raise SystemExit('check-e2e: no Chez on PATH; run it through scripts/server-env')
         source = self.directory / 'server-source'
         snapshot(self.server, self.revision, source)
         libdirs = libraries(self.server, self.revision, source)
-        env = dict(os.environ, TECHO_DB_PATH=str(self.directory / 'server.db'),
-                   CHEZ_HTTP_HOST='127.0.0.1', CHEZ_HTTP_PORT='0')
-        command = [chez, '--libdirs', libdirs, '--program', str(source / 'techo.sps')]
-        subprocess.run(command + ['migrate'], cwd=source, env=env, check=True, capture_output=True, timeout=60)
+        self.env = dict(os.environ, TECHO_DB_PATH=str(self.directory / 'server.db'),
+                        CHEZ_HTTP_HOST='127.0.0.1', CHEZ_HTTP_PORT='0')
+        self.source = source
+        self.command = [chez, '--libdirs', libdirs, '--program', str(source / 'techo.sps')]
+        self.run('migrate')
         self.email = 'one-note@example.invalid'
         self.password = secrets.token_urlsafe(24)
-        subprocess.run(command + ['user', 'add', '--username', 'one-note', '--email', self.email],
-                       cwd=source, env=env, input=self.password + '\n', text=True, check=True,
+        subprocess.run(self.command + ['user', 'add', '--username', 'one-note', '--email', self.email],
+                       cwd=source, env=self.env, input=self.password + '\n', text=True, check=True,
                        capture_output=True, timeout=60)
-        self.process = subprocess.Popen(command + ['serve'], cwd=source, env=env, text=True,
+        self.start(0)
+        return self
+
+    def start(self, port):
+        """Serve on PORT (0: any free one), and note the port it took."""
+        env = dict(self.env, CHEZ_HTTP_PORT=str(port))
+        self.process = subprocess.Popen(self.command + ['serve'], cwd=self.source, env=env, text=True,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1)
         try:
-            self.port = listening(self.process)
+            self.port = self.listening(self.process)
         except BaseException:
             self.stop()
             raise
         # Keep reading what the server prints, or a full pipe stops it.
-        threading.Thread(target=lambda: self.process.stdout.read(), daemon=True).start()
-        return self
+        process = self.process
+        threading.Thread(target=lambda: process.stdout.read(), daemon=True).start()
+
+    def run(self, *args):
+        """Run one `techo` command on the database; return what it printed. Fail if it fails."""
+        done = subprocess.run(self.command + list(args), cwd=self.source, env=self.env, text=True,
+                              capture_output=True, timeout=120)
+        if done.returncode != 0:
+            raise RuntimeError(f'techo {args[0]} exited {done.returncode}: {done.stdout}{done.stderr}')
+        return done.stdout + done.stderr
+
+    def backup(self, name):
+        """`techo backup` to NAME in the run's directory, while the server serves."""
+        return self.run('backup', str(self.directory / f'{name}.db'))
+
+    def restore(self, name):
+        """Stop the server, `techo restore` the backup NAME, and serve again on the same port."""
+        port = self.port
+        self.stop()
+        said = self.run('restore', str(self.directory / f'{name}.db'))
+        self.start(port)
+        return said
 
     def stop(self):
         if self.process and self.process.poll() is None:
@@ -147,8 +182,12 @@ class Proxy(http.server.ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, port):
+    def __init__(self, port, techo=None):
         self.upstream = port
+        self.techo = techo          # the Server, for the round trip's control requests
+        self.strip = None           # a route whose answers lose their Techo-Mark
+        self.ready = threading.Event()
+        self.ready.set()            # cleared while a restore stops the server
         self.log = []
         self.lock = threading.Lock()
         super().__init__(('127.0.0.1', 0), ProxyHandler)
@@ -157,9 +196,39 @@ class Proxy(http.server.ThreadingHTTPServer):
 class ProxyHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
+    def control(self, body):
+        """The round trip's own requests under /__e2e/: backup, restore, strip."""
+        what = self.path.removeprefix('/__e2e/')
+        args = json.loads(body or b'{}')
+        status, said = 200, ''
+        try:
+            if what == 'backup':
+                said = self.server.techo.backup(args['name'])
+            elif what == 'restore':
+                self.server.ready.clear()
+                try:
+                    said = self.server.techo.restore(args['name'])
+                    self.server.upstream = self.server.techo.port
+                finally:
+                    self.server.ready.set()
+            elif what == 'strip':
+                self.server.strip = args.get('route')
+            else:
+                status, said = 404, f'no control {what}'
+        except Exception as problem:    # the round trip names it; the harness goes on
+            status, said = 500, str(problem)
+        data = json.dumps({'said': said}).encode()
+        self.wfile.write(f'HTTP/1.1 {status} E2E\r\nContent-Type: application/json\r\n'
+                         f'Content-Length: {len(data)}\r\n\r\n'.encode('latin-1') + data)
+        self.wfile.flush()
+
     def forward(self):
         length = int(self.headers.get('Content-Length') or 0)
         body = self.rfile.read(length) if length else b''
+        if self.path.startswith('/__e2e/'):
+            self.control(body)
+            return
+        self.server.ready.wait(timeout=120)
         head = len(self.requestline) + 2 + len(bytes(self.headers))
         connection = http.client.HTTPConnection('127.0.0.1', self.server.upstream, timeout=60)
         headers = {k: v for k, v in self.headers.items() if k.lower() not in ('host', 'connection')}
@@ -184,9 +253,12 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         # One write for the whole answer: two (headers, then body) make a
         # client on a reused connection wait for a delayed ACK, about 40 ms,
         # which is the proxy's cost, not the transport's.
+        dropped = ('content-length', 'connection', 'transfer-encoding', 'date', 'server')
+        if self.server.strip and self.path.split('?')[0] == self.server.strip:
+            dropped += ('techo-mark',)
         lines = [f'HTTP/1.1 {answer.status} {answer.reason}']
         lines += [f'{key}: {value}' for key, value in answer.getheaders()
-                  if key.lower() not in ('content-length', 'connection', 'transfer-encoding', 'date', 'server')]
+                  if key.lower() not in dropped]
         lines += [f'Content-Length: {len(data)}', '', '']
         self.wfile.write('\r\n'.join(lines).encode('latin-1') + data)
         self.wfile.flush()
@@ -216,7 +288,7 @@ def one_run(server_dir, transport, script, revision):
     with tempfile.TemporaryDirectory(prefix='techo-e2e-') as temp:
         directory = Path(temp)
         with Server(server_dir, revision, directory) as server:
-            proxy = Proxy(server.port)
+            proxy = Proxy(server.port, server)
             thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             thread.start()
             try:
@@ -290,6 +362,8 @@ def main():
         args.report.write_text(json.dumps(report, indent=1, ensure_ascii=False) + '\n')
     for transport, result in results.items():
         summary = result.get('summary', {})
+        for gap in summary.get('known-gaps', []):
+            print(f'check-e2e: {transport}: KNOWN GAP, not a pass: {gap}')
         print(f"check-e2e: {transport}: {summary.get('checks')} checks; median request "
               f"{summary.get('median-request-ms', 0):.1f} ms; worst pause while waiting "
               f"{summary.get('worst-gap-while-waiting-ms', 0):.1f} ms, worst answer handler "

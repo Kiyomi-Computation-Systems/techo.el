@@ -895,3 +895,23 @@ rule that avoids it.
   by a read it sends afterwards. A model must not hand the client the
   server's mark: the client knows only what an answer shows
   ([restore-mark.md](restore-mark.md)).
+
+## A table closed over the facts its rows name still takes what no model met
+
+- **Expected:** once the generator keeps each row to the keys the models
+  explored, a key no model met has no row.
+- **Happened:** M1r2's closure added literals only for facts that some row
+  of the event already named. No `applied` row of upload named `mark-old`,
+  so a late answer of the replaced database, which the models set aside
+  before the step, matched a row and was applied.
+- **See it again:** with M1r2's tables,
+  `git show dd8245e:techo-machine.el > old/techo-machine.el`, then in
+  the container `emacs -Q --batch -L old --eval "(progn (require
+  'techo-machine) (prin1 (techo-machine-step techo-machine-upload 'waiting
+  '(applied mark-old flag-set covered base-mark-stale live echo
+  holds-attempt own at-revision))))"` prints a row to `idle` with
+  `write-base`. With M1r3's tables it signals
+  `techo-machine-no-transition`. Reproduced 2026-12-05.
+- **Rule:** close a row over every fact a key of its event can hold, and
+  check it by turning one fact of every explored key: no row may take the
+  result unless a model met it.
