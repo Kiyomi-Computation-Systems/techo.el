@@ -28,6 +28,8 @@ from typing import NamedTuple
 
 WIRE = 2          # a request is sent only while fewer messages than this are on the wire
 BUDGET = 4        # sends of one frozen request between resumes (0c's attempt budget)
+SYNC_BUDGET = BUDGET  # sync reads sent with no mark read before the sync stalls, for the person to resume
+UNSHOWN = -1      # a sync due with no mark shown: a 412 restored a proxy stripped, to a copy with the mark synced to
 CHILD_CAP = 1     # move-children moves at most this many a call (the server's 1,000)
 TAG_CAP = 1       # a tag rename changes at most this many nodes a call (the server's 500)
 DRAIN_BOUND = 80  # steps a drain may take
@@ -101,6 +103,7 @@ class Server(NamedTuple):
     # judges a trashed end before a missing target or a link already there; "task-kind-first" judges
     # not_a_task and wrong_status before wrong_state. None is the build's, which the traces hold.
     quirks: frozenset = frozenset()
+    mark: int | None = 0       # the restore mark (M1r2); None: a server that shows none and checks none
     # Ghosts, for the checks: never read by the client.
     ours: tuple = ()           # (((id, revision), Node)): what each write of ours made
     edge_by: tuple = ()        # ((edge, maker)): who made each edge's last change, an ID or "peer"
@@ -115,6 +118,7 @@ class Req(NamedTuple):
     op: str
     pre: int | None            # If-Match; None for a create, a link and a tag command
     arg: object = None
+    mark: int | None = None    # the copy's Techo-Mark (M1r2); None: none
 
 
 class Ans(NamedTuple):
@@ -129,6 +133,7 @@ class Ans(NamedTuple):
     extra: tuple | None = None  # (moved, left) or (renamed, left)
     arg: object = None         # the request's, to name a link's edge, a target or a tag command
     echo: bool = True
+    mark: int | None = 0       # the database's restore mark when it answered (M1r2); None: none shown
 
 
 def live(s, n):
@@ -194,7 +199,8 @@ def work(s, q, maker):
     n = live(s, q.node)
 
     def ans(status, code=None, **kw):
-        return Ans(q.rid, q.node, q.op, status, code, arg=q.arg, echo=s.modern and q.rid is not None, **kw)
+        return Ans(q.rid, q.node, q.op, status, code, arg=q.arg, echo=s.modern and q.rid is not None, mark=s.mark,
+                   **kw)
 
     if q.op == "create":
         kind, parent, body, status = q.arg
@@ -308,21 +314,36 @@ def same_request(row, q):
     return rev == (1 if q.op == "create" else q.pre + 1)
 
 
-def receive(s, q, maker=None):
-    """A copy of Q in its job: the ID's lookup first, then the work, then the ID kept on the change."""
+def receive(s, q, maker=None, mark=None):
+    """A copy of Q in its job: the ID's lookup first, then the copy's restore mark (MARK, None for none),
+    then the work, then the ID kept on the change. A mark that is not the database's is a 412 restored,
+    echoed, nothing written; a replay and request_id_reused stand whatever mark is sent (the guide, "The
+    restore mark", "The order")."""
+    if q.op == "sync":
+        return s, Ans(None, "*", "sync", 200, arg=q.arg, mark=s.mark)   # the sync's own read: the mark now
     if q.rid is not None and s.modern:
         row = get(s.ids, q.rid)
         if row is not None:
             if same_request(row, q):
                 return s, Ans(q.rid, q.node, q.op, 200, replayed=True, rev=row[2], now=live(s, q.node),
-                              arg=q.arg)
-            return s, Ans(q.rid, q.node, q.op, 409, "request_id_reused", arg=q.arg)
+                              arg=q.arg, mark=s.mark)
+            return s, Ans(q.rid, q.node, q.op, 409, "request_id_reused", arg=q.arg, mark=s.mark)
+    mark = q.mark if mark is None else mark
+    if s.mark is not None and mark is not None and mark != s.mark:
+        return s, Ans(q.rid, q.node, q.op, 412, "restored", arg=q.arg, echo=s.modern and q.rid is not None,
+                      mark=s.mark)
     s2, a, row = work(s, q, q.rid if maker is None else maker)
     if row is not None and q.rid is not None and s.modern:
         s2 = s2._replace(ids=put(s2.ids, q.rid, row))
         if row[1] not in ("link", "unlink", "purge"):
             s2 = s2._replace(ours=put(s2.ours, (q.node, row[2]), live(s2, q.node)))
     return s2, a
+
+
+def restored(s, backup):
+    """`techo restore` from BACKUP (M1r2): its data, request IDs and ghosts, under a mark the database never
+    had; the build (modern, quirks) is the one running."""
+    return backup._replace(mark=s.mark + 1, modern=s.modern, quirks=s.quirks)
 
 
 def lookup(s, rid):
@@ -374,6 +395,8 @@ class Sent(NamedTuple):
     body: tuple | None = None  # a create's or replace's (text, mentions, tags)
     landed: Node | None = None  # a given-up ID's: the node its late applied answer showed
     carrier: bool = False      # marked when a tag command's loop finished while this was recorded (H)
+    mark: int | None = None    # the mark its copies carry (rule 2): its base's, or the sync's for a create
+    was: Node | None = None    # the node as it was when the request was made (rule 5); None for a create
 
 
 class Rec(NamedTuple):
@@ -395,6 +418,10 @@ class Rec(NamedTuple):
     cancelled: bool = False
     settled: bool = False      # a review whose question a late answer answered (H1)
     loops: int = 0             # a folder purge's loops run again after a DELETE refused has_children
+    mark: int | None = 0       # the mark of the answer the base was read in (M1r2, rule 1)
+    held: bool = False         # its frozen request held back after a sync until the lookup settles it (rule 5)
+    took: Sent | None = None   # the request whose landing this recovery took, under the mark synced to then: a
+                               # sync before its read is done holds it again (rule 5)
 
 
 class Edge(NamedTuple):
@@ -404,6 +431,7 @@ class Edge(NamedTuple):
     ph: str = "idle"           # idle, held (409 wrong_state), moot (an end gone)
     rids: tuple = ()           # every ID sent for the edge, for the feed to tell ours (0h)
     seen: tuple = ()           # the ends' (state, revision) when it was held
+    kept: bool = False         # its request held back after a sync until the lookup settles it (rule 5)
 
 
 class Bulk(NamedTuple):
@@ -422,6 +450,15 @@ class Client(NamedTuple):
     bulk: Bulk | None = None
     seq: int = 0
     script: int = 0            # user events done
+    synced: int | None = 0     # the mark of the last sync (M1r2, rule 3); None: none seen
+    left: frozenset = frozenset()   # marks synced away from: an answer showing one is late (rule 4)
+    suspect: int | None = None      # an answer showed this mark, not the one synced to: a sync is due, and its
+                                    # own read decides (rule 3); None: none due; UNSHOWN: none shown
+    sync_sends: int = 0             # the sync's reads sent since it fell due or was resumed
+    sync_round: int = 0             # the syncs that fell due; a read carries its own, and only an answer to a
+                                    # read of the sync now due decides it (round 4)
+    sync_stalled: str | None = None # why the sync stalled, for the person to see and resume: "unanswered", its
+                                    # reads sent with no answer that showed the mark; None: not stalled
 
 
 def rec(c, n):
@@ -549,10 +586,10 @@ def eligible(c, n):
 
 def req_of(n, r, sent):
     if sent.step.op == "create":
-        return Req(sent.rid, n, "create", None, (r.kind, sent.step.arg, sent.body, r.status0))
+        return Req(sent.rid, n, "create", None, (r.kind, sent.step.arg, sent.body, r.status0), sent.mark)
     if sent.step.op == "replace":
-        return Req(sent.rid, n, "replace", sent.e, sent.body)
-    return Req(sent.rid, n, sent.step.op, sent.e, sent.step.arg)
+        return Req(sent.rid, n, "replace", sent.e, sent.body, sent.mark)
+    return Req(sent.rid, n, sent.step.op, sent.e, sent.step.arg, sent.mark)
 
 
 def freeze(c, n, st):
@@ -560,7 +597,9 @@ def freeze(c, n, st):
     r = rec(c, n)
     rid = None if st.op == "children" else f"{n}{r.k + 1}"
     body = r.save if st.op in ("create", "replace") else None
-    sent = Sent(rid, st, r.base.rev if r.base is not None else None, body)
+    # Rule 2: a write that names a revision carries the mark it was read in; a create the sync's.
+    sent = Sent(rid, st, r.base.rev if r.base is not None else None, body,
+                mark=r.mark if r.base is not None else c.synced, was=r.base)
     q = tuple(x for x in r.queue if x is not st)
     r = r._replace(ph="out", frozen=sent, sends=1, queue=q, k=r.k + (rid is not None), why=None)
     return setrec(c, n, r), req_of(n, r, sent)
@@ -612,9 +651,12 @@ def learnt(c, n, sent):
 
 
 def settle(c, n):
-    """Back to idle; the cancelled create's trash queued; the slot made whole."""
+    """Back to idle; the cancelled create's trash queued; the slot made whole. The base was read under the
+    mark synced to (M1r2: written only where it changes)."""
     r = rec(c, n)
-    r = r._replace(ph="idle", frozen=None, sends=0, tb=None, head=None, copy=None, why=None, settled=False)
+    r = r._replace(ph="idle", frozen=None, sends=0, tb=None, head=None, copy=None, why=None, settled=False,
+                   **({} if r.mark == c.synced else {"mark": c.synced}),
+                   **({} if r.took is None else {"took": None}))
     if r.cancelled and r.base is not None and r.base.state != "trashed" \
             and not any(st.op in ("trash", "purge") for st in r.queue):
         r = r._replace(queue=r.queue + (Step("trash", seq=c.seq),))
@@ -640,7 +682,7 @@ def gone(c, n):
 
 def recover(c, n, sent, rev):
     """Our write landed at REV and the head is past it: its copy, or its effect, is the true base."""
-    r = drop_given(rec(c, n), sent.e)
+    r = drop_given(rec(c, n), sent.e)._replace(took=sent)
     c = learnt(c, n, sent)
     if sent.step.op in COPIES:
         r = r._replace(ph="read", copy=rev, tb=None, head=None)
@@ -651,7 +693,146 @@ def recover(c, n, sent, rev):
     return setrec(c, n, r._replace(frozen=None, sends=0, why=None))
 
 
+def judge_mark(c, a):
+    """The restore mark's rules 3 and 4 (restore-mark.md), before anything else, from the answer alone.
+    None: the answer goes the way it always did (it shows the mark synced to, or none: not covered). Else
+    the client after the mark: while a sync is due no answer settles anything, whatever mark it shows; an
+    answer of the database a restore replaced settles nothing; one showing another mark, or the first,
+    settles nothing either: a sync is due, and its own read decides."""
+    if c.suspect is not None:
+        return c                                  # set aside: its request stays out, sent again or looked up
+    if a.mark is None and a.code == "restored":
+        # A restored refusal that shows no mark (a proxy stripped it). To a copy of a write whose base was read
+        # before the sync: any database refuses it, as one showing the mark synced to does. Else the
+        # database's mark is another, a sign of a restore with no mark to read: a sync is due.
+        if not stale_copy(c, a):
+            return c._replace(suspect=UNSHOWN, sync_round=c.sync_round + 1)
+        a = a._replace(mark=c.synced)
+    if a.mark is None:
+        return None
+    if a.mark in c.left:
+        return c                                  # late, from the database a restore replaced (rule 4)
+    if a.mark != c.synced:
+        # Another mark, or the first one met: this answer may be late, from a database a restore replaced,
+        # so its mark is not taken. A sync is due (rule 3).
+        return c._replace(suspect=a.mark, sync_round=c.sync_round + 1)
+    if a.code != "restored":
+        return None
+    # A copy refused restored by the database synced to: an old copy, unless its base was read before the
+    # sync (the write carried that base's mark): then that node is read again, its request held (rule 3).
+    if stale_copy(c, a):
+        return hold(c, a.node)
+    return c
+
+
+def stale_copy(c, a):
+    """Whether A answers the frozen request of a node whose base was read before the last sync, its copies
+    carrying that base's mark: not yet held, still out."""
+    r = rec(c, a.node) if a.node != "*" else None
+    return (r is not None and r.frozen is not None and r.frozen.rid == a.rid and r.frozen.mark != c.synced
+            and not r.held and r.ph in ("out", "stalled"))
+
+
+def hold(c, n):
+    """Rule 5: N's frozen request, sent with the old mark, is held back: neither sent nor merged until the
+    database now serving settles it. The head is read again, then the lookups; given-up IDs are asked anew."""
+    r = rec(c, n)
+    return setrec(c, n, r._replace(ph="read", held=True, head=None, copy=None, tb=r.base,
+                                   given=tuple(g._replace(landed=None) for g in r.given)))
+
+
+def read_again(r):
+    """A recovery (rule 9's read or look) the sync met: its head, any copy and any landing it learnt were
+    read under the old mark, so none is used. Every given-up ID is asked anew. A landing it took is a
+    request sent with the old mark (rule 5): held again, its step frozen again, the head read and the
+    lookup asked under the new mark; sent again on the node as it was, else rebased as after a 412. Else
+    the head is read again from the base, as after a 412."""
+    given = tuple(g._replace(landed=None) for g in r.given)
+    if r.took is not None:
+        return r._replace(ph="read", held=True, frozen=r.took, took=None, sends=0, head=None, copy=None,
+                          tb=r.base, given=given)
+    if r.base is None:
+        # A create's recovery (the M1r2 review, round 4): it has no base to read from. Rule 5 as for any
+        # request of the old mark: every given-up ID is asked anew, then the node read under the new mark
+        # (`look`); with none to ask, the create's step goes again with the new mark.
+        return r._replace(ph="look" if given else "idle", head=None, copy=None, tb=None, given=given)
+    return r._replace(ph="read", head=None, copy=None, tb=r.base, given=given)
+
+
+def step_kind(r):
+    """The kind of step a record holds or recovers: its frozen request's, a landing it took, its queue's
+    first, or its first given-up ID's; "none" when it holds none."""
+    sent = r.frozen or r.took
+    if sent is not None:
+        return sent.step.op
+    if r.queue:
+        return r.queue[0].op
+    return r.given[0].step.op if r.given else "none"
+
+
+def sync(c, mark):
+    """Rule 5, once the sync's read showed a restore (rule 3): MARK is the one now synced to. Every frozen
+    request sent with the old mark is held back, and so is every edge's request; a tag command's call goes
+    again with the new mark, as calls always do. A recovery under way keeps nothing read under the old
+    mark: it reads again from its base, every given-up ID asked anew."""
+    for n, r in c.recs:
+        COVER[(r.ph, step_kind(r))] += 1
+    for n, r in c.recs:
+        if r.frozen is not None and r.ph in ("out", "stalled") and r.frozen.mark != mark:
+            c = hold(c, n)
+        elif r.ph in ("read", "look") and not r.held:
+            c = setrec(c, n, read_again(r))
+        elif any(g.landed is not None for g in r.given):
+            # A landing of a given-up ID learnt from the replaced database (a refused or resting record's): it
+            # is asked anew under the new mark, as every other (round 4, S3-3).
+            c = setrec(c, n, r._replace(given=tuple(g._replace(landed=None) for g in r.given)))
+    for edge, e in c.edges:
+        if e.out is not None:
+            c = c._replace(edges=put(c.edges, edge, e._replace(kept=True)))
+    return c
+
+
+def synced_read(c, a):
+    """The sync's own read (rule 3), sent after the answer that showed another mark was received, so served
+    after it: the mark it shows is the database's since. The mark synced to: that answer was late, made by
+    a database a restore replaced: its mark is left. None held: the first mark, taken. Another: a restore,
+    synced to."""
+    if c.suspect is None or a.mark is None or a.arg != c.sync_round:
+        # A read no sync is due for, or one that shows no mark (sent again within its budget), or one of an
+        # earlier sync, served before the answer that brought this one: nothing decided.
+        return c
+    d = c._replace(suspect=None, synced=a.mark, left=leave(c.left, c.suspect, c.synced, a.mark),
+                   sync_sends=0, sync_stalled=None)
+    if c.synced is None or a.mark == c.synced:
+        return d
+    return sync(d, a.mark)
+
+
+def leave(left, shown, synced, mark):
+    """The marks left once the sync's read showed MARK: the one the answer that brought the sync SHOWED and
+    the one SYNCED to before, unless either is MARK, the database's now. One rule for the first mark, the same
+    mark and a restore (restore-mark.md, `write-marks-left`)."""
+    return frozenset((left | {shown, synced}) - {mark, None, UNSHOWN})
+
+
+def unjudged(c, a):
+    """Whether the client sets A aside for its mark alone: any answer while a sync is due; one synced away
+    from, or another than (or a first before) the one synced to; a 412 restored with no mark shown, to a copy
+    with the mark synced to. From the client's record and the answer, as the client judges it."""
+    if c.suspect is not None:
+        return True
+    if a.mark is None:
+        return a.code == "restored" and not stale_copy(c, a)
+    return a.mark in c.left or a.mark != c.synced
+
+
 def on_answer(c, a):
+    """A delivered answer, judged from itself and the client alone."""
+    if a.op == "sync":
+        return synced_read(c, a)
+    marked = judge_mark(c, a)
+    if marked is not None:
+        return marked     # an answer showing the new mark is not taken here: the held request's lookup finds it
     if a.op == "rename":
         return on_bulk(c, a)
     if a.op in ("link", "unlink"):
@@ -726,7 +907,7 @@ def learn_review(c, n, a, sent):
         tb = effect(r.base, sent.step)._replace(rev=a.rev)
     queue = tuple(st for st in r.queue if st != sent.step)
     return setrec(c, n, r._replace(settled=r.why == "unresolved" or r.settled, tb=tb, copy=copy,
-                                   queue=queue, frozen=None))
+                                   queue=queue, frozen=None, took=sent))
 
 
 def on_late(c, n, a, g):
@@ -790,9 +971,13 @@ def unsettled(r):
 
 
 def read(w, n):
-    """Atomic: read our write's copy if it is still to read, then the head."""
+    """Atomic: read our write's copy if it is still to read, then the head. Held after a sync: the head,
+    then the lookups (rule 5)."""
     c, s = w.client, w.server
     r = rec(c, n)
+    if r.held:
+        head = live(s, n)
+        return setrec(c, n, r._replace(ph="look", head=head if head is not None else "gone"))
     if r.copy is not None:
         got = get(s.copies, (n, r.copy)) if live(s, n) is not None else None
         if got is None:
@@ -806,10 +991,74 @@ def read(w, n):
     return decide(c, n)
 
 
+def look_held(w, n):
+    """Rule 5, after the head read under the new mark: one lookup, every given-up ID's first, then the
+    frozen request's. Found: it landed, the backup held it. unknown_request: it never lands, because every
+    copy carried a mark (else a review). Then the node as it was, the same request again, its ID, with
+    the new mark; else lost to the restore: as after a 412. A request with no ID (move-children) is only
+    judged by the node."""
+    c, s = w.client, w.server
+    r = rec(c, n)
+    pending = [g for g in r.given if g.landed is None and g.rid is not None]
+    if pending:
+        g = pending[0]
+        found = lookup(s, g.rid)
+        if found is None and g.mark is not None:
+            return setrec(c, n, r._replace(given=tuple(x for x in r.given if x.rid != g.rid)))
+        if found is None:
+            return setrec(c, n, r._replace(ph="review", why="unresolved", held=False))
+        mark = found[1] if found[1] is not None else (effect(r.base, g.step)._replace(rev=found[0]) if r.base
+                                                        else Node("note", found[0], "active"))
+        return setrec(c, n, r._replace(given=tuple(x._replace(landed=mark) if x.rid == g.rid else x
+                                                    for x in r.given)))
+    sent = r.frozen
+    landed = [g for g in r.given if g.landed is not None]
+    if landed:
+        # A given-up write landed: it took the base's revision; the held request never lands. Rule 9 reads.
+        r = r._replace(held=False, frozen=None, sends=0, queue=(sent.step,) + r.queue, ph="look")
+        return setrec(c, n, r)
+    found = lookup(s, sent.rid) if sent.rid is not None else None
+    if found is not None:
+        r = r._replace(held=False)
+        c = setrec(c, n, r)
+        if found[1] is None:
+            return gone(c, n)
+        if sent.step.op == "create":
+            r = r._replace(ph="read", copy=1, head=None, frozen=None, sends=0, took=sent)
+            return learnt(setrec(c, n, r), n, sent)
+        return recover(c, n, sent, found[0])
+    if sent.rid is not None and sent.mark is None:
+        return setrec(c, n, r._replace(ph="review", why="unresolved", held=False))
+    head = r.head if r.head != "gone" else None
+    if (head is None and sent.was is None and n not in s.purged) if sent.step.op == "create" else head == sent.was:
+        # The node as it was: sent again as it is, with the new mark, from that revision read again.
+        return setrec(c, n, r._replace(ph="out", held=False, sends=0, head=None, tb=None,
+                                       frozen=sent._replace(mark=c.synced), mark=c.synced))
+    r = r._replace(held=False, frozen=None, sends=0, queue=(sent.step,) + r.queue)
+    if sent.step.op == "create":
+        return setrec(c, n, r._replace(ph="review", why="identity"))   # a node none of our IDs made
+    return decide(setrec(c, n, r._replace(tb=sent.was)), n)
+
+
+def ask_edge(w, edge):
+    """Rule 5 for an edge's request held after a sync: the lookup. Found: it landed. unknown_request: it
+    never lands; a link names no revision, so it goes again as it is, with the new mark."""
+    c, s = w.client, w.server
+    e = get(c.edges, edge)
+    found = lookup(s, e.out[1])
+    if found is not None:
+        e = e._replace(out=None, kept=False, ack="present" if e.out[0] == "link" else "absent")
+    else:
+        e = e._replace(kept=False)
+    return c._replace(edges=put(c.edges, edge, e))
+
+
 def look(w, n):
     """Rule 9, one lookup: about the first given-up ID at the base still unsettled."""
     c, s = w.client, w.server
     r = rec(c, n)
+    if r.held:
+        return look_held(w, n)
     g = unsettled(r)[0]
     found = (g.landed.rev if g.landed is not None else 1, None) if g.landed is not None else lookup(s, g.rid)
     if found is None:
@@ -818,13 +1067,19 @@ def look(w, n):
         if unsettled(r):
             return c
         if r.base is None:
+            # No ID of ours made the node. Its 412 said a node is there: none of ours (identity). Unless a
+            # sync sent this create back here and the database now serving has none, nor ever purged it:
+            # then the 412 was the replaced database's, and the create goes again (rule 5, round 4).
+            if live(s, n) is None and n not in s.purged:
+                return setrec(c, n, r._replace(ph="idle", head=None))
             return setrec(c, n, r._replace(ph="review", why="identity"))
         return decide(c, n)
     rev = found[0]
     queue = r.queue[1:] if r.queue and r.queue[0] == g.step else r.queue
     if r.base is None:
         # A given-up create made the node: ours. Read revision 1, then the head.
-        r = r._replace(given=(), ph="read", copy=1, head=None, queue=tuple(x for x in queue if x.op != "create"))
+        r = r._replace(given=(), ph="read", copy=1, head=None, queue=tuple(x for x in queue if x.op != "create"),
+                       took=g)
         return learnt(setrec(c, n, r), n, g)
     c = learnt(c, n, g)
     r = drop_given(rec(c, n), g.e)._replace(queue=queue)
@@ -860,6 +1115,7 @@ def merge_tags(base, local, remote):
 
 
 STATS = Counter()  # what the explorations reach, printed
+COVER = Counter()  # (phase, step kind) of each record a sync's restore met (the M1r2 review, round 4)
 ENDS = Counter()   # the named ends drained nodes rest in
 DECIDED = []     # (node, true base, head, queue) of each Decide, for the checks: never read by the client
 
@@ -930,7 +1186,8 @@ def freeze_edge(c, edge, op):
     e = get(c.edges, edge)
     rid = f"{edge[0]}>{edge[2]}{len(e.rids) + 1}"
     e = e._replace(out=(op, rid), ph="idle", rids=e.rids + (rid,), seen=())
-    return c._replace(edges=put(c.edges, edge, e)), Req(rid, edge[0], op, None, (edge[1], edge[2]))
+    # A link names no revision: it carries the mark of the last sync (rule 2).
+    return c._replace(edges=put(c.edges, edge, e)), Req(rid, edge[0], op, None, (edge[1], edge[2]), c.synced)
 
 
 def on_edge(c, a):
@@ -947,6 +1204,8 @@ def on_edge(c, a):
         e = e._replace(out=None, ph="held", seen=ends_now(c, edge))
     else:
         raise AssertionError(f"no rule for {a}")
+    if e.kept:
+        e = e._replace(kept=False)                 # settled by an answer showing the mark synced to (rule 5)
     return c._replace(edges=put(c.edges, edge, e))
 
 
@@ -1074,7 +1333,7 @@ def user(c, ev):
             pr = rec(c, parent)
             if pr is None or kind not in HOLDS[pr.kind] or holds_purge(pr):
                 return c
-        c = setrec(c, n, Rec(kind, save=b, status0=status))
+        c = setrec(c, n, Rec(kind, save=b, status0=status, mark=c.synced))   # no base: the sync's mark, kept
         return queue_step(c, n, Step("create", parent))
     if what == "save":
         _, n, b = ev
@@ -1093,7 +1352,7 @@ def user(c, ev):
     if what == "promote":
         # One transaction: the Task's create queued, the Note's stripped save, and the dependency.
         _, s, t, parent, sbody, tbody = ev
-        c = setrec(c, t, Rec("task", save=tbody, status0="TODO"))
+        c = setrec(c, t, Rec("task", save=tbody, status0="TODO", mark=c.synced))
         c = queue_step(c, t, Step("create", parent))
         r = rec(c, s)
         c = setrec(c, s, r._replace(save=sbody, dep=t))
@@ -1259,6 +1518,11 @@ class World(NamedTuple):
     decided: tuple | None = None           # (node, If-Match, what Decide used) of a Decide this step
     refused: frozenset = frozenset()       # (node, step) refused, with no retry since: never sent on its own
     trashed_at: tuple = ()                 # ((node, the place of our trash step that the server applied))
+    # M1r2: a backup of the server, once; whether it was restored from it, a fresh mark. After a restore
+    # the checks are restore_check's.
+    backup: Server | None = None
+    restored: bool = False
+    strips: str | None = None              # a proxy strips Techo-Mark: from the sync's read ("sync"), or all ("all")
 
 
 def order(msgs):
@@ -1287,6 +1551,7 @@ class Config(NamedTuple):
     depth: int | None = None   # None: to a fixpoint
     resolve: bool = False      # the drain may resolve a review, as a person would (J)
     precise: bool = True       # the seeds agree with the server: with no peer act, nothing may review
+    restores: int = 0          # a backup, then `techo restore` from it once (M1r2)
 
 
 def out_for(w, rid):
@@ -1314,6 +1579,11 @@ def dispatches(w):
             nr = r._replace(ph="read", tb=r.base, head=None, queue=tuple(x for x in r.queue if x is not st))
             yield f"recheck {n}", w._replace(client=setrec(c, n, nr))
             continue
+        if st.op != "create" and r.mark is None and c.synced is not None:
+            # Rule 1: a base held from before the client kept marks has none: the node is read again before
+            # the step is frozen against it; Decide then takes the head, under the mark synced to.
+            yield f"dispatch {n} read", w._replace(client=setrec(c, n, r._replace(ph="read", tb=r.base, head=None)))
+            continue
         if not room:
             continue
         c2, q = freeze(c, n, st)
@@ -1321,6 +1591,17 @@ def dispatches(w):
         if q.op in ("create", "replace") and c.bulk is not None and c.bulk.old in rec(c2, n).frozen.body[2]:
             old = old | {q.rid}
         yield f"dispatch {n} {st.op}", w._replace(client=c2, wire=add(w.wire, q), old_frozen=old)
+    if room and c.suspect is not None and not c.sync_stalled:
+        # The sync's own read, due while an answer's mark is unjudged; sent again on its timer, one still out
+        # or not (so a read can answer after its resend, or after the stall), until one shows a mark, within
+        # its budget: then the sync stalls, for the person to see and resume (S2-C; round 4).
+        if c.sync_sends >= SYNC_BUDGET:
+            yield "dispatch sync", w._replace(client=c._replace(sync_stalled="unanswered"))
+        else:
+            yield "dispatch sync", w._replace(client=c._replace(sync_sends=c.sync_sends + 1),
+                                              wire=add(w.wire, Req(None, "*", "sync", None, c.sync_round)))
+    if c.sync_stalled:
+        yield "resume sync", w._replace(client=c._replace(sync_stalled=None, sync_sends=0))
     if room:
         for edge, e in c.edges:
             op = edge_next(c, edge, e)
@@ -1329,8 +1610,24 @@ def dispatches(w):
                 yield f"dispatch {edge[0]}>{edge[2]} {op}", w._replace(client=c2, wire=add(w.wire, q))
         if bulk_next(c):
             b = c.bulk._replace(out=True, started=True)
-            q = Req(None, "*", "rename", None, (b.old, b.new))
+            q = Req(None, "*", "rename", None, (b.old, b.new), c.synced)
             yield "dispatch rename", w._replace(client=c._replace(bulk=b), wire=add(w.wire, q))
+
+
+def gated(w, items, drain=False):
+    """While a sync is due a node sends nothing but the sync's read (the M1r2 review, round 4): a dispatch, a
+    timer's resend or stall, a resume or an edge's or the tag command's call waits, as a step that changes
+    nothing, so no attempt budget is spent and no answer is hidden; the drain takes no such step. After
+    the sync decides, the work goes on by itself."""
+    if w.client.suspect is None:
+        yield from items
+        return
+    for label, w2 in items:
+        sends = any(isinstance(m, Req) and m.op != "sync" for m in (Counter(w2.wire) - Counter(w.wire)).elements())
+        if not sends and not label.startswith("stall "):
+            yield label, w2
+        elif not drain:
+            yield label, w
 
 
 def resends(w, cfg, drain=False):
@@ -1346,17 +1643,23 @@ def resends(w, cfg, drain=False):
                 q = req_of(n, r, r.frozen)
                 yield f"recover {n}", w._replace(client=setrec(c, n, r._replace(sends=r.sends + 1)),
                                                  wire=add(w.wire, q))
-        if r.ph == "stalled":
+        if r.ph == "stalled" and c.suspect is not None:
+            # The person's resume while a sync is due (round 5): kept, durably; its request waits for the sync
+            # and goes on the node's timer once it decides.
+            yield f"resume {n}", w._replace(client=setrec(c, n, r._replace(ph="out", sends=0)))
+        elif r.ph == "stalled":
             q = req_of(n, r, r.frozen)
             yield f"resume {n}", w._replace(client=setrec(c, n, r._replace(ph="out", sends=1)),
                                             wire=add(w.wire, q))
     for edge, e in c.edges:
-        if e.out is not None and (cfg.resends and not drain or not any(m.rid == e.out[1] for m in w.wire)):
-            q = Req(e.out[1], edge[0], e.out[0], None, (edge[1], edge[2]))
+        if e.out is not None and not e.kept and (cfg.resends and not drain
+                                                  or not any(m.rid == e.out[1] for m in w.wire)):
+            q = Req(e.out[1], edge[0], e.out[0], None, (edge[1], edge[2]), c.synced)
             yield f"recover {edge[0]}>{edge[2]}", w._replace(wire=add(w.wire, q))
     b = c.bulk
     if b is not None and b.out and not any(m.op == "rename" for m in w.wire):
-        yield "recover rename", w._replace(wire=add(w.wire, Req(None, "*", "rename", None, (b.old, b.new))))
+        yield "recover rename", w._replace(wire=add(w.wire, Req(None, "*", "rename", None, (b.old, b.new),
+                                                                c.synced)))
 
 
 def out_for_node(w, n, sent):
@@ -1367,6 +1670,8 @@ def out_for_node(w, n, sent):
 
 def serve(w, m):
     s, a = receive(w.server, m)
+    if w.strips == "all" or w.strips == "sync" and m.op == "sync":
+        a = a._replace(mark=None)                 # a proxy strips the mark (not covered: S2-C, S3-3)
     return w._replace(server=s, wire=add(remove(w.wire, m), a))
 
 
@@ -1374,6 +1679,9 @@ def deliver(w, m):
     r = rec(w.client, m.node) if m.node != "*" else None
     live_ = r is not None and r.ph in ("out", "stalled") and r.frozen is not None and r.frozen.rid == m.rid
     taken = live_ and m.op == "children" and m.status == 200 and r.frozen.step.op == "children"
+    if m.op == "sync" or unjudged(w.client, m):
+        # The sync's own read, or an answer whose mark the client does not take: the ghosts learn nothing.
+        return w._replace(client=orphan_waiters(on_answer(w.client, m)), wire=remove(w.wire, m))
     c = orphan_waiters(on_answer(w.client, m))
     w = w._replace(client=c, wire=remove(w.wire, m))
     if live_ and m.status == 409 and m.code != "request_id_reused" and rec(c, m.node).ph == "refused":
@@ -1403,9 +1711,35 @@ def watch(w, n):
     return c
 
 
+def read_shows(c, mark):
+    """An atomic read's or lookup's answer shows MARK, the database's, read with its data (the guide, "On
+    answers"). Not the mark synced to, or none held yet: the answer is set aside, and a sync falls due
+    (rule 3). None: it may be used."""
+    if mark is None or mark == c.synced:
+        return None
+    if mark in c.left:
+        return c
+    return c if c.suspect is not None else c._replace(suspect=mark, sync_round=c.sync_round + 1)
+
+
 def internal(w, drain=False):
-    """Reads, lookups and re-checks: atomic, no wire."""
+    """Reads, lookups and re-checks: atomic, no wire. While a sync is due, its read goes first: none of these
+    is asked; one whose answer shows another mark is set aside, and brings the sync."""
     c = w.client
+    if c.suspect is not None:
+        return
+    aside = read_shows(c, None if w.strips == "all" else w.server.mark)   # the mark the read's answer shows
+    if aside is not None:
+        # The first read or lookup due, set aside: its answer shows another mark.
+        for n, r in c.recs:
+            if r.ph in ("read", "look") or r.ph == "watch" and not drain:
+                yield f"{'ask' if r.ph == 'watch' else r.ph} {n}", w._replace(client=aside)
+                return
+        for edge, e in c.edges:
+            if e.kept and e.out is not None:
+                yield f"lookup {edge[0]}>{edge[2]}", w._replace(client=aside)
+                return
+        return
     for n, r in c.recs:
         if r.ph == "watch" and not drain:
             c2 = watch(w, n)
@@ -1417,6 +1751,9 @@ def internal(w, drain=False):
             c2 = orphan_waiters(read(w, n) if r.ph == "read" else look(w, n))
             used = DECIDED[-1] if DECIDED else None
             yield f"{r.ph} {n}", w._replace(client=c2, decided=(n, r.base.rev if r.base else None, used))
+    for edge, e in c.edges:
+        if e.kept and e.out is not None:
+            yield f"lookup {edge[0]}>{edge[2]}", w._replace(client=orphan_waiters(ask_edge(w, edge)))
 
 
 def edges_of(w, cfg):
@@ -1440,8 +1777,8 @@ def edges_of(w, cfg):
                 if s2 is not None:
                     yield f"peer {' '.join(map(str, act))}", w._replace(server=s2, peered=w.peered + (act,))
     yield from internal(w)
-    yield from dispatches(w)
-    yield from resends(w, cfg)
+    yield from gated(w, dispatches(w))
+    yield from gated(w, resends(w, cfg))
     for m in dict.fromkeys(w.wire):
         if isinstance(m, Req):
             yield f"serve {m.rid or m.op} {m.node}", serve(w, m)
@@ -1452,6 +1789,10 @@ def edges_of(w, cfg):
     if w.crashes < cfg.crashes and any(isinstance(m, Ans) for m in w.wire):
         wire = tuple(m for m in w.wire if isinstance(m, Req))
         yield "crash", w._replace(wire=wire, crashes=w.crashes + 1)
+    if cfg.restores and w.backup is None and w.server.mark is not None:
+        yield "backup", w._replace(backup=w.server)          # `techo backup`: the data, IDs included
+    if cfg.restores and w.backup is not None and not w.restored:
+        yield "restore", w._replace(server=restored(w.server, w.backup), restored=True)
 
 
 # ------------------------------------------------------------------ checks
@@ -1473,8 +1814,99 @@ def oracle_tb(s, n, e, tb):
     return None
 
 
+def restore_check(before, label, after, cfg):
+    """The checks once the server was restored (M1r2, restore-mark.md), on every transition: the one
+    lineage's checks no longer hold; these do."""
+    cb, ca, s = before.client, after.client, after.server
+    new = [m for m in (Counter(after.wire) - Counter(before.wire)).elements() if isinstance(m, Ans)]
+    for a in new:
+        if a.code == "restored" and a.rid is not None and get(s.ids, a.rid) is not None:
+            raise Broken("R2: a copy of a write that landed in the database now serving was refused restored")
+    if label.startswith("deliver"):
+        a = next((Counter(before.wire) - Counter(after.wire)).elements())
+        if a.mark is not None and a.mark in cb.left and ca != cb:
+            raise Broken("rule 4: an answer from the database the restore replaced settled something")
+        took = unsynced(ca, cb) != cb
+        # Rule 3: while a sync is due the client does not know which database is serving: no answer but the
+        # sync's own read settles anything, whatever mark it shows.
+        if a.op != "sync" and cb.suspect is not None and took:
+            raise Broken("rule 3: an answer settled something while a sync was due")
+        # S1-A (the M1r2 review, round 3): once the client has a sign of the restore (a sync due, or the mark
+        # of the database now serving synced to), no request is called landed unless that database holds it.
+        if (cb.suspect is not None or cb.synced == s.mark) and took and a.rid is not None \
+                and (a.status in APPLIED or a.replayed) and get(s.ids, a.rid) is None:
+            raise Broken(f"S1-A: after a sign of the restore, {a.rid} called landed; the database now serving "
+                         f"does not hold it")
+    if label.startswith("serve") and s.ids != before.server.ids:
+        q = next(m for m in (Counter(before.wire) - Counter(after.wire)).elements() if isinstance(m, Req))
+        sent = [x for _, r in cb.recs for x in ((r.frozen,) if r.frozen else ()) + r.given if x.rid == q.rid]
+        if q.mark is not None and before.server.mark is not None and sent and sent[0].was is not None \
+                and live(before.server, q.node) != sent[0].was:
+            raise Broken(f"a write of ours that carried the mark landed on a version it never saw: {q}")
+    sent = [m for m in (Counter(after.wire) - Counter(before.wire)).elements() if isinstance(m, Req)]
+    for q in sent:
+        if q.op in ("link", "unlink"):
+            e = get(cb.edges, (q.node, q.arg[0], q.arg[1]))
+            if e is not None and e.kept:
+                raise Broken("rule 5: an edge's held request sent before its lookup settled it")
+            continue
+        r = rec(cb, q.node) if q.node != "*" else None
+        if r is not None and r.held:
+            raise Broken(f"rule 5: {q.node}'s held request sent before its lookup settled it")
+    for n, ra in ca.recs:
+        rb = rec(cb, n)
+        if ra.ph == "dead" and (rb is None or rb.ph != "dead") and not purged_anywhere(before, n):
+            raise Broken(f"restore: {n} called dead with no purge of it in either database")
+        # No step consumed without its request landed in the database now serving, or reviewed: a landing
+        # taken under the old mark and still being recovered when the sync comes is held again, never
+        # dropped (rule 5). One the client settled before it learned the restore is the guide's limit.
+        if rb is not None and ca.synced != cb.synced and cb.synced is not None and recovering(rb) is not None:
+            took = recovering(rb)
+            if not (ra.held and ra.frozen is not None and took != "?" and ra.frozen.rid == took.rid):
+                raise Broken(f"restore: the sync dropped {n}'s landing taken under the old mark")
+    if len(after.wire) > WIRE + 1:
+        raise Broken("more on the wire than the bound")
+
+
+def unsynced(c, base):
+    """C with the sync's own fields as BASE holds them: what an answer settled, beyond the sync."""
+    return c._replace(suspect=base.suspect, synced=base.synced, left=base.left, sync_sends=base.sync_sends,
+                      sync_stalled=base.sync_stalled, sync_round=base.sync_round)
+
+
+def purged_anywhere(w, n):
+    """Whether node N was purged in the database now serving, or in the one a restore replaced."""
+    return n in w.server.purged or (w.backup is not None and n in w.backup.purged)
+
+
+def recovering(r):
+    """The request whose landing record R is recovering (rule 9's read or look, a copy or an effect still to
+    take as its true base), or None. From the record's shape, whatever field holds the request."""
+    if r.ph not in ("read", "look") or r.held:
+        return None
+    landing = r.copy is not None or (r.tb is not None and r.base is not None and r.tb.rev != r.base.rev)
+    return r.took if landing and r.took is not None else ("?" if landing else None)
+
+
+def shapes(c):
+    """Every record's shape, whatever the lineage (the M1r2 review, round 4): rule 9's read decides from a true
+    base or a copy, so a record reads with one of them, or with its base to read from."""
+    for n, r in c.recs:
+        if r.ph == "read" and not r.held and r.base is None and r.tb is None and r.copy is None:
+            raise Broken(f"{n} reads with nothing to decide from: no base, no true base, no copy")
+
+
 def check(before, label, after, cfg):
     """Every transition: the slice's safety properties (a), (c), (d), (e) and 0c's rules."""
+    shapes(after.client)
+    if before.client.suspect is not None and after.client.suspect is not None:
+        # While a sync is due nothing but its read is sent (round 4); the step whose read decides it may.
+        sent = [m for m in (Counter(after.wire) - Counter(before.wire)).elements()
+                if isinstance(m, Req) and m.op != "sync"]
+        if sent:
+            raise Broken(f"{label} sent {sent[0].op} {sent[0].node} while a sync was due")
+    if before.restored or after.restored:
+        return restore_check(before, label, after, cfg)
     cb, ca, s = before.client, after.client, after.server
     sent = [m for m in after.wire if isinstance(m, Req) and after.wire.count(m) > before.wire.count(m)]
     first = label.startswith("dispatch")
@@ -1490,7 +1922,7 @@ def check(before, label, after, cfg):
             if e.out is not None and e.out[1] != q.rid and label.startswith("dispatch"):
                 raise Broken("(d) two frozen requests for one edge")
             continue
-        if q.op == "rename":
+        if q.op in ("rename", "sync"):
             continue
         if q.rid is not None and any(g.rid == q.rid for g in r.given):
             raise Broken(f"D1: given-up {q.rid} sent again")
@@ -1673,6 +2105,11 @@ def check_end(w, cfg):
     c, s = w.client, w.server
     if w.wire:
         raise Broken("drained with messages on the wire")
+    if c.sync_stalled:
+        # The sync stalled where no read shows a mark (a proxy strips it): the end the person sees and resumes.
+        if not w.strips:
+            raise Broken("the sync stalled with a mark to read")
+        return
     for n, r in c.recs:
         end = node_end(c, n)
         if end is None:
@@ -1683,6 +2120,14 @@ def check_end(w, cfg):
     b = c.bulk
     if b is not None and (b.out or b.owed or not b.finished):
         raise Broken("(g) the tag command never finished")
+    if w.restored:
+        # After a restore the ends above hold; the server's own lineage checks below do not (M1r2).
+        for n, r in c.recs:
+            if r.held or r.ph in ("read", "look", "out"):
+                raise Broken(f"restore: {n} rests with a request held or out")
+            if r.ph == "dead" and not purged_anywhere(w, n):
+                raise Broken(f"restore: {n} rests dead with no purge of it")
+        return
     cancelled = {ev[1] for ev in cfg.script[:c.script] if ev[0] == "cancel"}
     for n in cancelled:
         r = rec(c, n)
@@ -1805,6 +2250,20 @@ def observe(before, label, after):
                     STATS[f"rebase: {f} steps {case}"] += 1
                 elif getattr(h, f) != getattr(tb, f):
                     STATS[f"rebase: {f} adopted from the head"] += 1
+    # M1r2: what the restore paths reached.
+    if ca.synced != cb.synced:
+        STATS["the first mark met" if cb.synced is None else "after the restore: the mark showed it"] += 1
+    for n, ra in ca.recs:
+        rb = rec(cb, n)
+        if rb is None or not rb.held or ra.held:
+            continue
+        STATS["after the restore: " + ("sent again as it was" if ra.ph == "out" else
+                                       "found: the backup held it" if ra.ph == "read" else
+                                       f"lost to the restore: {ra.ph}")] += 1
+    for edge, e in ca.edges:
+        e0 = get(cb.edges, edge)
+        if e0 is not None and e0.kept and not e.kept and label.startswith("lookup"):
+            STATS["after the restore: an edge " + ("found" if e.out is None else "sent again")] += 1
     b0, b1 = cb.bulk, ca.bulk
     if b1 is not None and b1.owed and not (b0 is not None and b0.owed):
         STATS["a tag command owed the final sweep"] += 1
@@ -1820,11 +2279,13 @@ def drain_events(w, cfg):
     if w.wire:
         m = w.wire[0]
         return ("serve" if isinstance(m, Req) else "deliver"), (serve(w, m) if isinstance(m, Req) else deliver(w, m))
+    if c.sync_stalled and w.strips:
+        return None, None   # the mark cannot be read through this proxy: the sync stalls, for the person (S2-C)
     for label, w2 in internal(w, drain=True):
         return label, w2
-    for label, w2 in dispatches(w):
+    for label, w2 in gated(w, dispatches(w), drain=True):
         return label, w2
-    for label, w2 in resends(w, cfg, drain=True):
+    for label, w2 in gated(w, resends(w, cfg, drain=True), drain=True):
         return label, w2
     if cfg.resolve:
         for n, r in c.recs:
@@ -1846,7 +2307,8 @@ def drain(w, cfg, settled):
         if label is None:
             check_end(w, cfg)
             for n, _ in w.client.recs:
-                ENDS[node_end(w.client, n)] += 1
+                # At the sync stalled (a proxy strips its mark) a node rests as it was: the stall is the end.
+                ENDS["the sync stalled" if w.client.sync_stalled else node_end(w.client, n)] += 1
             break
         check(w, label, w2, cfg)
         w = w2._replace(decided=None)
@@ -1862,11 +2324,18 @@ def explore(cfg):
     transitions = 0
     STATS.clear()
     ENDS.clear()
+    COVER.clear()
     while queue:
         w, level = queue.popleft()
         if cfg.depth is not None and level >= cfg.depth:
             continue
-        for label, after in edges_of(w, cfg):
+        try:
+            steps = list(edges_of(w, cfg))
+        except Exception as error:
+            # A step the model cannot take (it raised) fails the run as a check does, with its path.
+            raise AssertionError(f"{cfg.name}: a step raised {type(error).__name__}: {error}, from: "
+                                 f"{' -> '.join(path_to(parents, w))}") from error
+        for label, after in steps:
             transitions += 1
             try:
                 check(w, label, after, cfg)
@@ -1881,8 +2350,9 @@ def explore(cfg):
     for w in parents:
         try:
             drain(w, cfg, settled)
-        except AssertionError as error:
-            raise AssertionError(f"{cfg.name}: {error}, drained from: {' -> '.join(path_to(parents, w))}")
+        except Exception as error:
+            raise AssertionError(f"{cfg.name}: {type(error).__name__ if not isinstance(error, AssertionError) else ''}"
+                                 f"{error}, drained from: {' -> '.join(path_to(parents, w))}") from error
     return len(parents), transitions
 
 
@@ -2039,6 +2509,92 @@ REVIEWS = Config(
     losses=1, resolve=True, precise=False)
 
 
+# M1r2: a backup, then `techo restore`: a Project made, a Note replaced and moved into it, related to it; a
+# peer edits the Note; a loss. Every request carries the mark; after the restore each is held back, looked
+# up, sent again on the node as it was or decided as after a 412; the edge's sent again.
+RESTORED = Config(
+    "restore: a backup and `techo restore`; a Project made, a Note replaced and moved into it, related to it",
+    seeds=(seed({"N": note()}),),
+    script=(("make", "P", "project", None, body("p0"), None), ("save", "N", body("n1")), ("move", "N", "P"),
+            ("relate", "N", "P", "present")),
+    peer=(("edit", "N"),), peers=1, losses=1, resends=True, restores=1, precise=False)
+
+# The M1r2 review's case: a move refused (its parent trashed), retried, refused again by a peer's edit, so
+# rule 9 reads the head and looks up the given-up ID; the restore undoes the edit and the trash; B's answer
+# brings the sync; a peer's tag after the restore uses A's revision again. Three peer acts, either side.
+RESTORED_LOOK = Config(
+    "restore: a move refused and retried, rule 9's read and look across a restore, three peer acts",
+    seeds=(seed({"A": note(), "P": folder(), "B": note()}),),
+    script=(("move", "A", "P"), ("retry", "A"), ("save", "B", body("b1"))),
+    peer=(("trash", "P"), ("edit", "A"), ("tag", "A", "t")), peers=3, losses=1, restores=1, precise=False)
+
+
+def before_mark(w, synced=None):
+    """W as an install from before the mark holds it: no base marked; no mark met yet, or one met already."""
+    c = w.client
+    return w._replace(client=c._replace(synced=synced, recs=tuple((n, r._replace(mark=None)) for n, r in c.recs)))
+
+
+# The first mark (M1r2): RESTORED's script from an install from before the mark, on a server that shows one,
+# with no mark met yet and with one met already (another node's answer): rule 1's read, and the first mark
+# kept from the database as it is now. Then with a backup and a restore, a lost answer and no timeout resend.
+FIRST_MARK = RESTORED._replace(
+    name="first mark: RESTORED's script from an install from before the mark",
+    seeds=(before_mark(seed({"N": note()})), before_mark(seed({"N": note()}), 0)), restores=0)
+FIRST_MARK_RESTORED = FIRST_MARK._replace(
+    name="first mark across a restore: the same, a backup and `techo restore`", restores=1, resends=False)
+
+
+# Round 3 (S2-C, S3-3): a proxy strips Techo-Mark from the sync's read only, or from every answer, after the
+# client learnt a mark. A save out across a restore, a loss: the sync's reads show no mark, the sync stalls,
+# visibly, with nothing settled meanwhile; the drain ends there.
+STRIPPED = Config(
+    "a proxy that strips the mark from the sync's read, or from every answer, across a restore",
+    seeds=(seed({"N": note()})._replace(strips="sync"), seed({"N": note()})._replace(strips="all")),
+    script=(("save", "N", body("n1")),), losses=1, resends=True, restores=1, precise=False)
+
+
+# Round 4 of the M1r2 review: rule 9's recovery of a create across a restore. A create refused once (409, its
+# folder trashed by a peer), its ID given up and still unsettled, retried after the folder is untrashed; its
+# retry's 412 (the given-up copy landed) sends it to rule 9's look; B's answer brings the sync. Two peer acts,
+# a resend; the backup may be taken before the first landing or after it.
+RESTORED_CREATE = Config(
+    "restore: a create refused, retried, in rule 9's look across a restore, two peer acts",
+    seeds=(seed({"F": folder(), "B": note()}),),
+    script=(("make", "P", "note", "F", body("p0"), None), ("retry", "P"), ("save", "B", body("b1"))),
+    peer=(("trash", "F"), ("untrash", "F")), peers=2, crashes=1, resends=True, restores=1, precise=False)
+
+
+# Round 4: rule 9's recovery of every other kind of step across a restore, one run each. A step with an If-Match
+# a peer's act outdates is answered 412: rule 9 reads the head (its read) and decides; the restore can come at
+# any point, the backup before or after our write lands. A replace, a lifecycle command, a Task command. The
+# move's refusal, given-up ID and look are RESTORED_LOOK's; the create's are RESTORED_CREATE's.
+def restored_kind(name, nodes, script, peer):
+    return Config(f"restore, rule 9 across it: {name}", seeds=(seed(nodes),), script=script, peer=peer,
+                  peers=len(peer), losses=1, crashes=1, resends=True, restores=1, precise=False)
+
+
+TASK_NODE = Node("task", 1, "active", None, "t0", status="TODO")
+RESTORED_KINDS = (
+    restored_kind("a create whose answers are lost", {"F": folder()}, (("make", "P", "note", "F", body("p0"), None),),
+                  ()),
+    restored_kind("a replace a peer's edit outdates", {"A": note()}, (("save", "A", body("a1")),),
+                  (("edit", "A"),)),
+    restored_kind("a move a peer's edit outdates", {"A": note(), "P": folder()}, (("move", "A", "P"),),
+                  (("edit", "A"),)),
+    restored_kind("an archive a peer's edit outdates", {"A": note()}, (("archive", "A"),), (("edit", "A"),)),
+    restored_kind("a Task's done a peer's edit outdates", {"T": TASK_NODE}, (("done", "T"),), (("edit", "T"),)),
+)
+# Every (phase, kind of step) a sync's restore must meet in the restore runs together (COVER, printed as a
+# table): each kind of step queued, out, stalled and in rule 9's read; the kinds a 409 can refuse with the
+# revision unchanged (a create, a move: their parent or target) refused, given up, and in rule 9's look; a
+# create's landing taken in its read. A cell none of the runs reaches fails them.
+COVER_REQUIRED = frozenset(
+    [(ph, k) for k in ("create", "replace", "move", "archive", "done") for ph in ("idle", "out", "read")]
+    + [(ph, k) for k in ("create", "move") for ph in ("refused", "look")]
+    + [("stalled", k) for k in ("create", "replace", "move", "archive", "done")])
+
+
 def against(cfg, *quirks):
     """CFG against a server that behaves, where the guide is silent, the other way from this build."""
     seeds = tuple(w._replace(server=w.server._replace(quirks=frozenset(quirks))) for w in cfg.seeds)
@@ -2047,7 +2603,8 @@ def against(cfg, *quirks):
 
 EXPLORATIONS = (TREE, LATE_MOVE, WAITS, DEPENDED, ORPHANS, LOOP, TASKS, FOLDER, LINKS, BULK, CANCEL, REVIEWS,
                 against(LOOP, "loop-first"), against(WAITS, "no-trashed-children"),
-                against(LINKS, "link-state-first"))
+                against(LINKS, "link-state-first"), RESTORED, RESTORED_LOOK, FIRST_MARK, FIRST_MARK_RESTORED,
+                STRIPPED, RESTORED_CREATE) + RESTORED_KINDS
 
 
 def counts(counter):
@@ -2058,12 +2615,26 @@ def main():
     print(f"Bounds: a request is sent only while fewer than {WIRE} messages are on the wire; {BUDGET} sends of one "
           f"frozen request between resumes; move-children moves {CHILD_CAP} child a call, a tag command changes "
           f"{TAG_CAP} node a call; every state drained to a named end within {DRAIN_BOUND} steps, each step checked.")
+    covered = Counter()
     for cfg in EXPLORATIONS:
         states, transitions = explore(cfg)
+        covered += COVER
         print(f"{cfg.name[0].upper() + cfg.name[1:]}: {states:,} distinct states, {transitions:,} transitions; "
               f"all checks passed.")
         print(f"  Reached: {counts(STATS)}.")
         print(f"  Drained nodes rest in: {counts(ENDS)}.")
+    coverage(covered)
+
+
+def coverage(covered):
+    """The (phase, kind of step) of every record a sync's restore met, over every restore run, as a table;
+    a required cell (COVER_REQUIRED) none reached fails the run (the M1r2 review, round 4)."""
+    print("A restore's sync met records in, over every restore run (phase, kind of step, transitions):")
+    for (ph, kind), n in sorted(covered.items()):
+        print(f"  | {ph} | {kind} | {n:,} |{'' if (ph, kind) in COVER_REQUIRED else ' (not required)'}")
+    missing = sorted(cell for cell in COVER_REQUIRED if not covered[cell])
+    assert not missing, f"cells a sync can meet that no restore run reached: {missing}"
+    print(f"Every one of the {len(COVER_REQUIRED)} required cells reached.")
 
 
 if __name__ == "__main__":

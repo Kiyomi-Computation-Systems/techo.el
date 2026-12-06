@@ -110,7 +110,9 @@ MUTANTS = (
     (SYNC, 'sync-in-flight-ignored',
      '            (null (plist-get record :in-flight)) (null (plist-get record :given-up))',
      '            (null (plist-get record :given-up))'),
-    (SYNC, 'sync-an-effect-unhandled', '               clear-head)\n  "Every effect', '               )\n  "Every effect'),
+    (SYNC, 'sync-an-effect-unhandled', 'clear-head write-base-mark', 'write-base-mark'),
+    # M1r2: a mark fact the shell does not list as computed (it never holds: the shell reads no mark).
+    (SYNC, 'sync-a-mark-fact-uncomputed', 'stage-looking mark-new mark-old', 'stage-looking mark-old'),
     (SYNC, 'sync-create-without-if-none-match', '`(("If-None-Match" . "*") ("Techo-Request-Id"',
      '`(("Techo-Request-Id"'),
     (SYNC, 'sync-probe-asks-the-node', "('probe (techo-sync-probe-request probe))",
@@ -145,8 +147,13 @@ MUTANTS = (
     (SYNC, 'sync-budget-spent-late',
      '         (budget (and attempt (>= sends techo-sync-attempt-budget)))\n         (answer',
      '         (budget (and attempt (> sends techo-sync-attempt-budget)))\n         (answer'),
-    (SYNC, 'sync-stall-reason-ignored', "('stalled (if (eq (plist-get record :result) 'unauthorized)",
-     "('stalled (if nil"),
+    (SYNC, 'sync-stall-reason-ignored', "('stalled (cond ((eq (plist-get record :result) 'unauthorized)",
+     "('stalled (cond (nil"),
+    (SYNC, 'sync-create-budget-the-attempt-budget',
+     "      (> (or (plist-get record :create-sends) 0) techo-sync-create-resends)",
+     "      (>= sends techo-sync-attempt-budget)"),
+    (SYNC, 'sync-create-stall-reason-the-attempt-budget', "                       (format \"the create got no answer after %d sends; \\",
+     "                       (format \"the create got no answer after %d requests; \\"),
     (SYNC, 'sync-tags-never-acknowledged', '         (cons raw (plist-get node :tags)))))', '         nil)))'),
     (SYNC, 'sync-props-change-sent', '           (not (and (equal (plist-get old :props) (plist-get value :props))',
      '           (not (or t (equal (plist-get old :props) (plist-get value :props))'),
@@ -214,6 +221,8 @@ MUTANTS = (
      '             t\n'),
     (SYNC, 'sync-logs-unbounded', '  (if (> (length list) techo-sync-log-size)', '  (if nil'),
     (SYNC, 'sync-resume-not-autoloaded', ';;;###autoload\n(defun techo-sync-resume', '(defun techo-sync-resume'),
+    # Round 5 of the M1r2 review: a fact no Note holds here, negated by a row the shell takes, unlisted.
+    (SYNC, 'sync-absent-fact-unlisted', "  '((create asked-held no-node)\n", "  '((create asked-held)\n"),
     # The store.
     (STORE, 'store-record-not-copied', '(copy-sequence (gethash id (techo-store-records store))))',
      '(gethash id (techo-store-records store)))'),
@@ -243,6 +252,10 @@ SUITE = Suite(
         'store-ids-unsorted': (
             'equivalent here: the order only picks which of two Notes due at once goes first, and no rule of '
             "this slice orders Notes; M1's operation queue (operations.md) does, with specs of its own."),
+        'sync-no-resend-cap': (
+            "equivalent since M1r2's round 2: the create table's budget row now stalls every create, covered "
+            'or not, and the shell counts that budget in the same resends, so the table stalls the Note '
+            'before this cap would stop it; the cap stays as a backstop.'),
     },
 )
 

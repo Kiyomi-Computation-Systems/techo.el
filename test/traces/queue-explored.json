@@ -71,6 +71,60 @@
    "state": "idle"
   },
   {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
    "effects": [
     "clear-copy",
     "clear-frozen",
@@ -97,6 +151,21 @@
    "state": "idle"
   },
   {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own",
+    "syncing"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
    "effects": [
     "clear-copy",
     "clear-frozen",
@@ -116,6 +185,26 @@
     "given-up",
     "given-up-held",
     "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "mark-old"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "syncing"
    ],
    "next": "idle",
    "state": "idle"
@@ -161,6 +250,17 @@
    "state": "idle"
   },
   {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
    "effects": [],
    "event": "command",
    "facts": [
@@ -196,6 +296,68 @@
    "state": "idle"
   },
   {
+   "effects": [
+    "clear-reason",
+    "set-frozen",
+    "write-freezes",
+    "write-queue",
+    "write-request-count",
+    "send-request"
+   ],
+   "event": "dispatch",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "out",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "set-true-base"
+   ],
+   "event": "dispatch",
+   "facts": [
+    "base-mark-stale",
+    "base-unmarked"
+   ],
+   "next": "read",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "set-true-base"
+   ],
+   "event": "dispatch",
+   "facts": [
+    "base-mark-stale",
+    "base-unmarked",
+    "syncing"
+   ],
+   "next": "read",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "dispatch",
+   "facts": [
+    "base-mark-stale",
+    "syncing"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "dispatch",
+   "facts": [
+    "syncing"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
    "effects": [],
    "event": "not-found",
    "facts": [],
@@ -222,6 +384,27 @@
    "effects": [],
    "event": "precondition-failed",
    "facts": [
+    "base-mark-stale",
+    "mark-old"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
     "given-up",
     "given-up-held",
     "step-own"
@@ -234,6 +417,24 @@
    "event": "precondition-failed",
    "facts": [
     "given-up-held"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "mark-old"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "syncing"
    ],
    "next": "idle",
    "state": "idle"
@@ -280,11 +481,75 @@
    "effects": [],
    "event": "refused",
    "facts": [
+    "base-mark-stale",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "mark-old"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
     "given-up",
     "given-up-copy-step",
     "given-up-held",
     "no-base",
     "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own",
+    "syncing"
    ],
    "next": "idle",
    "state": "idle"
@@ -311,9 +576,86 @@
   },
   {
    "effects": [],
+   "event": "refused",
+   "facts": [
+    "mark-old"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "syncing"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
    "event": "replayed",
    "facts": [
     "applied-for-us"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old",
+    "past-revision"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "past-revision"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
    ],
    "next": "idle",
    "state": "idle"
@@ -325,6 +667,7 @@
     "clear-reason",
     "clear-true-base",
     "set-copy",
+    "set-landing-taken",
     "write-given-up",
     "write-queue",
     "write-request-count"
@@ -374,6 +717,7 @@
     "clear-frozen",
     "clear-head",
     "clear-reason",
+    "set-landing-taken",
     "set-true-base",
     "write-given-up",
     "write-queue",
@@ -419,7 +763,83 @@
    "event": "replayed",
    "facts": [
     "applied-for-us",
+    "mark-new"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
     "past-revision"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
+    "past-revision",
+    "syncing"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
+    "syncing"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-old"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-old",
+    "past-revision"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision",
+    "syncing"
    ],
    "next": "idle",
    "state": "idle"
@@ -439,7 +859,134 @@
    "event": "replayed",
    "facts": [
     "applied-for-us",
+    "syncing"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
     "trash-owed"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "restore-learned",
+   "facts": [],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "restore-learned",
+   "facts": [
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-new",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-new",
+    "no-base",
+    "step-own",
+    "syncing"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "mark-new"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "mark-new",
+    "syncing"
    ],
    "next": "idle",
    "state": "idle"
@@ -456,6 +1003,141 @@
   },
   {
    "effects": [
+    "keep-content-slot",
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
     "write-given-up"
    ],
    "event": "applied",
@@ -466,6 +1148,21 @@
     "given-up-held",
     "no-base",
     "step-own"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own",
+    "syncing"
    ],
    "next": "look",
    "state": "look"
@@ -495,6 +1192,18 @@
    "state": "look"
   },
   {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [
+    "base-mark-stale",
+    "held"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
    "effects": [],
    "event": "command",
    "facts": [
@@ -520,6 +1229,275 @@
    ],
    "event": "look",
    "facts": [],
+   "next": "idle",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "clear-held",
+    "clear-true-base",
+    "set-frozen",
+    "write-base-mark",
+    "write-request-count"
+   ],
+   "event": "look",
+   "facts": [
+    "as-it-was",
+    "base-mark-stale",
+    "create-step",
+    "held"
+   ],
+   "next": "out",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "clear-held",
+    "clear-true-base",
+    "set-frozen",
+    "write-base-mark",
+    "write-request-count"
+   ],
+   "event": "look",
+   "facts": [
+    "as-it-was",
+    "base-mark-stale",
+    "held"
+   ],
+   "next": "out",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "set-save",
+    "write-base-mark",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "idle",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-held",
+    "set-copy",
+    "set-landing-taken",
+    "write-request-count"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "found",
+    "held"
+   ],
+   "next": "read",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-held",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "set-landing-taken",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "found",
+    "held"
+   ],
+   "next": "read",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-held",
+    "set-reason"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale",
+    "create-step",
+    "held",
+    "unmarked"
+   ],
+   "next": "review",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-held",
+    "clear-reason",
+    "set-landing-taken",
+    "set-true-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale",
+    "found",
+    "held"
+   ],
+   "next": "read",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "set-copy",
+    "set-landing-taken",
+    "write-given-up",
+    "write-queue"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale",
+    "found",
+    "no-base"
+   ],
+   "next": "read",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-held",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "set-save",
+    "write-base-mark",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale",
+    "held"
+   ],
+   "next": "idle",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale",
+    "held",
+    "held-given-found"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-held",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale",
+    "held",
+    "held-given-landed"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale",
+    "held",
+    "held-given-unknown"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-held",
+    "clear-settled",
+    "set-reason",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale",
+    "held",
+    "prose-conflict"
+   ],
+   "next": "review",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-held",
+    "set-reason"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale",
+    "held",
+    "unmarked"
+   ],
+   "next": "review",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "write-given-up"
+   ],
+   "event": "look",
+   "facts": [
+    "base-mark-stale",
+    "no-base",
+    "no-node"
+   ],
    "next": "idle",
    "state": "look"
   },
@@ -559,9 +1537,21 @@
    "state": "look"
   },
   {
+   "effects": [],
+   "event": "look",
+   "facts": [
+    "found",
+    "mark-new",
+    "no-base"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
    "effects": [
     "clear-head",
     "set-copy",
+    "set-landing-taken",
     "write-given-up",
     "write-queue"
    ],
@@ -590,6 +1580,26 @@
    "state": "look"
   },
   {
+   "effects": [],
+   "event": "look",
+   "facts": [
+    "mark-new"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "look",
+   "facts": [
+    "mark-new",
+    "no-base",
+    "no-node"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
    "effects": [
     "clear-settled",
     "set-reason",
@@ -606,6 +1616,128 @@
    "effects": [],
    "event": "precondition-failed",
    "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "no-base"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
     "given-up",
     "given-up-held",
     "step-own"
@@ -634,6 +1766,103 @@
   },
   {
    "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held",
+    "no-base",
+    "syncing"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
    "event": "refused",
    "facts": [
     "given-up",
@@ -658,6 +1887,189 @@
    "facts": [
     "given-up-held",
     "no-base"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up-held",
+    "no-base",
+    "syncing"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "held",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "mark-old",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "held",
+    "mark-old",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "held",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "held",
+    "sent-mark-stale"
    ],
    "next": "look",
    "state": "look"
@@ -720,6 +2132,162 @@
     "given-up",
     "given-up-held",
     "step-own"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "set-true-base",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [],
+   "next": "read",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "clear-true-base",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "given-up-landed",
+    "no-base"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "clear-true-base",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "no-base"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "held",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "held",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "no-base"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up-held",
+    "mark-new",
+    "no-base"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up-held",
+    "mark-new",
+    "no-base",
+    "syncing"
    ],
    "next": "look",
    "state": "look"
@@ -761,7 +2329,308 @@
    "event": "applied",
    "facts": [
     "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base",
+    "sent-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "sent-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "mark-new",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "mark-new",
+    "sent-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "sent-mark-stale"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "sent-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
     "copy-step"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base"
    ],
    "next": "out",
    "state": "out"
@@ -784,6 +2653,22 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-copy",
     "clear-frozen",
@@ -809,6 +2694,64 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-copy",
     "clear-frozen",
@@ -830,6 +2773,20 @@
     "no-base"
    ],
    "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -859,6 +2816,19 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-copy",
     "clear-frozen",
@@ -878,6 +2848,66 @@
     "live"
    ],
    "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "mark-new"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "mark-new",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "mark-old"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "mark-old"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -960,6 +2990,17 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "mark-old"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-copy",
     "clear-frozen",
@@ -994,6 +3035,37 @@
     "purge-step"
    ],
    "next": "purged",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "mark-old"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "syncing"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -1115,6 +3187,17 @@
    "state": "out"
   },
   {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [],
    "event": "command",
    "facts": [
@@ -1170,6 +3253,120 @@
    "state": "out"
   },
   {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base"
+   ],
+   "next": "look",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "mark-new",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "mark-new",
+    "sent-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "sent-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [],
    "event": "precondition-failed",
    "facts": [
@@ -1193,6 +3390,21 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-frozen",
     "clear-reason",
@@ -1211,6 +3423,45 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-frozen",
     "clear-head",
@@ -1224,6 +3475,71 @@
     "live"
    ],
    "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "live",
+    "mark-new"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "live",
+    "mark-new",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "live",
+    "mark-old"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "live",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "mark-old"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "syncing"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -1279,6 +3595,17 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held",
+    "live",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-frozen",
     "clear-head",
@@ -1291,6 +3618,16 @@
     "live"
    ],
    "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "live",
+    "mark-old"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -1308,6 +3645,34 @@
     "purge-step"
    ],
    "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "live",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "mark-old"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "syncing"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -1330,7 +3695,92 @@
    "effects": [],
    "event": "refused",
    "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "keep-content-slot",
+    "set-reason",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "keep-content-slot",
+    "set-reason",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
     "copy-step"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base"
    ],
    "next": "out",
    "state": "out"
@@ -1350,6 +3800,21 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-frozen",
     "keep-content-slot",
@@ -1370,6 +3835,33 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-frozen",
     "keep-content-slot",
@@ -1386,6 +3878,31 @@
     "no-base"
    ],
    "next": "refused",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -1425,6 +3942,17 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up-held",
+    "live",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-frozen",
     "keep-content-slot",
@@ -1438,6 +3966,35 @@
     "live"
    ],
    "next": "refused",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "live",
+    "mark-old"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "live",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "mark-old"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -1450,6 +4007,411 @@
    "state": "out"
   },
   {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base",
+    "sent-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "sent-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "mark-new",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "mark-new",
+    "past-revision",
+    "sent-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "mark-new",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "mark-new",
+    "sent-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "mark-old",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "set-landing-taken",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "past-revision",
+    "sent-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "sent-mark-stale"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "sent-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [],
    "event": "replayed",
    "facts": [
@@ -1460,6 +4422,22 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "write-given-up"
    ],
@@ -1490,6 +4468,37 @@
     "given-up-held",
     "no-base",
     "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "mark-new",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "mark-new",
+    "no-base",
+    "syncing"
    ],
    "next": "out",
    "state": "out"
@@ -1526,6 +4535,7 @@
     "clear-reason",
     "clear-true-base",
     "set-copy",
+    "set-landing-taken",
     "write-given-up",
     "write-request-count"
    ],
@@ -1540,6 +4550,64 @@
     "past-revision"
    ],
    "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -1573,6 +4641,7 @@
     "clear-reason",
     "clear-true-base",
     "set-copy",
+    "set-landing-taken",
     "write-given-up",
     "write-request-count"
    ],
@@ -1586,6 +4655,20 @@
     "past-revision"
    ],
    "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -1637,12 +4720,90 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "mark-new"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "mark-new",
+    "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "mark-new",
+    "past-revision",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "mark-new",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "mark-old"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "mark-old",
+    "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-frozen",
     "clear-head",
     "clear-reason",
     "clear-true-base",
     "set-copy",
+    "set-landing-taken",
     "write-given-up",
     "write-request-count"
    ],
@@ -1654,6 +4815,42 @@
     "past-revision"
    ],
    "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "past-revision",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "mark-old"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -1722,6 +4919,7 @@
     "clear-frozen",
     "clear-head",
     "clear-reason",
+    "set-landing-taken",
     "set-true-base",
     "write-given-up",
     "write-request-count"
@@ -1781,11 +4979,83 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "mark-new"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "mark-new",
+    "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "mark-new",
+    "past-revision",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "mark-new",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "mark-old"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "mark-old",
+    "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "clear-copy",
     "clear-frozen",
     "clear-head",
     "clear-reason",
+    "set-landing-taken",
     "set-true-base",
     "write-given-up",
     "write-request-count"
@@ -1805,6 +5075,7 @@
     "clear-frozen",
     "clear-head",
     "clear-reason",
+    "set-landing-taken",
     "set-true-base",
     "write-given-up",
     "write-request-count"
@@ -1817,6 +5088,18 @@
     "purge-queued"
    ],
    "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "past-revision",
+    "syncing"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -1878,7 +5161,94 @@
    "event": "replayed",
    "facts": [
     "applied-for-us",
+    "live",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
     "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
+    "past-revision",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-old"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-old",
+    "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision",
+    "syncing"
    ],
    "next": "out",
    "state": "out"
@@ -1898,7 +5268,457 @@
    "event": "replayed",
    "facts": [
     "applied-for-us",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
     "trash-owed"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "set-held",
+    "set-true-base",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "clear-true-base",
+    "set-held",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "given-up-landed",
+    "no-base"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "clear-true-base",
+    "set-held",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "no-base"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "set-held",
+    "set-true-base",
+    "write-given-up"
+   ],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "set-held",
+    "set-true-base",
+    "write-given-up"
+   ],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "live",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "set-held",
+    "set-true-base",
+    "write-given-up"
+   ],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "live",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "sent-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-new",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-new",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "mark-new",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "live",
+    "mark-new",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "no-base"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "live"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "live",
+    "mark-new"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "live",
+    "mark-new",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "live",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "mark-new"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "mark-new",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up-held",
+    "live",
+    "mark-new"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up-held",
+    "live",
+    "mark-new",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "live"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "live",
+    "mark-new"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "live",
+    "mark-new",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "mark-new"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "mark-new",
+    "syncing"
    ],
    "next": "out",
    "state": "out"
@@ -1924,12 +5744,63 @@
    "state": "out"
   },
   {
+   "effects": [
+    "write-request-count",
+    "send-request"
+   ],
+   "event": "timeout",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "timeout",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent"
+   ],
+   "next": "stalled",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "timeout",
+   "facts": [
+    "base-mark-stale",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [],
    "event": "timeout",
    "facts": [
     "budget-spent"
    ],
    "next": "stalled",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "timeout",
+   "facts": [
+    "budget-spent",
+    "syncing"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "timeout",
+   "facts": [
+    "syncing"
+   ],
+   "next": "out",
    "state": "out"
   },
   {
@@ -1946,6 +5817,172 @@
    "event": "applied",
    "facts": [
     "applied-for-us"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old",
+    "no-base",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "no-base",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "took-landing"
    ],
    "next": "read",
    "state": "read"
@@ -1969,7 +6006,94 @@
    "event": "applied",
    "facts": [
     "applied-for-us",
-    "no-base"
+    "mark-old"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "mark-old",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "no-base",
+    "syncing",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "no-base",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "syncing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "syncing",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "write-given-up"
+   ],
+   "event": "carrier-marked",
+   "facts": [],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "write-given-up"
+   ],
+   "event": "carrier-marked",
+   "facts": [
+    "took-landing"
    ],
    "next": "read",
    "state": "read"
@@ -1984,6 +6108,41 @@
    "state": "read"
   },
   {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [
+    "base-mark-stale",
+    "held"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [
+    "base-mark-stale",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
    "effects": [],
    "event": "command",
    "facts": [
@@ -1994,8 +6153,181 @@
   },
   {
    "effects": [],
+   "event": "command",
+   "facts": [
+    "refused-at-command",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
    "event": "precondition-failed",
    "facts": [],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "mark-old"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "mark-old",
+    "no-base",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "mark-old",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "no-base",
+    "took-landing"
+   ],
    "next": "read",
    "state": "read"
   },
@@ -2023,7 +6355,46 @@
    "effects": [],
    "event": "precondition-failed",
    "facts": [
-    "no-base"
+    "mark-old"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "no-base",
+    "syncing",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "no-base",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "syncing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "took-landing"
    ],
    "next": "read",
    "state": "read"
@@ -2059,15 +6430,163 @@
     "keep-content-slot",
     "set-base",
     "set-save",
+    "write-base-mark",
     "write-given-up",
     "write-queue",
     "write-request-count"
    ],
    "event": "read",
    "facts": [
-    "copy-due"
+    "base-mark-stale"
    ],
    "next": "idle",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "read",
+   "facts": [
+    "base-mark-stale",
+    "copy-due",
+    "copy-missing",
+    "mark-new",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "read",
+   "facts": [
+    "base-mark-stale",
+    "copy-due",
+    "mark-new",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-landing-taken",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "set-save",
+    "write-base-mark",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "read",
+   "facts": [
+    "base-mark-stale",
+    "copy-due",
+    "took-landing"
+   ],
+   "next": "idle",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "set-head"
+   ],
+   "event": "read",
+   "facts": [
+    "base-mark-stale",
+    "held"
+   ],
+   "next": "look",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "read",
+   "facts": [
+    "base-mark-stale",
+    "mark-new"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "read",
+   "facts": [
+    "base-mark-stale",
+    "mark-new",
+    "prose-conflict"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-settled",
+    "set-head",
+    "set-reason"
+   ],
+   "event": "read",
+   "facts": [
+    "base-mark-stale",
+    "prose-conflict"
+   ],
+   "next": "review",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "set-head"
+   ],
+   "event": "read",
+   "facts": [
+    "base-mark-stale",
+    "rule-9-due"
+   ],
+   "next": "look",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-landing-taken",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "set-save",
+    "write-base-mark",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "read",
+   "facts": [
+    "base-mark-stale",
+    "took-landing"
+   ],
+   "next": "idle",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "read",
+   "facts": [
+    "copy-due",
+    "copy-missing",
+    "mark-new",
+    "took-landing"
+   ],
+   "next": "read",
    "state": "read"
   },
   {
@@ -2081,9 +6600,45 @@
    "event": "read",
    "facts": [
     "copy-due",
-    "field-changed-both"
+    "field-changed-both",
+    "took-landing"
    ],
    "next": "review",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "read",
+   "facts": [
+    "copy-due",
+    "mark-new",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-landing-taken",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "set-save",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "read",
+   "facts": [
+    "copy-due",
+    "took-landing"
+   ],
+   "next": "idle",
    "state": "read"
   },
   {
@@ -2097,6 +6652,59 @@
     "field-changed-both"
    ],
    "next": "review",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-settled",
+    "set-head",
+    "set-reason"
+   ],
+   "event": "read",
+   "facts": [
+    "field-changed-both",
+    "took-landing"
+   ],
+   "next": "review",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "read",
+   "facts": [
+    "mark-new"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "read",
+   "facts": [
+    "mark-new",
+    "prose-conflict"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "read",
+   "facts": [
+    "mark-new",
+    "rule-9-due"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "read",
+   "facts": [
+    "mark-new",
+    "took-landing"
+   ],
+   "next": "read",
    "state": "read"
   },
   {
@@ -2114,6 +6722,20 @@
   },
   {
    "effects": [
+    "clear-settled",
+    "set-head",
+    "set-reason"
+   ],
+   "event": "read",
+   "facts": [
+    "prose-conflict",
+    "took-landing"
+   ],
+   "next": "review",
+   "state": "read"
+  },
+  {
+   "effects": [
     "set-head"
    ],
    "event": "read",
@@ -2121,6 +6743,29 @@
     "rule-9-due"
    ],
    "next": "look",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-landing-taken",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "set-save",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "read",
+   "facts": [
+    "took-landing"
+   ],
+   "next": "idle",
    "state": "read"
   },
   {
@@ -2133,9 +6778,106 @@
    "state": "read"
   },
   {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "recheck-queued",
+   "facts": [
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
    "effects": [],
    "event": "refused",
    "facts": [],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "mark-old",
+    "no-base",
+    "took-landing"
+   ],
    "next": "read",
    "state": "read"
   },
@@ -2163,7 +6905,47 @@
    "effects": [],
    "event": "refused",
    "facts": [
-    "no-base"
+    "mark-old"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "mark-old",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "no-base",
+    "syncing",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "no-base",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "took-landing"
    ],
    "next": "read",
    "state": "read"
@@ -2173,6 +6955,295 @@
    "event": "replayed",
    "facts": [
     "applied-for-us"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "held",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "mark-old",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "mark-old",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "held",
+    "mark-old",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "held",
+    "mark-old",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "held",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old",
+    "no-base",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old",
+    "past-revision",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "no-base",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "past-revision",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "took-landing"
    ],
    "next": "read",
    "state": "read"
@@ -2211,7 +7282,121 @@
    "event": "replayed",
    "facts": [
     "applied-for-us",
-    "no-base"
+    "mark-new"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
+    "past-revision",
+    "syncing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
+    "past-revision",
+    "syncing",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
+    "past-revision",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
+    "syncing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
+    "syncing",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-new",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-old"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-old",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-old",
+    "took-landing"
    ],
    "next": "read",
    "state": "read"
@@ -2222,7 +7407,19 @@
    "facts": [
     "applied-for-us",
     "no-base",
-    "past-revision"
+    "past-revision",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "no-base",
+    "took-landing"
    ],
    "next": "read",
    "state": "read"
@@ -2233,6 +7430,310 @@
    "facts": [
     "applied-for-us",
     "past-revision"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision",
+    "syncing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision",
+    "syncing",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "syncing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "syncing",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "set-true-base",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "clear-landing-taken",
+    "clear-true-base",
+    "set-frozen",
+    "set-held",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "no-base",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "clear-landing-taken",
+    "set-frozen",
+    "set-held",
+    "set-true-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "held",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "given-up-held",
+    "held",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "held",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "held",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "no-base",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "mark-new"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "mark-new",
+    "no-base",
+    "syncing",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "mark-new",
+    "no-base",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "mark-new",
+    "syncing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "mark-new",
+    "syncing",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "mark-new",
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "took-landing"
    ],
    "next": "read",
    "state": "read"
@@ -2246,6 +7747,90 @@
    "facts": [],
    "next": "read",
    "state": "read"
+  },
+  {
+   "effects": [
+    "keep-content-slot",
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [
+    "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "idle",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "given-up-held",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
   },
   {
    "effects": [
@@ -2274,6 +7859,21 @@
    "state": "refused"
   },
   {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own",
+    "syncing"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
    "effects": [
     "clear-copy",
     "clear-frozen",
@@ -2298,6 +7898,19 @@
     "trash-owed"
    ],
    "next": "idle",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "mark-old",
+    "step-own"
+   ],
+   "next": "refused",
    "state": "refused"
   },
   {
@@ -2330,6 +7943,29 @@
    "facts": [
     "applied-for-us",
     "given-up-held"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
+    "mark-old"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
+    "mark-old",
+    "no-base"
    ],
    "next": "refused",
    "state": "refused"
@@ -2377,10 +8013,77 @@
    "effects": [],
    "event": "precondition-failed",
    "facts": [
+    "base-mark-stale",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
     "given-up",
     "given-up-copy-step",
     "given-up-held",
     "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own",
+    "syncing"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up",
+    "given-up-held",
+    "mark-old",
     "step-own"
    ],
    "next": "refused",
@@ -2408,6 +8111,82 @@
   },
   {
    "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held",
+    "mark-old"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
    "event": "refused",
    "facts": [
     "given-up",
@@ -2415,6 +8194,20 @@
     "given-up-held",
     "no-base",
     "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own",
+    "syncing"
    ],
    "next": "refused",
    "state": "refused"
@@ -2435,6 +8228,42 @@
    "event": "refused",
    "facts": [
     "given-up-held"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up-held",
+    "mark-old"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up-held",
+    "mark-old",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-old",
+    "no-base",
+    "step-own"
    ],
    "next": "refused",
    "state": "refused"
@@ -2446,6 +8275,7 @@
     "clear-reason",
     "clear-true-base",
     "set-copy",
+    "set-landing-taken",
     "write-given-up",
     "write-queue",
     "write-request-count"
@@ -2517,11 +8347,39 @@
    "state": "refused"
   },
   {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "mark-old",
+    "past-revision",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "mark-old",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
    "effects": [
     "clear-copy",
     "clear-frozen",
     "clear-head",
     "clear-reason",
+    "set-landing-taken",
     "set-true-base",
     "write-given-up",
     "write-queue",
@@ -2578,7 +8436,155 @@
    "facts": [
     "applied-for-us",
     "given-up-held",
+    "mark-old"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
+    "mark-old",
     "past-revision"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
+    "past-revision"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "restore-learned",
+   "facts": [],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "given-up-landed",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "restore-learned",
+   "facts": [
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "given-up-held",
+    "no-base"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-new",
+    "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "mark-new",
+    "no-base",
+    "step-own",
+    "syncing"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up",
+    "given-up-copy-step",
+    "given-up-held",
+    "no-base",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up",
+    "given-up-held",
+    "step-own"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up-held"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "given-up-held",
+    "no-base"
    ],
    "next": "refused",
    "state": "refused"
@@ -2589,6 +8595,17 @@
    ],
    "event": "retry",
    "facts": [],
+   "next": "idle",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-reason"
+   ],
+   "event": "retry",
+   "facts": [
+    "base-mark-stale"
+   ],
    "next": "idle",
    "state": "refused"
   },
@@ -2612,9 +8629,93 @@
    "state": "review"
   },
   {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "mark-old",
+    "no-base",
+    "review-own",
+    "sent-mark-stale"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
    "effects": [
     "clear-copy",
     "clear-frozen",
+    "set-landing-taken",
+    "set-settled",
+    "set-true-base",
+    "write-queue"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "no-base",
+    "review-own",
+    "sent-mark-stale"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "mark-old",
+    "review-own",
+    "sent-mark-stale"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "set-landing-taken",
+    "set-settled",
+    "set-true-base",
+    "write-queue"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "review-own",
+    "sent-mark-stale"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "set-landing-taken",
     "set-settled",
     "set-true-base",
     "write-queue"
@@ -2625,7 +8726,8 @@
     "copy-step",
     "create-step",
     "no-base",
-    "review-own"
+    "review-own",
+    "sent-mark-stale"
    ],
    "next": "review",
    "state": "review"
@@ -2634,6 +8736,7 @@
    "effects": [
     "clear-copy",
     "clear-frozen",
+    "set-landing-taken",
     "set-settled",
     "set-true-base",
     "write-queue"
@@ -2642,7 +8745,8 @@
    "facts": [
     "applied-for-us",
     "copy-step",
-    "review-own"
+    "review-own",
+    "sent-mark-stale"
    ],
    "next": "review",
    "state": "review"
@@ -2652,7 +8756,28 @@
    "event": "applied",
    "facts": [
     "applied-for-us",
-    "no-base"
+    "mark-old"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "no-base",
+    "took-landing"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "took-landing"
    ],
    "next": "review",
    "state": "review"
@@ -2684,10 +8809,52 @@
    "state": "review"
   },
   {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [
+    "base-mark-stale",
+    "took-landing"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
    "effects": [],
    "event": "command",
    "facts": [
     "refused-at-command"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "command",
+   "facts": [
+    "refused-at-command",
+    "took-landing"
    ],
    "next": "review",
    "state": "review"
@@ -2700,12 +8867,89 @@
    "state": "review"
   },
   {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "mark-old",
+    "review-own",
+    "sent-mark-stale"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "review-own",
+    "sent-mark-stale"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "mark-old"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "syncing"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "took-landing"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
    "effects": [
     "clear-head",
     "clear-reason"
    ],
    "event": "recheck",
    "facts": [
+    "base-mark-stale",
+    "took-landing",
+    "true-base-held"
+   ],
+   "next": "read",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "clear-reason"
+   ],
+   "event": "recheck",
+   "facts": [
+    "took-landing",
     "true-base-held"
    ],
    "next": "read",
@@ -2715,6 +8959,15 @@
    "effects": [],
    "event": "refused",
    "facts": [],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "took-landing"
+   ],
    "next": "review",
    "state": "review"
   },
@@ -2732,7 +8985,63 @@
    "event": "replayed",
    "facts": [
     "applied-for-us",
-    "no-base"
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "mark-old",
+    "no-base",
+    "review-own",
+    "sent-mark-stale"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "mark-old",
+    "past-revision",
+    "review-own",
+    "sent-mark-stale"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "mark-old",
+    "review-own",
+    "sent-mark-stale"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "mark-old"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "mark-old"
    ],
    "next": "review",
    "state": "review"
@@ -2743,7 +9052,19 @@
    "facts": [
     "applied-for-us",
     "no-base",
-    "past-revision"
+    "past-revision",
+    "took-landing"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "no-base",
+    "took-landing"
    ],
    "next": "review",
    "state": "review"
@@ -2754,6 +9075,27 @@
    "facts": [
     "applied-for-us",
     "past-revision"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "past-revision",
+    "took-landing"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "took-landing"
    ],
    "next": "review",
    "state": "review"
@@ -2787,6 +9129,71 @@
     "has-children-review"
    ],
    "next": "idle",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-landing-taken",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "set-save",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "resolve",
+   "facts": [
+    "took-landing"
+   ],
+   "next": "idle",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "restore-learned",
+   "facts": [],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "mark-new"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "mark-new",
+    "syncing"
+   ],
+   "next": "review",
    "state": "review"
   },
   {
@@ -2918,6 +9325,17 @@
   },
   {
    "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
     "clear-frozen",
     "clear-reason",
     "write-queue"
@@ -2927,6 +9345,24 @@
     "live"
    ],
    "next": "dead",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "sent-mark-stale"
+   ],
+   "next": "read",
    "state": "stalled"
   },
   {
@@ -3043,6 +9479,81 @@
     "clear-true-base",
     "keep-content-slot",
     "set-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "create-step",
+    "live",
+    "no-base",
+    "sent-mark-stale"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "set-landing-taken",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "past-revision",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "sent-mark-stale"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
     "write-given-up",
     "write-request-count"
    ],
@@ -3065,6 +9576,7 @@
     "clear-reason",
     "clear-true-base",
     "set-copy",
+    "set-landing-taken",
     "write-given-up",
     "write-request-count"
    ],
@@ -3079,6 +9591,20 @@
     "past-revision"
    ],
    "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base"
+   ],
+   "next": "stalled",
    "state": "stalled"
   },
   {
@@ -3112,6 +9638,7 @@
     "clear-reason",
     "clear-true-base",
     "set-copy",
+    "set-landing-taken",
     "write-given-up",
     "write-request-count"
    ],
@@ -3176,12 +9703,38 @@
    "state": "stalled"
   },
   {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "mark-new"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "mark-new",
+    "past-revision"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
    "effects": [
     "clear-frozen",
     "clear-head",
     "clear-reason",
     "clear-true-base",
     "set-copy",
+    "set-landing-taken",
     "write-given-up",
     "write-request-count"
    ],
@@ -3217,11 +9770,35 @@
    "state": "stalled"
   },
   {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "mark-new"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "live",
+    "mark-new",
+    "past-revision"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
    "effects": [
     "clear-copy",
     "clear-frozen",
     "clear-head",
     "clear-reason",
+    "set-landing-taken",
     "set-true-base",
     "write-given-up",
     "write-request-count"
@@ -3252,11 +9829,131 @@
   },
   {
    "effects": [
+    "clear-copy",
+    "clear-head",
+    "set-held",
+    "set-true-base",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "clear-true-base",
+    "set-held",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "no-base"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "set-held",
+    "set-true-base",
+    "write-given-up"
+   ],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "copy-step",
+    "live",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-head",
+    "set-held",
+    "set-true-base",
+    "write-given-up"
+   ],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "live",
+    "sent-mark-stale"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "create-step",
+    "live",
+    "mark-new",
+    "no-base"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "copy-step",
+    "live",
+    "mark-new"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "live",
+    "mark-new"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
     "write-request-count",
     "send-request"
    ],
    "event": "resume",
    "facts": [],
+   "next": "out",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "write-request-count",
+    "send-request"
+   ],
+   "event": "resume",
+   "facts": [
+    "base-mark-stale"
+   ],
+   "next": "out",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "write-request-count"
+   ],
+   "event": "resume",
+   "facts": [
+    "syncing"
+   ],
    "next": "out",
    "state": "stalled"
   },
@@ -3349,5 +10046,238 @@
  "machine": "queue",
  "sources": [
   "check-operations.py"
+ ],
+ "sync": [
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [],
+   "next": "due",
+   "state": "due"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [
+    "mark-new"
+   ],
+   "next": "due",
+   "state": "due"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [
+    "unmarked-restored"
+   ],
+   "next": "due",
+   "state": "due"
+  },
+  {
+   "effects": [
+    "write-sync-count",
+    "send-sync"
+   ],
+   "event": "dispatch",
+   "facts": [],
+   "next": "due",
+   "state": "due"
+  },
+  {
+   "effects": [
+    "set-sync-stalled"
+   ],
+   "event": "dispatch",
+   "facts": [
+    "budget-spent"
+   ],
+   "next": "stalled",
+   "state": "due"
+  },
+  {
+   "effects": [
+    "clear-sync-due",
+    "clear-sync-stalled",
+    "restore-learned",
+    "write-marks-left",
+    "write-sync-count",
+    "write-synced-mark"
+   ],
+   "event": "mark-read",
+   "facts": [],
+   "next": "synced",
+   "state": "due"
+  },
+  {
+   "effects": [
+    "clear-sync-due",
+    "clear-sync-stalled",
+    "write-marks-left",
+    "write-sync-count",
+    "write-synced-mark"
+   ],
+   "event": "mark-read",
+   "facts": [
+    "mark-first"
+   ],
+   "next": "synced",
+   "state": "due"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "mark-none"
+   ],
+   "next": "due",
+   "state": "due"
+  },
+  {
+   "effects": [
+    "clear-sync-due",
+    "clear-sync-stalled",
+    "write-marks-left",
+    "write-sync-count",
+    "write-synced-mark"
+   ],
+   "event": "mark-read",
+   "facts": [
+    "mark-same"
+   ],
+   "next": "synced",
+   "state": "due"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "other-round"
+   ],
+   "next": "due",
+   "state": "due"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [
+    "mark-new"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [
+    "unmarked-restored"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-sync-due",
+    "clear-sync-stalled",
+    "restore-learned",
+    "write-marks-left",
+    "write-sync-count",
+    "write-synced-mark"
+   ],
+   "event": "mark-read",
+   "facts": [],
+   "next": "synced",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "mark-none"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-sync-stalled",
+    "write-sync-count"
+   ],
+   "event": "resume",
+   "facts": [],
+   "next": "due",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [],
+   "next": "synced",
+   "state": "synced"
+  },
+  {
+   "effects": [
+    "set-sync-due",
+    "write-sync-round"
+   ],
+   "event": "answer",
+   "facts": [
+    "mark-new"
+   ],
+   "next": "due",
+   "state": "synced"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [
+    "mark-old"
+   ],
+   "next": "synced",
+   "state": "synced"
+  },
+  {
+   "effects": [
+    "set-sync-due",
+    "write-sync-round"
+   ],
+   "event": "answer",
+   "facts": [
+    "unmarked-restored"
+   ],
+   "next": "due",
+   "state": "synced"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [],
+   "next": "synced",
+   "state": "synced"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "mark-same"
+   ],
+   "next": "synced",
+   "state": "synced"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "other-round"
+   ],
+   "next": "synced",
+   "state": "synced"
+  }
  ]
 }

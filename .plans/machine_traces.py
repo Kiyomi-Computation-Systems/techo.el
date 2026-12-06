@@ -48,6 +48,15 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+GROUPS = run_path(str(HERE / 'machine_tables.py'))['GROUPS']
+
+
+def one_of_each(machine, facts):
+    """A key holds at most one fact of each of MACHINE's exclusive groups: the combinations the tables leave
+    without a row for that reason are impossible by construction, and this holds them so (round 5, S2-A)."""
+    for g in GROUPS[machine]:
+        both = sorted(set(g) & set(facts))
+        assert len(both) <= 1, f'{machine}: the facts {both} of one exclusive group hold together'
 
 
 # ------------------------------------------------------------------ logs
@@ -56,15 +65,27 @@ sys.path.insert(0, str(HERE))
 class Log:
     """The named traces of one machine, each a list of steps, in the order run."""
 
-    def __init__(self, machine):
+    def __init__(self, machine, twin=None):
         self.machine = machine
         self.traces = []
         self.where = 'unnamed'
         self.moved = Counter()     # steps per named spec
         self.last = None           # the record the trace's last step left
+        self.twin = twin           # the sync machine's log, whose traces begin with this one's (M1r2)
 
     def begin(self, name=None):
         self.traces.append({'name': name or self.where, 'steps': []})
+        self.last = None
+        if self.twin is not None:
+            self.twin.where = self.where
+            self.twin.begin(name)
+
+    def jump(self, state, why='crash'):
+        """The record set outside any step (a crash rolled it back): a restore entry, if it moved."""
+        steps = self.traces[-1]['steps']
+        last = next((s.get('next', s.get('restore')) for s in reversed(steps)), None)
+        if last is not None and last != state:
+            steps.append({'restore': state, 'why': why})
         self.last = None
 
     def add(self, state, event, facts, nxt, effects, before=None, after=None, crash=False):
@@ -79,6 +100,7 @@ class Log:
             assert self.last is not None and before != self.last, \
                 f'{self.machine}: {self.traces[-1]["name"]}: a jump from {last} to {state} no step made'
             steps.append({'restore': state, 'why': 'set by hand'})
+        one_of_each(self.machine, facts)
         steps.append({'state': state, 'event': event, 'facts': sorted(facts), 'next': nxt,
                       'effects': effects})
         self.last = after
@@ -99,16 +121,21 @@ class Log:
 class Keys:
     """The explored keys of one machine, each kept once."""
 
-    def __init__(self, machine):
+    def __init__(self, machine, twin=None):
         self.machine = machine
         self.keys = set()
         self.where = 'explored'
         self.moved = Counter()
+        self.twin = twin
 
     def begin(self, name=None):
         pass
 
+    def jump(self, state, why='crash'):
+        pass
+
     def add(self, state, event, facts, nxt, effects, before=None, after=None, crash=False):
+        one_of_each(self.machine, facts)
         self.keys.add((state, event, tuple(sorted(facts)), nxt, tuple(effects)))
 
     def finished(self, sources):
@@ -276,6 +303,88 @@ def no_checks(real):
             real[name] = lambda *args, **kwargs: None
 
 
+# ------------------------------------------------------------------ the sync (M1r2)
+
+
+# The restore mark's sync is the client's, one for every node: the queue's and the incoming core's models keep
+# it on the client, the create and upload models on their one Note's record. Its fields are the sync
+# machine's, never a node's: a node machine sees them only as facts (`syncing`, `mark-new`, `mark-old`) and
+# takes `restore-learned` when the sync's read shows a restore (the effect `restore-learned`).
+SYNC_FIELDS = ('suspect', 'synced', 'left', 'sync_sends', 'sync_stalled', 'sync_round')
+SYNC_KINDS = {'suspect': 'optional', 'synced': 'value', 'left': 'value', 'sync_sends': 'value',
+              'sync_stalled': 'optional', 'sync_round': 'value'}
+SYNC_STEMS = {'suspect': 'sync-due', 'synced': 'synced-mark', 'left': 'marks-left', 'sync_sends': 'sync-count',
+              'sync_stalled': 'sync-stalled', 'sync_round': 'sync-round'}
+FAN = '*restore*'   # a pseudo-field, written while a step runs a model's restore fan-out (`restore-learned`)
+
+
+def sync_state(c):
+    """The sync machine's state, from the client's record."""
+    return 'synced' if c.suspect is None else 'stalled' if c.sync_stalled else 'due'
+
+
+def sync_part(c):
+    return tuple(getattr(c, f) for f in SYNC_FIELDS)
+
+
+def sync_effects(fields, after, sends=()):
+    names = effects_of(set(fields) & set(SYNC_FIELDS), after, SYNC_KINDS, SYNC_STEMS, ())
+    return sorted(names + (['restore-learned'] if FAN in fields else [])) + list(sends)
+
+
+def sync_answer_facts(c, mark, unmarked_restored):
+    """An answer's facts for the sync, from the record and the answer alone: its mark synced away from, or
+    another (a first while none is held); or a 412 restored showing none, to a copy with the mark synced to."""
+    facts = set()
+    if unmarked_restored:
+        facts.add('unmarked-restored')
+    elif mark is not None and mark in c.left:
+        facts.add('mark-old')
+    elif mark is not None and mark != c.synced:
+        facts.add('mark-new')
+    return facts
+
+
+def sync_read_facts(c, mark, read_round, kind):
+    """The sync's own read's facts, from the record and the answer alone: a 401; a fault or an answer that
+    shows no mark; a read of an earlier sync than the one due (round 4); none was held, so its mark is the
+    first; the mark synced to, so the answer that brought the sync was late. Else a restore."""
+    if kind == '401':
+        return {'unauthorized'}
+    if kind not in ('mark', 200) or mark is None:
+        return {'mark-none'}
+    if read_round != c.sync_round:
+        return {'other-round'}
+    if c.synced is None:
+        return {'mark-first'}
+    return {'mark-same'} if mark == c.synced else set()
+
+
+def sync_step(log, event, c, d, facts, fields, sends=()):
+    """One step of the sync machine, from client C to D."""
+    log.add(sync_state(c), event, facts, sync_state(d), sync_effects(fields, d, sends), c, d)
+
+
+def node_fields(fields):
+    return set(fields) - set(SYNC_FIELDS) - {FAN}
+
+
+def same_node(c, d):
+    """Whether D is C with only the sync's fields changed."""
+    return replace(c, **{f: getattr(d, f) for f in SYNC_FIELDS}) == d
+
+
+def fan_watch(cls, name, watch, when=lambda *a, **k: True):
+    """CLS's method NAME, the model's restore fan-out: while the export watches, its call writes FAN."""
+    real = getattr(cls, name)
+
+    def fan(self, *args, **kwargs):
+        if watch.on and when(*args, **kwargs):
+            watch.fields.add(FAN)
+        return real(self, *args, **kwargs)
+    setattr(cls, name, fan)
+
+
 # ------------------------------------------------------------------ create
 
 
@@ -284,20 +393,24 @@ CREATE_NS = None    # the create model's namespace, once loaded
 CREATE_ANSWERS = {'201': 'created', 'replay': 'replayed', '412': 'precondition-failed', '400': 'refused',
                   '409': 'refused', '413': 'too-large', '503': 'fault', '500': 'fault', '504': 'fault',
                   '401': 'unauthorized', '404': 'not-found', 'norev': 'not-found', 'read': 'head',
-                  'rev': 'revision', 'found': 'found', 'unknown': 'not-so-far'}
+                  'rev': 'revision', 'found': 'found', 'unknown': 'not-so-far', 'restored': 'restored',
+                  'mark': 'mark-read'}
 CREATE_KINDS = {'uid': 'optional', 'local': 'optional', 'frozen': 'optional', 'rid': 'optional', 'ids': 'value',
                 'base': 'optional', 'detail': 'optional', 'tag_ack': 'optional', 'sends': 'value',
                 'unresolved': 'flag', 'refused': 'optional', 'error': 'optional', 'result': 'optional',
                 'given_up': 'value', 'outcome': 'optional', 'under': 'value', 'stage': 'optional',
-                'keeps': 'flag', 'fresh': 'flag', 'covered': 'flag'}
-# `under` and upload's `tags` are values where None is one: the top level, the property omitted.
+                'keeps': 'flag', 'fresh': 'flag', 'covered': 'flag', 'synced': 'value', 'left': 'value',
+                'held': 'flag', 'suspect': 'optional', 'bare': 'flag'}
+# `under` and upload's `tags` are values where None is one: the top level, the property omitted. So are the
+# marks (M1r2): None is "none seen".
 CREATE_STEMS = {'uid': 'identity', 'local': 'save', 'rid': 'request-id', 'ids': 'request-ids', 'detail': 'head',
                 'under': 'maker-parent', 'sends': 'request-count', 'error': 'refusal-code',
-                'unresolved': 'may-have-landed', 'keeps': 'flag', 'fresh': 'flag-fresh'}
+                'unresolved': 'may-have-landed', 'keeps': 'flag', 'fresh': 'flag-fresh', 'synced': 'synced-mark',
+                'left': 'marks-left', 'suspect': 'sync-due', 'bare': 'sent-unmarked'}
 # The control state, and the callback tokens, which are the shell's, not the record's.
 CREATE_TOKENS = ('phase', 'serial', 'live')
 CREATE_WORLD = ('connect', 'disconnect', 'parent ready', 'upgrade', 'serve', 'busy', 'crash ', 'late',
-                'denied', 'drop', 'peer', 'folder made')
+                'denied', 'drop', 'peer', 'folder made', 'backup', 'restore')
 CREATE_ENTRIES = {'receive': None, 'issue': 'dispatch', 'restart': 'restart', 'resume': 'resume',
                   'recheck': 'recheck', 'apply': 'apply'}
 
@@ -309,18 +422,25 @@ def create_event(label):
         return 'capture'
     if head in ('save', 'title', 'tags') or label in ('parent none', 'parent project'):
         return 'save'
+    if label == 'resume sync':
+        return 'resume-sync'
     return {'dispatch': 'dispatch', 'restart/timeout': 'restart', 'elsewhere': 'flag-set', 'resume': 'resume',
-            'retry': 'retry', 'apply': 'apply', 'recheck': 'recheck', 'deliver': 'deliver'}.get(head)
+            'retry': 'retry', 'apply': 'apply', 'recheck': 'recheck', 'deliver': 'deliver', 'sync': 'sync'}.get(head)
 
 
 def create_facts(event, c, d, msg):
-    """The facts for EVENT taking client C to D; MSG is the answer, if one."""
+    """The facts for EVENT taking client C to D; MSG is the answer, if one. A mark fact
+    comes from the record and the answer alone (M1r2)."""
     C = CREATE_NS
     facts = set()
+    if c.held:
+        facts.add('held')                    # held back after a sync (M1r2)
     if event == 'save':
         if c.refused is not None and not replace(c, local=d.local).holds(c.refused):
             facts.add('refused-differs')
     elif event in ('dispatch', 'restart'):
+        if event == 'dispatch' and c.suspect is not None:
+            facts.add('syncing')             # a sync is due: the send waits for it (round 4)
         if c.frozen is not None:
             facts.add('frozen')
             if c.sends >= C['ATTEMPT_BUDGET']:
@@ -333,6 +453,8 @@ def create_facts(event, c, d, msg):
             facts.add('covered')
         if c.unresolved:
             facts.add('may-have-landed')
+        if c.synced is None and not c.bare:
+            facts.add('mark-unheld')          # none held yet: the create goes with none, noted (M1r2)
     elif event == 'resume':
         facts.add(f'stage-{c.stage}')
     elif event == 'apply':
@@ -342,6 +464,9 @@ def create_facts(event, c, d, msg):
     elif event == 'recheck':
         if c.base is not None:
             facts.add('base-known')
+    elif event == 'restore-learned':
+        if c.frozen is not None and c.rid is not None:
+            facts.add('frozen')              # a create out, held back after the sync (rule 5)
     elif event in CREATE_ANSWERS.values():
         facts |= create_answer_facts(event, c, msg)
     return facts
@@ -351,6 +476,18 @@ def create_answer_facts(event, c, msg):
     """An answer's facts, each wherever its inputs exist, live or not."""
     C = CREATE_NS
     facts = set()
+    if c.bare:
+        facts.add('bare')                    # a copy went out with no mark: not final after a sync
+    if msg.uid == c.uid:
+        facts |= mark_facts(c, msg)
+        if event == 'restored' and msg.mark is None:
+            facts.add('mark-none')            # a proxy stripped it: a restore all the same, no mark to take
+    if c.held and c.phase == 'looking' and c.outcome is None and not any(g[3] is None for g in c.given_up):
+        facts.add('asked-held')              # rule 5: the held create's own lookup
+        if c.detail == 'none':
+            facts.add('no-node')             # the read after the sync found none, as before the create
+        if any(g[3] == 'unknown' for g in c.given_up):
+            facts.add('given-up-unknown')
     if msg.token == c.live and msg.uid == c.uid:
         facts.add('live')
     if msg.echo:
@@ -423,8 +560,29 @@ def create_answer_facts(event, c, msg):
 
 
 def create_effects(fields, d, sent):
-    return effects_of(fields, d, CREATE_KINDS, CREATE_STEMS, CREATE_TOKENS,
-                      sends_of(sent, d.phase, CREATE_NS['REQUESTS']))
+    return effects_of(node_fields(fields), d, CREATE_KINDS, CREATE_STEMS, CREATE_TOKENS,
+                      sends_of([m for m in sent if m is None or m.kind != 'sync'], d.phase, CREATE_NS['REQUESTS']))
+
+
+def create_take(log, c, d, msg, fields, sent):
+    """An answer MSG taking client C to D: a node step and a sync step, or the sync's own read (its token, a
+    fault or a 401 to it included)."""
+    if msg.token == CREATE_NS['SYNC']:
+        sync_step(log.twin, 'mark-read', c, d, sync_read_facts(c, msg.mark, msg.data, msg.kind), fields)
+        if FAN in fields:
+            mid = replace(c, **{f: getattr(d, f) for f in SYNC_FIELDS})
+            log.add(c.phase, 'restore-learned', create_facts('restore-learned', mid, d, None), d.phase,
+                    create_effects(fields, d, sent), c, d)
+        else:
+            assert same_node(c, d), 'create: a sync read that learnt no restore changed the Note'
+        return
+    event = CREATE_ANSWERS[msg.kind]
+    log.add(c.phase, event, create_facts(event, c, d, msg), d.phase, create_effects(fields, d, sent), c, d)
+    if msg.uid == c.uid:
+        unmarked = msg.kind == 'restored' and msg.mark is None
+        sync_step(log.twin, 'answer', c, d, sync_answer_facts(c, msg.mark, unmarked), fields)
+    else:
+        assert sync_part(c) == sync_part(d), "create: another Note's answer changed the sync"
 
 
 def create_watch(log, explored=False):
@@ -439,6 +597,7 @@ def create_watch(log, explored=False):
     watch = Watch(ns['Client'])
     real['replace'] = recording_replace(real['replace'], watch)
     quiet(real, 'send', watch)
+    fan_watch(ns['Client'], 'synced_to', watch)
     enabled = recorded(real['enabled'], watch)
     if explored:
         no_checks(real)
@@ -472,20 +631,31 @@ def create_watch(log, explored=False):
             restored = w.previous
             log.add(restored.phase, 'restart', create_facts('restart', restored, d, None), d.phase,
                     create_effects(fields - {'serial'}, d, ()), restored, d, crash=True)
+            log.twin.jump(sync_state(d))
             return
         if event is None:
             assert label.startswith(CREATE_WORLD) and d == c, f'create: {label} changed the client'
             return
-        msg = delivered(w, v, ns['REQUESTS']) if event == 'deliver' else None
-        if msg is not None:
-            event = CREATE_ANSWERS[msg.kind]
-        sent = [m for m in v.wire if m not in w.wire]
-        log.add(c.phase, event, create_facts(event, c, d, msg), d.phase, create_effects(fields, d, sent), c, d)
+        sent = list((Counter(v.wire) - Counter(w.wire)).elements())   # a multiset: a second copy is a send
+        if event in ('sync', 'resume-sync'):
+            assert same_node(c, d), f'create: {label} changed the Note'
+            facts = {'budget-spent'} if event == 'sync' and c.sync_sends >= ns['SYNC_BUDGET'] else set()
+            sync_step(log.twin, 'dispatch' if event == 'sync' else 'resume', c, d, facts, fields,
+                      ['send-sync'] * len(sent))
+            return
+        if event == 'deliver':
+            create_take(log, c, d, delivered(w, v, ns['REQUESTS']), fields, sent)
+            return
+        assert sync_part(c) == sync_part(d), f'create: {label} changed the sync'
+        log.add(c.phase, event, create_facts(event, c, d, None), d.phase, create_effects(fields, d, sent), c, d)
 
     def direct(c, name, args, d, sent, fields):
-        event = CREATE_ENTRIES[name] or CREATE_ANSWERS[args[0].kind]
-        msg = args[0] if name == 'receive' else None
-        log.add(c.phase, event, create_facts(event, c, d, msg), d.phase, create_effects(fields, d, [sent]), c, d)
+        if name == 'receive':
+            create_take(log, c, d, args[0], fields, [sent])
+            return
+        event = CREATE_ENTRIES[name]
+        assert sync_part(c) == sync_part(d), f'create: {name} changed the sync'
+        log.add(c.phase, event, create_facts(event, c, d, None), d.phase, create_effects(fields, d, [sent]), c, d)
 
     real['step'] = step
     ns['step'] = step
@@ -497,22 +667,23 @@ def create_watch(log, explored=False):
 
 
 def create_export():
-    log = Log('create')
+    log = Log('create', twin=Log('sync'))
     tags, ns = create_watch(log)
     run_tests(tags, log, 'check-tag-nodes.py')
     for name in ('scenarios', 'midflight_seeds', 'late_seeds'):
         log.where = f'check-note-create.py {name}'
         log.begin()
         ns[name]()
-    return log.finished(('check-note-create.py', 'check-tag-nodes.py')), log.moved
+    return (log.finished(('check-note-create.py', 'check-tag-nodes.py')), log.twin,
+            log.moved + log.twin.moved)
 
 
 def create_explored():
-    keys = Keys('create')
+    keys = Keys('create', twin=Keys('sync'))
     _, ns = create_watch(keys, explored=True)
     for _, depth, bounds, _, seeds in ns['EXPLORATIONS']:
         ns['explore'](depth, bounds, seeds)
-    return keys.finished(('check-note-create.py',))
+    return keys.finished(('check-note-create.py',)), keys.twin.keys
 
 
 # ------------------------------------------------------------------ upload
@@ -524,17 +695,20 @@ UPLOAD_ANSWERS = {'ok': 'applied', 'replay': 'replayed', 'stale': 'precondition-
                   '409': 'refused', 'wrong_state': 'refused', '413': 'too-large', 'reused': 'request-id-reused',
                   '404': 'not-found', 'norev': 'not-found', '503': 'fault', '500': 'fault', '504': 'fault',
                   '401': 'unauthorized', 'read': 'head', 'rev': 'revision', 'found': 'found',
-                  'unknown': 'not-so-far'}
+                  'unknown': 'not-so-far', 'restored': 'restored', 'mark': 'mark-read'}
 UPLOAD_KINDS = {'local': 'value', 'tags': 'value', 'title': 'value', 'generation': 'value', 'base': 'value',
                 'attempt': 'optional', 'conflict': 'optional', 'tag_ack': 'optional', 'sends': 'value',
                 'unresolved': 'flag', 'refused': 'optional', 'error': 'optional', 'result': 'optional',
                 'ids': 'value', 'outcome': 'optional', 'stage': 'optional', 'keeps': 'flag', 'fresh': 'flag',
-                'covered': 'flag', 'given_up': 'value', 'kept': 'value'}
+                'covered': 'flag', 'given_up': 'value', 'kept': 'value', 'mark': 'value', 'synced': 'value',
+                'left': 'value', 'held': 'flag', 'reading': 'flag', 'suspect': 'optional'}
 UPLOAD_STEMS = {'local': 'text', 'ids': 'request-ids', 'conflict': 'head', 'sends': 'request-count',
                 'error': 'refusal-code', 'unresolved': 'may-have-landed', 'keeps': 'flag', 'fresh': 'flag-fresh',
-                'kept': 'given-up-requests'}
+                'kept': 'given-up-requests', 'mark': 'base-mark', 'synced': 'synced-mark', 'left': 'marks-left',
+                'suspect': 'sync-due'}
 UPLOAD_TOKENS = ('phase', 'token')
-UPLOAD_WORLD = ('peer', 'upgrade', 'loosen', 'duplicate', 'serve', 'busy', 'crash ', 'late', 'denied', 'drop')
+UPLOAD_WORLD = ('peer', 'upgrade', 'loosen', 'duplicate', 'serve', 'busy', 'crash ', 'late', 'denied', 'drop',
+                'backup', 'restore')
 UPLOAD_ENTRIES = {'receive': None, 'issue': 'dispatch', 'recover': 'recover', 'resume': 'resume',
                   'retry': 'retry', 'apply': 'apply', 'recheck': 'recheck', 'save': 'save', 'save_title': 'save-title',
                   'save_tags': 'save-tags', 'canonical_write': 'canonical-write'}
@@ -548,8 +722,10 @@ def upload_event(label):
         return 'save-title'
     if head == 'tags':
         return 'save-tags'
+    if label == 'resume sync':
+        return 'resume-sync'
     return {'dispatch': 'dispatch', 'recover': 'recover', 'elsewhere': 'flag-set', 'resume': 'resume',
-            'retry': 'retry', 'apply': 'apply', 'recheck': 'recheck', 'deliver': 'deliver'}.get(head)
+            'retry': 'retry', 'apply': 'apply', 'recheck': 'recheck', 'deliver': 'deliver', 'sync': 'sync'}.get(head)
 
 
 def upload_held(c, **changes):
@@ -593,12 +769,21 @@ def upload_settle_facts(c, given_up, head, unresolved):
     if any(r is None for *_, r in given_up):
         facts.add('given-up-open')
         return facts
+    if c.held and c.outcome is None:
+        facts.add('held-open')                # held back after a sync: its own lookup is next (M1r2)
+        return facts
     if given_up:
         facts.add('given-up-unknown')
         return facts
     facts.add('given-up-none')
     if head is None:
         return facts
+    if c.held and c.attempt is not None and c.outcome == (c.attempt.rid, None):
+        facts.add('held-never')               # rule 5: it never lands
+        if c.as_it_was(head):
+            facts.add('as-it-was')            # sent again, as it is, with the new mark
+            return facts
+        return facts | upload_decide_facts(replace(c, held=False, base=c.attempt.was), head)
     if c.outcome is not None or not unresolved:
         facts.add('true-base-known')
         return facts | upload_decide_facts(c, head)
@@ -610,7 +795,8 @@ def upload_settle_facts(c, given_up, head, unresolved):
 
 
 def upload_facts(event, c, d, msg):
-    """The facts for EVENT taking client C to D; MSG is the answer, if one."""
+    """The facts for EVENT taking client C to D; MSG is the answer, if one. A mark fact
+    comes from the record and the answer alone (M1r2)."""
     U = UPLOAD_NS
     facts = set()
     budget = c.attempt is not None and c.sends >= U['ATTEMPT_BUDGET']
@@ -618,6 +804,14 @@ def upload_facts(event, c, d, msg):
         facts.add('flag-set')
     if c.covered:
         facts.add('covered')
+    if c.mark != c.synced:
+        facts.add('base-mark-stale')          # the base was read before the last sync (M1r2, rule 1)
+    if c.held:
+        facts.add('held')
+    if c.reading:
+        facts.add('reading')                  # rule 1's read, before the first send (M1r2)
+    if c.suspect is not None and event in ('dispatch', 'recover', 'resume', 'retry', 'recheck'):
+        facts.add('syncing')                  # a sync is due: the send waits for it (round 4)
     if event in ('save', 'save-title', 'save-tags'):
         new = replace(c, local=d.local, title=d.title, tags=d.tags)
         if c.refused is not None and not new.holds(c.refused):
@@ -629,6 +823,8 @@ def upload_facts(event, c, d, msg):
             facts.add('pending')
         if c.fresh:
             facts.add('fresh')
+        if c.attempt is None and c.mark is None and c.synced is not None:
+            facts.add('base-unmarked')        # rule 1: held from before the mark: the node is read first
     elif event == 'recover':
         if c.attempt is not None:
             facts.add('frozen')
@@ -659,13 +855,41 @@ def upload_facts(event, c, d, msg):
     elif event == 'canonical-write':
         if msg == c.generation and c.tag_ack is not None and U['same_raw'](c.tags, c.tag_ack[0]):
             facts.add('acknowledged')          # the latest save still holds the raw tags acknowledged
+    elif event == 'restore-learned':
+        if c.attempt is not None:
+            facts.add('frozen')
+        if budget:
+            facts.add('budget-spent')         # the hold reads the head again, within the budget
     elif msg is not None:
         facts |= upload_answer_facts(event, c, msg, budget)
     return facts
 
 
+def mark_facts(c, msg):
+    """The restore mark's facts for an answer (M1r2), from the record and the answer alone: a mark synced
+    away from; another than the one synced to, or a first while none is held (set aside: a sync is due);
+    a sync already due. An answer that shows none, or the mark synced to, has none of the first two."""
+    facts = set()
+    if c.suspect is not None:
+        facts.add('syncing')
+    if msg.mark is None:
+        return facts
+    if msg.mark in c.left:
+        facts.add('mark-old')
+    elif msg.mark != c.synced:
+        facts.add('mark-new')
+    return facts
+
+
 def upload_answer_facts(event, c, msg, budget):
     """An answer's facts, each wherever its inputs exist, live or not."""
+    facts = upload_answer_facts_1(event, c, msg, budget) | mark_facts(c, msg)
+    if event == 'restored' and msg.mark is None:
+        facts.add('mark-none')                # a proxy stripped it: a restore all the same, no mark to take
+    return facts
+
+
+def upload_answer_facts_1(event, c, msg, budget):
     U = UPLOAD_NS
     facts = set()
     if c.attempt is not None and msg.token == c.token and c.phase in U['LIVE']:
@@ -746,14 +970,38 @@ def upload_answer_facts(event, c, msg, budget):
         facts.add('budget-left')
         if c.fresh:
             facts.add('fresh')                  # asked again only while no answer set the flag
+    elif event == 'head' and c.reading and msg.data == c.attempt.was:
+        facts.add('as-it-was')                # rule 1's read: the node as it was, the request goes now
+        if c.fresh:
+            facts.add('fresh')
+        if budget:
+            facts.add('budget-spent')
     elif event == 'head':
         facts |= upload_settle_facts(c, c.given_up, msg.data, c.unresolved)
+    elif event in ('found', 'not-so-far', 'not-found') and c.phase == 'looking' and c.held and c.outcome is None \
+            and not any(g[3] is None for g in c.given_up):
+        # Rule 5: the held request's own lookup (M1r2).
+        facts.add('asked-held')
+        if event == 'found':
+            if msg.data[1] is None:
+                facts.add('purged')
+            elif budget:
+                facts.add('budget-spent')
+        elif event == 'not-so-far' and c.attempt.mark is not None:
+            facts.add('marked')               # every copy carried a mark: unknown_request is final
+            after = replace(c, outcome=(c.attempt.rid, None))
+            facts |= upload_settle_facts(after, after.given_up, c.conflict, c.unresolved)
     elif event in ('found', 'not-so-far') and c.phase != 'probing':
         asked = next((g for g in c.given_up if g[3] is None), None)
         if asked is None:
             facts |= upload_settle_facts(c, c.given_up, c.conflict, c.unresolved)
             return facts
         facts.add('asked')
+        if c.left and event == 'not-so-far':
+            sent = next((x for x in c.kept if x.rid == asked[0]), None)
+            if sent is None or sent.mark is None:
+                facts.add('given-up-unmarked')   # after a sync, final only if every copy carried a mark
+                asked = asked[:2] + (False,) + asked[3:]
         if event == 'found':
             if msg.data[1] is None:
                 facts.add('purged')
@@ -784,8 +1032,26 @@ def upload_version(event, c, msg):
 
 
 def upload_effects(fields, d, sent):
-    return effects_of(fields, d, UPLOAD_KINDS, UPLOAD_STEMS, UPLOAD_TOKENS,
-                      sends_of(sent, d.phase, UPLOAD_NS['REQUESTS']))
+    return effects_of(node_fields(fields), d, UPLOAD_KINDS, UPLOAD_STEMS, UPLOAD_TOKENS,
+                      sends_of([m for m in sent if m is None or m.kind != 'sync'], d.phase, UPLOAD_NS['REQUESTS']))
+
+
+def upload_take(log, c, d, msg, fields, sent):
+    """An answer MSG taking client C to D: a node step and a sync step, or the sync's own read."""
+    U = UPLOAD_NS
+    if msg.token == U['SYNC']:
+        sync_step(log.twin, 'mark-read', c, d, sync_read_facts(c, msg.mark, msg.data, msg.kind), fields)
+        if FAN in fields:
+            mid = replace(c, **{f: getattr(d, f) for f in SYNC_FIELDS})
+            log.add(c.phase, 'restore-learned', upload_facts('restore-learned', mid, d, None), d.phase,
+                    upload_effects(fields, d, sent), c, d)
+        else:
+            assert same_node(c, d), 'upload: a sync read that learnt no restore changed the Note'
+        return
+    event = UPLOAD_ANSWERS[msg.kind]
+    log.add(c.phase, event, upload_facts(event, c, d, msg), d.phase, upload_effects(fields, d, sent), c, d)
+    unmarked = msg.kind == 'restored' and msg.mark is None and c.mark == c.synced
+    sync_step(log.twin, 'answer', c, d, sync_answer_facts(c, msg.mark, unmarked), fields)
 
 
 def upload_watch(log, explored=False):
@@ -799,6 +1065,7 @@ def upload_watch(log, explored=False):
     watch = Watch(ns['Client'])
     real['replace'] = recording_replace(real['replace'], watch)
     quiet(real, 'post', watch)
+    fan_watch(ns['Client'], 'synced_to', watch, when=lambda new: new)
     edges = recorded(real['edges'], watch)
     if explored:
         no_checks(real)
@@ -827,24 +1094,36 @@ def upload_watch(log, explored=False):
     def project(w, label, v, fields):
         c, d = w.client, v.client
         event = upload_event(label)
-        sent = [m for m in v.wire if m not in w.wire]
+        sent = list((Counter(v.wire) - Counter(w.wire)).elements())   # a multiset: a second copy is a send
         if label == 'crash':
             # The shell restores the record saved before the request went out, then recovers.
             restored = w.previous
             log.add(restored.phase, 'recover', upload_facts('recover', restored, d, None), d.phase,
                     upload_effects(fields, d, sent), restored, d, crash=True)
+            log.twin.jump(sync_state(d))
             return
         if event is None:
             assert label.startswith(UPLOAD_WORLD) and d == c, f'upload: {label} changed the client'
             return
-        msg = delivered(w, v, ns['REQUESTS']) if event == 'deliver' else None
-        if msg is not None:
-            event = UPLOAD_ANSWERS[msg.kind]
-        log.add(c.phase, event, upload_facts(event, c, d, msg), d.phase, upload_effects(fields, d, sent), c, d)
+        if event in ('sync', 'resume-sync'):
+            assert same_node(c, d), f'upload: {label} changed the Note'
+            facts = {'budget-spent'} if event == 'sync' and c.sync_sends >= ns['SYNC_BUDGET'] else set()
+            sync_step(log.twin, 'dispatch' if event == 'sync' else 'resume', c, d, facts, fields,
+                      ['send-sync'] * len(sent))
+            return
+        if event == 'deliver':
+            upload_take(log, c, d, delivered(w, v, ns['REQUESTS']), fields, sent)
+            return
+        assert sync_part(c) == sync_part(d), f'upload: {label} changed the sync'
+        log.add(c.phase, event, upload_facts(event, c, d, None), d.phase, upload_effects(fields, d, sent), c, d)
 
     def direct(c, name, args, d, sent, fields):
-        event = UPLOAD_ENTRIES[name] or UPLOAD_ANSWERS[args[0].kind]
-        msg = args[0] if name in ('receive', 'canonical_write') else None
+        if name == 'receive':
+            upload_take(log, c, d, args[0], fields, [sent])
+            return
+        event = UPLOAD_ENTRIES[name]
+        msg = args[0] if name == 'canonical_write' else None
+        assert sync_part(c) == sync_part(d), f'upload: {name} changed the sync'
         log.add(c.phase, event, upload_facts(event, c, d, msg), d.phase, upload_effects(fields, d, [sent]), c, d)
 
     real['step'] = step
@@ -858,22 +1137,23 @@ def upload_watch(log, explored=False):
 
 
 def upload_export():
-    log = Log('upload')
+    log = Log('upload', twin=Log('sync'))
     tags, ns = upload_watch(log)
     run_tests(tags, log, 'check-tag-nodes.py')
     for name in ('scenarios', 'midflight_seeds', 'given_up_seeds'):
         log.where = f'check-note-upload.py {name}'
         log.begin()
         ns[name]()
-    return log.finished(('check-note-upload.py', 'check-tag-nodes.py')), log.moved
+    return (log.finished(('check-note-upload.py', 'check-tag-nodes.py')), log.twin,
+            log.moved + log.twin.moved)
 
 
 def upload_explored():
-    keys = Keys('upload')
+    keys = Keys('upload', twin=Keys('sync'))
     _, ns = upload_watch(keys, explored=True)
     for _, depth, bounds, _, seeds in ns['EXPLORATIONS']:
         ns['explore'](depth, bounds, seeds)
-    return keys.finished(('check-note-upload.py',))
+    return keys.finished(('check-note-upload.py',)), keys.twin.keys
 
 
 # ------------------------------------------------------------------ the queue
@@ -884,18 +1164,21 @@ QUEUE_NS = None
 QUEUE_KINDS = {'kind': 'value', 'base': 'optional', 'save': 'optional', 'queue': 'value', 'frozen': 'optional',
                'sends': 'value', 'given': 'value', 'why': 'optional', 'tb': 'optional', 'head': 'optional',
                'copy': 'optional', 'k': 'value', 'dep': 'optional', 'status0': 'optional', 'cancelled': 'flag',
-               'settled': 'flag', 'loops': 'value'}
+               'settled': 'flag', 'loops': 'value', 'mark': 'value', 'held': 'flag', 'took': 'optional'}
 QUEUE_STEMS = {'given': 'given-up', 'why': 'reason', 'tb': 'true-base', 'k': 'freezes', 'dep': 'dependency',
-               'sends': 'request-count', 'status0': 'task-status'}
+               'sends': 'request-count', 'status0': 'task-status', 'mark': 'base-mark', 'took': 'landing-taken'}
 QUEUE_TOKENS = ('ph',)
 # A step queued by a user command: the op is the step's data, not the machine's.
 QUEUE_COMMANDS = ('move', 'done', 'wontdo', 'reopen', 'archive', 'unarchive', 'trash', 'untrash', 'purge',
                   'folder-purge')
 # Labels of the world, the edge records and the tag command: no node's own step.
-QUEUE_WORLD = ('peer', 'serve', 'lose', 'crash')
+QUEUE_WORLD = ('peer', 'serve', 'lose', 'crash', 'backup', 'restore')
 # What changed a node another node's event touched: the model function that did it.
 QUEUE_CAUSES = {'orphan_waiters': 'orphaned', 'orphan': 'orphaned', 'on_children': 'recheck-queued',
-                'on_bulk': 'carrier-marked'}
+                'on_bulk': 'carrier-marked', 'sync': 'restore-learned'}
+
+
+CLIENT = '*client*'     # the key the client's own writes are credited under: the sync's fields
 
 
 class NodeWrites:
@@ -913,11 +1196,15 @@ class NodeWrites:
         self.cause = []
 
     def start(self):
-        self.on, self.chains, self.nodes, self.causes = True, {}, {}, {}
+        self.on, self.chains, self.nodes, self.causes, self.client, self.clients = True, {}, {}, {}, set(), {}
 
     def stop(self):
         self.on = False
-        return {n: (frozenset(f), frozenset(self.causes.get(n, ()))) for n, f in self.nodes.items()}
+        out = {n: (frozenset(f), frozenset(self.causes.get(n, ()))) for n, f in self.nodes.items()}
+        # The sync's own fields written (M1r2), per client the `_replace` chain made: only the chain that
+        # ends in the step's client is its own (the model may judge a mark it then does not use).
+        out[CLIENT] = (frozenset(self.client), dict(self.clients))
+        return out
 
     def credit(self, node, fields):
         if self.on:
@@ -961,11 +1248,23 @@ def queue_record(ns, writes):
     for name in QUEUE_CAUSES:
         def caused(*args, _real=real[name], _name=name, **kwargs):
             writes.cause.append(_name)
+            if _name == 'sync' and writes.on:
+                writes.client.add(FAN)       # the restore fan-out: every node takes `restore-learned`
             try:
                 return _real(*args, **kwargs)
             finally:
                 writes.cause.pop()
         real[name] = caused
+    Client = ns['Client']
+    real_client = Client._replace
+
+    def client_replace(self, **changes):
+        out = real_client(self, **changes)
+        if writes.on:
+            before = writes.clients.get(id(self), (None, frozenset()))[1]
+            writes.clients[id(out)] = (out, before | {f for f in changes if f in SYNC_FIELDS})
+        return out
+    Client._replace = client_replace
 
 
 def queue_answer_event(a):
@@ -973,6 +1272,8 @@ def queue_answer_event(a):
         return 'replayed'
     if a.status in QUEUE_NS['APPLIED']:
         return 'applied'
+    if a.code == 'restored':
+        return 'restored'
     return {412: 'precondition-failed', 404: 'not-found'}.get(a.status) or {
         'request_id_reused': 'request-id-reused', 'has_children': 'has-children'}.get(a.code, 'refused')
 
@@ -1010,6 +1311,25 @@ def queue_facts(event, w, n, cfg, data):
     c, s = w.client, w.server
     r = M['rec'](c, n)
     facts = set()
+    if r is not None and r.mark != c.synced:
+        facts.add('base-mark-stale')          # its base was read before the last sync (M1r2, rule 1)
+    if r is not None and r.held:
+        facts.add('held')
+    if r is not None and r.took is not None:
+        facts.add('took-landing')             # a landing taken, still to settle: a sync holds it again (M1r2)
+    if c.suspect is not None and event in ('dispatch', 'timeout', 'resume'):
+        facts.add('syncing')                  # a sync is due: the send waits for it (round 4)
+    if event in ('read', 'look', 'ask'):
+        # An atomic read's answer shows the database's mark, read with its data: set aside when it is not
+        # the mark synced to (M1r2).
+        if s.mark is not None and s.mark in c.left:
+            facts.add('mark-old')
+        elif s.mark is not None and s.mark != c.synced:
+            facts.add('mark-new')
+    if event == 'dispatch' and r is not None and r.mark is None and c.synced is not None:
+        st, _ = M['eligible'](c, n)
+        if st is not None and st.op != 'create':
+            facts.add('base-unmarked')        # rule 1: a base held from before the mark: the node is read first
     # After every user command the model orphans each idle node waiting on a lost one
     # (`orphan_waiters`): a step queued on a lost node orphans its own node at once.
     if event == 'make' and data[0] == 'make':
@@ -1060,6 +1380,10 @@ def queue_facts(event, w, n, cfg, data):
     elif event == 'timeout':
         if r.sends >= M['BUDGET']:
             facts.add('budget-spent')
+    elif event == 'read' and r.held:
+        pass                                    # after a sync: the head, then the lookups (rule 5)
+    elif event == 'look' and r.held:
+        facts |= queue_held_facts(c, s, r, n)
     elif event == 'read':
         tb = r.tb
         if r.copy is not None:
@@ -1086,6 +1410,8 @@ def queue_facts(event, w, n, cfg, data):
                 facts.add('others-unsettled')
             elif r.base is None:
                 facts.add('no-base')
+                if M['live'](s, n) is None and n not in s.purged:
+                    facts.add('no-node')        # none now, none purged: the create goes again (round 4)
             else:
                 facts |= queue_decide_facts(c, s, rest, rest.tb, head)
             return facts
@@ -1109,8 +1435,48 @@ def queue_facts(event, w, n, cfg, data):
                 facts.add('found' if found[1] is not None else 'found-purged')
                 break
     elif event in ('applied', 'replayed', 'precondition-failed', 'not-found', 'refused', 'has-children',
-                   'request-id-reused'):
-        facts |= queue_answer_facts(r, data)
+                   'request-id-reused', 'restored'):
+        facts |= queue_answer_facts(r, data) | mark_facts(c, data)
+        if r.frozen is not None and r.frozen.mark != c.synced:
+            facts.add('sent-mark-stale')      # its copies carry a mark other than the one synced to
+    return facts
+
+
+def queue_held_facts(c, s, r, n):
+    """`look_held` (M1r2, rule 5): one lookup of a request held back after a sync."""
+    M = QUEUE_NS
+    facts = set()
+    pending = [g for g in r.given if g.landed is None and g.rid is not None]
+    if pending:
+        g = pending[0]
+        found = M['lookup'](s, g.rid)
+        facts.add('held-given-found' if found is not None else 'held-given-unknown' if g.mark is not None
+                  else 'held-given-unmarked')
+        return facts
+    sent = r.frozen
+    if any(g.landed is not None for g in r.given):
+        facts.add('held-given-landed')
+        return facts
+    found = M['lookup'](s, sent.rid) if sent.rid is not None else None
+    if sent.step.op == 'create':
+        facts.add('create-step')
+    if found is not None:
+        facts.add('found' if found[1] is not None else 'found-purged')
+        if sent.step.op in M['COPIES']:
+            facts.add('copy-step')
+        return facts
+    if sent.rid is not None and sent.mark is None:
+        facts.add('unmarked')
+        return facts
+    head = r.head if r.head != 'gone' else None
+    as_it_was = ((head is None and sent.was is None and n not in s.purged) if sent.step.op == 'create'
+                 else head == sent.was)
+    if as_it_was:
+        facts.add('as-it-was')
+        return facts
+    if sent.step.op != 'create':
+        rr = r._replace(held=False, frozen=None, sends=0, queue=(sent.step,) + r.queue)
+        facts |= queue_decide_facts(c, s, rr, sent.was, head)
     return facts
 
 
@@ -1212,11 +1578,12 @@ def queue_effects(fields, rb, ra, sent):
     return sorted(names) + ['send-request'] * len(sent)
 
 
-def queue_watch(log_for, explored=False):
+def queue_watch(log_for, sync_for, explored=False):
     """Load the queue model as check-operations-specs.py drives it, watched:
-    each node's steps go to LOG_FOR(node). EXPLORED: every transition of the
-    model's own explorations, its drains included, goes there too, and its
-    checks are skipped. Return (the specs' namespace, the model's)."""
+    each node's steps go to LOG_FOR(node), the client's sync's to SYNC_FOR().
+    EXPLORED: every transition of the model's own explorations, its drains
+    included, goes there too, and its checks are skipped. Return (the
+    specs' namespace, the model's)."""
     global QUEUE_NS
     specs = run_path(str(HERE / 'check-operations-specs.py'), run_name='machine_traces_operations')
     M = specs['M']
@@ -1250,12 +1617,57 @@ def queue_watch(log_for, explored=False):
 
     def project(w, label, v, credited, cfg):
         cb, ca = w.client, v.client
-        subjects = queue_subjects(w, label, v, cfg)
-        named = {n for n, _, _ in subjects}
-        if label.split()[0] in QUEUE_WORLD:
-            assert cb.recs == ca.recs, f'queue: {label} changed a node'
+        head = label.split()[0]
+        if v == w._replace(decided=None):
+            # A step that changes nothing (a send that waits while a sync is due): whatever its code computed
+            # and set aside was written nowhere.
+            credited = {}
+        fan, chains = credited.get(CLIENT, (frozenset(), {}))
+        chain = chains.get(id(ca))
+        cfields = fan | (chain[1] if chain is not None and chain[0] is ca else frozenset())
         # The wire is a multiset: a resend may be a second copy of one still out.
         sent = [m for m in (Counter(v.wire) - Counter(w.wire)).elements() if isinstance(m, M['Req'])]
+        if label in ('dispatch sync', 'resume sync'):
+            assert cb.recs == ca.recs, f'queue: {label} changed a node'
+            facts = {'budget-spent'} if head == 'dispatch' and cb.sync_sends >= M['SYNC_BUDGET'] else set()
+            sync_step(sync_for(), 'dispatch' if head == 'dispatch' else 'resume', cb, ca, facts, cfields,
+                      ['send-sync' for m in sent if m.op == 'sync'])
+            return
+        if head == 'deliver':
+            a = next(m for m in (Counter(w.wire) - Counter(v.wire)).elements() if isinstance(m, M['Ans']))
+            if a.op == 'sync':
+                sync_step(sync_for(), 'mark-read', cb, ca, sync_read_facts(cb, a.mark, a.arg, a.status), cfields)
+                if FAN in cfields:
+                    # A restore: every node takes `restore-learned`, whether its record changes or not.
+                    for n, rb in cb.recs:
+                        ra = M['rec'](ca, n)
+                        facts = {'no-base'} if rb.base is None else set()
+                        if rb.took is not None:
+                            facts.add('took-landing')    # a landing taken under the old mark: held again (rule 5)
+                        if rb.held:
+                            facts.add('held')
+                        if any(g.landed is not None for g in rb.given):
+                            facts.add('given-up-landed')  # a given-up ID's landing learnt: asked anew (round 4)
+                        fields = credited.get(n, (frozenset(), frozenset()))[0]
+                        log_for(n).add(rb.ph, 'restore-learned', facts, ra.ph, queue_effects(fields, rb, ra, []),
+                                       rb, ra)
+                else:
+                    assert cb.recs == ca.recs, 'queue: a sync read that learnt no restore changed a node'
+                return
+            unmarked = a.code == 'restored' and a.mark is None and not M['stale_copy'](cb, a)
+            sync_step(sync_for(), 'answer', cb, ca, sync_answer_facts(cb, a.mark, unmarked), cfields)
+        elif head in ('read', 'look', 'ask', 'lookup'):
+            # An atomic read: its answer shows the database's mark, read with its data. None is taken while a
+            # sync is due or stalled: the gate the sync table's docstring states.
+            assert sync_state(cb) == 'synced', f'queue: {label} taken while the sync is {sync_state(cb)}'
+            shown = None if w.strips == 'all' else w.server.mark
+            sync_step(sync_for(), 'answer', cb, ca, sync_answer_facts(cb, shown, False), cfields)
+        else:
+            assert sync_part(cb) == sync_part(ca), f'queue: {label} changed the sync'
+        subjects = queue_subjects(w, label, v, cfg)
+        named = {n for n, _, _ in subjects}
+        if head in QUEUE_WORLD:
+            assert cb.recs == ca.recs, f'queue: {label} changed a node'
         for n, event, data in subjects:
             rb, ra = M['rec'](cb, n), M['rec'](ca, n)
             fields = credited.get(n, (frozenset(), frozenset()))[0]
@@ -1265,13 +1677,19 @@ def queue_watch(log_for, explored=False):
                            ra.ph if ra else 'none', effects, rb, ra)
         for n in sorted(set(dict(cb.recs)) | set(dict(ca.recs))):
             rb, ra = M['rec'](cb, n), M['rec'](ca, n)
-            if n in named or rb == ra:
+            # A node another node's event touched: its record stored again (`setrec`) by that event's cause,
+            # changed or not (the M1r2 review, round 3, S2-B: a key that changes nothing is evidence too).
+            if n in named or n not in credited:
                 continue
-            fields, causes = credited.get(n, (frozenset(), frozenset()))
+            fields, causes = credited[n]
+            if rb == ra and (not causes or None in causes):
+                continue
             events = {QUEUE_CAUSES.get(cause) for cause in causes}
-            assert len(events) == 1 and None not in events, \
+            assert len(events) == 1 and None not in events and 'restore-learned' not in events, \
                 f'queue: {label} changed node {n} by {sorted(map(str, causes))}'
-            log_for(n).add(rb.ph, events.pop(), set(), ra.ph, queue_effects(fields, rb, ra, []), rb, ra)
+            event = events.pop()
+            facts = {'took-landing'} if rb.took is not None else set()
+            log_for(n).add(rb.ph, event, facts, ra.ph, queue_effects(fields, rb, ra, []), rb, ra)
 
     Run = specs['Run']
     real_step = Run.step
@@ -1318,7 +1736,17 @@ def queue_export():
             logs[key].where = current[0]
         return logs[key]
 
-    specs, _ = queue_watch(log_for)
+    syncs = {}
+
+    def sync_for():
+        key = (current[0], current[1])
+        if key not in syncs:
+            syncs[key] = Log('sync')
+            syncs[key].begin(f'{current[0]}' + (f' run {current[1]}' if current[1] > 1 else ''))
+            syncs[key].where = current[0]
+        return syncs[key]
+
+    specs, _ = queue_watch(log_for, sync_for)
     Run = specs['Run']
     real_init = Run.__init__
 
@@ -1339,20 +1767,23 @@ def queue_export():
             cls(test).run(result)
             assert result.wasSuccessful(), (test, result.failures, result.errors)
             order += sorted(set(logs) - before, key=lambda k: (k[1], k[2]))
-    out = Log('queue')
+    out, sync = Log('queue'), Log('sync')
     moved = Counter()
     for key in order:
         out.traces += logs[key].traces
         moved += logs[key].moved
-    return out.finished(('check-operations.py', 'check-operations-specs.py')), moved
+    for key in sorted(syncs, key=lambda k: list(SPECS).index(k[0]) * 1000 + k[1]):
+        sync.traces += syncs[key].traces
+        moved += syncs[key].moved
+    return out.finished(('check-operations.py', 'check-operations-specs.py')), sync, moved
 
 
 def queue_explored():
-    keys = Keys('queue')
-    _, M = queue_watch(lambda n: keys, explored=True)
+    keys, sync = Keys('queue'), Keys('sync')
+    _, M = queue_watch(lambda n: keys, lambda: sync, explored=True)
     for cfg in M['EXPLORATIONS']:
         M['explore'](cfg)
-    return keys.finished(('check-operations.py',))
+    return keys.finished(('check-operations.py',)), sync.keys
 
 
 # ------------------------------------------------------------------ the specs that move no machine
@@ -1368,6 +1799,7 @@ SILENT_REASONS = {
     'eligible': "the queue's dispatch rule asked directly, no step taken",
     'held': 'a held step: the drain sends nothing and the node does not move',
     'view': "reads a hand-made client's derived state (clean or pending), no step",
+    'source': "a structural check of the model's source, no step",
 }
 SILENT = {}   # spec name -> reason key
 
@@ -1378,16 +1810,24 @@ def silent(reason, prefix, *names):
 
 
 silent('eligible', OPS, 'Dependencies.test_a_purge_does_not_pass_a_held_step_with_its_own_loop_ahead')
+# M1r2: the restore mark's server order, edge records and the tag command, and the mark's judgement asked
+# directly on a hand-made client.
+silent('server', TAGS + 'RestoreMarkTests.',
+       'test_create_server_judges_the_mark_after_the_request_id',
+       'test_server_answers_request_id_reused_whatever_mark_it_sends',
+       'test_server_judges_the_mark_before_the_node_and_writes_nothing',
+       'test_server_keeps_no_id_on_a_restored_refusal', 'test_server_replays_a_landed_copy_whatever_mark_it_sends')
+silent('server', OPS, 'RestoreMark.test_the_server_replays_whatever_mark_and_refuses_another_before_the_node')
+silent('pure', OPS, 'RestoreMark.test_a_server_that_shows_no_mark_is_judged_as_before',
+       'RestoreMark.test_a_given_up_landing_of_the_replaced_database_is_asked_anew',
+       'RestoreMark.test_a_syncs_read_answered_after_the_stall_decides')
+silent('source', TAGS + 'RestoreMarkTests.', 'test_marks_are_judged_from_the_answer_alone')
+silent('source', OPS, 'RestoreMark.test_marks_are_judged_from_the_answer_alone')
 silent('held', OPS, 'Silent.test_a_task_command_on_a_trashed_task_is_never_sent')
+# An edge's or the tag command's answers move the sync (every answer shows a mark): only these move nothing.
 silent('links', OPS,
-       'Links.test_a_late_copy_can_undo_a_later_request_and_its_id_is_recorded',
-       'Links.test_a_link_404_makes_the_edge_moot',
-       'Links.test_a_link_already_there_is_present_and_an_unlink_404_is_absent',
-       'Links.test_a_link_refused_wrong_state_is_held_until_an_end_changes',
        'Links.test_related_is_born_at_the_save_and_a_self_link_is_refused',
-       'Links.test_the_opposite_request_waits_for_the_answer',
-       'Silent.test_a_link_replay_revision_is_not_read',
-       'Silent.test_a_link_to_a_trashed_end_is_held_or_present_whichever_is_judged_first')
+       'Silent.test_a_link_replay_revision_is_not_read')
 silent('historical', TAGS + 'NodeTagTests.',
        'test_bootstrap_fetches_current_tags_not_snapshot', 'test_bootstrap_tag_download_survives_staged_restart',
        'test_bootstrap_uncommitted_tag_target_is_discarded', 'test_incoming_ack_carries_tags_without_own_snapshot',
@@ -1433,11 +1873,16 @@ EXPLORED = {'create': create_explored, 'upload': upload_explored, 'queue': queue
 
 
 def export():
-    """Every machine's named traces; the specs that move no machine checked against SILENT."""
+    """Every machine's named traces, the sync's from each of the three models in turn; the specs that move no
+    machine checked against SILENT."""
     out, moved = {}, Counter()
+    sync = Log('sync')
     for name, run in MACHINES.items():
-        out[name], counts = run()
+        out[name], twin, counts = run()
+        sync.traces += twin.traces
         moved += counts
+    out['sync'] = sync.finished(tuple(f for name in MACHINES for f in out[name]['sources']
+                                      if f.startswith('check-note') or f == 'check-operations.py'))
     assert all(reason in SILENT_REASONS for reason in SILENT.values())
     still = sorted(spec for spec in SPECS if not moved[spec])
     unlisted = [spec for spec in still if spec not in SILENT]
@@ -1453,8 +1898,41 @@ def explored_one(name):
     return name, EXPLORED[name]()
 
 
+def explored_all(names, pool=None):
+    """The explored keys of NAMES: {machine: data}. Each model's file keeps the sync's keys its explorations
+    reached too (`sync`), so each is checked alone; the sync's own file is their union (`merged_sync`)."""
+    runs = pool.map(explored_one, names) if pool is not None else map(explored_one, names)
+    out = {}
+    for name, (data, keys) in runs:
+        merged = Keys('sync')
+        merged.keys = keys
+        out[name] = dict(data, sync=merged.finished(())['keys'])
+    return out
+
+
+def merged_sync(files):
+    """The sync's explored keys: the union of each model's `sync` keys, FILES its three explored files' data."""
+    merged = Keys('sync')
+    merged.keys = {(k['state'], k['event'], tuple(k['facts']), k['next'], tuple(k['effects']))
+                   for data in files for k in data['sync']}
+    return merged.finished(tuple(data['sources'][0] for data in files))
+
+
 def text(data):
     return json.dumps(data, indent=1, sort_keys=True, ensure_ascii=True) + '\n'
+
+
+def marks_from_answers():
+    """The functions that compute mark facts have the record and the answer as their only parameters, and no
+    function here has one for the database's mark "now" (the M1r2 review, round 2): a check of names, not
+    of what a body reads (round 3, S3-2)."""
+    import ast
+    tree = ast.parse(Path(__file__).read_text())
+    found = {f.name: [a.arg for a in f.args.args] for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)}
+    assert (found['mark_facts'], found['sync_answer_facts'], found['sync_read_facts']) == \
+        (['c', 'msg'], ['c', 'mark', 'unmarked_restored'], ['c', 'mark', 'read_round', 'kind']), \
+        'a mark fact reads more than the answer'
+    assert not [f for f, a in found.items() if 'now' in a], 'a function of the export takes the mark now'
 
 
 def main(argv=None):
@@ -1466,13 +1944,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not __debug__:
         raise SystemExit('Run without -O so model assertions are enabled.')
+    marks_from_answers()
     if args.check_explored:
         names = args.machines or list(EXPLORED)
-        stale = [f'{n}-explored.json' for n in names
-                 if (args.directory / f'{n}-explored.json').read_text() != text(EXPLORED[n]())]
+        got = explored_all(names)
+        stale = [f'{n}-explored.json' for n, data in got.items()
+                 if (args.directory / f'{n}-explored.json').read_text() != text(data)]
+        # The sync's file is the union of the three committed files' sync keys: checked from the files alone.
+        files = [json.loads((args.directory / f'{n}-explored.json').read_text()) for n in EXPLORED]
+        if (args.directory / 'sync-explored.json').read_text() != text(merged_sync(files)):
+            stale.append('sync-explored.json')
         # An assertion, so a mutation runner reads a stale file as a failed check, not a broken one.
         assert not stale, f'explored keys out of date: {", ".join(stale)}; run make machine-traces'
-        print(f'explored keys: {", ".join(names)} match the models.')
+        print(f'explored keys: {", ".join(got)} and the sync\'s union match the models.')
         return
     named = export()
     if args.check:
@@ -1480,14 +1964,16 @@ def main(argv=None):
                  if not (args.directory / f'{n}.json').exists()
                  or (args.directory / f'{n}.json').read_text() != text(data)]
         assert not stale, f'machine traces out of date: {", ".join(stale)}; run make machine-traces'
-        print(f'machine traces: {", ".join(sorted(MACHINES))} match the models.')
+        print(f'machine traces: {", ".join(sorted(named))} match the models.')
         return
     args.directory.mkdir(parents=True, exist_ok=True)
     for name, data in named.items():
         (args.directory / f'{name}.json').write_text(text(data))
     with ProcessPoolExecutor(len(EXPLORED)) as pool:
-        for name, data in pool.map(explored_one, EXPLORED):
-            (args.directory / f'{name}-explored.json').write_text(text(data))
+        got = explored_all(list(EXPLORED), pool)
+    for name, data in got.items():
+        (args.directory / f'{name}-explored.json').write_text(text(data))
+    (args.directory / 'sync-explored.json').write_text(text(merged_sync([got[n] for n in EXPLORED])))
 
 
 if __name__ == '__main__':

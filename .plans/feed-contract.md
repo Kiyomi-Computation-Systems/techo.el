@@ -58,8 +58,14 @@ read the client's own way), which the guide has since corrected.
   made after the backup is gone, and its ID with it." The lookup is asked
   only after the node is read ("Giving a request up").
 - **The restore mark** ("The restore mark"): `Techo-Mark` on answers, and
-  optional on writes; "A write without one behaves as it always did." The
-  client sends none and reads none until M1r2 and M1r3 adopt it.
+  optional on writes; "A write without one behaves as it always did." A
+  mark that is not the database's is a `412` `restored`, judged after the
+  request ID and before the node. "An answer whose mark is not the one you
+  last synced to means the database was restored. So does a `412`
+  `restored`. Sync again, as after the feed's `410`." The core keeps the
+  mark synced to and the marks synced away from, and treats a new one as a
+  `410` (M1r2, [restore-mark.md](restore-mark.md)); the shell sends none and
+  reads none until M1r3.
 - **A node read**, `GET /v1/nodes/{id}`: the node with its body and its
   `ETag`. A `404`: no such node, another account's, or deleted ("What can
   go wrong with a node"); after a delete, every route answers `404` for

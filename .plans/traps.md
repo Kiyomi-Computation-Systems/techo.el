@@ -819,3 +819,79 @@ rule that avoids it.
   Reproduced 2026-12-03 on Emacs 30.2.
 - **Rule:** leave NOCOPY off when the result must be unibyte
   (`techo-http--unibyte`).
+
+## The mark just synced to must not join the marks left behind
+
+- **Expected:** after a restore the client syncs to the new mark, keeps
+  the old one as left, and drops only answers that show a left mark.
+- **Happened:** the sync added the mark it synced *to* to the left set
+  when a `restored` refusal showed that same mark again. Every later
+  answer was then dropped as late, and recovery never ended.
+- **See it again:** in `check-note-upload.py`, make the sync always add
+  the synced mark to `left`; restore seed 3, `restore -> crash`, then
+  recovery stops with "Recovery exceeded 32 steps". Reproduced
+  2026-12-04.
+- **Rule:** a mark is left only when another one replaces it
+  ([restore-mark.md](restore-mark.md)).
+
+## An outcome from the replaced database must not survive the sync
+
+- **Expected:** a request held back after a restore is settled by the
+  lookup, whatever it had been told before.
+- **Happened:** a request stalled on a final `412` from the replaced
+  database was held but kept that outcome, so it skipped its lookup.
+- **See it again:** in `check-note-upload.py`, keep the old outcome when
+  a sync holds a stalled request; restore seed 3,
+  `restore -> recover -> denied 3`, then recovery fails "rule 5: a
+  request held back after a sync is sent again only once the lookup
+  settled it". Reproduced 2026-12-04.
+- **Rule:** holding a request clears what the replaced database said
+  about it.
+
+## A restored refusal that shows the synced mark is not always late
+
+- **Expected:** a `412` `restored` showing the mark already synced to is
+  an echo of a restore already handled, and can be dropped.
+- **Happened:** a write whose base was read before the sync still carries
+  the old mark. Its refusal shows the synced mark too; dropping it sent
+  the same write again for ever.
+- **See it again:** in `check-note-upload.py`, drop every `restored`
+  refusal that shows the synced mark; restore seed 4,
+  `save B -> recover -> serve 2 -> restore`, then recovery stops with
+  "Recovery exceeded 32 steps". Reproduced 2026-12-04.
+- **Rule:** judge a `restored` refusal by the mark the write was sent
+  with, not only by the mark the answer shows.
+
+## A restore spec that takes its backup after the write tests nothing
+
+- **Expected:** a spec that backs up, writes, restores and then judges a
+  late answer fails when the client lets that answer settle the write.
+- **Happened:** the spec took its backup after our write. The backup held
+  the write, the resend was replayed, and the spec passed whether or not
+  the rule held.
+- **See it again:** move the backup after the write in
+  `test_upload_answer_of_the_replaced_database_settles_nothing`
+  (`check-tag-nodes.py`) and apply the mutant
+  `m1r2-upload-wrong-mark-answer-settles`: the spec passes; with the
+  backup first it fails. Reproduced 2026-12-04.
+- **Rule:** to lose a write to a restore, take the backup before it; and
+  watch each restore spec fail under the mutant of its rule.
+
+## The first mark is not the mark of whichever answer comes first
+
+- **Expected:** a client that holds no mark keeps the first one an answer
+  shows.
+- **Happened:** after a restore, a late answer from the replaced database
+  can be the first to arrive. Taking its mark as synced, the client
+  called a write landed on a database that had lost it, or dropped every
+  answer of the live database as late and never drained.
+- **See it again:** `check-operations-mutations.py --only
+  m1r2-first-mark-kept-from-the-answer` puts the mistake back;
+  `a_landing_of_the_replaced_database_met_with_no_mark_ends_on_the_database_now`
+  and `the_first_mark_either_order_ends_on_the_mark_the_syncs_read_shows`
+  fail. Reproduced 2026-12-05.
+- **Rule:** a mark is never adopted from the answer that surprised the
+  client. That answer is set aside, and the client takes the mark shown
+  by a read it sends afterwards. A model must not hand the client the
+  server's mark: the client knows only what an answer shows
+  ([restore-mark.md](restore-mark.md)).

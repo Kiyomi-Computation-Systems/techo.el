@@ -251,9 +251,17 @@ is a 412 before the parent is judged (`node-routes.sls:79-121`,
 `nodes.sls:847-852`). A refusal in the job rolls it back
 (`node-routes.sls:132-135`). Slice 10's lookup comes before the 412 (the
 plan, "What the server does with it"). Slice 11's restore mark, at the pin,
-is judged after the lookup (`node-routes.sls:111-115`); a create sends none
-until M1r3, so it is judged as before and no `412` `restored` comes. The
-401, 503, 500 and 504 rows of [the upload's table](note-upload.md#answers) hold for a create too.
+is judged after the lookup and before the node (`node-routes.sls:111-115`;
+the guide, "The restore mark", "The order"). Since M1r2 a create carries the
+mark of the last sync, none before a first mark is held (noted, `bare`:
+after a sync its `unknown_request` is not final). No mark is taken from an
+answer: one showing another mark, or the first, settles nothing and a sync
+falls due, whose own read, sent after it, decides: the mark synced to (the
+answer was late), the first, or a restore. A create held back after a
+restore is read again, looked up, and sent again on no node, else reviewed
+as after an echoed 412; a `412` `restored` showing no mark holds it all the
+same, the mark synced to kept ([restore-mark.md](restore-mark.md)). The
+shell sends none until M1r3. The 401, 503, 500 and 504 rows of [the upload's table](note-upload.md#answers) hold for a create too.
 
 | Answer | Codes | What it proves | Client | Server |
 |---|---|---|---|---|
@@ -263,6 +271,7 @@ until M1r3, so it is judged as before and no `412` `restored` comes. The
 | 413 | `payload_too_large`, `props_too_large` | Not applied | Refused | `node-routes.sls:99-118`, `api.md:1394-1395` |
 | 409 | `invalid_parent` | Not applied: this send, at that moment | Refused; given up, always (D1) | `nodes.sls:807-814`, `api.md:367-371`; the plan, rule 2 |
 | 412 | `precondition_failed` | The ID is in use. With the echo: not by this create, ever | Ask about given-up IDs, or review | `node-store.sls:763-768`, `api.md:207-210`, `api.md:1430-1431`; the plan, rule 4 |
+| 412 | `restored` | The mark sent is not the database's: nothing written, no ID kept; not final (slice 11) | Hold the create: read the node, then the lookup ([restore-mark.md](restore-mark.md)) | the guide, "The restore mark" |
 
 A create has no 404: a free ID is created or its parent is judged. A parent
 refused with 409 can become valid with no local change, when the folder is
@@ -330,11 +339,27 @@ request went out. It prints:
 
 | Run | Depth | Explored |
 |---|---|---|
-| With the ID, every peer action, refusal and fault | 7 | 152,684 states, 532,046 transitions |
+| With the ID, every peer action, refusal and fault | 7 | 156,616 states, 542,470 transitions |
 | Without the ID, every peer action, refusal and fault | 6 | 46,687 states, 181,736 transitions |
-| Mid-flight, a refused child saved again, two peer actions and every fault | 5 | 340,116 states, 1,273,114 transitions |
-| Answers late, two peer actions and every fault | 4 | 146,527 states, 564,929 transitions |
+| Mid-flight, a refused child saved again, two peer actions and every fault | 5 | 337,326 states, 1,268,416 transitions |
+| Answers late, two peer actions and every fault | 4 | 145,813 states, 563,898 transitions |
+| A backup and a restore, one peer action and every fault | 5 | 98,744 states, 381,792 transitions |
+| A proxy that strips the mark from the sync's read, or from every answer, across a restore, every fault | 7 | 106,140 states, 558,048 transitions |
 
+The first run's fresh client holds no mark until a sync's own read shows
+one (M1r2): the first answer that shows a mark is set aside and the read
+sent. Its states grew by those a client still without the mark reaches;
+its decisions are the same kinds. The restore run
+(M1r2, [restore-mark.md](restore-mark.md)) starts from six seeds before a
+`techo restore`: the backup at the start; the server review's case, a
+backup holding our create whose answer was lost; a refused child with a
+copy out; a 412 to a node none of ours made; and both sides of the
+restore, a copy answered before it and one served after, in either order,
+for a client holding the mark and one holding none; and (the M1r2 review,
+round 3) our create made after the backup, its 201 delayed and a copy out,
+so a late 201 of the replaced database meets a sync due: set aside, as
+every answer is while a sync is due. After the restore each transition is
+held to the mark's checks, not the one lineage's oracle.
 FIFO recovery passed from every state; it settles in fewer than 32 steps,
 and re-checks each review `settled` it reaches, so the re-check's decision
 is held to the oracle like any other (H1).
@@ -497,7 +522,9 @@ The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
   fallback is what runs, and a create edited by another device before its
   lost 201 is read reviews.
 - **The restore mark is at our pin** (the server's slice 11); this model
-  sends none. M1r2 adopts it.
+  takes it since M1r2 ([restore-mark.md](restore-mark.md)): one backup and
+  one `techo restore` a run; an install that keeps the flag and holds no
+  mark is not a seed (asserted); the shell takes it in M1r3.
 - **One upgrade, no downgrade.** The models upgrade once; a set flag never
   meets an older server.
 - **A cancelled create** (a given-up ID with no successor) is never settled

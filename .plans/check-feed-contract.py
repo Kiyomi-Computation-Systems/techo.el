@@ -14,10 +14,12 @@ test's verbose line whole (traps.md). No server required.
 from dataclasses import replace
 import unittest
 
-from feed_model import (CURSOR_MAX, NO_LINK, Base, Body, Client, Head, Item, Own, Page, Refused,
+from feed_model import (CURSOR_MAX, NO_LINK, SYNC_BUDGET, UNSHOWN, Base, Body, Client, Head, Item, Own, Page,
+                        Refused, sync_resumed, sync_sent,
                         accept_links, accept_listing, accept_node, accept_page, answered, appliable,
-                        begin_scan, body_needed, drained, forget, freeze, link_answered, links_needed,
-                        links_sent, node_gone, provisional, rebuild, settle, settled)
+                        begin_scan, body_needed, drained, forget, freeze, held_back, link_answered,
+                        links_needed, links_sent, node_gone, provisional, rebuild, seen_mark, settle, settled,
+                        synced_read)
 
 ZERO = "0" * 64
 FIRST = "f" * 64
@@ -635,7 +637,7 @@ def base(revision=2, updated=20, snapshot=2, body="A", tags="t", place=HOME, req
     return Base(revision, updated, snapshot, body, tags, place, request)
 
 
-def ask(mine, head, current, found, copy, latest, frozen, kept=()):
+def ask(mine, head, current, found, copy, latest, frozen, kept=(), held=frozenset()):
     """settle, with (body, tags) pairs given the base's place, and each
     lookup answer asked at HEAD unless given as (revision, head when asked)."""
     if current is not None and len(current) == 2:
@@ -644,7 +646,7 @@ def ask(mine, head, current, found, copy, latest, frozen, kept=()):
         latest += (HOME,)
     at = head.revision if head else 0
     found = {k: (v if isinstance(v, tuple) else (v, at)) for k, v in found.items()}
-    return settle(mine, head, current, found, copy, latest, frozen, kept)
+    return settle(mine, head, current, found, copy, latest, frozen, kept, held)
 
 
 class Settle(unittest.TestCase):
@@ -794,6 +796,180 @@ class Scan(unittest.TestCase):
     # A listed node of a held revision with another `updated` proves a rollback.
     def test_a_listed_node_with_two_updated_proves_a_rollback(self):
         self.assertTrue(rolls_back(accept_listing(Client(heads=(A,)), 0, (Head("a", 7, 71, 3),))))
+
+
+class RestoreMark(unittest.TestCase):
+    # M1r2 (restore-mark.md). Rule 4: an answer that shows no mark is not covered: taken as before.
+    def test_an_answer_with_no_mark_is_taken_as_before(self):
+        client = Client(mark=0)
+        self.assertEqual(seen_mark(client, None), (client, "take"))
+
+    # Rule 2: the first mark an answer shows is not taken from it: a sync is due; its own read decides.
+    def test_the_first_mark_is_confirmed_by_the_syncs_read(self):
+        self.assertEqual(seen_mark(Client(), 3), (Client(suspect=3), "sync"))
+        self.assertEqual(synced_read(Client(suspect=3), 3), (Client(), "first"))
+        self.assertEqual(synced_read(Client(suspect=0), 1), (Client(left=frozenset({0})), "first"))
+
+    # Rule 3: another mark brings a sync: its read decides whether the database was restored.
+    def test_another_mark_is_a_restore_only_if_the_syncs_read_shows_it(self):
+        self.assertEqual(seen_mark(Client(mark=0), 1), (Client(mark=0, suspect=1), "sync"))
+        self.assertEqual(seen_mark(Client(mark=0), 0)[1], "take")
+        # The mark synced to before is left at once (`leave`); the rebuild takes the new one.
+        self.assertEqual(synced_read(Client(mark=0, suspect=1), 1), (Client(mark=0, left=frozenset({0})), "restored"))
+        self.assertEqual(synced_read(Client(mark=1, suspect=0), 1), (Client(mark=1, left=frozenset({0})), "late"))
+
+    # The M1r2 review, round 2: the core's mark functions have the client and the answer's mark as their only
+    # parameters. A check of names, not of what a body reads (round 3, S3-2).
+    def test_marks_are_judged_from_the_answer_alone(self):
+        import ast
+        from pathlib import Path
+        tree = ast.parse((Path(__file__).resolve().parent / "feed_model.py").read_text())
+        found = {f.name: [a.arg for a in f.args.args] for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)}
+        self.assertEqual((found["seen_mark"], found["synced_read"]), (["client", "mark"], ["client", "mark"]))
+        self.assertFalse([f for f, a in found.items() if "now" in a])
+
+    # The round-2 review's case: the database's mark now first, then a late answer of the replaced one.
+    # It is not a restore to its mark: the read shows the mark synced to, and every answer after is taken.
+    def test_a_late_answer_after_the_first_mark_does_not_wedge(self):
+        c, verdict = seen_mark(Client(), 1)
+        c, verdict = synced_read(c, 1)
+        c = replace(c, mark=1)                      # the rebuild under it
+        c, verdict = seen_mark(c, 0)
+        self.assertEqual(verdict, "sync")
+        c, verdict = synced_read(c, 1)
+        self.assertEqual((verdict, c.mark, c.left), ("late", 1, frozenset({0})))
+        self.assertEqual([seen_mark(c, 1)[1] for _ in range(3)], ["take"] * 3)
+
+    # Rule 4: a mark synced away from is late, from the database a restore replaced: it settles nothing.
+    def test_a_mark_synced_away_from_is_dropped(self):
+        self.assertEqual(seen_mark(Client(mark=1, left=frozenset({0})), 0)[1], "drop")
+
+    # Rule 3: the sync is the 410's rebuild: a new epoch, under the new mark, the old one left. A 410
+    # with no new mark (a hand swap, a new cursor format) keeps the mark.
+    def test_a_rebuild_takes_the_new_mark_and_leaves_the_old(self):
+        after = rebuild(Client(epoch=2, mark=0), {"a"}, 1)
+        self.assertEqual((after.epoch, after.mark, after.left, after.settle), (3, 1, frozenset({0}), frozenset({"a"})))
+        same = rebuild(Client(epoch=2, mark=0), {"a"})
+        self.assertEqual((same.mark, same.left), (0, frozenset()))
+
+    # Rule 5: held back are the requests every copy of which carried a mark this database refuses;
+    # one sent with no mark can still land, so it is never held.
+    def test_held_back_are_the_requests_sent_with_a_mark_left(self):
+        client = Client(mark=1, left=frozenset({0}))
+        self.assertEqual(held_back(client, (("r1", 0), ("r2", 1), ("r3", None))), frozenset({"r1"}))
+
+    # Rule 5: a held frozen request is looked up before anything, even with the fingerprint matching.
+    def test_settle_a_held_request_asks_the_lookup_first(self):
+        held = frozenset({"r1"})
+        self.assertEqual(ask(base(), Head("a", 2, 20, 2, "t"), ("A", "t"), {}, None, ("L", "t"), "r1", held=held),
+                         ("lookup", "r1"))
+
+    # Rule 5: not found, the node as it was: the same request again (confirmed, its ID, the new mark).
+    def test_settle_a_held_request_not_found_on_the_node_as_it_was_is_sent_again(self):
+        held = frozenset({"r1"})
+        self.assertEqual(ask(base(), Head("a", 2, 21, 2, "t"), ("A", "t"), {"r1": None}, None, ("L", "t"), "r1",
+                             held=held), "confirmed")
+
+    # Rule 5: not found and the node not as it was, even at the same revision: it never lands; as after
+    # a 412: a merge where the base is proven (here by its copy), else a review. Not held (a hand swap's
+    # 410, its mark kept), it may still apply with that If-Match: a review.
+    # Round 3 (S3-3): a proxy strips Techo-Mark from a 412 restored to our live write, which carried the mark
+    # synced to: a sign of a restore with no mark to read. A sync falls due; its read decides. To a write
+    # that carried an older mark, it is dropped: the restore's own settle settles it.
+    def test_a_restored_refusal_with_no_mark_brings_a_sync(self):
+        world = self.world_module()
+        w = world["world"](world["Left"]())
+        l = w.local._replace(frozen="r1", expected=1, sent=("L", "t", "home", 0))
+        w = w._replace(local=l)
+        m = world["Msg"]("put!", w.session, w.client.epoch, ("r1", 1, "L", "t", 0), ("restored",), None)
+        after = world["put_answer"](w, m)
+        self.assertEqual((after.client, after.local), (replace(w.client, suspect=UNSHOWN), w.local))
+        older = world["put_answer"](w, m._replace(key=("r1", 1, "L", "t", None)))
+        self.assertEqual(older.client, w.client)
+
+    # The M1r2 review, round 3 (S1-A): while a sync is due no answer settles anything. Our write lands after
+    # the backup; its 200 is delayed; the restore refuses the resent copy and a sync falls due; the 200, still
+    # showing the mark synced to, is set aside. The sync's read shows the restore: the client starts again,
+    # settles a, and the write is looked up and sent again; nothing lands blind, a ends clean.
+    def test_a_late_answer_of_the_replaced_database_is_set_aside_while_a_sync_is_due(self):
+        world = self.world_module()
+        w = world["world"](world["Left"](edits=1, crashes=1, backups=1, restores=1))
+        w = self.go(world, w, "backup", "edit", "put", "serve put", "crash", "resend", "restore", "serve put")
+        late = next(m for m in w.wire if m.kind == "put!" and m.body[0] == "200")
+        refusal = next(m for m in w.wire if m.kind == "put!" and m.body[0] == "restored")
+        w = world["deliver"](w._replace(wire=tuple(m for m in w.wire if m != refusal)), refusal)
+        self.assertEqual(w.client.suspect, 1)
+        before = w
+        w = world["deliver"](w._replace(wire=tuple(m for m in w.wire if m != late)), late)
+        self.assertEqual((w.client, w.local), (before.client, before.local))
+        end = world["drain"](w, {})
+        x = world["node_of"](end.server, "a")
+        self.assertEqual((end.local.end, end.local.base.revision, x.content, end.client.mark),
+                         ("", x.revision, "L", 1))
+
+    # Round 3 (S2-C): a sync whose read shows no mark goes again within its budget, then stalls for the person.
+    def test_a_sync_whose_read_shows_no_mark_stalls_after_its_budget(self):
+        c = Client(mark=0, suspect=1)
+        for n in range(SYNC_BUDGET):
+            c, go = sync_sent(c)
+            self.assertEqual((go, c.sync_sends), (True, n + 1))
+            self.assertEqual(synced_read(c, None), (c, "none"))
+        c, go = sync_sent(c)
+        self.assertEqual((go, c.sync_stalled, c.suspect), (False, True, 1))
+        self.assertEqual(sync_resumed(c), Client(mark=0, suspect=1))
+        self.assertEqual(synced_read(c, 1), (Client(mark=0, left=frozenset({0})), "restored"))
+
+    # Round 3 (S3-3): every mark stripped after one was learnt: the feed does not start again without end.
+    # The restored refusal brings a sync whose read shows none; the sync stalls, and the drain ends there.
+    def test_a_proxy_that_strips_every_mark_stalls_the_sync_rather_than_restart_without_end(self):
+        world = self.world_module()
+        w = world["world"](world["Left"](edits=1, backups=1, restores=1))._replace(strips="all")
+        w = self.go(world, w, "backup", "edit", "restore", "put", "serve put", "deliver put!")
+        self.assertEqual(w.client.suspect, UNSHOWN)
+        end = world["drain"](w, {})
+        self.assertEqual((end.client.sync_stalled, end.client.epoch, end.local.frozen), (True, w.client.epoch, "r1"))
+
+    def world_module(self):
+        from pathlib import Path
+        from runpy import run_path
+        return run_path(str(Path(__file__).resolve().parent / "check-feed.py"))
+
+    def go(self, world, w, *labels):
+        for label in labels:
+            found = [v for lab, v in world["moves"](w) if lab == label]
+            self.assertEqual(len(found), 1, f"{label}: {[lab for lab, _ in world['moves'](w)]}")
+            world["check"](w, label, found[0])
+            w = found[0]
+        return w
+
+    # Rule 5 (M1r2 review, S2-3): a kept request held back and not found never lands: settle forgets it, so
+    # the client's own requests list only ones that may land.
+    def test_settle_forgets_a_held_kept_request(self):
+        from pathlib import Path
+        from runpy import run_path
+        world = run_path(str(Path(__file__).resolve().parent / "check-feed.py"))
+        w = world["world"](world["Left"]())
+        h = Head("a", 1, 1, 1, ("t", "home"))
+        c = replace(w.client, mark=1, left=frozenset({0}), own=(Own("r1", "a"),), settle=frozenset({"a"}),
+                    heads=(h,) + w.client.heads[1:])
+        l = w.local._replace(kept=(("r1", ("A2", "t", "home", 0), 1),))
+        after = world["apply_settle"](w._replace(client=c, local=l), "adopt")
+        self.assertEqual((after.client.own, after.local.kept), ((), ()))
+
+    def test_settle_a_held_request_not_found_on_another_node_is_lost_to_the_restore(self):
+        head = Head("a", 2, 25, 2, "t")
+        self.assertEqual(ask(base(), head, ("P", "t"), {"r1": None}, ("A", "t"), ("L", "t"), "r1"), "review")
+        self.assertEqual(ask(base(), head, ("P", "t"), {"r1": None}, ("A", "t"), ("L", "t"), "r1",
+                             held=frozenset({"r1"})), "merge")
+        self.assertEqual(ask(base(), Head("a", 3, 30, 3, "t"), ("A", "T"), {"r1": None}, ("A", "t"), ("L", "t"),
+                             "r1", held=frozenset({"r1"})), "merge")
+        self.assertEqual(ask(base(), Head("a", 2, 25, 2, "t"), ("A", "t"), {"r1": None}, None, ("A", "t"),
+                             "r1", held=frozenset({"r1"})), "confirmed")
+
+    # Rule 5: found, the backup held it: landed, never called lost.
+    def test_settle_a_held_request_found_is_landed(self):
+        self.assertEqual(ask(base(), Head("a", 3, 30, 3, "t"), ("L", "t"), {"r1": 3}, None, ("L", "t"), "r1",
+                             held=frozenset({"r1"})), ("landed", "r1", 3))
 
 
 class Drain(unittest.TestCase):

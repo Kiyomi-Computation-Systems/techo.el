@@ -532,6 +532,7 @@
       "clear-frozen",
       "clear-head",
       "clear-reason",
+      "set-landing-taken",
       "set-true-base",
       "write-given-up",
       "write-request-count"
@@ -550,6 +551,7 @@
       "clear-copy",
       "clear-frozen",
       "clear-head",
+      "clear-landing-taken",
       "clear-reason",
       "clear-settled",
       "clear-true-base",
@@ -561,7 +563,9 @@
       "write-request-count"
      ],
      "event": "read",
-     "facts": [],
+     "facts": [
+      "took-landing"
+     ],
      "next": "idle",
      "state": "read"
     }
@@ -658,6 +662,7 @@
       "clear-frozen",
       "clear-head",
       "clear-reason",
+      "set-landing-taken",
       "set-true-base",
       "write-given-up",
       "write-request-count"
@@ -676,6 +681,7 @@
       "clear-copy",
       "clear-frozen",
       "clear-head",
+      "clear-landing-taken",
       "clear-reason",
       "clear-settled",
       "clear-true-base",
@@ -687,7 +693,9 @@
       "write-request-count"
      ],
      "event": "read",
-     "facts": [],
+     "facts": [
+      "took-landing"
+     ],
      "next": "idle",
      "state": "read"
     }
@@ -1169,6 +1177,7 @@
       "clear-reason",
       "clear-true-base",
       "set-copy",
+      "set-landing-taken",
       "write-given-up",
       "write-request-count"
      ],
@@ -1187,6 +1196,7 @@
       "clear-copy",
       "clear-frozen",
       "clear-head",
+      "clear-landing-taken",
       "clear-reason",
       "clear-settled",
       "clear-true-base",
@@ -1199,7 +1209,8 @@
      ],
      "event": "read",
      "facts": [
-      "copy-due"
+      "copy-due",
+      "took-landing"
      ],
      "next": "idle",
      "state": "read"
@@ -6664,6 +6675,7 @@
      "effects": [
       "clear-copy",
       "clear-frozen",
+      "set-landing-taken",
       "set-settled",
       "set-true-base",
       "write-queue"
@@ -6674,7 +6686,8 @@
       "copy-step",
       "create-step",
       "no-base",
-      "review-own"
+      "review-own",
+      "sent-mark-stale"
      ],
      "next": "review",
      "state": "review"
@@ -6686,7 +6699,8 @@
      ],
      "event": "cancel",
      "facts": [
-      "depended-on"
+      "depended-on",
+      "took-landing"
      ],
      "next": "review",
      "state": "review"
@@ -6773,6 +6787,7 @@
      "effects": [
       "clear-copy",
       "clear-frozen",
+      "set-landing-taken",
       "set-settled",
       "set-true-base",
       "write-queue"
@@ -6783,7 +6798,8 @@
       "copy-step",
       "create-step",
       "no-base",
-      "review-own"
+      "review-own",
+      "sent-mark-stale"
      ],
      "next": "review",
      "state": "review"
@@ -6794,7 +6810,9 @@
       "write-queue"
      ],
      "event": "cancel",
-     "facts": [],
+     "facts": [
+      "took-landing"
+     ],
      "next": "review",
      "state": "review"
     },
@@ -6805,6 +6823,7 @@
      ],
      "event": "recheck",
      "facts": [
+      "took-landing",
       "true-base-held"
      ],
      "next": "read",
@@ -6815,6 +6834,7 @@
       "clear-copy",
       "clear-frozen",
       "clear-head",
+      "clear-landing-taken",
       "clear-reason",
       "clear-settled",
       "clear-true-base",
@@ -6827,6 +6847,7 @@
      ],
      "event": "read",
      "facts": [
+      "took-landing",
       "trash-owed"
      ],
      "next": "idle",
@@ -7665,6 +7686,21 @@
    ]
   },
   {
+   "name": "check-operations-specs.py Bulk.test_a_given_up_carrier_learnt_by_rule_9_owes_the_sweep node Q",
+   "steps": [
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
    "name": "check-operations-specs.py Bulk.test_a_given_up_carrier_learnt_by_rule_9_owes_the_sweep node X",
    "steps": [
     {
@@ -7775,6 +7811,7 @@
      "effects": [
       "clear-head",
       "set-copy",
+      "set-landing-taken",
       "write-given-up",
       "write-queue"
      ],
@@ -7785,6 +7822,21 @@
      ],
      "next": "read",
      "state": "look"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Bulk.test_a_given_up_carrier_learnt_by_rule_9_owes_the_sweep node Y",
+   "steps": [
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
     }
    ]
   },
@@ -7813,6 +7865,21 @@
      "event": "dispatch",
      "facts": [],
      "next": "out",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Bulk.test_t3_an_offline_create_with_the_old_tag_lands_after_the_loop_and_a_sweep_is_sent node Q",
+   "steps": [
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
      "state": "idle"
     }
    ]
@@ -7898,6 +7965,56 @@
      ],
      "next": "idle",
      "state": "refused"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Bulk.test_t3_an_offline_create_with_the_old_tag_lands_after_the_loop_and_a_sweep_is_sent node Y",
+   "steps": [
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Bulk.test_t3_the_carrier_answer_after_the_loop_finished_owes_the_sweep node Q",
+   "steps": [
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
     }
    ]
   },
@@ -7992,6 +8109,41 @@
      ],
      "next": "idle",
      "state": "refused"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Bulk.test_t3_the_carrier_answer_after_the_loop_finished_owes_the_sweep node Y",
+   "steps": [
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
     }
    ]
   },
@@ -8040,6 +8192,21 @@
      ],
      "next": "refused",
      "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Bulk.test_the_loop_waits_for_a_step_queued_before_it_that_can_move node Q",
+   "steps": [
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
     }
    ]
   },
@@ -8093,6 +8260,31 @@
      ],
      "next": "idle",
      "state": "out"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Bulk.test_the_loop_waits_for_a_step_queued_before_it_that_can_move node Y",
+   "steps": [
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
     }
    ]
   },
@@ -8103,6 +8295,7 @@
      "effects": [
       "clear-copy",
       "clear-frozen",
+      "set-landing-taken",
       "set-settled",
       "set-true-base",
       "write-queue"
@@ -8111,7 +8304,8 @@
      "facts": [
       "applied-for-us",
       "copy-step",
-      "review-own"
+      "review-own",
+      "sent-mark-stale"
      ],
      "next": "review",
      "state": "review"
@@ -8123,6 +8317,7 @@
      ],
      "event": "recheck",
      "facts": [
+      "took-landing",
       "true-base-held"
      ],
      "next": "read",
@@ -8133,6 +8328,7 @@
       "clear-copy",
       "clear-frozen",
       "clear-head",
+      "clear-landing-taken",
       "clear-reason",
       "clear-settled",
       "clear-true-base",
@@ -8144,7 +8340,9 @@
       "write-request-count"
      ],
      "event": "read",
-     "facts": [],
+     "facts": [
+      "took-landing"
+     ],
      "next": "idle",
      "state": "read"
     }
@@ -8225,6 +8423,7 @@
      "effects": [
       "clear-copy",
       "clear-frozen",
+      "set-landing-taken",
       "set-settled",
       "set-true-base",
       "write-queue"
@@ -8233,7 +8432,8 @@
      "facts": [
       "applied-for-us",
       "copy-step",
-      "review-own"
+      "review-own",
+      "sent-mark-stale"
      ],
      "next": "review",
      "state": "review"
@@ -8245,10 +8445,1996 @@
      ],
      "event": "recheck",
      "facts": [
+      "took-landing",
       "true-base-held"
      ],
      "next": "read",
      "state": "review"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-landing-taken",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "set-save",
+      "write-given-up",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "read",
+     "facts": [
+      "took-landing"
+     ],
+     "next": "idle",
+     "state": "read"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_base_held_from_before_the_mark_is_read_again_before_it_is_written node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [
+      "base-mark-stale"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "set-true-base"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "base-mark-stale",
+      "base-unmarked"
+     ],
+     "next": "read",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "set-save",
+      "write-base-mark",
+      "write-given-up",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale"
+     ],
+     "next": "idle",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_create_in_rule_9s_look_the_backup_held_is_found_ours node B",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-true-base",
+      "set-frozen",
+      "write-base-mark",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "as-it-was",
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "out",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_create_in_rule_9s_look_the_backup_held_is_found_ours node F",
+   "steps": [
+    {
+     "effects": [],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_create_in_rule_9s_look_the_backup_held_is_found_ours node P",
+   "steps": [
+    {
+     "effects": [
+      "new-record",
+      "write-queue"
+     ],
+     "event": "make",
+     "facts": [],
+     "next": "idle",
+     "state": "none"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "keep-content-slot",
+      "set-reason",
+      "write-given-up",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "refused",
+     "facts": [
+      "copy-step",
+      "create-step",
+      "live",
+      "no-base"
+     ],
+     "next": "refused",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-reason"
+     ],
+     "event": "retry",
+     "facts": [],
+     "next": "idle",
+     "state": "refused"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-reason",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "precondition-failed",
+     "facts": [
+      "copy-step",
+      "create-step",
+      "given-up-held",
+      "live",
+      "no-base"
+     ],
+     "next": "look",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "clear-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "no-base"
+     ],
+     "next": "look",
+     "state": "look"
+    },
+    {
+     "effects": [],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "base-mark-stale",
+      "given-up",
+      "given-up-copy-step",
+      "given-up-held",
+      "mark-old",
+      "no-base",
+      "step-own"
+     ],
+     "next": "look",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "set-copy",
+      "set-landing-taken",
+      "write-given-up",
+      "write-queue"
+     ],
+     "event": "look",
+     "facts": [
+      "base-mark-stale",
+      "found",
+      "no-base"
+     ],
+     "next": "read",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-landing-taken",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "set-save",
+      "write-base-mark",
+      "write-given-up",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "copy-due",
+      "took-landing"
+     ],
+     "next": "idle",
+     "state": "read"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again node B",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-true-base",
+      "set-frozen",
+      "write-base-mark",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "as-it-was",
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "out",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again node F",
+   "steps": [
+    {
+     "effects": [],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again node P",
+   "steps": [
+    {
+     "effects": [
+      "new-record",
+      "write-queue"
+     ],
+     "event": "make",
+     "facts": [],
+     "next": "idle",
+     "state": "none"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "keep-content-slot",
+      "set-reason",
+      "write-given-up",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "refused",
+     "facts": [
+      "copy-step",
+      "create-step",
+      "live",
+      "no-base"
+     ],
+     "next": "refused",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-reason"
+     ],
+     "event": "retry",
+     "facts": [],
+     "next": "idle",
+     "state": "refused"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-reason",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "precondition-failed",
+     "facts": [
+      "copy-step",
+      "create-step",
+      "given-up-held",
+      "live",
+      "no-base"
+     ],
+     "next": "look",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "clear-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "no-base"
+     ],
+     "next": "look",
+     "state": "look"
+    },
+    {
+     "effects": [],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "base-mark-stale",
+      "given-up",
+      "given-up-copy-step",
+      "given-up-held",
+      "mark-old",
+      "no-base",
+      "step-own"
+     ],
+     "next": "look",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "write-given-up"
+     ],
+     "event": "look",
+     "facts": [
+      "base-mark-stale",
+      "no-base",
+      "no-node"
+     ],
+     "next": "idle",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "base-mark-stale"
+     ],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-base-mark",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "base-mark-stale",
+      "copy-step",
+      "create-step",
+      "live",
+      "no-base"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_create_whose_landing_the_restore_lost_is_held_and_sent_again node B",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-true-base",
+      "set-frozen",
+      "write-base-mark",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "as-it-was",
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "out",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_create_whose_landing_the_restore_lost_is_held_and_sent_again node P",
+   "steps": [
+    {
+     "effects": [
+      "new-record",
+      "write-queue"
+     ],
+     "event": "make",
+     "facts": [],
+     "next": "idle",
+     "state": "none"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-true-base",
+      "set-copy",
+      "set-landing-taken",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "replayed",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "create-step",
+      "live",
+      "no-base",
+      "past-revision"
+     ],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "clear-landing-taken",
+      "clear-true-base",
+      "set-frozen",
+      "set-held",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "no-base",
+      "took-landing"
+     ],
+     "next": "read",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-true-base",
+      "set-frozen",
+      "write-base-mark",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "as-it-was",
+      "base-mark-stale",
+      "create-step",
+      "held"
+     ],
+     "next": "out",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "create-step",
+      "live",
+      "no-base"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_held_edge_is_looked_up_then_sent_again node A",
+   "steps": [
+    {
+     "effects": [],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_held_edge_is_looked_up_then_sent_again node B",
+   "steps": [
+    {
+     "effects": [],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_held_given_up_id_sent_with_no_mark_reviews_on_unknown node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_held_request_on_a_node_not_as_it_was_rebases_as_after_a_412 node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-held",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "set-save",
+      "write-base-mark",
+      "write-given-up",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "idle",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_held_request_on_the_same_revision_with_other_content_is_not_sent_again node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-held",
+      "clear-settled",
+      "set-reason",
+      "set-true-base",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "base-mark-stale",
+      "held",
+      "prose-conflict"
+     ],
+     "next": "review",
+     "state": "look"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_held_request_sent_with_no_mark_reviews node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_held_request_the_backup_held_is_found_not_reviewed node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [],
+     "event": "replayed",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live",
+      "mark-new",
+      "past-revision"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "clear-held",
+      "clear-reason",
+      "clear-true-base",
+      "set-copy",
+      "set-landing-taken",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "base-mark-stale",
+      "copy-step",
+      "found",
+      "held"
+     ],
+     "next": "read",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-landing-taken",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "set-save",
+      "write-base-mark",
+      "write-given-up",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "copy-due",
+      "took-landing"
+     ],
+     "next": "idle",
+     "state": "read"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_landing_of_the_replaced_database_met_with_no_mark_ends_on_the_database_now node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [
+      "base-mark-stale"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-base-mark",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "base-mark-stale",
+      "copy-step",
+      "live",
+      "sent-mark-stale"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_move_whose_landing_the_restore_lost_is_held_and_sent_again node A",
+   "steps": [
+    {
+     "effects": [
+      "write-queue"
+     ],
+     "event": "command",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "set-landing-taken",
+      "set-true-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "replayed",
+     "facts": [
+      "applied-for-us",
+      "live",
+      "past-revision"
+     ],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "clear-landing-taken",
+      "set-frozen",
+      "set-held",
+      "set-true-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "took-landing"
+     ],
+     "next": "read",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-true-base",
+      "set-frozen",
+      "write-base-mark",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "as-it-was",
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "out",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_move_whose_landing_the_restore_lost_is_held_and_sent_again node B",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-true-base",
+      "set-frozen",
+      "write-base-mark",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "as-it-was",
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "out",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_move_whose_landing_the_restore_lost_is_held_and_sent_again node P",
+   "steps": [
+    {
+     "effects": [],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_proxy_that_strips_every_mark_stalls_the_sync_rather_than_rebase_without_end node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live"
+     ],
+     "next": "out",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_read_takes_no_first_mark node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_record_in_look_living_through_a_sync_reads_the_head_again node A",
+   "steps": [
+    {
+     "effects": [
+      "write-queue"
+     ],
+     "event": "command",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "keep-content-slot",
+      "set-reason",
+      "write-given-up",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "refused",
+     "facts": [
+      "live"
+     ],
+     "next": "refused",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-reason"
+     ],
+     "event": "retry",
+     "facts": [],
+     "next": "idle",
+     "state": "refused"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-true-base",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "precondition-failed",
+     "facts": [
+      "given-up-held",
+      "live"
+     ],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "rule-9-due"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "rule-9-due"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "set-save",
+      "write-base-mark",
+      "write-given-up",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "base-mark-stale"
+     ],
+     "next": "idle",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-true-base",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "precondition-failed",
+     "facts": [
+      "live"
+     ],
+     "next": "read",
+     "state": "out"
     },
     {
      "effects": [
@@ -8269,6 +10455,1370 @@
      "facts": [],
      "next": "idle",
      "state": "read"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_record_in_look_living_through_a_sync_reads_the_head_again node B",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-true-base",
+      "set-frozen",
+      "write-base-mark",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "as-it-was",
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "out",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_record_in_look_living_through_a_sync_reads_the_head_again node P",
+   "steps": [
+    {
+     "effects": [],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_refused_records_given_up_landing_of_the_replaced_database_is_not_taken_as_landed node A",
+   "steps": [
+    {
+     "effects": [
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "given-up-landed"
+     ],
+     "next": "refused",
+     "state": "refused"
+    },
+    {
+     "effects": [
+      "clear-reason"
+     ],
+     "event": "retry",
+     "facts": [
+      "base-mark-stale"
+     ],
+     "next": "idle",
+     "state": "refused"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "set-true-base"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "base-mark-stale",
+      "base-unmarked"
+     ],
+     "next": "read",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "rule-9-due"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "set-save",
+      "write-base-mark",
+      "write-given-up",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "base-mark-stale"
+     ],
+     "next": "idle",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_refused_records_given_up_landing_of_the_replaced_database_is_not_taken_as_landed node P",
+   "steps": [
+    {
+     "effects": [],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_refused_records_given_up_landing_of_the_replaced_database_is_not_taken_as_landed node Q",
+   "steps": [
+    {
+     "effects": [],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_restored_refusal_showing_no_mark_brings_a_sync node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_restored_tag_command_calls_again_with_the_new_mark node Y",
+   "steps": [
+    {
+     "effects": [],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "write-given-up"
+     ],
+     "event": "carrier-marked",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_resume_while_a_sync_is_due_is_kept node A",
+   "steps": [
+    {
+     "effects": [
+      "write-request-count"
+     ],
+     "event": "resume",
+     "facts": [
+      "syncing"
+     ],
+     "next": "out",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_sync_whose_read_shows_no_mark_stalls_after_its_budget node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_write_carries_its_base_mark_and_a_link_the_mark_of_the_last_sync node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_write_from_a_base_read_before_the_sync_is_held_and_sent_again node A",
+   "steps": [
+    {
+     "effects": [],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [
+      "base-mark-stale"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "base-mark-stale"
+     ],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restored",
+     "facts": [
+      "base-mark-stale",
+      "copy-step",
+      "live",
+      "sent-mark-stale"
+     ],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-true-base",
+      "set-frozen",
+      "write-base-mark",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "as-it-was",
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "out",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_a_write_from_a_base_read_before_the_sync_is_held_and_sent_again node B",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-true-base",
+      "set-frozen",
+      "write-base-mark",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "as-it-was",
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "out",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_an_answer_of_the_replaced_database_settles_nothing node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_an_answer_showing_the_mark_synced_to_is_set_aside_while_a_sync_is_due node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live",
+      "syncing"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-true-base",
+      "set-frozen",
+      "write-base-mark",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "as-it-was",
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "out",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_another_mark_holds_the_request_reads_and_looks_it_up node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-true-base",
+      "set-frozen",
+      "write-base-mark",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "as-it-was",
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "out",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_sends_wait_while_a_sync_is_due node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [],
+     "event": "timeout",
+     "facts": [
+      "syncing"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-true-base",
+      "set-frozen",
+      "write-base-mark",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "as-it-was",
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "out",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_the_backup_holding_our_write_is_neither_lost_nor_applied_twice node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [],
+     "event": "replayed",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-head",
+      "set-held",
+      "set-true-base",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "read",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "held"
+     ],
+     "next": "look",
+     "state": "read"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "clear-held",
+      "clear-reason",
+      "clear-true-base",
+      "set-copy",
+      "set-landing-taken",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "look",
+     "facts": [
+      "base-mark-stale",
+      "copy-step",
+      "found",
+      "held"
+     ],
+     "next": "read",
+     "state": "look"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-landing-taken",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "set-save",
+      "write-base-mark",
+      "write-given-up",
+      "write-queue",
+      "write-request-count"
+     ],
+     "event": "read",
+     "facts": [
+      "base-mark-stale",
+      "copy-due",
+      "took-landing"
+     ],
+     "next": "idle",
+     "state": "read"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_the_first_mark_either_order_ends_on_the_mark_the_syncs_read_shows node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_the_first_mark_is_confirmed_by_the_syncs_read node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "live",
+      "mark-new"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "timeout",
+     "facts": [
+      "base-mark-stale"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-base-mark",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "replayed",
+     "facts": [
+      "applied-for-us",
+      "base-mark-stale",
+      "copy-step",
+      "live",
+      "sent-mark-stale"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py RestoreMark.test_the_hold_asks_every_given_up_id_anew node A",
+   "steps": [
+    {
+     "effects": [
+      "keep-content-slot",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
     }
    ]
   }

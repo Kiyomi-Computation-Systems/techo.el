@@ -889,6 +889,461 @@ class Recheck(unittest.TestCase):
         self.assertEqual((r.end("C"), r.node("C").parent), ("done", "P"))
 
 
+class RestoreMark(unittest.TestCase):
+    """Slice M1r2: the restore mark in the queue (restore-mark.md): every request carries it (rule 2), an
+    answer of the replaced database settles nothing (rule 4), another mark holds every request back until
+    the lookup settles it (rules 3 and 5)."""
+
+    SYNC = ("dispatch sync", "serve sync", "deliver sync")   # the sync's own read, after a new mark
+
+    def run_(self, nodes, script=(), peer=()):
+        r = Run(nodes, script, peer)
+        r.cfg = r.cfg._replace(restores=1)
+        return r
+
+    def test_a_write_carries_its_base_mark_and_a_link_the_mark_of_the_last_sync(self):
+        r = self.run_({"A": note(), "B": note()}, [("save", "A", body("a1")), ("relate", "A", "B", "present")])
+        r.do("user save A", "user relate A", "dispatch A replace", "dispatch A>B link")
+        marks = sorted((m.op, m.mark) for m in r.w.wire)
+        self.assertEqual(marks, [("link", 0), ("replace", 0)])
+        c = r.w.client._replace(synced=1, left=frozenset({0}))
+        edge = ("A", "related", "B")
+        _, q = M["freeze_edge"](c._replace(edges=M["put"](c.edges, edge, M["Edge"](want="present"))), edge, "link")
+        self.assertEqual(q.mark, 1)
+
+    def test_the_server_replays_whatever_mark_and_refuses_another_before_the_node(self):
+        w = seed({"A": note()})
+        q = Req("A1", "A", "replace", 1, body("a1"), 0)
+        s, a = M["receive"](w.server, q)
+        s = M["restored"](s, s)
+        _, again = M["receive"](s, q)
+        self.assertEqual((again.replayed, again.mark), (True, 1))
+        _, refused = M["receive"](s, Req("A2", "A", "replace", 7, body("a2"), 0))
+        self.assertEqual((refused.status, refused.code, refused.echo, refused.mark), (412, "restored", True, 1))
+
+    def test_another_mark_holds_the_request_reads_and_looks_it_up(self):
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))])
+        r.do("user save A", "backup", "dispatch A replace", "restore", "serve A1 A", "deliver A1 A 412")
+        # The refusal's mark is not taken: a sync is due; its own read shows the restore.
+        self.assertEqual((r.rec("A").ph, r.rec("A").held, r.w.client.synced, r.w.client.suspect), ("out", False, 0, 1))
+        r.do(*self.SYNC)
+        self.assertEqual((r.rec("A").ph, r.rec("A").held, r.w.client.synced), ("read", True, 1))
+        r.do("read A")
+        self.assertEqual(r.rec("A").ph, "look")
+        r.do("look A")
+        self.assertEqual((r.rec("A").ph, r.rec("A").held, r.rec("A").frozen.mark), ("out", False, 1))
+        r.drain()
+        self.assertEqual((r.end("A"), r.node("A").text, r.node("A").rev), ("done", "a1", 2))
+
+    def test_a_held_request_on_a_node_not_as_it_was_rebases_as_after_a_412(self):
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))], [("tag", "A", "t")])
+        r.cfg = r.cfg._replace(peers=1)
+        r.do("user save A", "backup", "dispatch A replace", "restore", "peer tag A t", "serve A1 A",
+             "deliver A1 A 412", *self.SYNC, "read A", "look A")
+        self.assertEqual((r.rec("A").ph, r.rec("A").base.rev, r.rec("A").held), ("idle", 2, False))
+        r.drain()
+        self.assertEqual((r.node("A").text, r.node("A").tags), ("a1", frozenset({"t"})))
+        self.assertEqual([rid for _, op, rid in r.sent if op == "replace"], ["A1", "A2"])
+
+    def test_the_backup_holding_our_write_is_neither_lost_nor_applied_twice(self):
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))])
+        r.do("user save A", "dispatch A replace", "serve A1 A", "lose A1 A", "backup", "restore",
+             "recover A", "serve A1 A", "deliver A1 A 200")
+        self.assertEqual(r.w.client.suspect, 1)   # the replay shows the new mark: a sync, then the lookup
+        r.drain()
+        self.assertEqual((r.end("A"), r.rec("A").base.rev, r.node("A").rev), ("done", 2, 2))
+        self.assertEqual([rid for _, op, rid in r.sent if op == "replace"], ["A1", "A1"])
+
+    def test_an_answer_of_the_replaced_database_settles_nothing(self):
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))])
+        r.do("user save A", "dispatch A replace", "serve A1 A", "backup", "restore")
+        late = next(m for m in r.w.wire if isinstance(m, Ans))
+        c = r.w.client._replace(synced=1, left=frozenset({0}))
+        self.assertEqual((late.mark, M["on_answer"](c, late)), (0, c))
+
+    # While a sync is due no answer settles anything (the M1r2 review, round 3, S1-A).
+    def test_an_answer_showing_the_mark_synced_to_is_set_aside_while_a_sync_is_due(self):
+        # A's write lands after the backup; its 200 is delayed; the restore refuses a copy: a sync is due.
+        # The delayed 200 shows the mark still synced to: set aside, the request still out. The sync's read
+        # shows the restore: A is held, looked up, and sent again as it was.
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))])
+        r.do("backup", "user save A", "dispatch A replace", "serve A1 A", "recover A", "restore", "serve A1 A",
+             "deliver A1 A 412")
+        before = r.w.client
+        r.do("deliver A1 A 200")
+        self.assertEqual((r.w.client, before.suspect), (before, 1))
+        r.do(*self.SYNC)
+        self.assertEqual((r.rec("A").ph, r.rec("A").held), ("read", True))
+        r.drain()
+        self.assertEqual((r.end("A"), r.rec("A").base.rev, r.node("A").rev, r.node("A").text), ("done", 2, 2, "a1"))
+
+    def test_a_restored_refusal_showing_no_mark_brings_a_sync(self):
+        # Round 3, S3-3: a proxy stripped the mark from a 412 restored to a copy with the mark synced to: a
+        # sign of a restore with no mark to read. A sync falls due and the answer is set aside.
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))])
+        r.do("user save A", "backup", "dispatch A replace", "restore", "serve A1 A")
+        a = next(m for m in r.w.wire if isinstance(m, Ans))._replace(mark=None)
+        c = r.w.client
+        self.assertEqual(M["on_answer"](c, a), c._replace(suspect=M["UNSHOWN"], sync_round=1))
+        # To a copy of a base read before the sync, it is the 412 restored of the mark synced to: held.
+        stale = c._replace(synced=1, left=frozenset({0}))
+        self.assertEqual(M["rec"](M["on_answer"](stale, a), "A").held, True)
+
+    def test_a_sync_whose_read_shows_no_mark_stalls_after_its_budget(self):
+        # Round 3, S2-C: a proxy strips the mark from the sync's read only. The read goes again within its
+        # budget; then the sync stalls, for the person to see and resume, and the drain ends there.
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))])
+        r.w = r.w._replace(strips="sync")
+        r.do("user save A", "backup", "dispatch A replace", "restore", "serve A1 A", "deliver A1 A 412")
+        for _ in range(M["SYNC_BUDGET"]):
+            r.do(*self.SYNC)
+            self.assertEqual((r.w.client.suspect, r.w.client.sync_stalled), (1, None))
+        r.do("dispatch sync")
+        self.assertEqual((r.w.client.sync_stalled, any(m.op == "sync" for m in r.w.wire)), ("unanswered", False))
+        r.drain()
+        self.assertEqual((r.w.client.sync_stalled, r.rec("A").ph, r.rec("A").held), ("unanswered", "out", False))
+        r.do("resume sync")
+        self.assertEqual((r.w.client.sync_stalled, r.w.client.sync_sends), (None, 0))
+
+    def test_a_proxy_that_strips_every_mark_stalls_the_sync_rather_than_rebase_without_end(self):
+        # Round 3, S3-3: every mark stripped after one was learnt. The restored refusal brings a sync whose
+        # read shows none; the sync stalls after its budget, and A is not rebased and sent again without end.
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))])
+        r.w = r.w._replace(strips="all")
+        r.do("user save A", "backup", "dispatch A replace", "restore", "serve A1 A", "deliver A1 A 412")
+        self.assertEqual(r.w.client.suspect, M["UNSHOWN"])
+        r.drain()
+        self.assertEqual((r.w.client.sync_stalled, r.rec("A").ph, r.node("A").rev), ("unanswered", "out", 1))
+        self.assertLessEqual(len(r.ops("A")), M["BUDGET"])
+
+    # Rule 9's recovery of a create across a restore (the M1r2 review, round 4, S1).
+    CREATE_LOOK = ("user make P", "dispatch P create", "recover P", "peer trash F", "serve P1 P", "deliver P1 P 409",
+                   "peer untrash F", "serve P1 P")
+    AFTER_LOOK = ("user retry P", "dispatch P create", "serve P2 P", "deliver P2 P 412", "restore", "user save B",
+                  "dispatch B replace", "serve B1 B", "deliver B1 B", "dispatch sync", "serve sync *", "deliver sync *")
+
+    def create_look(self, backup_after_landing):
+        r = self.run_({"F": folder(), "B": note()},
+                      [("make", "P", "note", "F", body("p0"), None), ("retry", "P"), ("save", "B", body("b1"))],
+                      [("trash", "F"), ("untrash", "F")])
+        r.cfg = r.cfg._replace(peers=2)
+        r.do(*(() if backup_after_landing else ("backup",)), *self.CREATE_LOOK,
+             *(("backup",) if backup_after_landing else ()), *self.AFTER_LOOK)
+        return r
+
+    def test_a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again(self):
+        # The backup before P1 landed: the 412 that sent P to rule 9 was the replaced database's. P1 is asked
+        # anew: unknown, and every copy carried the mark, so it never lands; no node now: P goes again.
+        r = self.create_look(False)
+        self.assertEqual((r.rec("P").ph, r.rec("P").base, [g.rid for g in r.rec("P").given]), ("look", None, ["P1"]))
+        r.drain()
+        self.assertEqual((r.end("P"), r.ops("P").count("create")), ("done", 4))
+        self.assertEqual(([rid for n, op, rid in r.sent if n == "P"][-1], r.node("P").rev), ("P3", 1))
+
+    def test_a_create_in_rule_9s_look_the_backup_held_is_found_ours(self):
+        # The backup after P1 landed: asked anew, P1 is found: our create made the node; revision 1 is read.
+        r = self.create_look(True)
+        r.drain()
+        self.assertEqual(r.end("P"), "done")
+        self.assertEqual((r.node("P").rev, r.rec("P").base.rev), (1, 1))
+        self.assertNotIn("P3", [rid for n, op, rid in r.sent if n == "P"])
+
+    # While a sync is due nothing but its read is sent (round 4, S2-1).
+    def test_sends_wait_while_a_sync_is_due(self):
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))])
+        r.do("user save A", "backup", "dispatch A replace", "restore", "serve A1 A", "deliver A1 A 412")
+        before = r.w
+        r.do("recover A")
+        self.assertEqual((r.w, r.rec("A").sends), (before, 1))
+        r.do(*self.SYNC)
+        self.assertEqual((r.rec("A").ph, r.rec("A").held), ("read", True))
+        r.drain()
+        self.assertEqual((r.end("A"), r.node("A").text), ("done", "a1"))
+
+    def test_a_resume_while_a_sync_is_due_is_kept(self):
+        # Round 5, S3-3: A stalled; a sync is due; the person resumes: the stall is left at once and the request
+        # waits; once the sync decides (the same mark: the answer that brought it was late), A's timer sends it.
+        seeded = seed({"A": note()})
+        sent = M["Sent"]("A1", M["Step"]("replace"), 1, body("a1"), mark=0, was=note())
+        rec = M["rec"](seeded.client, "A")._replace(ph="stalled", frozen=sent, sends=4, k=1, save=body("a1"))
+        r = Run({}, [], [], start=M["World"](seeded.server, M["setrec"](seeded.client, "A", rec)._replace(
+            suspect=1, sync_round=1)))
+        r.do("resume A")
+        self.assertEqual((r.rec("A").ph, r.rec("A").sends, r.w.wire), ("out", 0, ()))
+        r.do(*self.SYNC)
+        self.assertEqual((r.w.client.suspect, r.rec("A").ph), (None, "out"))
+        r.drain()
+        self.assertEqual((r.end("A"), r.node("A").text), ("done", "a1"))
+
+    def test_a_syncs_read_answered_after_the_stall_decides(self):
+        c = seed({"A": note()}).client._replace(suspect=1, sync_sends=4, sync_stalled="unanswered")
+        after = M["on_answer"](c, Ans(None, "*", "sync", 200, arg=c.sync_round, mark=1))
+        self.assertEqual((after.suspect, after.synced, after.sync_stalled, after.sync_sends), (None, 1, None, 0))
+        # A read of an earlier sync, served before the answer that brought this one, decides nothing.
+        self.assertEqual(M["on_answer"](c._replace(sync_round=2), Ans(None, "*", "sync", 200, arg=1, mark=0)),
+                         c._replace(sync_round=2))
+
+    def test_a_given_up_landing_of_the_replaced_database_is_asked_anew(self):
+        # Round 4, S3-3: a refused record's given-up ID, marked landed by the replaced database's late answer:
+        # the restore forgets that landing, so rule 9 asks it anew under the new mark.
+        c = seed({"A": note()}).client
+        g = M["Sent"]("A1", M["Step"]("move", "P"), 1, landed=note(rev=2), mark=0)
+        c = M["setrec"](c, "A", M["rec"](c, "A")._replace(ph="refused", why="invalid_parent", given=(g,),
+                                                          queue=(M["Step"]("move", "Q"),)))
+        after = M["rec"](M["sync"](c._replace(synced=1, left=frozenset({0})), 1), "A")
+        self.assertEqual((after.ph, [x.landed for x in after.given]), ("refused", [None]))
+
+    def test_a_refused_records_given_up_landing_of_the_replaced_database_is_not_taken_as_landed(self):
+        # Round 5, S2-B: A's base is from an install before the mark (none). Its move into P was refused and
+        # given up (A1); A1's late copy landed in the database a restore replaced, and that answer marked A1
+        # landed (rev 2) while A rested refused, its retry (into Q) queued. The database now serving has no A1,
+        # and a peer's edit made rev 2 there. The retry reads first (rule 1), so no restored refusal holds it:
+        # kept, that landing is called A1's, a write the database now serving lacks, and the retry rebases on
+        # it: a review of a parent nobody changed. Forgotten at the restore, A1 is asked anew (unknown), and
+        # the move into Q lands.
+        seeded = seed({"A": note(), "P": folder(), "Q": folder()})
+        old = M["Sent"]("A1", M["Step"]("move", "P"), 1, landed=note(rev=2, parent="P"), mark=None)
+        rec = M["rec"](seeded.client, "A")._replace(ph="refused", why="invalid_parent", given=(old,), mark=None,
+                                                   queue=(M["Step"]("move", "Q"),), k=1)
+        client = M["setrec"](seeded.client, "A", rec)._replace(suspect=1, sync_round=1)
+        server = seeded.server._replace(nodes=M["put"](seeded.server.nodes, "A", note(rev=2, text="peer")), mark=1)
+        r = Run({}, [("retry", "A")], [], start=M["World"](server, client, backup=seeded.server, restored=True))
+        r.cfg = r.cfg._replace(restores=1)
+        r.do(*self.SYNC, "user retry A", "dispatch A read", "read A", "look A")
+        r.drain()
+        self.assertEqual((r.end("A"), r.node("A").parent, r.node("A").text), ("done", "Q", "peer"))
+
+    def test_a_held_edge_is_looked_up_then_sent_again(self):
+        r = self.run_({"A": note(), "B": note()}, [("relate", "A", "B", "present")])
+        r.do("user relate A", "backup", "dispatch A>B link", "restore", "serve A>B1 A", "deliver A>B1 A 412",
+             *self.SYNC)
+        edge = M["get"](r.w.client.edges, ("A", "related", "B"))
+        self.assertEqual((edge.kept, edge.out), (True, ("link", "A>B1")))
+        r.do("lookup A>B").drain()
+        self.assertIn(("A", "related", "B"), r.w.server.edges)
+        self.assertEqual([m for m in r.sent if m[1] == "link"], [("A", "link", "A>B1")] * 2)
+
+    def test_a_restored_tag_command_calls_again_with_the_new_mark(self):
+        r = self.run_({"Y": note(tags=("old",))}, [("rename", "old", "new")])
+        r.do("user rename", "backup", "dispatch rename", "restore", "serve rename *")
+        a = next(m for m in r.w.wire if isinstance(m, Ans))
+        self.assertEqual((a.status, a.code), (412, "restored"))
+        r.do("deliver rename * 412", *self.SYNC, "recover rename")
+        q = next(m for m in r.w.wire if isinstance(m, Req))
+        self.assertEqual((q.op, q.mark), ("rename", 1))
+        r.drain()
+        self.assertEqual(r.node("Y").tags, frozenset({"new"}))
+
+    def test_a_held_request_the_backup_held_is_found_not_reviewed(self):
+        # Our write landed before the backup, its answer lost; a peer wrote after it in the restored database.
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))], [("tag", "A", "t")])
+        r.cfg = r.cfg._replace(peers=1)
+        r.do("user save A", "dispatch A replace", "serve A1 A", "lose A1 A", "backup", "restore", "peer tag A t",
+             "recover A", "serve A1 A", "deliver A1 A 200", *self.SYNC, "read A", "look A")
+        self.assertEqual((r.rec("A").ph, r.rec("A").held), ("read", False))
+        r.drain()
+        self.assertEqual((r.end("A"), r.rec("A").base.rev, r.node("A").text), ("done", 3, "a1"))
+
+    def test_a_write_from_a_base_read_before_the_sync_is_held_and_sent_again(self):
+        # B's answer shows the new mark; A's base was read before it: A's write carries the old mark, is
+        # refused restored by the database synced to, and is held: the same request goes again.
+        r = self.run_({"A": note(), "B": note()}, [("save", "B", body("b1")), ("save", "A", body("a1"))])
+        r.do("user save B", "backup", "dispatch B replace", "restore", "serve B1 B", "deliver B1 B 412", *self.SYNC,
+             "read B", "look B", "user save A", "dispatch A replace", "serve A1 A")
+        a = next(m for m in r.w.wire if isinstance(m, Ans) and m.rid == "A1")
+        self.assertEqual((a.code, a.mark, r.w.client.synced), ("restored", 1, 1))
+        r.do("deliver A1 A 412")
+        self.assertEqual((r.rec("A").ph, r.rec("A").held), ("read", True))
+        r.do("read A", "look A").drain()
+        self.assertEqual([rid for n, op, rid in r.sent if n == "A"], ["A1", "A1"])
+        self.assertEqual((r.end("A"), r.node("A").text), ("done", "a1"))
+
+    def test_a_held_request_on_the_same_revision_with_other_content_is_not_sent_again(self):
+        # A1 landed at 2 after the backup; the restore lost it; a peer wrote other text at 2. A2, made from
+        # our 2, is refused restored, held, not found: the head is at its revision but not as it was.
+        r = self.run_({"A": note()}, [("save", "A", body("a1")), ("save", "A", body("a2"))], [("edit", "A")])
+        r.cfg = r.cfg._replace(peers=1)
+        r.do("backup", "user save A", "dispatch A replace", "serve A1 A", "deliver A1 A 200", "restore",
+             "peer edit A", "user save A", "dispatch A replace", "serve A2 A", "deliver A2 A 412", *self.SYNC,
+             "read A")
+        self.assertEqual((r.rec("A").head.rev, r.rec("A").frozen.was.rev, r.rec("A").head.text), (2, 2, "peer"))
+        r.do("look A")
+        self.assertEqual((r.rec("A").ph, r.rec("A").why), ("review", "prose"))
+        self.assertEqual([rid for _, op, rid in r.sent if op == "replace"], ["A1", "A2"])
+
+    def test_a_held_request_sent_with_no_mark_reviews(self):
+        # A copy with no mark can still land: its unknown_request after a restore is not final.
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))])
+        r.do("user save A")
+        c = r.w.client
+        ra = M["rec"](c, "A")
+        sent = M["Sent"]("A1", M["Step"]("replace"), 1, body("a1"), mark=None, was=ra.base)
+        c = M["setrec"](c._replace(synced=1, left=frozenset({0})), "A",
+                        ra._replace(ph="look", held=True, frozen=sent, head=ra.base, k=1, queue=()))
+        w = r.w._replace(client=c, server=M["restored"](r.w.server, r.w.server))
+        self.assertEqual(M["rec"](M["look"](w, "A"), "A")[4:9:4], ("review", "unresolved"))
+
+    def test_a_record_in_look_living_through_a_sync_reads_the_head_again(self):
+        # The M1r2 review's S1 path: A's move is refused twice (412, then a peer edit), its head read under
+        # the old mark; the restore undoes the edit; B's answer shows the new mark while A is in rule 9's look.
+        # Nothing read under the old mark is kept: A reads its head again, under the new one, before Decide.
+        r = self.run_({"A": note(), "P": folder(), "B": note()},
+                      [("move", "A", "P"), ("retry", "A"), ("save", "B", body("b1"))],
+                      [("trash", "P"), ("edit", "A"), ("tag", "A", "t")])
+        r.cfg = r.cfg._replace(peers=3)
+        r.do("backup", "peer trash P", "user move A", "dispatch A move", "serve A1 A", "deliver A1 A 409",
+             "peer edit A", "user retry A", "dispatch A move", "serve A2 A", "deliver A2 A 412", "read A")
+        self.assertEqual((r.rec("A").ph, r.rec("A").head.text), ("look", "peer"))
+        r.do("restore", "user save B", "dispatch B replace", "serve B1 B", "deliver B1 B", *self.SYNC)
+        self.assertEqual((r.w.client.synced, r.rec("A").ph, r.rec("A").head), (1, "read", None))
+        r.do("read A")
+        self.assertEqual((r.rec("A").head.text, r.rec("A").head.rev), ("n0", 1))
+        r.do("peer tag A t").drain()
+        # The restore undid P's trash: the move lands, on the node as the new mark shows it.
+        a = r.node("A")
+        self.assertEqual((a.text, a.tags, a.parent, r.end("A")), ("n0", frozenset({"t"}), "P", "done"))
+
+    # The hold forgets what the database the restore replaced settled (M1r2 review, S2-3).
+    def test_the_hold_asks_every_given_up_id_anew(self):
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))])
+        r.do("user save A", "dispatch A replace")
+        c = r.w.client
+        ra = M["rec"](c, "A")
+        g = M["Sent"]("A0", M["Step"]("replace"), 1, body("a0"), landed=note(rev=2, text="a0"), mark=0, was=ra.base)
+        c = M["setrec"](c, "A", ra._replace(given=(g,)))
+        after = M["rec"](M["sync"](c, 1), "A")
+        self.assertEqual((after.held, after.ph, [x.landed for x in after.given]), (True, "read", [None]))
+
+    def test_a_held_given_up_id_sent_with_no_mark_reviews_on_unknown(self):
+        r = self.run_({"A": note()}, [("save", "A", body("a1"))])
+        r.do("user save A")
+        c = r.w.client
+        ra = M["rec"](c, "A")
+        g = M["Sent"]("A1", M["Step"]("replace"), 1, body("a0"), mark=None, was=ra.base)
+        sent = M["Sent"]("A2", M["Step"]("replace"), 1, body("a1"), mark=0, was=ra.base)
+        c = M["setrec"](c._replace(synced=1, left=frozenset({0})), "A",
+                        ra._replace(ph="look", held=True, frozen=sent, given=(g,), head=ra.base, k=2, queue=()))
+        w = r.w._replace(client=c, server=M["restored"](r.w.server, r.w.server))
+        after = M["rec"](M["look"](w, "A"), "A")
+        self.assertEqual((after.ph, after.why, after.held), ("review", "unresolved", False))
+
+    # The first mark (M1r2 review, S2-2): an install from before the mark, on a server that shows it.
+    def before_mark(self, nodes, script=(), synced=None):
+        r = self.run_(nodes, script)
+        c = r.w.client
+        r.w = r.w._replace(client=c._replace(synced=synced, recs=tuple((n, x._replace(mark=None)) for n, x in c.recs)))
+        return r
+
+    def test_the_first_mark_is_confirmed_by_the_syncs_read(self):
+        r = self.before_mark({"A": note()}, [("save", "A", body("a1"))])
+        r.do("user save A", "dispatch A replace")
+        self.assertEqual(next(m for m in r.w.wire).mark, None)           # rule 2: none held, none sent
+        r.do("serve A1 A", "deliver A1 A 200")
+        # The first mark an answer shows is not taken from it: a sync, whose own read confirms it.
+        self.assertEqual((r.w.client.synced, r.w.client.suspect, r.rec("A").ph), (None, 0, "out"))
+        r.do(*self.SYNC)
+        self.assertEqual((r.w.client.synced, r.w.client.left), (0, frozenset()))
+        r.drain()
+        self.assertEqual((r.rec("A").mark, r.end("A"), r.node("A").text), (0, "done", "a1"))
+
+    def test_a_base_held_from_before_the_mark_is_read_again_before_it_is_written(self):
+        # Rule 1: a mark met already (another node's answer); this node's base has none. It is read again,
+        # then written with the mark that read showed.
+        r = self.before_mark({"A": note()}, [("save", "A", body("a1"))], synced=0)
+        r.do("user save A")
+        labels = [lab for lab, _ in M["edges_of"](r.w, r.cfg) if lab.startswith(("dispatch", "recheck"))]
+        self.assertEqual(labels, ["dispatch A read"])
+        r.do("dispatch A read", "read A")
+        self.assertEqual((r.rec("A").ph, r.rec("A").mark), ("idle", 0))
+        r.do("dispatch A replace")
+        self.assertEqual(next(m for m in r.w.wire).mark, 0)
+        r.drain()
+        self.assertEqual((r.node("A").text, r.end("A")), ("a1", "done"))
+
+    def test_the_first_mark_either_order_ends_on_the_mark_the_syncs_read_shows(self):
+        # Answers from both sides of a restore reach a client holding no mark, in either order: none's mark
+        # is taken; the sync's read, sent after each, decides.
+        r = self.before_mark({"A": note()}, [("save", "A", body("a1"))])
+        r.do("user save A", "dispatch A replace", "serve A1 A")
+        c, old = r.w.client, next(m for m in r.w.wire)
+        new = old._replace(mark=1)
+
+        def read(x):   # the sync's read for the sync now due on x (its round, round 4), showing 1
+            return M["Ans"](None, "*", "sync", 200, arg=x.sync_round, mark=1)
+        late = M["on_answer"](c, old)
+        self.assertEqual(late, c._replace(suspect=0, sync_round=1))
+        self.assertEqual(M["on_answer"](late, read(late)), c._replace(synced=1, left=frozenset({0}), sync_round=1))
+        live = M["on_answer"](c, new)
+        live = M["on_answer"](live, read(live))
+        self.assertEqual(live, c._replace(synced=1, sync_round=1))
+        again = M["on_answer"](live, old)
+        self.assertEqual(M["on_answer"](again, read(again)), c._replace(synced=1, left=frozenset({0}), sync_round=2))
+
+    def test_a_landing_of_the_replaced_database_met_with_no_mark_ends_on_the_database_now(self):
+        # The round-2 review's case: our write landed under 0, the restore lost it, and its 200 reaches a
+        # client holding no mark. Not taken; the sync's read shows 1; the same request goes again and lands.
+        r = self.before_mark({"A": note()}, [("save", "A", body("a1"))])
+        r.do("backup", "user save A", "dispatch A replace", "serve A1 A", "restore", "deliver A1 A 200")
+        self.assertEqual((r.w.client.synced, r.w.client.suspect, r.rec("A").ph), (None, 0, "out"))
+        r.do(*self.SYNC)
+        self.assertEqual((r.w.client.synced, r.w.client.left), (1, frozenset({0})))
+        r.drain()
+        self.assertEqual((r.end("A"), r.node("A").text, r.rec("A").base.text), ("done", "a1", "a1"))
+
+    def test_a_read_takes_no_first_mark(self):
+        # Marks are met on answers and confirmed by the sync's read; an atomic read (a model's) sets none.
+        r = self.before_mark({"A": note()}, [("save", "A", body("a1"))])
+        r.do("user save A")
+        c = r.w.client
+        ra = M["rec"](c, "A")
+        w = r.w._replace(client=M["setrec"](c, "A", ra._replace(ph="read", tb=ra.base)))
+        after = M["read"](w, "A")
+        self.assertEqual((after.synced, M["rec"](after, "A").mark), (None, None))
+
+    # The round-2 review's S1-B: a landing taken under the old mark, its read not done when the sync comes.
+    def test_a_create_whose_landing_the_restore_lost_is_held_and_sent_again(self):
+        r = self.run_({"B": note()}, [("make", "P", "project", None, body("p0"), None), ("save", "B", body("b1"))],
+                      [("edit", "P")])
+        r.cfg = r.cfg._replace(peers=1)
+        r.do("backup", "user make P", "dispatch P create", "serve P1 P", "lose P1 P", "peer edit P", "recover P",
+             "serve P1 P", "deliver P1 P 200", "restore", "user save B", "dispatch B replace", "serve B1 B",
+             "deliver B1 B", *self.SYNC)
+        p = r.rec("P")
+        self.assertEqual((p.ph, p.held, p.frozen.rid, p.copy), ("read", True, "P1", None))
+        r.drain()
+        self.assertEqual((r.end("P"), r.node("P").text), ("done", "p0"))
+        self.assertEqual([rid for n, op, rid in r.sent if n == "P"], ["P1", "P1", "P1"])
+
+    def test_a_move_whose_landing_the_restore_lost_is_held_and_sent_again(self):
+        r = self.run_({"A": note(), "P": folder(), "B": note()}, [("move", "A", "P"), ("save", "B", body("b1"))],
+                      [("edit", "A")])
+        r.cfg = r.cfg._replace(peers=1)
+        r.do("backup", "user move A", "dispatch A move", "serve A1 A", "lose A1 A", "peer edit A", "recover A",
+             "serve A1 A", "deliver A1 A 200", "restore", "user save B", "dispatch B replace", "serve B1 B",
+             "deliver B1 B", *self.SYNC)
+        a = r.rec("A")
+        self.assertEqual((a.ph, a.held, a.frozen.rid), ("read", True, "A1"))
+        r.drain()
+        self.assertEqual((r.end("A"), r.node("A").parent), ("done", "P"))
+
+    def test_marks_are_judged_from_the_answer_alone(self):
+        # The M1r2 review, round 2: the functions the queue judges marks with have the client and the answer
+        # (or the mark a read's answer shows) as their only parameters, and no function has a parameter for
+        # the database's mark "now". A check of names, not of what a body reads (round 3, S3-2): that each
+        # delivery passes the client and the answer only is the evidence, in the model's own code.
+        import ast
+        tree = ast.parse((Path(__file__).resolve().parent / "check-operations.py").read_text())
+        found = {f.name: [a.arg for a in f.args.args] for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)}
+        self.assertEqual([found.get(f) for f in ("on_answer", "judge_mark", "synced_read", "unjudged", "read_shows")],
+                         [["c", "a"]] * 4 + [["c", "mark"]])
+        self.assertFalse([f for f, a in found.items() if "now" in a])
+
+    def test_a_server_that_shows_no_mark_is_judged_as_before(self):
+        c = seed({"A": note()}).client
+        a = Ans("A1", "A", "replace", 412, "precondition_failed", mark=None)
+        self.assertIsNone(M["judge_mark"](c, a))
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so model assertions are enabled.")

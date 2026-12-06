@@ -49,7 +49,10 @@ WIRE = 2                         # a request is sent only while fewer messages, 
 READS = {"get": "checking", "getrev": "fetching", "probe": "probing", "lookup": "looking"}
 AGAIN = {"waiting": "put", "checking": "get", "fetching": "getrev", "probing": "probe", "looking": "lookup"}
 LIVE = tuple(AGAIN)  # a request of the frozen write is outstanding
-REQUESTS = ("put", "get", "getrev", "lookup")  # what the client sends
+REQUESTS = ("put", "get", "getrev", "lookup", "sync")  # what the client sends; "sync" is the sync's own read
+SYNC = 0  # the sync's read's token: one at a time, apart from the Note's own requests
+SYNC_BUDGET = ATTEMPT_BUDGET  # sync reads sent with no mark read before the sync stalls, for the person to resume
+UNSHOWN = -1  # a sync due with no mark shown: a 412 restored a proxy stripped, to a copy with the mark synced to
 # A PUT's answers a modern route echoes. An unechoed answer that one would echo clears the flag.
 # Never cleared by a 401, 500, 503, 504, the router's own 404 or 405, or a 413: no echo on those may
 # be the server's own limit, refused before any route (the server's draft guide, docs/api.md, "Request
@@ -97,6 +100,8 @@ class Attempt:
     title: str = INITIAL.title
     canonical: tuple | str | None = None
     rid: str | None = None   # the request ID: one per frozen request, recorded before the first send
+    mark: int | None = None  # the mark its first copies carried: its base's (M1r2, rule 2); None: none
+    was: "Version | None" = None  # the node as it was when the request was made: its base (rule 5)
 
     def __post_init__(self):
         object.__setattr__(self, "canonical", preview(self.tags))
@@ -108,6 +113,9 @@ class Message(NamedTuple):
     data: Attempt | Version | int | tuple | None = None
     echo: bool = False  # the answer carried Techo-Request-Id back: this server keeps the contract
     rid: str | None = None  # the request ID an answer to a PUT is for
+    # The restore mark (M1r2). On a PUT, the copy's Techo-Mark, None for none; on an answer, the
+    # database's mark when it answered, None for an answer that shows none (restore-mark.md).
+    mark: int | None = None
 
 
 @dataclass(frozen=True)
@@ -135,6 +143,20 @@ class Client:
     covered: bool = False             # the request record's mark: the flag set before its first send, and since
     given_up: tuple = ()              # (ID, If-Match, covered, landed revision, or "unknown" when not final)
     kept: tuple = ()                  # each given-up request as sent, for its recovery should it land (E2)
+    # The restore mark (M1r2, restore-mark.md). Written only where it changes.
+    mark: int | None = 0              # durable: the mark of the answer the base revision was read in (rule 1)
+    synced: int | None = 0            # durable: the mark of the last sync (rule 3); None: none seen yet
+    left: frozenset = frozenset()     # durable: marks synced away from: an answer showing one is late (rule 4)
+    held: bool = False                # durable: the frozen request is held back until the lookup settles it (rule 5)
+    reading: bool = False             # durable: rule 1: the frozen request was frozen to read its node again first, and
+                                      # no PUT of it has gone out since
+    suspect: int | None = None        # durable: an answer showed this mark, not the one synced to: a sync is due,
+                                      # and its own read decides (rule 3); None: none due; UNSHOWN: none shown
+    sync_sends: int = 0               # durable: the sync's reads sent since it fell due or was resumed
+    sync_round: int = 0               # durable: the syncs that fell due; a read carries its own, and only an
+                                      # answer to a read of the sync now due decides it (round 4)
+    sync_stalled: str | None = None   # durable: why the sync stalled, for the person: "unanswered" (its reads, the
+                                      # budget spent, got no answer that showed the mark) or "401"; None: not
 
     def __post_init__(self):
         # The record of a given-up request goes with its ID.
@@ -204,12 +226,12 @@ class Client:
         return None
 
     def retire(self, **changes):
-        return replace(self, attempt=None, sends=0, **changes)
+        return replace(self, attempt=None, sends=0, **({"reading": False} if self.reading else {}), **changes)
 
     def resting(self, **changes):
         """Retire to rest: Refused while the latest save is still the refused request,
         so refused content is never sent again on its own (G5)."""
-        c = self.retire(**changes)
+        c = self.retire(**changes, **({} if "base" not in changes else self.marked()))
         applied = c.outcome is not None and c.refused is not None and c.outcome[0] == c.refused.rid
         # Refused is moot once the base equals the latest save (H2).
         held = c.refused is not None and c.holds(c.refused) and not applied and not c.at_base()
@@ -227,10 +249,16 @@ class Client:
         if kind == "put" and self.attempt is None:
             # A new freeze takes a new ID, recorded with the request before it is sent.
             ids = self.ids + 1
+            # Rule 1: a base held from before the client kept marks has none. Once it keeps one, the node
+            # is read again before that base is written: the request is not sent, and the head read
+            # decides it, as after an echoed 412 (nothing landed). Its copies would carry the mark synced to.
+            unmarked = self.mark is None and self.synced is not None
             attempt = Attempt(self.generation, self.local, self.base.revision, self.tags, self.title,
-                              rid=f"r{ids}")
+                              rid=f"r{ids}", mark=self.synced if unmarked else self.mark, was=self.base)
             client = replace(self, ids=ids, attempt=attempt, error=None, unresolved=False, outcome=None,
                              covered=True)
+            if unmarked:
+                return replace(client, reading=True).issue("get")
             if self.fresh:
                 kind = "probe"  # before the first write on a fresh flag: does this server keep the contract?
         if kind == "probe" and not client.fresh:
@@ -242,14 +270,108 @@ class Client:
             # Every request names the request it is for; the server reads only a PUT's.
             return (replace(client, phase=READS[kind], token=token, sends=sends, result=None),
                     Message("lookup" if kind == "probe" else kind, token, data, False, client.attempt.rid))
-        # A request is covered only while every send of it went out on a set flag.
+        # A request is covered only while every send of it went out on a set flag. Its copy carries
+        # the mark the base revision was read with (rule 2), none before any answer showed one.
         return (replace(client, phase="waiting", token=token, sends=sends, result=None,
-                        covered=client.covered and client.keeps, fresh=False),
-                Message(kind, token, client.attempt))
+                        covered=client.covered and client.keeps, fresh=False,
+                        **({"reading": False} if client.reading else {})),   # its first PUT goes now
+                Message(kind, token, client.attempt, mark=client.mark))
 
     def asking(self):
-        """The given-up ID rule 9 asks about next."""
-        return next(rid for rid, _, _, landed in self.given_up if landed is None)
+        """The given-up ID rule 9 asks about next; then, held back after a sync,
+        the frozen request's own (rule 5)."""
+        pending = next((rid for rid, _, _, landed in self.given_up if landed is None), None)
+        return pending if pending is not None else self.attempt.rid
+
+    def judge_mark(self, msg):
+        """The restore mark's rules 3 and 4 (restore-mark.md), before anything else,
+        from the answer alone. None: the answer goes the way it always did,
+        either because it shows the mark the client synced to or because it
+        shows none (not covered). Else what the mark makes of it: while a sync
+        is due no answer settles anything, whatever mark it shows (the client
+        does not know which database is serving); an answer from the database
+        a restore replaced settles nothing; one showing another mark, or the
+        first, settles nothing either: a sync is due, and its own read, sent
+        after this answer was received, decides."""
+        if self.suspect is not None:
+            return self, None   # set aside: its request stays out, sent again or looked up once the sync decides
+        if msg.mark is None and msg.kind == "restored":
+            # A restored refusal that shows no mark (a proxy stripped it). To a copy with the mark synced to:
+            # the database's is another, a sign of a restore with no mark to read: a sync is due. To a copy
+            # with the base's older mark: any database refuses it, as one showing the mark synced to does.
+            if self.mark == self.synced:
+                return replace(self, suspect=UNSHOWN, sync_round=self.sync_round + 1), None
+            msg = msg._replace(mark=self.synced)
+        if msg.mark is None:
+            return None
+        if msg.mark in self.left:
+            return self, None   # late, from the database a restore replaced: drop it (rule 4)
+        if msg.mark != self.synced:
+            # Another mark, or the first one met: this answer may be late, from a database a restore
+            # replaced, so its mark is not taken. A sync is due (rule 3); the answer settles nothing.
+            return replace(self, suspect=msg.mark, sync_round=self.sync_round + 1), None
+        if msg.mark == self.synced:
+            if msg.kind != "restored":
+                return None
+            if self.mark == self.synced:
+                return self, None   # a late copy of the old mark refused: the base is read under the new one
+            return self.synced_to(False)  # the base is from before the sync: hold the request, read the node
+        return None
+
+    def synced_to(self, new):
+        """Rule 5, on the Note: NEW, the sync's read showed a restore (rule 3),
+        every request sent with the old mark is now judged under the new one
+        (rule 4) and held back. Else a 412 restored to a write whose base was
+        read before the last sync: that request is held, the node read again.
+        A frozen request is held and the head read again, then the lookup
+        asked. A record (merging, review, handoff) living through the sync
+        keeps nothing read under the old mark: its head is read again, and its
+        request held as any other."""
+        c = self
+        if c.phase in ("dead", "stopped"):
+            return c, None
+        if c.attempt is None:
+            return c, None      # nothing out: the next write sends its base's mark, and is judged on it
+        if c.reading and c.phase not in RECORDS:
+            # Rule 1's read: none of the request went out, so nothing is held; given-up IDs are asked anew.
+            return replace(c, given_up=tuple(g[:3] + (None,) for g in c.given_up)), None
+        if c.phase in RECORDS and not new:
+            return c, None      # a record's head was read under the mark synced to: the sync read it again
+        # What answers from the old database settled is judged again: every given-up ID is asked anew.
+        hold = dict(held=True, outcome=None, conflict=None, given_up=tuple(g[:3] + (None,) for g in c.given_up))
+        if c.phase == "stalled":
+            return replace(c, stage="checking", **hold), None
+        return replace(c, **hold).issue("get")
+
+    def synced_read(self, msg):
+        """The sync's own read (rule 3), sent after the answer that showed another
+        mark was received, so served after it: the mark it shows is the
+        database's since. The mark synced to: that answer was late, made by a
+        database a restore replaced: its mark is left, and nothing else
+        changes. None held: the first mark, taken. Another: a restore, synced
+        to. A fault, a read that shows no mark, or a read no sync is due for
+        decides nothing: the read goes again while one is due, within its
+        budget (`sync_sends`), then the sync stalls for the person to resume.
+        A 401 to it stalls the sync at once, shown as any 401 is (round 4)."""
+        if msg.kind == "401" and self.suspect is not None:
+            return replace(self, sync_stalled="401"), None
+        if msg.kind != "mark" or self.suspect is None or msg.mark is None or msg.data != self.sync_round:
+            return self, None   # a read of an earlier sync was served before the answer that brought this one
+        c = replace(self, suspect=None, synced=msg.mark, left=leave(self.left, self.suspect, self.synced, msg.mark),
+                    sync_sends=0, sync_stalled=None)
+        if self.synced is None or msg.mark == self.synced:
+            return c, None
+        return c.synced_to(True)
+
+    def as_it_was(self, head):
+        """Rule 5: the node is as it was when the frozen request was made: the same
+        revision and everything else a GET shows (text, title, tags, state, parent)."""
+        return head == self.attempt.was
+
+    def marked(self):
+        """The base's mark, written only where it changes: the base is a revision
+        read under the mark synced to (rule 1)."""
+        return {} if self.mark == self.synced else {"mark": self.synced}
 
     def flag(self, msg):
         """An echo, or the lookup's own code, sets the flag; an answer without the
@@ -296,7 +418,8 @@ class Client:
                 # refusal holds while the latest save is the refused request (G5), unless this was it.
                 # The acknowledgment from that request's own answer, as a live 200 gives it (H3, D4).
                 a = next((x for x in self.kept if x.rid == msg.rid), None)
-                c = replace(self, base=msg.data, given_up=(), tag_ack=self.acknowledge(msg.data, a) if a else None)
+                c = replace(self, base=msg.data, given_up=(), tag_ack=self.acknowledge(msg.data, a) if a else None,
+                            **self.marked())
                 if c.refused is not None and (c.refused.rid == msg.rid or c.at_base()):
                     c = replace(c, phase="idle", refused=None)  # it applied, or the base is the save (H2)
                 return c, None
@@ -336,10 +459,11 @@ class Client:
         a = self.attempt if own else next((x for x in self.kept if x.rid == msg.rid), None)
         if msg.kind == "ok":
             ack = self.acknowledge(msg.data, a) if a is not None else None
-            c = replace(self, base=msg.data, outcome=(msg.rid, r), given_up=(), tag_ack=ack)
+            c = replace(self, base=msg.data, outcome=(msg.rid, r), given_up=(), tag_ack=ack, **self.marked())
         elif node.revision == r and a is not None:
             ours = node._replace(text=a.text)  # as the live adopt takes it, acknowledgment included
-            c = replace(self, base=ours, outcome=(msg.rid, r), given_up=(), tag_ack=self.acknowledge(ours, a))
+            c = replace(self, base=ours, outcome=(msg.rid, r), given_up=(), tag_ack=self.acknowledge(ours, a),
+                        **self.marked())
         else:
             c = replace(self, outcome=(msg.rid, r), given_up=())  # landed at r; its copy unread
         if c.phase == "review" and c.result == Review("unresolved"):
@@ -357,8 +481,11 @@ class Client:
         """Timeout or restart, from whatever durable state survived: a send may
         be out that the state does not show. Send the same request again; a
         stall waits for its resume."""
-        # Any restart that finds a frozen request: a crash may have lost the record of a PUT.
-        client = replace(self, unresolved=self.unresolved or self.attempt is not None)
+        # Any restart that finds a frozen request: a crash may have lost the record of a PUT, unless
+        # none was sent: rule 1's read comes first (durable).
+        client = replace(self, unresolved=self.unresolved or self.attempt is not None and not self.reading)
+        if self.suspect is not None:
+            return client, None     # a sync is due: nothing but its read is sent; the timer waits (round 4)
         if self.phase == "looking":
             return client.settle()  # ask what is still unsettled; a late answer may have settled it (D5)
         return client.issue(AGAIN[self.phase]) if self.phase in LIVE else (client, None)
@@ -373,6 +500,12 @@ class Client:
         return replace(self, phase="idle", refused=None).issue("put")
 
     def receive(self, msg):
+        """An answer, judged from itself and the record alone."""
+        if msg.token == SYNC:
+            return self.synced_read(msg)
+        marked = self.judge_mark(msg)
+        if marked is not None:
+            return marked
         if msg.kind in ("ok", "replay"):
             # The flag is judged on every live write answer first, applied ones included (G1).
             live = self.attempt is not None and msg.token == self.token and self.phase == "waiting"
@@ -425,7 +558,13 @@ class Client:
             copy = msg.data
             ours = self.base._replace(revision=copy.revision, text=copy.text, tags=copy.tags, title=copy.title)
             ack = self.acknowledge(ours) if self.outcome[0] == self.attempt.rid else None
-            return replace(self, base=ours, tag_ack=ack).issue("get")
+            return replace(self, base=ours, tag_ack=ack, **self.marked()).issue("get")
+        if self.reading and msg.data == self.attempt.was:
+            # Rule 1's read, before the first send: the node as it was. Its base is the head, read under
+            # the mark synced to, and the request goes with it. Else decided as after an echoed 412, the
+            # request still unsent (`reading` stays until a PUT of it goes, or it retires).
+            c = replace(self, base=msg.data, attempt=replace(self.attempt, mark=self.synced), **self.marked())
+            return c.issue("probe" if c.fresh else "put")
         # The head. After a 412 it is past e, so no copy at e can land any more: rule 9 first.
         return replace(self, conflict=msg.data).settle()
 
@@ -436,8 +575,8 @@ class Client:
         landed = [(rid, r) for rid, _, _, r in self.given_up if isinstance(r, int)]
         if landed:
             return replace(self, outcome=landed[0], given_up=()).issue("getrev")
-        if any(r is None for *_, r in self.given_up):
-            return self.issue("lookup")
+        if any(r is None for *_, r in self.given_up) or self.held and self.outcome is None:
+            return self.issue("lookup")   # held back after a sync: the frozen request's own too (rule 5)
         if self.given_up:
             # Only uncovered IDs not found so far: their outcome is unknown. Review, carrying them.
             return self.record(phase="review", result=Review("unresolved")), None
@@ -446,6 +585,17 @@ class Client:
     def judge(self):
         """The decision for this request, every given-up ID settled as never."""
         head = self.conflict
+        if self.held:
+            if self.outcome == (self.attempt.rid, None):
+                # Rule 5: it did not land and never will. The node as it was: the same request again,
+                # its ID and its body, with the new mark, from that revision read again. Else it is
+                # lost to the restore: a 412's Decide, from the node it was made from.
+                if self.as_it_was(head):
+                    c = replace(self, held=False, base=head, outcome=None, conflict=None, unresolved=False,
+                                **self.marked())
+                    return c.issue("put")
+                return replace(self, held=False, base=self.attempt.was).decide(head), None
+            self = replace(self, held=False)   # settled otherwise: a given-up write of ours landed
         if self.outcome is not None or not self.unresolved:
             # The true base is known: our write, or e when nothing landed.
             return self.decide(head), None
@@ -458,9 +608,15 @@ class Client:
     def looked(self, msg):
         """A lookup's answer, asked after the head read: its own code is its proof."""
         asked = next((g for g in self.given_up if g[3] is None), None)
+        if asked is None and self.held and self.outcome is None:
+            return self.looked_held(msg)
         if asked is None:
             return self.settle()  # settled meanwhile by a late answer: nothing was asked
         rid, e, covered, _ = asked
+        if self.left:
+            # After a sync, unknown_request is final only because every copy carried a mark (rule 5).
+            sent = next((x for x in self.kept if x.rid == rid), None)
+            covered = covered and sent is not None and sent.mark is not None
         if msg.kind == "found":
             r, node = msg.data
             if node is None:
@@ -474,6 +630,23 @@ class Client:
         # unknown_request after the head read: never, for a covered request; else not final.
         rest = tuple(g if g[0] != rid else g[:3] + ("unknown",) for g in self.given_up if g[0] != rid or not covered)
         return replace(self, given_up=rest).settle()
+
+    def looked_held(self, msg):
+        """The lookup's answer for the frozen request, held back after a sync
+        (rule 5), asked after the head read. Found: it landed, the backup held
+        it. unknown_request: it did not land and never will, but only because
+        every copy carried a mark (else a copy with none can still land:
+        review). A plain 404: nothing is final."""
+        a = self.attempt
+        if msg.kind == "found":
+            r, node = msg.data
+            if node is None:
+                return self.retire(phase="dead", error="404", conflict=None, given_up=(), outcome=(a.rid, r),
+                                   held=False), None
+            return replace(self, outcome=(a.rid, r), held=False, given_up=()).issue("getrev")
+        if msg.kind == "unknown" and a.mark is not None:
+            return replace(self, outcome=(a.rid, None)).settle()
+        return self.record(phase="review", result=Review("unresolved"), held=False), None
 
     def adopt(self, version, known):
         """Take version as the base; known: our write made it, as an applied
@@ -532,27 +705,39 @@ class Client:
                        result=None, tag_ack=None, refused=refused).resting(base=head, conflict=None)
 
 
-def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=frozenset(), modern=True, loose=False):
+def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=frozenset(), modern=True, loose=False,
+          mark=None):
     """Independent server. The key comes first (401); then body checks (400,
     413); in the job, when modern, the request ID before the node is read (a
-    replay, or 409 request_id_reused); then 404, the revision (412), the state
-    (409 wrong_state), then the kind (409 kind_fixed). A modern server echoes
-    the ID on every answer to a PUT that its route makes, the body's 413
-    included; a fault (401, 503, 500, 504) is modelled without it. It also answers GET /v1/requests/{id},
-    whose own code is its proof: it takes no header, so it has no echo. After
-    an upgrade (loose) the new build accepts the body the old refused as too
-    large: validation may loosen across builds."""
+    replay, or 409 request_id_reused); then the restore mark; then 404, the
+    revision (412), the state (409 wrong_state), then the kind (409
+    kind_fixed). A modern server echoes the ID on every answer to a PUT that
+    its route makes, the body's 413 included; a fault (401, 503, 500, 504) is
+    modelled without it. It also answers GET /v1/requests/{id}, whose own code
+    is its proof: it takes no header, so it has no echo. After an upgrade
+    (loose) the new build accepts the body the old refused as too large:
+    validation may loosen across builds.
+
+    MARK is the database's restore mark (M1r2), None for a server that shows
+    none and checks none. It is on every answer about the node or a request,
+    but not on a fault, nor on a 400 or 413 answered before anything is read
+    (the guide, "The restore mark", "On answers"). A copy whose mark is not the
+    database's is a 412 `restored`, echoed, nothing written; judged after the
+    request ID, so a replay and request_id_reused stand whatever mark is sent."""
     head = history[-1]
     if fault in ("401", "503", "500") or (fault == "504" and msg.kind != "put"):
         return history, Message(fault, msg.token, msg.kind)  # a fault names the request it answers
+    if msg.kind == "sync":
+        return history, Message("mark", msg.token, msg.data, mark=mark)  # the sync's read: the database's mark now
     if msg.kind == "get":
-        return history, Message("404", msg.token) if purged else Message("read", msg.token, head)
+        return history, (Message("404", msg.token, mark=mark) if purged
+                         else Message("read", msg.token, head, mark=mark))
     if msg.kind == "getrev":
         if purged or msg.data > head.revision or msg.data in bare:
-            return history, Message("norev", msg.token)
+            return history, Message("norev", msg.token, mark=mark)
         copy = history[msg.data - history[0].revision]
         return history, Message("rev", msg.token, Version(copy.revision, copy.text, copy.tags,
-                                                          title=copy.title))
+                                                          title=copy.title), mark=mark)
     if msg.kind == "lookup":
         # The change that ID made: its revision and the node as it is now, or null
         # once purged; else a 404 of its own, unknown_request ("not so far").
@@ -560,8 +745,9 @@ def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=froze
             return history, Message("404", msg.token, "lookup")  # no such route: a plain 404
         made = [r for rid, r in stamps if rid == msg.data]
         if made:
-            return history, Message("found", msg.token, (made[0], None if purged else head._replace(text=None)))
-        return history, Message("unknown", msg.token)
+            return history, Message("found", msg.token, (made[0], None if purged else head._replace(text=None)),
+                                    mark=mark)
+        return history, Message("unknown", msg.token, mark=mark)
     a = msg.data
     if a.tags is not None and EMOJI[0] in a.tags:
         return history, Message("400", msg.token, None, modern, a.rid)
@@ -571,22 +757,24 @@ def serve(history, msg, bare=frozenset(), purged=False, fault=None, stamps=froze
     if made and made[0] == a.expected + 1:
         # The same request: change nothing; answer the change it made and the node as it is now.
         node = None if purged else head._replace(text=None)
-        return history, Message("replay", msg.token, (made[0], node), True, a.rid)
+        return history, Message("replay", msg.token, (made[0], node), True, a.rid, mark)
     if made:
-        return history, Message("reused", msg.token, None, True, a.rid)  # 409 request_id_reused
+        return history, Message("reused", msg.token, None, True, a.rid, mark)  # 409 request_id_reused
+    if mark is not None and msg.mark is not None and msg.mark != mark:
+        return history, Message("restored", msg.token, None, True, a.rid, mark)  # 412 restored: nothing written
     if purged:
-        return history, Message("404", msg.token, None, modern, a.rid)
+        return history, Message("404", msg.token, None, modern, a.rid, mark)
     if a.expected != head.revision:
-        return history, Message("stale", msg.token, None, modern, a.rid)
+        return history, Message("stale", msg.token, None, modern, a.rid, mark)
     if head.state == "trashed":
-        return history, Message("wrong_state", msg.token, None, modern, a.rid)  # 409 wrong_state
+        return history, Message("wrong_state", msg.token, None, modern, a.rid, mark)  # 409 wrong_state
     if a.text == KIND:
-        return history, Message("409", msg.token, None, modern, a.rid)  # 409 kind_fixed
+        return history, Message("409", msg.token, None, modern, a.rid, mark)  # 409 kind_fixed
     head = head._replace(revision=head.revision + 1, text=a.text, title=a.title,
                          tags=server_tags(a.tags, head.tags))
     if fault == "504":
         return history + (head,), Message("504", msg.token, msg.kind, False, a.rid)
-    return history + (head,), Message("ok", msg.token, head, modern, a.rid)
+    return history + (head,), Message("ok", msg.token, head, modern, a.rid, mark)
 
 
 @dataclass(frozen=True)
@@ -597,6 +785,7 @@ class Bounds:
     edits: bool = True      # local saves at all
     loosen: bool = False    # a later deploy of the new build loosens validation once: HUGE lands from then
     duplicate: bool = False # a proxy may send a given-up PUT again
+    restores: int = 0       # a backup, then `techo restore` from it once: a fresh mark (M1r2)
 
 
 FULL = Bounds()
@@ -625,6 +814,7 @@ class World:
     spent: int = 0                    # requests since the current attempt's first send, a resume or a crash
     attempt: str | None = None        # the ID of the request the latest request named
     put: bool = False                 # a PUT of it has gone out
+    first: str | None = None          # the kind of its first request: a "get" is rule 1's read, before any PUT
     doubt: frozenset = frozenset()    # its PUT tokens no "not applied" answer has settled
     live: frozenset = frozenset()     # tokens sent since the last restart: their answers are delivered
     restarted: bool = False           # a restart since that request's first send
@@ -638,6 +828,13 @@ class World:
     shown: frozenset = frozenset()    # IDs an answer delivered to the client showed landed: a 200, a replay, a found
     barred: bool = False              # the client was told of a refusal of its latest save; no save or retry since
     then: tuple = (frozenset(), frozenset(), None, frozenset(), False)  # abandoned, known, read, shown, barred at previous
+    # The restore mark (M1r2): the database's, None for a server that shows none and checks none (a
+    # server before it); a backup of the data (history, stamps, bare, purged, landed), once; whether
+    # the server was restored from it, a fresh mark taken. After a restore the checks are restore_check's.
+    mark: int | None = 0
+    backup: tuple | None = None
+    restored: bool = False
+    strips: str | None = None         # a proxy strips Techo-Mark: from the sync's read ("sync"), or from all ("all")
 
     @property
     def unsure(self):
@@ -654,9 +851,11 @@ def post(w, client, effect, wire, restart=False, prior=None):
     """Set the client and send its effect, updating the ghosts from the wire.
     prior: the ghosts of the client's records as they stood with w.client."""
     spent, ghost, doubt, live, requests = w.spent, w.attempt, w.doubt, w.live, w.requests
-    restarted, put, asks, read = w.restarted, w.put, w.asks, w.read
+    restarted, put, asks, read, first = w.restarted, w.put, w.asks, w.read, w.first
     if restart:
-        live, restarted, spent = frozenset(), ghost is not None, 0
+        # A restart loses what was known of a request's sends, unless none can be out: rule 1's read
+        # went first and no PUT of it since.
+        live, restarted, spent = frozenset(), ghost is not None and (put or first != "get"), 0
     # A crash returns to the client before its last request went out: an answer
     # that retires the request is lost with it. Never past a freeze: the request
     # record is written before its first send.
@@ -666,7 +865,7 @@ def post(w, client, effect, wire, restart=False, prior=None):
         rid = effect.data.rid if effect.kind == "put" else effect.rid
         if rid is not None and rid != ghost:
             # The first request of a new freeze, its probe or its PUT.
-            ghost, doubt, restarted, spent, put, read = rid, frozenset(), False, 0, False, None
+            ghost, doubt, restarted, spent, put, read, first = rid, frozenset(), False, 0, False, None, effect.kind
         spent += 1
         live |= {effect.token}
         if effect.kind == "lookup" and effect.data in dict(requests):
@@ -680,9 +879,12 @@ def post(w, client, effect, wire, restart=False, prior=None):
                 w = replace(w, uncovered=w.uncovered | {effect.data.rid})
         if client.attempt is not None and client.attempt == w.client.attempt and not restart:
             previous = replace(w.client, covered=client.covered)  # the mark is written before the send
+        if w.client.reading and not client.reading and client.phase in ("waiting", "probing"):
+            previous = None   # rule 1's read ends: its base and the send written before the first send goes
     then = (prior or (w.abandoned, w.known, w.read, w.shown, w.barred)) if previous is not w.previous else w.then
     return replace(w, client=client, wire=enqueue(wire, effect), spent=spent, attempt=ghost, requests=requests,
                    doubt=doubt, live=live, restarted=restarted, put=put, previous=previous, asks=asks, read=read,
+                   first=first,
                    then=then, issued=max(w.issued, effect.token if effect else 0))
 
 
@@ -757,25 +959,63 @@ def edges(w, bounds=FULL):
     if bounds.loosen and w.modern and not w.upgraded and not w.loosened:
         # The new build is deployed again with looser validation: a copy it refused before may land.
         yield "loosen", replace(w, loosened=True)
+    if bounds.restores and w.backup is None and w.mark is not None:
+        # `techo backup`: the data as it is now, IDs included.
+        yield "backup", replace(w, backup=(w.history, w.stamps, w.bare, w.purged, w.landed))
+    if bounds.restores and w.backup is not None and not w.restored:
+        # `techo restore` from it: the backup's data, IDs and all, under a mark it never had.
+        history, stamps, bare, purged, landed = w.backup
+        yield "restore", replace(w, history=history, stamps=stamps, bare=bare, purged=purged, landed=landed,
+                                 mark=w.mark + 1, restored=True)
     if bounds.duplicate and len(w.wire) < WIRE:
         # A proxy or a transport retry sends a given-up PUT again (D1's reason): its own copy.
         sent = dict(w.requests)
         for rid in sorted(w.abandoned):
             token = -int(rid[1:])
             if not any(m.token == token for m in w.wire):
-                yield f"duplicate {rid}", replace(w, wire=w.wire + (Message("put", token, sent[rid]),))
+                yield f"duplicate {rid}", replace(w, wire=w.wire + (Message("put", token, sent[rid],
+                                                                             mark=sent[rid].mark),))
     if w.modern and not c.keeps:
-        # The flag is the server's: another Note's write is answered with the echo.
+        # The flag is the server's: another Note's write is answered with the echo. (Its mark is that
+        # Note's to judge; this one meets marks on its own answers.)
         yield "elsewhere", replace(w, client=replace(c, keeps=True, fresh=False), evidence=True, previous=None)
+    if c.suspect is not None and not c.sync_stalled and len(w.wire) < WIRE:
+        # The sync's own read, due while an answer's mark is unjudged; sent again on its timer, one still out
+        # or not (a read can answer after its resend, or after the stall), until one shows a mark, within its
+        # budget: then the sync stalls, for the person to see and resume (S2-C; round 4).
+        if c.sync_sends >= SYNC_BUDGET:
+            yield "sync", replace(w, client=replace(c, sync_stalled="unanswered"))
+        else:
+            yield "sync", replace(w, client=replace(c, sync_sends=c.sync_sends + 1),
+                                  wire=w.wire + (Message("sync", SYNC, c.sync_round),))
+    if c.sync_stalled:
+        yield "resume sync", replace(w, client=replace(c, sync_stalled=None, sync_sends=0))
+    if c.suspect is not None:
+        # While a sync is due the Note sends nothing but the sync's read (round 4): a dispatch, a timer's resend
+        # or a re-check waits, a step that changes nothing; no budget is spent, nothing is hidden, and after the
+        # sync decides the work goes on by itself. The person's resume or retry is kept, durably, and its
+        # request waits for the sync like any other (round 5): the stall or the refusal is left now.
+        waits = [e for e, on in (("dispatch", c.state == "pending"),
+                                 ("recheck", c.phase == "review" and c.result == Review("settled"))) if on]
+        for e in waits:
+            yield f"{e} waits", w
+        if c.phase == "stalled":
+            yield "resume while syncing", replace(w, client=replace(c, phase=c.stage, sends=0, result=None), spent=0)
+        if c.phase == "refused":
+            yield "retry while syncing", replace(w, client=replace(c, phase="idle", refused=None), barred=False)
+        if c.phase in LIVE and len(w.wire) < WIRE:
+            # A timeout: as any restart, a send may have landed (`unresolved`); the resend waits.
+            yield "recover waits", post(w, *c.recover(), w.wire, restart=True)
     if c.phase == "merging":
         yield "apply", replace(w, client=c.apply(), previous=None)
-    if c.phase == "review" and c.result == Review("settled") and len(w.wire) < WIRE:
+    if c.phase == "review" and c.result == Review("settled") and len(w.wire) < WIRE and c.suspect is None:
         # The re-check: the user's, or slice 0d's, command to leave a settled review (H1).
         yield "recheck", post(replace(w, spent=0), *c.recheck(), w.wire)
     if len(w.wire) < WIRE:
-        if c.state == "pending":
+        sends = c.suspect is None    # while a sync is due the Note's sends wait (above)
+        if sends and c.state == "pending":
             yield "dispatch", post(w, *c.issue("put"), w.wire)
-        if c.phase in LIVE:
+        if sends and c.phase in LIVE:
             # Restart and timeout retain the same durable data. Send the same
             # request again; a copy queued before the restart can still commit.
             yield "recover", post(w, *c.recover(), w.wire, restart=True)
@@ -789,9 +1029,9 @@ def edges(w, bounds=FULL):
             yield "crash", post(replace(w, dead=False, abandoned=abandoned, known=known, read=read, shown=told,
                                         barred=barred),
                                 *restored.recover(), w.wire, restart=True)
-        if c.phase == "stalled":
+        if sends and c.phase == "stalled":
             yield "resume", post(replace(w, spent=0), *c.resume(), w.wire)
-        if c.phase == "refused":
+        if sends and c.phase == "refused":
             yield "retry", post(replace(w, barred=False), *c.retry(), w.wire)
     for i, msg in enumerate(w.wire):
         rest = w.wire[:i] + w.wire[i + 1:]
@@ -799,7 +1039,9 @@ def edges(w, bounds=FULL):
         if msg.kind in REQUESTS:
             for verb, fault in SERVES[:1 + 4 * bounds.faults]:
                 history, reply = serve(w.history, msg, w.bare, w.purged, fault, w.stamps, w.modern,
-                                       w.upgraded or w.loosened)
+                                       w.upgraded or w.loosened, w.mark)
+                if w.strips == "all" or w.strips == "sync" and msg.kind == "sync":
+                    reply = reply._replace(mark=None)   # a proxy strips the mark (not covered: S2-C, S3-3)
                 landed, stamps = w.landed, w.stamps
                 if len(history) > len(w.history):
                     landed |= {(history[-1].revision, msg.data.rid)}
@@ -807,6 +1049,10 @@ def edges(w, bounds=FULL):
                         stamps |= {(msg.data.rid, history[-1].revision)}
                 yield f"{verb} {msg.token}", replace(w, history=history, landed=landed, stamps=stamps,
                                                      wire=enqueue(rest, reply))
+        elif msg.token == SYNC or unjudged(c, msg):
+            # The sync's own read, or an answer whose mark the client does not take (rule 3 or 4): the
+            # ghosts learn nothing from it.
+            yield f"deliver {msg.token}", post(w, *c.receive(msg), rest)
         else:
             acted = msg.token == c.token and c.phase in LIVE and c.attempt is not None
             settled = msg.token in w.live and msg.kind in NOT_APPLIED
@@ -839,11 +1085,31 @@ def edges(w, bounds=FULL):
                                                prior=(w.abandoned, w.known, w.read, w.shown, w.barred))
 
 
+def leave(left, shown, synced, mark):
+    """The marks left once the sync's read showed MARK: the one the answer that
+    brought the sync SHOWED and the one SYNCED to before, unless either is
+    MARK, the database's now. One rule for the first mark, the same mark and
+    a restore (restore-mark.md, `write-marks-left`)."""
+    return frozenset((left | {shown, synced}) - {mark, None, UNSHOWN})
+
+
+def unjudged(c, msg):
+    """Whether the client sets MSG aside for its mark alone: any answer while a sync is due; one synced away
+    from, or another than (or a first before) the one synced to; a 412 restored with no mark shown to a copy
+    with the mark synced to. From the client's record and the answer, as the client judges it."""
+    if c.suspect is not None:
+        return True
+    if msg.mark is None:
+        return msg.kind == "restored" and c.mark == c.synced
+    return msg.mark in c.left or msg.mark != c.synced
+
+
 CODES = {"stale": (412, "precondition_failed"), "reused": (409, "request_id_reused"),
          "400": (400, "invalid_request"), "409": (409, "kind_fixed"), "wrong_state": (409, "wrong_state"),
          "413": (413, "payload_too_large"), "unknown": (404, "unknown_request"),
          "404": (404, "not_found"), "norev": (404, "not_found"), "401": (401, "unauthorized"),
-         "503": (503, "unavailable"), "500": (500, "internal"), "504": (504, "timeout")}
+         "503": (503, "unavailable"), "500": (500, "internal"), "504": (504, "timeout"),
+         "restored": (412, "restored")}
 
 
 def answer(msg):
@@ -853,7 +1119,8 @@ def answer(msg):
                 else msg.data.revision if msg.kind in ("ok", "read", "rev") else None)
     node = msg.data[1] if msg.kind in ("replay", "found") else None
     return {"status": status, "code": code, "replayed": msg.kind == "replay", "echo": msg.echo,
-            "revision": revision, "node_revision": node.revision if node is not None else None}
+            "revision": revision, "node_revision": node.revision if node is not None else None,
+            "mark": msg.mark}
 
 
 def taught(w, msg, acted):
@@ -939,6 +1206,7 @@ def server_kind(w):
 
 DECISIONS = Counter()  # (server kind, decision)
 REVIEWS = Counter()    # (server kind, reason)
+RESTORES = Counter()   # what the restore paths reached (M1r2)
 
 
 def oracle_ack(w, tags):
@@ -1048,8 +1316,116 @@ def check_decision(w, v, msg):
         assert d.base == truth and d.result == merged, f"upload: review on {d.base} where {truth} merges to {merged}"
 
 
+def lands_now(w, m):
+    """Whether a PUT on the wire can still apply in the database now serving:
+    `lands`, and its mark is that database's, or none, or it checks none."""
+    return lands(w, m) and (m.mark is None or w.mark is None or m.mark == w.mark)
+
+
+def called_landed(c, d, msg):
+    """(ID, revision) for each request the client has just called landed: an outcome learnt, a given-up ID
+    marked landed, or the base moved to an applied answer or a replay of ours."""
+    out = set()
+    if d.outcome != c.outcome and d.outcome and d.outcome[1] is not None:
+        out.add(d.outcome)
+    out |= {(g[0], g[3]) for g in d.given_up if isinstance(g[3], int)} - \
+        {(g[0], g[3]) for g in c.given_up if isinstance(g[3], int)}
+    if msg is not None and msg.kind in ("ok", "replay") and d.base != c.base:
+        out.add((msg.rid, msg.data.revision if msg.kind == "ok" else msg.data[0]))
+    return out
+
+
+def restore_check(before, event, after):
+    """The checks once the server was restored (M1r2, restore-mark.md). The one
+    lineage's checks (the base in the history, never moving back, the oracle's
+    true base) no longer hold; these do, on every transition."""
+    c, d = before.client, after.client
+    if not event.startswith(("save ", "title ", "tags ")) and event not in ("apply", "crash"):
+        assert (d.local, d.title, d.tags) == (c.local, c.title, c.tags), \
+            "restore: only a save or an apply changes the local copy"
+    msg = None
+    if event.startswith("deliver "):
+        msg = next(m for m in before.wire if m.token == int(event.split()[1]))
+    # Rule 4: an answer made by the database a restore replaced settles nothing.
+    if msg is not None and msg.mark is not None and msg.mark in c.left:
+        assert d == c, "restore: an answer from the database the restore replaced settled something"
+    # Rule 3: while a sync is due the client does not know which database is serving: no answer but the
+    # sync's own read settles anything, whatever mark it shows.
+    if msg is not None and msg.token != SYNC and c.suspect is not None:
+        assert d == c, "restore: an answer settled something while a sync was due"
+    # S1-A (the M1r2 review, round 3): once the client has a sign of the restore (a sync due, or the mark of
+    # the database now serving synced to), no request is called landed unless that database holds it.
+    if (c.suspect is not None or c.synced == after.mark) and event != "crash":
+        for rid, r in called_landed(c, d, msg):
+            assert (r, rid) in after.landed, \
+                "S1-A: after a sign of the restore, a request called landed the database now serving does not hold"
+    replies = [m for m in after.wire if m not in before.wire and m.kind not in REQUESTS]
+    for m in replies:
+        if m.kind == "restored":
+            # R2: a copy of a write that landed in the database now serving is replayed, never refused.
+            assert not any(rid == m.rid for rid, _ in after.stamps), "R2: a landed write's copy refused restored"
+    sent = dict(after.requests)
+    for r, rid in after.landed - before.landed:
+        served = next(m for m in before.wire if m.token == int(event.split()[1]))
+        a = sent[rid]
+        if served.mark is not None and after.mark is not None:
+            assert at(before, a.expected) == a.was, \
+                "restore: a write of ours that carried the mark landed on a version it never saw"
+    ids = [rid for _, rid in after.landed]
+    assert len(ids) == len(set(ids)), "S1: no request changes the database now serving twice"
+    if d.outcome != c.outcome and d.outcome is not None and msg is not None and msg.mark == after.mark:
+        rid, r = d.outcome
+        if r is not None:
+            assert (r, rid) in after.landed, "S2m: a landed belief, shown by the database now serving, is true of it"
+        else:
+            assert rid not in ids and not any(m.kind == "put" and m.data.rid == rid and lands_now(after, m)
+                                              for m in after.wire), \
+                "S2m: a request believed never to land can land in the database now serving"
+    looked = next((x for token, x, _ in before.asks if msg is not None and token == msg.token), None)
+    if c.held and msg is not None and msg.kind == "unknown" and looked is not None:
+        # Rule 5: unknown_request is final only because every copy carries the old mark and is refused.
+        assert not any(m.kind == "put" and m.data.rid == looked and m.mark == after.mark for m in before.wire), \
+            "rule 5: unknown_request taken as final while a copy with the mark is out"
+    new = [m for m in after.wire if m not in before.wire and m.kind == "put" and not event.startswith("duplicate")]
+    if c.held and new and event != "crash":
+        # Rule 5: sent again only once the lookup, asked under the new mark, said unknown_request for it.
+        asked = next((x for token, x, _ in before.asks if msg is not None and token == msg.token), None)
+        assert (msg is not None and msg.kind == "unknown" and msg.mark == d.synced and not d.held
+                and all(m.data.rid == asked for m in new)), \
+            "rule 5: a request held back after a sync is sent again only once the lookup settled it"
+    for m in new:
+        if m.mark is not None and m.mark == after.mark and m.data.expected <= after.history[-1].revision:
+            # Rule 2: a revision goes with the mark of the answer it was read in; rule 5: sent again
+            # only on the node as it was.
+            assert at(after, m.data.expected) == m.data.was, \
+                "restore: a write sent with the new mark names a revision the client never read under it"
+    if d.phase == "dead" and c.phase != "dead" and event != "crash":
+        assert after.purged or msg is not None and msg.kind in ("404", "norev", "found", "replay"), \
+            "restore: dead only on a purge"
+    # What the restore paths reached, counted (rule 5's three ends and rule 4's drop).
+    if d.synced != c.synced and d.outcome != c.outcome and d.outcome and d.outcome[1] is not None:
+        RESTORES["a replay showing the new mark: it landed, the backup held it"] += 1
+    if msg is not None and msg.mark is not None and msg.mark in c.left:
+        RESTORES["an answer of the old database dropped"] += 1
+    if c.held and not d.held and event != "crash":
+        RESTORES["sent again as it was" if new else "found: the backup held it" if d.outcome and d.outcome[1]
+                 else "lost to the restore: decided" if d.outcome is None or d.phase != c.phase else
+                 "settled otherwise"] += 1
+
+
+def quiet_while_due(before, event, after):
+    """While a sync is due the Note sends nothing but the sync's read (round 4): a proxy's duplicate is not
+    the client's. The step whose read decides the sync sends what the decision asks."""
+    if before.client.suspect is not None and after.client.suspect is not None and not event.startswith("duplicate"):
+        sent = [m for m in after.wire if m not in before.wire and m.kind in REQUESTS and m.token != SYNC]
+        assert not sent, f"upload: {event} sent {sent[0].kind} while a sync was due"
+
+
 def check(before, event, after):
     """Independent safety and precision checks on every explored transition."""
+    quiet_while_due(before, event, after)
+    if before.restored or after.restored:
+        return restore_check(before, event, after)
     c, d = before.client, after.client
     if event.startswith("save "):
         assert d.local == event[5:] and d.generation == c.generation + 1, "upload: a save is recorded"
@@ -1083,14 +1459,16 @@ def check(before, event, after):
     msg = None
     if event.startswith("deliver "):
         msg = next(m for m in before.wire if m.token == int(event.split()[1]))
-    acted = msg is not None and msg.token == c.token and c.phase in LIVE and c.attempt is not None
+    aside = msg is not None and (msg.token == SYNC or unjudged(c, msg))  # the sync's read, or set aside
+    acted = msg is not None and not aside and msg.token == c.token and c.phase in LIVE and c.attempt is not None
     kind = server_kind(after)
     # A late applied answer or replay for a given-up ID settles it (N5), whatever token it answers.
     # An applied answer for an ID the client records, by any copy (E1), or any replay of a purged
     # node (E3), is taken whatever token carried it.
     recorded = ({g[0] for g in c.given_up} | ({c.attempt.rid} if c.attempt else set())
                 | ({c.outcome[0]} if c.phase in RECORDS and c.outcome else set()))
-    late = (msg is not None and not acted and msg.kind in ("ok", "replay") and c.phase not in ("dead", "stopped")
+    late = (msg is not None and not aside and not acted and msg.kind in ("ok", "replay")
+            and c.phase not in ("dead", "stopped")
             and (msg.rid in recorded or msg.kind == "replay" and msg.data[1] is None))
     if d.base != c.base and event not in ("apply", "crash"):
         assert acted or late, "upload: only an answer moves the base"
@@ -1113,7 +1491,10 @@ def check(before, event, after):
             assert msg.kind in ("read", "unknown") and d.base == after.read, \
                 "upload: a read moves the base only to the head"
     if msg and not acted and not late:
-        assert d == c, "upload: a retired token's answer changes nothing"
+        # Its mark is read all the same (M1r2): a sync falls due, or its read settles which mark is synced to.
+        assert replace(c, synced=d.synced, left=d.left, suspect=d.suspect, sync_sends=d.sync_sends,
+                       sync_stalled=d.sync_stalled, sync_round=d.sync_round) == d, \
+            "upload: a retired token's answer changes nothing"
     if c.attempt and d.attempt and event != "crash":
         # Unless it is retired, refused, and a given-up request known to have landed is recovered (E2).
         recovered = acted and msg.kind in REFUSED and d.attempt in c.kept and d.outcome[0] == d.attempt.rid
@@ -1125,7 +1506,8 @@ def check(before, event, after):
         assert d.unresolved == after.unsure, \
             "upload: unresolved exactly when a send is unsettled on the wire, or a restart lost what was known"
     if event in ("recover", "crash") and d.attempt:
-        assert d.unresolved, "upload: a restart marks a frozen attempt unresolved"
+        assert d.unresolved or after.first == "get" and not after.put, \
+            "upload: a restart marks a frozen attempt unresolved, unless only rule 1's read went out"
     if event == "resume":
         assert d.sends == 1, "upload: a resume resets the count"
     assert after.spent <= ATTEMPT_BUDGET, "upload: the budget bounds requests between resumes"
@@ -1139,7 +1521,8 @@ def check(before, event, after):
         assert d.refused and held(d, d.refused), \
             "upload: refused holds only while the latest save is the refused request"
     # The client's own requests: a proxy's duplicate is not one.
-    new = [m for m in after.wire if m not in before.wire and m.kind in REQUESTS and not event.startswith("duplicate")]
+    new = [m for m in after.wire if m not in before.wire and m.kind in REQUESTS and m.token != SYNC
+           and not event.startswith("duplicate")]
     if before.dead and event != "crash":
         assert d.phase == "dead" and not new, "upload: a dead ID gets no request and stays dead"
     for m in new:
@@ -1291,7 +1674,8 @@ def scenarios():
 
     # A lost answer: the same request again, with the same ID, is replayed.
     w = trace(*start, "serve 1", "drop 1", "save B", "recover", "serve 2", "deliver 2", "dispatch")
-    assert w.client.attempt == Attempt(2, "B", 8, rid="r2") and w.history[-1].revision == 8
+    a = w.client.attempt
+    assert (a.generation, a.text, a.expected, a.rid) == (2, "B", 8, "r2") and w.history[-1].revision == 8
 
     w = trace(*start, "save original", "serve 1", "deliver 1")
     assert w.client.local == INITIAL.text and w.client.state == "pending"
@@ -1317,6 +1701,12 @@ def check_recovery(w, settled, bounds=DRAIN):
             msg = w.wire[0]
             verb = "serve" if msg.kind in REQUESTS else "deliver"
             event = f"{verb} {msg.token}"
+        elif w.client.sync_stalled and w.strips:
+            break            # the mark cannot be read through this proxy: the sync stalls, for the person (S2-C)
+        elif w.client.sync_stalled:
+            event = "resume sync"
+        elif w.client.suspect is not None:
+            event = "sync"   # a sync due: its read first
         elif w.client.state == "pending":
             event = "dispatch"
         elif w.client.state in LIVE:
@@ -1342,7 +1732,8 @@ BASES = (World(), World(client=Client(tags=None)), World(client=Client(base=PARE
 FRESH = World(client=Client(keeps=False, fresh=True), evidence=False)
 SEEDS = BASES + (FRESH,)
 # Without it: the flag clear, as after an earlier write, and a fresh client; every such run may upgrade.
-OLD = tuple(replace(w, modern=False, client=replace(w.client, keeps=False), evidence=False) for w in SEEDS)
+OLD = tuple(replace(w, modern=False, mark=None, client=replace(w.client, keeps=False, mark=None, synced=None),
+                    evidence=False) for w in SEEDS)
 
 
 def midflight(events, start):
@@ -1351,14 +1742,15 @@ def midflight(events, start):
         if event.startswith("duplicate "):
             # A proxy sends a PUT of ours again: a copy on the wire the client never sent.
             rid = event.split()[1]
-            w = replace(w, wire=w.wire + (Message("put", -int(rid[1:]), dict(w.requests)[rid]),))
+            sent = dict(w.requests)[rid]
+            w = replace(w, wire=w.wire + (Message("put", -int(rid[1:]), sent, mark=sent.mark),))
             continue
         w = step(w, event, Bounds(peers=2, loosen=True))
     return w
 
 
 GIVEN_UP = ("save huge", "dispatch", "recover", "serve 2", "deliver 2")  # the old build's 413, a copy still out
-OLD_CLEAR = World(modern=False, client=Client(keeps=False), evidence=False)
+OLD_CLEAR = World(modern=False, mark=None, client=Client(keeps=False, mark=None, synced=None), evidence=False)
 # Mid-flight: a resend of a write that landed, under a later head; fetching
 # our write's copy; checking after a final 412; one request from the budget;
 # omitted tags; and, without the ID, checking after a lost answer, a resend
@@ -1372,9 +1764,8 @@ MIDFLIGHT = (
     (("save A", "dispatch", "busy 1", "deliver 1", "busy 2", "deliver 2", "busy 3", "deliver 3"), World()),
     (("save A", "dispatch", "serve 1", "drop 1", "peer tags", "recover"), World(client=Client(tags=None))),
     (("save A", "dispatch", "serve 1", "drop 1", "peer peer", "recover", "serve 2", "deliver 2"),
-     World(modern=False, client=Client(keeps=False), evidence=False)),
-    (("tags future", "dispatch", "serve 1", "drop 1", "recover"),
-     World(modern=False, client=Client(keeps=False), evidence=False)),
+     OLD_CLEAR),
+    (("tags future", "dispatch", "serve 1", "drop 1", "recover"), OLD_CLEAR),
     # N2: a replace refused by the old build while a copy was out, given up; after the upgrade
     # the copy lands, the flag is set elsewhere, and the successor's echoed 412 is answered.
     (GIVEN_UP + ("save A", "upgrade", "serve 1", "drop 1", "elsewhere", "dispatch", "serve 3", "deliver 3"), OLD_CLEAR),
@@ -1436,6 +1827,115 @@ def midflight_seeds():
     return tuple(midflight(events, start) for events, start in MIDFLIGHT)
 
 
+# M1r2: a backup, then `techo restore` from it, a fresh mark. Each seed before the restore: the backup
+# at the start; the server review's case, a backup holding our write whose answer was lost (it must
+# not be called lost, nor its edit applied twice); our write answered after the backup, so the restore
+# loses the base; a 412's head read out; a given-up ID with its successor out.
+RESTORE_SEEDS = (
+    ((), World()),
+    # S1-A (the M1r2 review, round 3): our write landed after the backup, its 200 delayed, a copy out. The
+    # restore refuses the copy, a sync falls due, then the 200 of the replaced database arrives.
+    (("backup", "save A", "dispatch", "serve 1", "recover"), World()),
+    (("save A", "dispatch", "serve 1", "drop 1", "backup"), World()),
+    (("backup", "save A", "dispatch", "serve 1", "deliver 1", "save B"), World()),
+    (("backup", "save A", "dispatch", "peer peer", "serve 1", "deliver 1"), World()),
+    (("save kind", "dispatch", "serve 1", "deliver 1", "save A", "backup", "dispatch"), World()),
+)
+RESTORE = Bounds(peers=1, restores=1)   # refusable: a retry after a refusal meets the old mark too (round 2, S3-2)
+
+
+def restore_seeds():
+    w0 = []
+    for events, start in RESTORE_SEEDS:
+        w = start
+        for event in events:
+            w = step(w, event, Bounds(peers=1, restores=1))
+        w0.append(w)
+    return tuple(w0)
+
+
+# A record (merging, review, handoff) decided on a head the restore undoes, a copy of its request still
+# out: the M1r2 review's case. A peer's title, prose or move before the backup is restored; one more
+# peer action after it.
+RECORD_SEEDS = tuple(("backup", "save A", "dispatch", "recover", f"peer {p}", "serve 2", "deliver 2", "serve 3",
+                      "deliver 3") for p in ("title", "peer", "move"))
+RECORDS_RESTORE = Bounds(peers=2, refusable=False, restores=1)
+
+
+def record_seeds():
+    w0 = []
+    for events in RECORD_SEEDS:
+        w = World()
+        for event in events:
+            w = step(w, event, RECORDS_RESTORE)
+        w0.append(w)
+    return tuple(w0)
+
+
+# The first mark (M1r2): an install from before the mark, its base held with none, on a server that shows
+# one; with no mark met yet, and with one met already (on another Note's answer). A backup taken first, for
+# the restore's run.
+BEFORE = (World(client=Client(mark=None, synced=None)), World(client=Client(mark=None, synced=0)))
+BEFORE_RESTORE = Bounds(peers=1, refusable=False, restores=1)
+
+
+def before_seeds():
+    """Each install, and one refused with its base still unmarked: its save sent with no mark (none held),
+    the refusal set aside until the sync's read gave the first mark, then taken from the copy sent again.
+    Its retry reads the node first (rule 1)."""
+    w = BEFORE[0]
+    for event in ("save kind", "dispatch", "serve 1", "deliver 1", "sync", "serve 0", "deliver 0", "recover",
+                  "serve 2", "deliver 2"):
+        w = step(w, event, FULL)
+    assert (w.client.phase, w.client.mark, w.client.synced) == ("refused", None, 0)
+    return BEFORE + (w,)
+
+
+def before_restore_seeds():
+    """Each install, the backup taken; then both sides of the restore, either order (M1r2's review, round
+    2): a copy answered before it, one still to serve after it, for a client holding the mark and one
+    holding none yet."""
+    seeds = tuple(step(w, "backup", BEFORE_RESTORE) for w in BEFORE)
+    for start in (World(), BEFORE[0]):
+        w = start
+        for event in ("backup", "save A", "dispatch", "recover", "serve 1", "restore"):
+            w = step(w, event, BEFORE_RESTORE)
+        seeds += (w,)
+    return seeds
+
+
+# Rule 5's finality: two copies with the old mark; the first's refusal brings the sync, whose read holds the
+# request; its lookup releases it, and it goes again with the new mark; the second old copy is then refused
+# under the mark synced to. Its answer must hold nothing again: a lookup asked then would say
+# unknown_request while the new copy is out (the check in restore_check). The M1r2 review, round 2 (S2-D).
+LATE_REFUSAL = ("backup", "save A", "dispatch", "recover", "restore", "serve 1", "deliver 1", "sync", "serve 0",
+                "deliver 0", "serve 3", "deliver 3", "serve 4", "deliver 4", "resume", "serve 2")
+LATE_REFUSAL_BOUNDS = Bounds(peers=0, refusable=False, edits=False, restores=1)
+
+
+def late_refusal_seeds():
+    w = World()
+    for event in LATE_REFUSAL:
+        w = step(w, event, Bounds(peers=1, restores=1))
+    return (w,)
+
+
+# Round 3 (S2-C, S3-3): a proxy strips Techo-Mark from the sync's read only, or from every answer, after the
+# client learnt a mark. A write out across a restore: the sync's reads show no mark, and the sync stalls,
+# visibly, with nothing settled meanwhile.
+STRIPS = Bounds(peers=0, refusable=False, restores=1)
+
+
+def strip_seeds():
+    seeds = ()
+    for strips in ("sync", "all"):
+        w = replace(World(), strips=strips)
+        for event in ("backup", "save A", "dispatch"):
+            w = step(w, event, STRIPS)
+        seeds += (w,)
+    return seeds
+
+
 def given_up_seeds():
     return tuple(midflight(events, start) for events, start in GIVEN_UP_SEEDS)
 
@@ -1443,6 +1943,7 @@ def given_up_seeds():
 def explore(depth, bounds, seeds=SEEDS):
     DECISIONS.clear()
     REVIEWS.clear()
+    RESTORES.clear()
     seeds = seeds() if callable(seeds) else seeds
     queue = deque((s, 0) for s in seeds)
     parents = {s: None for s in seeds}
@@ -1478,7 +1979,8 @@ def explore(depth, bounds, seeds=SEEDS):
                 path.append(event)
             raise AssertionError(f"{error}, from seed {seeds.index(w)}, after: " + " -> ".join(reversed(path)))
     reached = set(states) | {w.client.state for w in settled}
-    return len(parents), transitions, reached, Counter(DECISIONS), Counter(REVIEWS)
+    return len(parents), transitions, reached, Counter(DECISIONS) + Counter(
+        {("after the restore", k): n for k, n in RESTORES.items()}), Counter(REVIEWS)
 
 
 STATES = {"clean", "pending", "refused", "review", "merging", "handoff", "stalled", "dead"} | set(LIVE)
@@ -1498,6 +2000,18 @@ EXPLORATIONS = (
     ("given-up IDs mid-flight, two peer actions and every fault", 3,
      Bounds(peers=2, loosen=True, duplicate=True),
      (STATES - {"probing", "refused"}) | {"unsettled"}, given_up_seeds),
+    ("a backup and a restore, one peer action, refusal and every fault", 4, RESTORE,
+     STATES - {"probing", "stalled"}, restore_seeds),
+    ("records across a restore, a peer action each side and every fault", 5, RECORDS_RESTORE,
+     STATES - {"refused", "probing"}, record_seeds),
+    ("a late refusal of an old copy after the hold released its request, every fault", 5, LATE_REFUSAL_BOUNDS,
+     {"waiting", "stalled", "clean"}, late_refusal_seeds),
+    ("an install from before the mark, every peer action, refusal and fault", 5, FULL,
+     STATES - {"probing"}, before_seeds),
+    ("an install from before the mark, a backup and a restore, both sides of it in either order, one peer "
+     "action and every fault", 5, BEFORE_RESTORE, STATES - {"refused", "probing"}, before_restore_seeds),
+    ("a proxy that strips the mark from the sync's read, or from every answer, across a restore, every fault",
+     7, STRIPS, {"waiting"}, strip_seeds),
 )
 
 
@@ -1517,8 +2031,11 @@ if __name__ == "__main__":
         assert reached >= expected, f"{label}: reached {sorted(reached)}"
         print(f"{label[0].upper() + label[1:]}, depth {depth}: {states:,} distinct states, "
               f"{steps:,} transitions; all checks passed.")
-        print(f"  Decisions, each as the oracle says: {summary(decisions)}.")
+        restored = Counter({k: n for k, n in decisions.items() if k[0] == "after the restore"})
+        print(f"  Decisions, each as the oracle says: {summary(decisions - restored)}.")
         print(f"  Reviews by reason: {summary(reviews)}.")
+        if restored:
+            print(f"  After the restore, each held to the mark's checks: {summary(restored)}.")
     print(f"Recovery reached clean, unsettled, refused, review, handoff, dead or stopped from every explored state, "
           f"within {RECOVERY_BOUND} steps. Attempt budget {ATTEMPT_BUDGET} requests between resumes.")
     print(f"Bounds: one Note, from kept tags, omitted tags and a parent folder with the flag set (clear "
@@ -1528,5 +2045,16 @@ if __name__ == "__main__":
           + f"; {len(MIDFLIGHT)} mid-flight seeds with 2 peer actions to depth {EXPLORATIONS[6][1]}"
           + f"; {len(GIVEN_UP_SEEDS)} given-up seeds with 2 peer actions, refused saves, a proxy's duplicates and "
           f"a looser deploy of the new build to depth {EXPLORATIONS[7][1]}"
+          + f"; {len(RESTORE_SEEDS)} restore seeds with a backup and one `techo restore`, 1 peer action, "
+          f"refused saves and every fault to depth {EXPLORATIONS[8][1]}"
+          + f"; {len(RECORD_SEEDS)} record seeds, a peer action before the backup is restored and one after, "
+          f"with every fault, to depth {EXPLORATIONS[9][1]}"
+          + f"; a late refusal of an old copy after the hold released its request, every fault, to depth "
+          f"{EXPLORATIONS[10][1]}"
+          + f"; {len(BEFORE)} seeds of an install from before the mark (none met yet, one met on another Note), "
+          f"and one refused with its base still unmarked, with every peer action, refusal and fault to depth "
+          f"{EXPLORATIONS[11][1]}, and the first two with a backup, one "
+          f"restore, 1 peer action and every fault to depth {EXPLORATIONS[12][1]}, with 2 seeds more of both "
+          f"sides of the restore, a copy answered before it and one served after, either order"
           + f"; a request is sent only while fewer than {WIRE} messages, requests and answers together, "
           f"are on the wire.")

@@ -121,8 +121,9 @@ ANSWERS = (         # A, B and 0c's rules in each class
       '        node = node._replace(text=sent.body[0], mentions=sent.body[1])\n    return setrec(c, n, drop_given',
       '        node = node._replace(text=r.save[0], mentions=r.save[1])\n    return setrec(c, n, drop_given'),
     m("task-create-forgets-its-status",
-      'return Req(sent.rid, n, "create", None, (r.kind, sent.step.arg, sent.body, r.status0))',
-      'return Req(sent.rid, n, "create", None, (r.kind, sent.step.arg, sent.body, "TODO" if r.kind == "task" else None))'),
+      'return Req(sent.rid, n, "create", None, (r.kind, sent.step.arg, sent.body, r.status0), sent.mark)',
+      'return Req(sent.rid, n, "create", None, (r.kind, sent.step.arg, sent.body, "TODO" if r.kind == "task" else None),'
+      ' sent.mark)'),
     m("purge-204-dead",
       '        if a.op == "purge":\n            return setrec(c, n, r._replace(ph="purged", frozen=None, queue=()))',
       '        if a.op == "purge":\n            return setrec(c, n, r._replace(ph="dead", frozen=None, queue=()))'),
@@ -363,6 +364,108 @@ REVIEW_0D_1 = (     # the first review's repairs: T1, T2, T3, and the folder pur
 )
 
 
+# Slice M1r2: the restore mark in the queue (restore-mark.md), one mutant a rule.
+MARK = (
+    m("m1r2-link-sends-no-mark",
+      'Req(rid, edge[0], op, None, (edge[1], edge[2]), c.synced)', 'Req(rid, edge[0], op, None, (edge[1], edge[2]))'),
+    m("m1r2-write-carries-the-synced-mark",
+      "mark=r.mark if r.base is not None else c.synced, was=r.base)", "mark=c.synced, was=r.base)"),
+    m("m1r2-base-mark-not-kept",
+      '                   **({} if r.mark == c.synced else {"mark": c.synced}),\n', '\n'),
+    m("m1r2-wrong-mark-answer-settles",
+      "        return c                                  # late, from the database a restore replaced (rule 4)",
+      "        return None"),
+    m("m1r2-hold-skipped",
+      "        if r.frozen is not None and r.ph in (\"out\", \"stalled\") and r.frozen.mark != mark:\n            c = hold(c, n)",
+      "        if False:\n            c = hold(c, n)"),
+    m("m1r2-lookup-skipped", "    found = lookup(s, sent.rid) if sent.rid is not None else None\n",
+      "    found = None\n"),
+    m("m1r2-resend-without-comparing",
+      "    if (head is None and sent.was is None and n not in s.purged) if sent.step.op == \"create\" else head == sent.was:",
+      "    if True:"),
+    m("m1r2-resend-on-revision-only",
+      "    if (head is None and sent.was is None and n not in s.purged) if sent.step.op == \"create\" else head == sent.was:",
+      "    if (head is None and sent.was is None and n not in s.purged) if sent.step.op == \"create\" else "
+      "(head is not None and sent.was is not None and head.rev == sent.was.rev):"),
+    m("m1r2-restored-as-a-plain-412", '    if a.code != "restored":\n        return None', "    return None"),
+    m("m1r2-unmarked-taken-as-final", "    if sent.rid is not None and sent.mark is None:", "    if False:"),
+    m("m1r2-edge-not-held", "            c = c._replace(edges=put(c.edges, edge, e._replace(kept=True)))", "            pass"),
+    m("m1r2-server-ignores-the-mark", "    if s.mark is not None and mark is not None and mark != s.mark:", "    if False:"),
+    m("m1r2-no-mark-is-a-restore", "    if a.mark is None:\n        return None\n    if a.mark in c.left:",
+      "    if a.mark is None and c.synced is None:\n        return None\n    if a.mark in c.left:"),
+    m("m1r2-server-judges-the-mark-first",
+      '    if q.rid is not None and s.modern:\n        row = get(s.ids, q.rid)',
+      '    if s.mark is not None and q.mark is not None and q.mark != s.mark:\n'
+      '        return s, Ans(q.rid, q.node, q.op, 412, "restored", arg=q.arg, mark=s.mark)\n'
+      '    if q.rid is not None and s.modern:\n        row = get(s.ids, q.rid)'),
+    # The M1r2 review's round: a recovery the sync meets, the hold's given-up IDs, the first mark.
+    m("m1r2-look-record-not-read-again",
+      '        elif r.ph in ("read", "look") and not r.held:\n            c = setrec(c, n, read_again(r))\n', ''),
+    m("m1r2-hold-keeps-given-up-landings",
+      "                                   given=tuple(g._replace(landed=None) for g in r.given)))",
+      "                                   given=r.given))"),
+    m("m1r2-held-unmarked-given-up-taken-as-final", "        if found is None and g.mark is not None:",
+      "        if found is None:"),
+    # Round 2: no mark is taken from an answer; the sync's own read decides; a landing taken under the old
+    # mark is held again.
+    m("m1r2-another-mark-taken-at-once",
+      "        return c._replace(suspect=a.mark, sync_round=c.sync_round + 1)\n    if a.code",
+      "        return (sync(c._replace(synced=a.mark, left=c.left | {c.synced}), a.mark) if c.synced is not None\n"
+      "                else c._replace(synced=a.mark))\n    if a.code"),
+    m("m1r2-late-mark-taken-as-a-restore", "    if c.synced is None or a.mark == c.synced:\n        return d",
+      "    if c.synced is None:\n        return d"),
+    m("m1r2-first-mark-kept-from-the-answer", "    d = c._replace(suspect=None, synced=a.mark,",
+      "    d = c._replace(suspect=None, synced=c.suspect if c.synced is None else a.mark,"),
+    m("m1r2-sync-read-never-sent",
+      '    if room and c.suspect is not None and not c.sync_stalled:',
+      "    if False:"),
+    # Round 3 (the M1r2 review's third round).
+    m("m1r3-answer-taken-while-syncing", "    if c.suspect is not None:\n        return c                                  # set aside",
+      "    if False:\n        return c                                  # set aside"),
+    m("m1r3-unshown-restored-judged-as-a-412", "        if not stale_copy(c, a):\n            return c._replace(suspect=UNSHOWN,",
+      "        if False:\n            return c._replace(suspect=UNSHOWN,"),
+    m("m1r3-unshown-restored-of-a-stale-copy-syncs", "        if not stale_copy(c, a):\n            return c._replace(suspect=UNSHOWN,",
+      "        if True:\n            return c._replace(suspect=UNSHOWN,"),
+    m("m1r3-sync-never-stalls", "        if c.sync_sends >= SYNC_BUDGET:\n            yield \"dispatch sync\"",
+      "        if False:\n            yield \"dispatch sync\""),
+    m("m1r3-resume-keeps-the-count", 'yield "resume sync", w._replace(client=c._replace(sync_stalled=None, sync_sends=0))',
+      'yield "resume sync", w._replace(client=c._replace(sync_stalled=None))'),
+    m("m1r3-leave-keeps-the-mark-now", "    return frozenset((left | {shown, synced}) - {mark, None, UNSHOWN})",
+      "    return frozenset((left | {shown, synced}) - {None, UNSHOWN})"),
+    m("m1r3-strip-stall-never-ends-the-drain", "    if c.sync_stalled and w.strips:\n        return None, None",
+      "    if False:\n        return None, None"),
+    # Round 4 (the M1r2 review's fourth round).
+    m("m1r4-create-recovery-reads-from-no-base", "    if r.base is None:\n        # A create's recovery (the M1r2 review, round 4)",
+      "    if False:\n        # A create's recovery (the M1r2 review, round 4)"),
+    m("m1r4-create-with-no-node-reviewed", "            if live(s, n) is None and n not in s.purged:\n                return setrec(c, n, r._replace(ph=\"idle\", head=None))",
+      "            if False:\n                return setrec(c, n, r._replace(ph=\"idle\", head=None))"),
+    m("m1r4-sends-go-while-syncing", "    if w.client.suspect is None:\n        yield from items\n        return",
+      "    if True:\n        yield from items\n        return"),
+    m("m1r4-earlier-round-decides", "    if c.suspect is None or a.mark is None or a.arg != c.sync_round:",
+      "    if c.suspect is None or a.mark is None:"),
+    m("m1r4-late-read-after-the-stall-ignored", "    if c.suspect is None or a.mark is None or a.arg != c.sync_round:",
+      "    if c.suspect is None or c.sync_stalled or a.mark is None or a.arg != c.sync_round:"),
+    m("m1r4-landing-of-the-replaced-database-kept", "        elif any(g.landed is not None for g in r.given):",
+      "        elif False:"),
+    m("m1r5-resume-while-syncing-swallowed",
+      '            yield f"resume {n}", w._replace(client=setrec(c, n, r._replace(ph="out", sends=0)))',
+      '            yield f"resume {n}", w'),
+    m("m1r4-restore-runs-cover-nothing", "        COVER[(r.ph, step_kind(r))] += 1\n", "        pass\n"),
+    m("m1r2-read-shows-ignored", "    if mark is None or mark == c.synced:\n        return None",
+      "    if True:\n        return None"),
+    m("m1r2-on-answer-takes-now", "def on_answer(c, a):", "def on_answer(c, a, now=None):"),
+    m("m1r2-read-takes-the-first-mark",
+      "    c, s = w.client, w.server\n    r = rec(c, n)\n    if r.held:\n        head = live(s, n)",
+      "    c, s = w.client, w.server\n    c = c._replace(synced=s.mark) if c.synced is None else c\n    r = rec(c, n)\n"
+      "    if r.held:\n        head = live(s, n)"),
+    m("m1r2-taken-landing-not-held-again", "    if r.took is not None:\n        return r._replace(ph=\"read\", held=True",
+      "    if False:\n        return r._replace(ph=\"read\", held=True"),
+    m("m1r2-unmarked-base-written-unread",
+      '        if st.op != "create" and r.mark is None and c.synced is not None:',
+      '        if False:'),
+)
+
+
 # None. `task-replay-computes` would give the same outcome here, since the model has no `closed`; the spec
 # that a Task command's replay reads its copy kills it.
 SURVIVORS = {}
@@ -380,8 +483,9 @@ SUITE = Suite(
             Check('check-request-traces.py', 'script',
                   (sys.executable, '-B', '{dir}/check-request-traces.py', str(ROOT / 'request-traces')),
                   timeout=300),
-            Check(MODEL, 'script', (sys.executable, '-B', '{dir}/' + MODEL), timeout=1200)),
-    mutants=DEPENDENCIES + QUEUE + ANSWERS + REBASE + FOLDER + CANCEL + LINKS + BULK + RECHECK + SERVER + REVIEW_0D_1,
+            Check(MODEL, 'script', (sys.executable, '-B', '{dir}/' + MODEL), timeout=3600)),
+    mutants=DEPENDENCIES + QUEUE + ANSWERS + REBASE + FOLDER + CANCEL + LINKS + BULK + RECHECK + SERVER + REVIEW_0D_1
+    + MARK,
     expected_survivors=SURVIVORS,
 )
 

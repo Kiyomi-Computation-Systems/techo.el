@@ -14,7 +14,8 @@ M0 ([m0.md](m0.md)) answered the [adversarial review of
 2026-11-29](reviews/2026-11-29/README.md) and is closed; the owner
 accepted the re-cut on 2026-12-03. Its coverage table says where each gap
 closed and which slice owns what is left. M1r, the restore mark, is under
-way: M1r1 moved the pin; M1r2, the mark in the models, is next.
+way: M1r1 moved the pin; M1r2 put the mark in the models
+([restore-mark.md](restore-mark.md)); M1r3, the mark in the shell, is next.
 
 1. Read the contract for what you will change: the
    [Org contract](body-contract.md), [the operation queue](operations.md),
@@ -56,6 +57,7 @@ This index describes existing files; update it when adding new ones.
 | [operations.md](operations.md) | The operation queue: every outgoing step class, the per-node order, dependencies across nodes, cancel, links and bulk tag commands |
 | [incoming.md](incoming.md) | The incoming machine (slice 0h, proposed): cursor, pages, heads, links fences, the 410 rebuild and settle, rollback proofs, 404 and purge, re-key, applying a node by state, and the durable records |
 | [one-note.md](one-note.md) | One Note end to end (slice 0k, proposed): the shell around the tables, the round trip, the stops, the transports measured, what a crash loses, where production differs from a decision, which later slices replace what |
+| [restore-mark.md](restore-mark.md) | The restore mark (slice M1r2, proposed): the guide's five rules as each machine applies them, the node as it was, how a restore is learned and which 0h proofs stay, a server that shows no mark, bounds, the questions for the guide, and what M1r3 implements |
 | [machines.md](machines.md) | Machines as data (slice 0j, proposed): the create, upload and queue transition tables in `../techo-machine.el`, the first production module; the facts and effects they abstract; trace export and replay; what is not covered; incoming, not tabled (decided 2026-12-03; ported in M2a) |
 | [local-boundary.md](local-boundary.md) | The local boundary (slice 0i, proposed): one transaction wrapper, durable worker writes with no hook, live buffers by truename, the scan and its budget, changes made outside Emacs, two clients on one synced tree, product choices J1 to J12 |
 | [bootstrap.md](bootstrap.md) | Replay or a scan of all three states plus replay, catch-up and live-feed handoff |
@@ -81,7 +83,7 @@ modules. All commands in this index run from the **repository root**.
 | [check-body-contract-mutations.py](check-body-contract-mutations.py) | Mutates the contract prototype in scratch copies; every named spec must be failed by some mutant, by an assertion |
 | [identity-machine.el](identity-machine.el), [identity-shell.el](identity-shell.el), [check-identity.el](check-identity.el) | The identity state machine, the shell's small decisions as pure functions, and their ERT specifications, which also check the document's tables; part of `make test` |
 | [check-identity-mutations.py](check-identity-mutations.py) | Mutates the identity prototypes, the lock probe and the document's tables in scratch copies |
-| [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create, upload and operations servers against the Techo server's protocol traces at `f0122af` (creates, replaces, moves, links, two nodes, trash and purge, create then replace), the same 21 files at the pin; and the pin's six restore files (slice 11), replayed up to each trace's first restore until M1r2. The traces are what that build does, not the contract |
+| [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create, upload and operations servers against the Techo server's protocol traces at `f0122af` (creates, replaces, moves, links, two nodes, trash and purge, create then replace), the same 21 files at the pin; and the pin's six restore files (slice 11), replayed whole since M1r2, every mark compared. The traces are what that build does, not the contract |
 | [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Historical: bounded models of the superseded content-apply/two-cursor design, not the feed contract |
 | [feed_model.py](feed_model.py), [check-feed-contract.py](check-feed-contract.py), [check-feed.py](check-feed.py) | The incoming core, its named specifications and its bounded explorations with a drain property |
 | [check-feed-mutations.py](check-feed-mutations.py) | Mutation run for the incoming core; a mutant can name the checks it runs against |
@@ -107,7 +109,7 @@ modules. All commands in this index run from the **repository root**.
 | [check-shell-mutations.py](check-shell-mutations.py) | Mutates the shell's production Elisp in scratch copies, against its ERT suites |
 | [check-e2e-breakages.py](check-e2e-breakages.py) | Breaks the shell on purpose; `make check-e2e` must fail each (`make check-e2e-breakages`, host) |
 | [../test/check-e2e.py](../test/check-e2e.py), [../test/techo-e2e.el](../test/techo-e2e.el) | The round trip against a disposable server at the pin (`make check-e2e`, host) |
-| [machine_tables.py](machine_tables.py) | Generates the three tables in `../techo-machine.el` from `../test/traces/` (`make machine-tables`); `make test` checks the committed tables are its output |
+| [machine_tables.py](machine_tables.py) | Generates the four tables in `../techo-machine.el` from `../test/traces/` (`make machine-tables`); `make test` checks the committed tables are its output |
 | [machine_traces.py](machine_traces.py), [check-machine-mutations.py](check-machine-mutations.py) | Exports the create, upload and queue models' named traces and explored transitions to `../test/traces/` (`make machine-traces`). `make test` checks the named traces are current and `make check-models` the explored ones. The second mutates the tables, the export and the models |
 | [mutation_runner.py](mutation_runner.py), [check-mutation-runner.py](check-mutation-runner.py), [check-runner-mutations.py](check-runner-mutations.py) | The one mutation runner, its toy-suite tests and its own mutants |
 | [check-records.py](check-records.py) | Fails when a record contradicts the pin, the container's versions or the models' printed counts |
@@ -136,10 +138,10 @@ Read their bounds before extending a claim.
 
 | Record | Evidence |
 |---|---|
-| [tag-verification.md](tag-verification.md) | 244 named tag specifications and four bounded model explorations |
-| [tag-model-mutations.md](tag-model-mutations.md) | 311 mutants: 310 killed, 1 survived (it is equivalent) |
-| [tags.md](tags.md), [tag-bulk-mutations.md](tag-bulk-mutations.md) | 29 named bulk specifications and five explorations run to a fixpoint; 36 mutants: 36 killed, 0 survived |
-| [operations.md](operations.md), [operations-mutations.md](operations-mutations.md) | 109 named operations specifications and fifteen explorations run to a fixpoint; 100 mutants: 100 killed, 0 survived |
+| [tag-verification.md](tag-verification.md) | 310 named tag specifications and four bounded model explorations |
+| [tag-model-mutations.md](tag-model-mutations.md) | 371 mutants: 370 killed, 1 survived (it is equivalent) |
+| [tags.md](tags.md), [tag-bulk-mutations.md](tag-bulk-mutations.md) | 33 named bulk specifications and five explorations run to a fixpoint; 41 mutants: 41 killed, 0 survived |
+| [operations.md](operations.md), [operations-mutations.md](operations-mutations.md) | 144 named operations specifications and twenty-six explorations run to a fixpoint; 141 mutants: 141 killed, 0 survived |
 | [body-contract.md](body-contract.md), [body-contract-mutations.md](body-contract-mutations.md) | 75 body-contract ERT specifications, a seeded fuzz with Org as oracle; 158 mutants: 158 killed, 0 survived |
 | [identity.md](identity.md), [identity-mutations.md](identity-mutations.md) | 55 identity ERT specifications, a 28-case two-process probe; 119 mutants: 118 killed, 1 survived (it is equivalent) |
 | [org-tag-boundary.md](org-tag-boundary.md) | 71 org-tag ERT specifications, local-save/promotion probes and normalization findings |
@@ -147,11 +149,11 @@ Read their bounds before extending a claim.
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
-| [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models replays through `../techo-machine.el`, and every named and explored transition has a row that agrees; 116 mutants: 110 killed, 6 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 84 shell ERT specifications; 99 mutants: 98 killed, 1 survived (it is equivalent); fourteen breakages the round trip fails |
+| [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 152 mutants: 146 killed, 6 survived |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 84 shell ERT specifications; 103 mutants: 101 killed, 2 survived (each equivalent); fourteen breakages the round trip fails |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
-| [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 111 named incoming specifications and nine explorations, each state drained; 168 mutants: 168 killed, 0 survived |
+| [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 128 named incoming specifications and thirteen explorations, each state drained; 194 mutants: 194 killed, 0 survived |
 
 Important boundaries to carry into implementation:
 
@@ -162,11 +164,11 @@ Important boundaries to carry into implementation:
   **not** test a public feed endpoint or bootstrap over HTTP.
 - The old bootstrap exploration covers the original two-cursor proposal. The
   incoming explorations are bounded (2 nodes, 1 edge, 2 items a page, 3
-  messages on the wire) and touch no real wire. After a server restore, a
-  write of ours can land over another device's version without the client
-  ever learning ([incoming.md](incoming.md) counts those ends). The guide
-  at the pin now offers the restore mark that closes it; M1r2 and M1r3
-  adopt it.
+  messages on the wire) and touch no real wire. After `techo restore` the
+  restore mark (M1r2, [restore-mark.md](restore-mark.md)) keeps a write of
+  ours off another device's version; a server or proxy that shows no mark,
+  and a file put back by hand, are not covered ([incoming.md](incoming.md)
+  counts those ends). The shell takes the mark in M1r3.
 - Process crashes around successful saves do not establish power-loss safety;
   [local-boundary.md](local-boundary.md) says what the worker's writes claim
   and what they do not. General body projection,

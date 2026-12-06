@@ -13,6 +13,16 @@ INCOMING = run_path(str(HERE / "check-incoming.py"))
 BOOTSTRAP = run_path(str(HERE / "check-bootstrap.py"))
 
 
+def mark_functions(case, path, wanted):
+    """Assert each function in WANTED has those arguments in PATH, and that no function there takes `now`."""
+    import ast
+    tree = ast.parse(path.read_text())
+    found = {f.name: [a.arg for a in f.args.args] for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)}
+    for function, args in wanted.items():
+        case.assertEqual(found.get(function), args, f"{path.name}: {function}")
+    case.assertFalse([f for f, a in found.items() if "now" in a], f"{path.name}: a function takes now")
+
+
 def subsets(xs):
     """Every sub-tuple of XS, in order."""
     return [tuple(x for i, x in enumerate(xs) if bits >> i & 1) for bits in range(1 << len(xs))]
@@ -547,10 +557,11 @@ class OutgoingTests(unittest.TestCase):
         return (head.text, head.tags, head.title), (c.local, c.tags, c.title), c.state
 
     def old(self, fresh=False, **changes):
-        """A server without the ID; a client whose flag is clear, or fresh: nothing sent to it yet."""
+        """A server without the ID, and so without the mark; a client whose flag is clear, or fresh:
+        nothing sent to it yet. It holds no mark."""
         client = changes.pop("client", UPLOAD["Client"]())
-        return UPLOAD["World"](modern=False, evidence=False, client=replace(client, keeps=False, fresh=fresh),
-                               **changes)
+        return UPLOAD["World"](modern=False, evidence=False, mark=None,
+                               client=replace(client, keeps=False, fresh=fresh, mark=None, synced=None), **changes)
     # The traces that broke earlier rounds, settled by replay.
     def test_upload_lost_reply_then_peer_revert_keeps_the_revert(self):
         w = self.drain(UPLOAD["trace"]("save A", "dispatch", "serve 1", "drop 1", "peer revert"))
@@ -757,13 +768,13 @@ class OutgoingTests(unittest.TestCase):
         w = UPLOAD["trace"]("save A", "dispatch", "recover", "serve 1", "serve 2")
         self.assertEqual([UPLOAD["answer"](m) for m in w.wire],
                          [{"status": 200, "code": None, "replayed": False, "echo": True, "revision": 8,
-                           "node_revision": None},
+                           "node_revision": None, "mark": 0},
                           {"status": 200, "code": None, "replayed": True, "echo": True, "revision": 8,
-                           "node_revision": 8}])
+                           "node_revision": 8, "mark": 0}])
         old = UPLOAD["trace"]("save A", "peer A", "dispatch", "serve 1", start=self.old())
         self.assertEqual(UPLOAD["answer"](old.wire[0]),
                          {"status": 412, "code": "precondition_failed", "replayed": False, "echo": False,
-                          "revision": None, "node_revision": None})
+                          "revision": None, "node_revision": None, "mark": None})
     def test_upload_server_answers_wrong_state_before_kind_fixed(self):
         # No server trace has a 409: a replace at the trashed revision is wrong_state,
         # judged before the kind; a replace naming another kind is kind_fixed.
@@ -1570,9 +1581,9 @@ class OutgoingTests(unittest.TestCase):
                             server=CREATE["Server"](parent_valid=False))
         self.assertEqual([CREATE["answer"](m) for m in w.wire],
                          [{"status": 201, "code": None, "replayed": False, "echo": True, "revision": 1,
-                           "node_revision": None},
+                           "node_revision": None, "mark": 0},
                           {"status": 412, "code": "precondition_failed", "replayed": False, "echo": True,
-                           "revision": None, "node_revision": None}])
+                           "revision": None, "node_revision": None, "mark": 0}])
 
     def test_create_given_up_id_is_asked_never_sent_again(self):
         w = CREATE["trace"](*self.REFUSED_CHILD, "folder made", "serve 1", "drop 1", "retry", "dispatch", "serve 3",
@@ -1646,6 +1657,24 @@ class OutgoingTests(unittest.TestCase):
                             server=CREATE["Server"](), client=fresh)
         self.assertEqual(([m.kind for m in w.wire], w.client.keeps, w.client.covered, w.client.fresh),
                          (["create"], True, True, False))
+
+    def test_create_an_uncovered_create_with_no_answer_stalls_its_budget_spent(self):
+        # The shell's own case (techo-sync-test-a-create-with-no-answer-stops-after-the-cap): a fresh client's
+        # probe finds no node on a server without the ID, so the create goes uncovered; with no answer it goes
+        # again until its budget is spent, then stalls. No exploration went this deep: once the tables kept to
+        # what the models met, the shell met no row here (the M1r2 review, round 5, S2-A).
+        fresh = CREATE["Client"](keeps=False, fresh=True)
+        w = CREATE["trace"]("capture", "connect", "dispatch", "serve 1", "deliver 1", "dispatch",
+                            server=CREATE["Server"](modern=False), client=fresh)
+        self.assertEqual(([m.kind for m in w.wire], w.client.covered), (["create"], False))
+        for _ in range(CREATE["ATTEMPT_BUDGET"]):
+            if w.client.phase != "creating":
+                break
+            for m in w.wire:                    # no answer: each copy is lost on the way
+                w = CREATE["step"](w, f"drop {m.token}")
+            w = CREATE["step"](CREATE["step"](w, "restart/timeout"), "dispatch")
+        self.assertEqual((w.client.phase, w.client.result, w.client.covered, w.client.sends),
+                         ("stalled", "budget", False, CREATE["ATTEMPT_BUDGET"]))
     def test_create_late_replay_at_rest_reads_revision_1(self):
         # E4: a late replay of a given-up c1 while Refused: the node is ours. No create is sent
         # again; revision 1 is read, then the head, judged against the latest save.
@@ -1657,14 +1686,15 @@ class OutgoingTests(unittest.TestCase):
         self.assertEqual((after.phase, after.refused, after.given_up, after.outcome, after.frozen, after.rid),
                          ("fetching", None, (), ("c1", 1), payload, None))
     def test_create_crash_that_loses_a_refusal_sends_the_same_create_again(self):
-        # c_crash: the crash undoes the refusal's record, so c1 is not given up: sending it
-        # again is the same request, which the server judges again.
+        # c_crash: a refusal lost before its record was written (its answer dropped, then a restart) leaves
+        # c2 not given up: sending it again is the same request, which the server judges again. Once the
+        # refusal's record is written no crash undoes it (the M1r2 review, round 4, S3-1).
         w = CREATE["trace"](*self.REFUSED_CHILD, server=CREATE["Server"](parent_valid=False))
-        self.assertEqual(w.client.phase, "refused")
-        for event in ("crash", "dispatch"):
-            w = CREATE["step"](w, event)
-        self.assertEqual((w.client.phase, [(m.kind, m.rid) for m in w.wire]),
-                         ("creating", [("create", "c1"), ("create", "c1")]))
+        self.assertEqual((w.client.phase, w.previous), ("refused", None))
+        w = CREATE["trace"](*self.REFUSED_CHILD[:-1], "drop 2", "restart/timeout", "dispatch",
+                            server=CREATE["Server"](parent_valid=False))
+        self.assertEqual((w.client.phase, w.client.given_up, [(m.kind, m.rid) for m in w.wire]),
+                         ("creating", (), [("create", "c1"), ("create", "c1")]))
 
     def test_create_refusal_with_every_send_answered_is_still_given_up(self):
         # D1: a proxy may duplicate a PUT.
@@ -1945,6 +1975,715 @@ class OutgoingTests(unittest.TestCase):
                                               server=CREATE["Server"](node=CREATE["Node"](CREATE["Payload"]()),
                                                                       modern=False)))
         self.assertEqual((w.client.phase, w.client.result, self.requests), ("review", Review("identity"), [("get", None)]))
+
+
+class RestoreMarkTests(unittest.TestCase):
+    """Slice M1r2: the restore mark in the create and upload machines (restore-mark.md). The guide,
+    "The restore mark": rules 1 to 5, the order, and what it does not cover."""
+
+    RESTORE = UPLOAD["Bounds"](peers=1, restores=1)
+    CREATE_RESTORE = CREATE["Bounds"](peers=1, restores=1)
+
+    def up(self, *events, start=None):
+        w = start or UPLOAD["World"]()
+        for event in events:
+            w = UPLOAD["step"](w, event, self.RESTORE)
+        return w
+
+    def cr(self, *events, server=None):
+        return CREATE["trace"](*events, server=server or CREATE["Server"](), bounds=self.CREATE_RESTORE)
+
+    def drain(self, w):
+        settled = set()
+        UPLOAD["check_recovery"](w, settled)
+        return next(v for v in settled if not v.wire and v.client.state in UPLOAD["ENDS"])
+
+    # Rule 2, and the server's order.
+    def test_upload_put_carries_the_mark_its_base_was_read_in(self):
+        w = self.up("save A", "dispatch")
+        self.assertEqual((w.wire[0].kind, w.wire[0].mark, w.client.attempt.mark), ("put", 0, 0))
+
+    def test_create_carries_the_mark_of_the_last_sync(self):
+        w = self.cr("capture", "connect", "dispatch")
+        self.assertEqual((w.wire[0].kind, w.wire[0].mark), ("create", 0))
+
+    def test_fresh_create_sends_no_mark_before_its_first_answer_and_the_first_answer_gives_one(self):
+        w = CREATE["trace"]("capture", "connect", "dispatch", client=CREATE["Client"](keeps=False, fresh=True,
+                                                                                      synced=None))
+        self.assertEqual((w.wire[0].kind, w.client.synced), ("lookup", None))
+        w = CREATE["step"](CREATE["step"](w, "serve 1"), "deliver 1")
+        # The probe's answer shows the first mark: not taken from it; the sync's read confirms it.
+        self.assertEqual((w.client.synced, w.client.suspect, w.client.phase), (None, 0, "probing"))
+        for event in ("sync", "serve 0", "deliver 0", "restart/timeout", "dispatch", "serve 2", "deliver 2",
+                      "dispatch"):
+            w = CREATE["step"](w, event)
+        self.assertEqual((w.client.synced, w.wire[0].kind, w.wire[0].mark), (0, "create", 0))
+
+    def test_server_replays_a_landed_copy_whatever_mark_it_sends(self):
+        history = (UPLOAD["INITIAL"], UPLOAD["INITIAL"]._replace(revision=8, text="A"))
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1")
+        _, reply = UPLOAD["serve"](history, UPLOAD["Message"]("put", 1, a, mark=0), stamps=frozenset({("r1", 8)}),
+                                   mark=1)
+        self.assertEqual((reply.kind, reply.mark), ("replay", 1))
+
+    def test_server_answers_request_id_reused_whatever_mark_it_sends(self):
+        history = (UPLOAD["INITIAL"], UPLOAD["INITIAL"]._replace(revision=8, text="A"))
+        a = UPLOAD["Attempt"](1, "B", 8, rid="r1")
+        _, reply = UPLOAD["serve"](history, UPLOAD["Message"]("put", 1, a, mark=0), stamps=frozenset({("r1", 8)}),
+                                   mark=1)
+        self.assertEqual((reply.kind, reply.mark), ("reused", 1))
+
+    def test_server_judges_the_mark_before_the_node_and_writes_nothing(self):
+        history = (UPLOAD["INITIAL"], UPLOAD["INITIAL"]._replace(revision=8, text="peer"))
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1")
+        after, reply = UPLOAD["serve"](history, UPLOAD["Message"]("put", 1, a, mark=0), mark=1)
+        self.assertEqual((reply.kind, reply.echo, reply.mark, after), ("restored", True, 1, history))
+        self.assertEqual(UPLOAD["answer"](reply)["code"], "restored")
+
+    def test_server_keeps_no_id_on_a_restored_refusal(self):
+        history = (UPLOAD["INITIAL"],)
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1")
+        same, reply = UPLOAD["serve"](history, UPLOAD["Message"]("put", 1, a, mark=0), mark=1)
+        after, again = UPLOAD["serve"](same, UPLOAD["Message"]("put", 2, a, mark=1), mark=1)
+        self.assertEqual((reply.kind, again.kind, after[-1].revision), ("restored", "ok", 8))
+
+    def test_create_server_judges_the_mark_after_the_request_id(self):
+        server = CREATE["Server"](mark=1, stamps=frozenset({("c1", 1)}), node=CREATE["Node"](CREATE["Payload"]()))
+        msg = CREATE["Message"]("create", 1, CREATE["NOTE_ID"], CREATE["Payload"](), "c1", mark=0)
+        _, reply = server.handle(msg)
+        self.assertEqual((reply.kind, reply.mark), ("replay", 1))
+        _, reply = CREATE["Server"](mark=1).handle(replace(msg, rid="c2"))
+        self.assertEqual((reply.kind, reply.echo, reply.mark), ("restored", True, 1))
+
+    # Rules 3 and 4.
+    @staticmethod
+    def read(c, mark=1):
+        """The sync's own read, answered under MARK, for the sync now due on C (its round, round 4)."""
+        return UPLOAD["Message"]("mark", UPLOAD["SYNC"], c.sync_round, mark=mark)
+
+    def test_upload_restored_refusal_brings_a_sync_whose_read_holds_the_request(self):
+        w = self.up("backup", "save A", "dispatch", "restore", "serve 1", "deliver 1")
+        c = w.client
+        # The refusal's mark is not taken: a sync is due, and nothing else changes.
+        self.assertEqual((c.phase, c.held, c.synced, c.suspect, [m.kind for m in w.wire]),
+                         ("waiting", False, 0, 1, []))
+        w = self.up("sync", start=w)
+        self.assertEqual([(m.kind, m.token) for m in w.wire], [("sync", UPLOAD["SYNC"])])
+        w = self.up("serve 0", "deliver 0", start=w)
+        c = w.client
+        self.assertEqual((c.phase, c.held, c.synced, c.left, c.suspect, [m.kind for m in w.wire]),
+                         ("checking", True, 1, frozenset({0}), None, ["get"]))
+
+    def test_upload_answer_of_the_replaced_database_settles_nothing(self):
+        # Our write landed after the backup; the restore lost it. Its 200, made by the replaced database,
+        # arrives after the client synced: it settles nothing (the write is held, the head read again).
+        w = self.up("save A", "dispatch", "backup", "serve 1", "restore", "recover")
+        late = next(m for m in w.wire if m.kind == "ok")
+        w = self.up("serve 2", "deliver 2", "sync", "serve 0", "deliver 0", start=w)   # the resend refused restored; the sync
+        self.assertEqual((late.mark, w.client.held, w.client.left), (0, True, frozenset({0})))
+        before = w.client
+        after, effect = before.receive(late)
+        self.assertEqual((after, effect), (before, None))
+
+    def test_upload_answer_showing_another_mark_settles_nothing_until_the_syncs_read(self):
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=0, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="waiting", attempt=a, token=1, sends=1)
+        after, effect = c.receive(UPLOAD["Message"]("stale", 1, None, True, "r1", 1))
+        self.assertEqual((after, effect), (replace(c, suspect=1, sync_round=1), None))
+        after, effect = after.receive(self.read(after))
+        self.assertEqual((after.phase, after.outcome, after.held, after.synced, effect and effect.kind),
+                         ("checking", None, True, 1, "get"))
+
+    def test_upload_answer_of_a_mark_the_syncs_read_does_not_show_was_late(self):
+        # The sync's read shows the mark synced to: the answer that brought it came from a database a
+        # restore replaced. Its mark is left; nothing is held.
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=1, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="waiting", attempt=a, token=1, sends=1, mark=1, synced=1)
+        after, _ = c.receive(UPLOAD["Message"]("stale", 1, None, True, "r1", 0))
+        after, effect = after.receive(self.read(after))
+        self.assertEqual((after, effect), (replace(c, left=frozenset({0}), sync_round=1), None))
+
+    def test_upload_replay_showing_the_new_mark_lands_through_the_lookup(self):
+        # Rule 5: a replay with the new mark means it landed; the client learns it by the sync, then the
+        # lookup the hold asks (the replay itself came before the sync's read, so its mark was not taken).
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=0, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="waiting", attempt=a, token=1, sends=1)
+        head = UPLOAD["INITIAL"]._replace(revision=8, text=None)
+        after, _ = c.receive(UPLOAD["Message"]("replay", 1, (8, head), True, "r1", 1))
+        self.assertEqual(after, replace(c, suspect=1, sync_round=1))
+        after, effect = after.receive(self.read(after))
+        self.assertEqual((after.held, effect.kind), (True, "get"))
+
+    # Rule 5.
+    def test_upload_held_request_asks_the_lookup_before_anything_is_sent(self):
+        w = self.up("backup", "save A", "dispatch", "restore", "serve 1", "deliver 1", "sync", "serve 0", "deliver 0", "serve 2",
+                    "deliver 2")
+        self.assertEqual(([(m.kind, m.data) for m in w.wire], w.client.phase, w.client.held),
+                         ([("lookup", "r1")], "looking", True))
+
+    def test_upload_node_as_it_was_sends_the_same_request_with_the_new_mark(self):
+        w = self.up("backup", "save A", "dispatch", "restore", "serve 1", "deliver 1", "sync", "serve 0", "deliver 0", "serve 2",
+                    "deliver 2", "serve 3", "deliver 3")
+        put = w.wire[0]
+        self.assertEqual((put.kind, put.data.rid, put.mark, w.client.held, w.client.mark), ("put", "r1", 1, False, 1))
+        w = self.up("serve 4", "deliver 4", start=w)
+        self.assertEqual((w.client.state, w.history[-1].text, w.history[-1].revision), ("clean", "A", 8))
+
+    def test_upload_node_not_as_it_was_merges_as_after_a_412(self):
+        w = self.up("backup", "save A", "dispatch", "restore", "serve 1", "peer tags", "deliver 1", "sync", "serve 0", "deliver 0",
+                    "serve 2", "deliver 2", "serve 3", "deliver 3")
+        c = w.client
+        self.assertEqual((c.phase, c.held, c.base.revision, c.conflict.tags), ("merging", False, 7, ("office",)))
+        self.assertFalse(any(m.kind == "put" for m in w.wire))
+
+    def test_upload_node_with_the_same_revision_and_other_content_is_not_as_it_was(self):
+        # The same revision alone is not the node as it was: a peer's write of another text at 8.
+        a = UPLOAD["Attempt"](2, "B", 8, rid="r2", mark=0, was=UPLOAD["INITIAL"]._replace(revision=8, text="A"))
+        head = UPLOAD["INITIAL"]._replace(revision=8, text="peer")
+        c = UPLOAD["Client"](local="B", generation=2, phase="looking", attempt=a, token=3, conflict=head, sends=1,
+                             base=a.was, held=True, synced=1, left=frozenset({0}))
+        after, effect = c.receive(UPLOAD["Message"]("unknown", 3, mark=1))
+        self.assertNotEqual(effect and effect.kind, "put")
+        self.assertEqual((after.phase, after.held), ("review", False))
+
+    def test_upload_backup_holding_our_landed_write_is_neither_lost_nor_applied_twice(self):
+        # The server's review: the backup holds our write whose answer was lost.
+        w = self.up("save A", "dispatch", "serve 1", "drop 1", "backup", "restore", "recover", "serve 2",
+                    "deliver 2")
+        self.assertEqual(w.client.suspect, 1)   # the replay shows the new mark: a sync, then rule 5's lookup
+        w = self.drain(w)
+        ours = [rid for _, rid in w.landed]
+        self.assertEqual((w.client.state, w.client.base.text, ours, w.history[-1].revision, w.client.synced),
+                         ("clean", "A", ["r1"], 8, 1))
+
+    def test_upload_lookup_found_after_a_sync_takes_the_write_as_landed(self):
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=0, was=UPLOAD["INITIAL"])
+        head = UPLOAD["INITIAL"]._replace(revision=8, text="A")
+        c = UPLOAD["Client"](local="A", generation=1, phase="looking", attempt=a, token=3, conflict=head, sends=1,
+                             held=True, synced=1, left=frozenset({0}))
+        after, effect = c.receive(UPLOAD["Message"]("found", 3, (8, head._replace(text=None)), mark=1))
+        self.assertEqual((after.outcome, after.held, effect and effect.kind), (("r1", 8), False, "getrev"))
+
+    def test_upload_write_from_a_base_read_before_the_sync_carries_that_base_mark(self):
+        # Rule 2: the client synced to 1 at rest; its base, our write at 8, was read under 0 and the restore
+        # lost it, and a peer wrote other text at 8. The next write sends 8 with 0: refused, held, never blind.
+        ours = UPLOAD["INITIAL"]._replace(revision=8, text="A")
+        peer = UPLOAD["INITIAL"]._replace(revision=8, text="peer")
+        w = UPLOAD["World"](history=(UPLOAD["INITIAL"], peer), mark=1, restored=True,
+                            client=UPLOAD["Client"](local="B", generation=2, base=ours, ids=1, mark=0, synced=1,
+                                                    left=frozenset({0})))
+        w = self.up("dispatch", start=w)
+        self.assertEqual((w.wire[0].kind, w.wire[0].data.expected, w.wire[0].mark), ("put", 8, 0))
+        w = self.up("serve 1", "deliver 1", start=w)
+        self.assertEqual((w.history[-1], w.client.held, w.client.phase), (peer, True, "checking"))
+
+    def test_upload_unknown_is_final_only_when_every_copy_carried_a_mark(self):
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=None, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="looking", attempt=a, token=3,
+                             conflict=UPLOAD["INITIAL"], sends=1, held=True, synced=1, left=frozenset({0}))
+        after, effect = c.receive(UPLOAD["Message"]("unknown", 3, mark=1))
+        self.assertEqual((after.phase, after.result, effect), ("review", Review("unresolved"), None))
+
+    def test_upload_given_up_unknown_after_a_sync_is_final_only_when_marked(self):
+        r1 = UPLOAD["Attempt"](1, "huge", 7, rid="r1", mark=None)
+        a = UPLOAD["Attempt"](2, "A", 7, rid="r2", mark=0, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=2, phase="looking", attempt=a, token=3, sends=1,
+                             conflict=UPLOAD["INITIAL"], given_up=(("r1", 7, True, None),), kept=(r1,),
+                             held=True, synced=1, left=frozenset({0}))
+        after, effect = c.receive(UPLOAD["Message"]("unknown", 3, mark=1))
+        # r1 had a copy with no mark: it may land yet, so it is kept unknown; the held request is asked next.
+        self.assertEqual((after.given_up, effect.kind, effect.data), ((("r1", 7, True, "unknown"),), "lookup", "r2"))
+
+    def test_upload_server_that_shows_no_mark_is_judged_as_before(self):
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=0, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="waiting", attempt=a, token=1, sends=1, covered=True)
+        after, effect = c.receive(UPLOAD["Message"]("stale", 1, None, True, "r1", None))
+        self.assertEqual((after.phase, after.held, after.synced, after.outcome, effect.kind),
+                         ("checking", False, 0, ("r1", None), "get"))
+
+    def test_marks_are_judged_from_the_answer_alone(self):
+        # The M1r2 review, round 2: no client rule may read a mark the client did not receive in an answer.
+        # The functions upload and create judge marks with have the record and the answer as their only
+        # parameters, and no function in either model has one for the database's mark "now". A check of
+        # names, not of what a body reads (round 3, S3-2): each delivery passes the client the answer only.
+        here = Path(__file__).resolve().parent
+        mark_functions(self, here / "check-note-upload.py", {"receive": ["self", "msg"], "judge_mark": ["self", "msg"],
+                                                             "synced_read": ["self", "msg"], "unjudged": ["c", "msg"]})
+        mark_functions(self, here / "check-note-create.py", {"receive": ["self", "msg"], "judge_mark": ["self", "msg"],
+                                                             "synced_read": ["self", "msg"], "unjudged": ["c", "msg"]})
+
+    # The M1r2 review's S1 path for upload, kept: two peer acts, one each side of the restore.
+    REVIEW = UPLOAD["Bounds"](peers=2, restores=1, refusable=False)
+
+    def test_upload_record_living_through_a_sync_reads_the_head_again(self):
+        # A merge decided against a head of the replaced database (a peer's title, which the restore undid).
+        # The sync is learnt while the record waits, from a duplicate copy's restored refusal: nothing read
+        # under the old mark is kept. The request is held and the head read again under the new one.
+        w = UPLOAD["World"]()
+        for event in ("backup", "save A", "dispatch", "recover", "peer title", "serve 2", "deliver 2", "serve 3",
+                      "deliver 3", "restore", "serve 1"):
+            w = UPLOAD["step"](w, event, self.REVIEW)
+        self.assertEqual((w.client.phase, w.client.conflict.title), ("merging", "Theirs"))
+        for event in ("deliver 1", "sync", "serve 0", "deliver 0"):
+            w = UPLOAD["step"](w, event, self.REVIEW)
+        c = w.client
+        self.assertEqual((c.phase, c.held, c.synced, c.conflict, c.outcome, [m.kind for m in w.wire]),
+                         ("checking", True, 1, None, None, ["get"]))
+        # The rest of the reviewer's path: a peer's write after the restore. Read under the new mark, the
+        # node is not as it was: lost to the restore, decided from the node it was made from. Nothing blind.
+        for event in ("peer peer", "serve 4", "deliver 4", "serve 5", "deliver 5"):
+            w = UPLOAD["step"](w, event, self.REVIEW)
+        c = w.client
+        self.assertEqual((c.phase, c.result, c.base, c.conflict.text, c.held, w.wire),
+                         ("review", Review("prose"), UPLOAD["INITIAL"], "peer", False, ()))
+        self.assertEqual(self.drain(w).history, w.history)
+
+    def test_upload_restored_showing_no_mark_brings_a_sync(self):
+        # A 412 restored to a copy with the mark synced to, its mark stripped by a proxy: the database's mark
+        # is another, a sign of a restore with no mark to read. A sync falls due and the answer is set aside;
+        # the sync's read decides (round 3, S3-3). The read shows the new mark: a restore, the request held.
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=0, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="waiting", attempt=a, token=1, sends=1)
+        after, effect = c.receive(UPLOAD["Message"]("restored", 1, None, True, "r1", None))
+        self.assertEqual((after, effect), (replace(c, suspect=UPLOAD["UNSHOWN"], sync_round=1), None))
+        after, effect = after.receive(self.read(after))
+        self.assertEqual((after.synced, after.left, after.held, after.phase, after.suspect, effect and effect.kind),
+                         (1, frozenset({0}), True, "checking", None, "get"))
+
+    def test_upload_restored_showing_no_mark_to_a_base_from_before_the_sync_holds_it(self):
+        # The copy carried its base's older mark: any database refuses it, as one showing the mark synced to
+        # would. The request is held and the node read again; the mark synced to is kept, and no sync is due.
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=0, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="waiting", attempt=a, token=1, sends=1, mark=0,
+                             synced=1, left=frozenset({0}))
+        after, effect = c.receive(UPLOAD["Message"]("restored", 1, None, True, "r1", None))
+        self.assertEqual((after.synced, after.left, after.held, after.phase, after.suspect, effect and effect.kind),
+                         (1, frozenset({0}), True, "checking", None, "get"))
+
+    # While a sync is due, no answer settles anything (the M1r2 review, round 3, S1-A).
+    def test_upload_late_answer_of_the_replaced_database_is_set_aside_while_a_sync_is_due(self):
+        # Our write lands after the backup; its 200 is delayed; the restore refuses a copy: a sync is due.
+        # Then the delayed 200, showing the mark still synced to, arrives: set aside, its request still out.
+        # The sync's read shows the restore: the request is held, looked up, and sent again as it was.
+        w = self.up("backup", "save A", "dispatch", "serve 1", "recover", "restore", "serve 2", "deliver 2")
+        self.assertEqual((w.client.suspect, w.wire[0].kind, w.wire[0].mark), (1, "ok", 0))
+        before = w.client
+        w = self.up("deliver 1", start=w)
+        self.assertEqual(w.client, before)
+        w = self.up("sync", "serve 0", "deliver 0", start=w)
+        self.assertEqual((w.client.held, w.client.phase, w.client.synced), (True, "checking", 1))
+        w = self.drain(w)
+        self.assertEqual((w.client.state, w.client.base.revision, w.history[-1].text, sorted(w.landed)),
+                         ("clean", 8, "A", [(8, "r1")]))
+
+    def test_upload_answer_showing_the_mark_synced_to_is_set_aside_while_a_sync_is_due(self):
+        # The sync's read decides the same mark: the answer that brought it was late. The 200 set aside
+        # meanwhile is not lost: its request is sent again with its ID and replayed.
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=0, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="waiting", attempt=a, token=1, sends=1, suspect=1)
+        landed = UPLOAD["INITIAL"]._replace(revision=8, text="A")
+        after, effect = c.receive(UPLOAD["Message"]("ok", 1, landed, True, "r1", 0))
+        self.assertEqual((after, effect), (c, None))
+        after, effect = after.receive(self.read(after, 0))
+        self.assertEqual((after, effect), (replace(c, suspect=None, left=frozenset({1})), None))
+
+    # A sync whose read shows no mark ends visibly (round 3, S2-C).
+    def test_upload_sync_whose_read_shows_no_mark_stalls_after_its_budget(self):
+        w = self.up("backup", "save A", "dispatch", "restore", "serve 1", "deliver 1",
+                    start=replace(UPLOAD["World"](), strips="sync"))
+        self.assertEqual(w.client.suspect, 1)
+        for _ in range(UPLOAD["SYNC_BUDGET"]):
+            w = self.up("sync", "serve 0", "deliver 0", start=w)
+            self.assertEqual((w.client.suspect, w.client.sync_stalled), (1, None))
+        w = self.up("sync", start=w)
+        self.assertEqual((w.client.sync_stalled, w.wire, w.client.phase), ("unanswered", (), "waiting"))
+        self.assertNotIn("sync", [e for e, _ in UPLOAD["edges"](w, self.RESTORE)])
+        # The person resumes: the reads go again; a read that shows the mark decides.
+        w = self.up("resume sync", "sync", "serve 0", start=w)
+        w = replace(w, wire=(w.wire[0]._replace(mark=1),))
+        w = self.up("deliver 0", start=w)
+        self.assertEqual((w.client.suspect, w.client.sync_sends, w.client.held, w.client.synced), (None, 0, True, 1))
+
+    # While a sync is due a Note sends nothing but the sync's read (the M1r2 review, round 4, S2-1).
+    def test_upload_sends_wait_while_a_sync_is_due(self):
+        # The review's path: a refused copy brings a sync; the Note's timer falls due again and again. Each
+        # resend waits, so no attempt is spent and no stall hides the sync; once it decides, the work goes on.
+        w = self.up("backup", "save A", "dispatch", "restore", "serve 1", "deliver 1")
+        names = [e for e, _ in UPLOAD["edges"](w, self.RESTORE)]
+        self.assertEqual(("recover" in names, "recover waits" in names), (False, True))
+        waited = self.up("recover waits", start=w)   # a send may have landed: noted; nothing sent, nothing spent
+        self.assertEqual((waited.wire, waited.client.sends, waited.client.unresolved), (w.wire, 1, True))
+        w = self.up("sync", "serve 0", "deliver 0", start=w)
+        self.assertEqual((w.client.phase, w.client.held, w.client.sends, w.client.result), ("checking", True, 2, None))
+        end = self.drain(w)
+        self.assertEqual((end.client.state, end.history[-1].text), ("clean", "A"))
+
+    def test_upload_a_401_to_the_syncs_read_stalls_it_as_any_401(self):
+        c = UPLOAD["Client"](suspect=1)
+        after, effect = c.receive(UPLOAD["Message"]("401", UPLOAD["SYNC"], "sync"))
+        self.assertEqual((after, effect), (replace(c, sync_stalled="401"), None))
+
+    def test_upload_a_read_of_an_earlier_sync_decides_nothing(self):
+        # Round 4: two reads can be out; one sent for an earlier sync was served before the answer that brought
+        # this one, so it shows an older database: it decides nothing.
+        c = UPLOAD["Client"](synced=0, suspect=1, sync_round=2)
+        after, effect = c.receive(UPLOAD["Message"]("mark", UPLOAD["SYNC"], 1, mark=0))
+        self.assertEqual((after, effect), (c, None))
+
+    # The sync table's rows for a read answered after the stall (round 5, S2-A): each combination of its facts
+    # the models take, so none is left to a catch-all.
+    def test_upload_a_stalled_syncs_late_read_of_an_earlier_round_decides_nothing(self):
+        c = UPLOAD["Client"](synced=1, suspect=0, sync_round=2, sync_sends=4, sync_stalled="unanswered")
+        for shown in (1, 0):
+            self.assertEqual(c.receive(UPLOAD["Message"]("mark", UPLOAD["SYNC"], 1, mark=shown)), (c, None))
+
+    def test_upload_a_stalled_syncs_read_showing_the_mark_synced_to_was_late_not_a_restore(self):
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=1, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="waiting", attempt=a, token=3, sends=1, mark=1, synced=1,
+                             suspect=0, sync_round=2, sync_sends=4, sync_stalled="unanswered")
+        after, effect = c.receive(self.read(c, 1))
+        self.assertEqual((after, effect), (replace(c, suspect=None, left=frozenset({0}), sync_sends=0,
+                                                   sync_stalled=None), None))
+
+    def test_upload_a_read_while_no_sync_is_due_decides_nothing(self):
+        c = UPLOAD["Client"](synced=None)
+        self.assertEqual(c.receive(self.read(c, 1)), (c, None))
+
+    def test_upload_a_resume_while_a_sync_is_due_is_kept(self):
+        # Round 5, S3-3: the person resumes a stalled Note while the sync is due; the stall is left at once and
+        # the request waits for the sync; once it decides, the Note goes on with no second resume.
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=0, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="stalled", stage="waiting", result="budget", attempt=a,
+                             token=1, sends=4, suspect=1, sync_round=1, covered=True)
+        w = replace(UPLOAD["World"](), client=c, requests=frozenset({("r1", a)}), attempt="r1", put=True)
+        w = self.up("resume while syncing", start=w)
+        self.assertEqual((w.client.phase, w.client.result, w.client.sends, w.wire), ("waiting", None, 0, ()))
+        w = self.up("sync", "serve 0", start=w)
+        w = replace(w, wire=(w.wire[0]._replace(mark=0),))
+        w = self.up("deliver 0", start=w)
+        self.assertEqual((w.client.suspect, w.client.phase), (None, "waiting"))
+        self.assertIn("recover", [e for e, _ in UPLOAD["edges"](w, self.RESTORE)])
+        self.assertEqual(self.drain(w).client.state, "clean")
+
+    def test_upload_a_retry_while_a_sync_is_due_is_kept(self):
+        # Round 5, S3-3: the person retries a refused save while the sync is due: the refusal is left at once,
+        # the save pending; once the sync decides, it is dispatched with no second retry.
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=0, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="refused", refused=a, error="400",
+                             given_up=(("r1", 7, True, None),), kept=(a,), suspect=1, sync_round=1, ids=1)
+        w = replace(UPLOAD["World"](), client=c, requests=frozenset({("r1", a)}), abandoned=frozenset({"r1"}),
+                    barred=True)
+        w = self.up("retry while syncing", start=w)
+        self.assertEqual((w.client.phase, w.client.state, w.wire), ("idle", "pending", ()))
+        w = self.up("sync", "serve 0", start=w)
+        w = replace(w, wire=(w.wire[0]._replace(mark=0),))
+        w = self.up("deliver 0", start=w)
+        self.assertIn("dispatch", [e for e, _ in UPLOAD["edges"](w, self.RESTORE)])
+
+    def test_upload_a_syncs_read_answered_after_the_stall_decides(self):
+        # Two reads were out; the budget stalled the sync; the late one answers, showing the mark: it decides.
+        c = UPLOAD["Client"](suspect=1, sync_sends=4, sync_stalled="unanswered")
+        after, effect = c.receive(self.read(c))
+        self.assertEqual((after.suspect, after.synced, after.sync_stalled, after.sync_sends, after.left),
+                         (None, 1, None, 0, frozenset({0})))
+
+    def test_upload_a_proxy_that_strips_every_mark_stalls_the_sync(self):
+        # Every mark stripped after one was learnt (round 3, S3-3): the restored refusal brings a sync whose
+        # read shows none; the sync stalls after its budget, and the drain ends there, nothing blind.
+        w = self.up("backup", "save A", "dispatch", "restore", "serve 1", "deliver 1",
+                    start=replace(UPLOAD["World"](), strips="all"))
+        self.assertEqual(w.client.suspect, UPLOAD["UNSHOWN"])
+        settled = set()
+        UPLOAD["check_recovery"](w, settled)
+        end = next(v for v in settled if v.client.sync_stalled)
+        self.assertEqual((end.client.phase, end.client.suspect, end.landed), ("waiting", UPLOAD["UNSHOWN"], frozenset()))
+
+    # The hold forgets what the database the restore replaced settled (M1r2 review, S2-3).
+    def test_upload_record_meeting_the_new_mark_is_held_and_reads_the_head(self):
+        # A merge decided on a head of the replaced database; a given-up write's 200, made by the database
+        # now serving, shows the new mark: set aside, a sync; its read holds the record and reads the head.
+        r1 = UPLOAD["Attempt"](1, "B", 7, rid="r1", mark=0, was=UPLOAD["INITIAL"])
+        a = UPLOAD["Attempt"](2, "A", 7, rid="r2", mark=0, was=UPLOAD["INITIAL"])
+        old = UPLOAD["INITIAL"]._replace(revision=8, text="peer")
+        c = UPLOAD["Client"](local="A", generation=2, phase="merging", attempt=a, token=3, conflict=old,
+                             given_up=(("r1", 7, True, None),), kept=(r1,), result=UPLOAD["Doc"]("A", ("work",), "Note"))
+        landed = UPLOAD["INITIAL"]._replace(revision=8, text="B")
+        after, effect = c.receive(UPLOAD["Message"]("ok", 1, landed, True, "r1", 1))
+        self.assertEqual((after, effect), (replace(c, suspect=1, sync_round=1), None))
+        after, effect = after.receive(self.read(after))
+        self.assertEqual((after.phase, after.held, after.synced, after.conflict, after.given_up,
+                          effect and effect.kind), ("checking", True, 1, None, (("r1", 7, True, None),), "get"))
+
+    def test_upload_hold_asks_every_given_up_id_anew(self):
+        r1 = UPLOAD["Attempt"](1, "B", 7, rid="r1", mark=0, was=UPLOAD["INITIAL"])
+        a = UPLOAD["Attempt"](2, "A", 7, rid="r2", mark=0, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=2, phase="waiting", attempt=a, token=3, sends=1,
+                             given_up=(("r1", 7, True, 8),), kept=(r1,), suspect=1)
+        after, effect = c.receive(self.read(c))
+        self.assertEqual((after.held, after.given_up, effect.kind), (True, (("r1", 7, True, None),), "get"))
+
+    def test_upload_hold_forgets_a_landing_the_replaced_database_showed(self):
+        # Our write landed at 8 under the old mark, written over since: its copy is being read. The sync
+        # forgets that landing: the lookup asks the database now serving.
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=0, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="fetching", attempt=a, token=3, sends=2,
+                             outcome=("r1", 8), suspect=1)
+        after, effect = c.receive(self.read(c))
+        self.assertEqual((after.held, after.outcome, after.phase, effect.kind), (True, None, "checking", "get"))
+
+    def test_upload_late_restored_of_an_old_copy_after_the_release_is_dropped(self):
+        # Two copies with the old mark; the first's restored refusal holds the request, its lookup releases
+        # it, and the same request goes with the new mark. The second old copy's refusal comes after: it
+        # settles nothing (rule 5's unknown_request would not be final while the new copy is out).
+        w = self.up("backup", "save A", "dispatch", "recover", "restore", "serve 1", "deliver 1", "sync", "serve 0", "deliver 0",
+                    "serve 3", "deliver 3", "serve 4", "deliver 4", "resume")
+        self.assertEqual(sorted((m.kind, m.token, m.mark) for m in w.wire), [("put", 2, 0), ("put", 5, 1)])
+        w = self.up("serve 2", start=w)
+        before = w.client
+        w = self.up("deliver 2", start=w)
+        self.assertEqual((w.client, [m.token for m in w.wire]), (before, [5]))
+        self.assertEqual(self.drain(w).client.state, "clean")
+
+    def test_create_restored_showing_no_mark_brings_a_sync(self):
+        # A 412 restored a proxy stripped the mark from: a restore, or a late copy's refusal; the client
+        # cannot tell, so a sync falls due and the answer is set aside (round 3, S3-3). The read decides.
+        c = CREATE["Client"](phase="creating", uid=CREATE["NOTE_ID"], local=CREATE["Payload"](),
+                             frozen=CREATE["Payload"](), rid="c1", ids=1, live=1, covered=True)
+        after = c.receive(CREATE["Message"]("restored", 1, CREATE["NOTE_ID"], None, "c1", True, None))
+        self.assertEqual(after, replace(c, suspect=CREATE["UNSHOWN"], sync_round=1))
+        read = after.receive(CREATE["Message"]("mark", CREATE["SYNC"], CREATE["NOTE_ID"], after.sync_round, mark=1))
+        self.assertEqual((read.synced, read.left, read.held, read.phase), (1, frozenset({0}), True, "checking"))
+        same = after.receive(CREATE["Message"]("mark", CREATE["SYNC"], CREATE["NOTE_ID"], after.sync_round, mark=0))
+        self.assertEqual(same, replace(c, sync_round=1))
+
+    def test_create_late_answer_of_the_replaced_database_is_set_aside_while_a_sync_is_due(self):
+        # The M1r2 review, round 3 (S1-A): our create made the node after the backup, its 201 delayed; the
+        # restore refuses a copy and a sync falls due; the delayed 201, showing the mark still synced to,
+        # is set aside. The sync's read shows the restore: the create is held, looked up, and sent again.
+        w = self.cr("capture", "connect", "backup", "dispatch", "serve 1", "restart/timeout", "dispatch", "restore",
+                    "serve 2", "deliver 2")
+        before = w.client
+        w = CREATE["step"](w, "deliver 1", self.CREATE_RESTORE)
+        self.assertEqual((w.client, before.suspect), (before, 1))
+        for event in ("sync", "serve 0", "deliver 0"):
+            w = CREATE["step"](w, event, self.CREATE_RESTORE)
+        self.assertEqual((w.client.phase, w.client.held, w.client.synced), ("checking", True, 1))
+        known = set()
+        CREATE["settle"](w, known)
+        end = next(v for v in known if not v.wire and v.client.phase in CREATE["ENDS"])
+        self.assertEqual((end.client.phase, end.server.node is not None, end.maker, end.client.outcome),
+                         ("established", True, "c1", ("c1", 1)))
+
+    def test_create_sync_whose_read_shows_no_mark_stalls_after_its_budget(self):
+        # Round 3, S2-C: the read shows no mark (a proxy strips it on that route): sent again within its
+        # budget, then the sync stalls, visibly; the person resumes it.
+        w = CREATE["World"](server=CREATE["Server"](), client=CREATE["Client"](), flagged=True, strips="sync")
+        for event in ("capture", "connect", "backup", "dispatch", "restore", "serve 1", "deliver 1"):
+            w = CREATE["step"](w, event, self.CREATE_RESTORE)
+        self.assertEqual(w.client.suspect, 1)
+        for _ in range(CREATE["SYNC_BUDGET"]):
+            for event in ("sync", "serve 0", "deliver 0"):
+                w = CREATE["step"](w, event, self.CREATE_RESTORE)
+        w = CREATE["step"](w, "sync", self.CREATE_RESTORE)
+        self.assertEqual((w.client.sync_stalled, w.client.suspect, w.wire), ("unanswered", 1, ()))
+        known = set()
+        CREATE["settle"](w, known)
+        self.assertTrue(all(v.client.sync_stalled for v in known))
+        w = CREATE["step"](w, "resume sync", self.CREATE_RESTORE)
+        self.assertEqual((w.client.sync_stalled, w.client.sync_sends), (None, 0))
+
+    def test_create_dispatch_waits_while_a_sync_is_due(self):
+        # Round 4, S2-1: a create restarted while a sync is due waits for it; once the sync decides it goes.
+        w = self.cr("capture", "connect", "backup", "dispatch", "restore", "serve 1", "deliver 1", "restart/timeout")
+        names = [e for e, _ in CREATE["enabled"](w, self.CREATE_RESTORE)]
+        self.assertEqual(("dispatch" in names, "dispatch waits" in names, w.client.suspect), (False, True, 1))
+        for event in ("sync", "serve 0", "deliver 0"):
+            w = CREATE["step"](w, event, self.CREATE_RESTORE)
+        self.assertIn("dispatch", [e for e, _ in CREATE["enabled"](w, self.CREATE_RESTORE)])
+
+    def test_create_a_401_to_the_syncs_read_stalls_it_and_a_late_read_decides(self):
+        c = CREATE["Client"](suspect=1)
+        self.assertEqual(c.receive(CREATE["Message"]("401", CREATE["SYNC"], CREATE["NOTE_ID"])),
+                         replace(c, sync_stalled="401"))
+        stalled = replace(c, sync_sends=4, sync_stalled="unanswered")
+        after = stalled.receive(CREATE["Message"]("mark", CREATE["SYNC"], CREATE["NOTE_ID"], stalled.sync_round,
+                                                  mark=1))
+        self.assertEqual((after.suspect, after.synced, after.sync_stalled), (None, 1, None))
+
+    def test_create_a_read_of_an_earlier_sync_decides_nothing(self):
+        c = CREATE["Client"](synced=0, suspect=1, sync_round=2)
+        self.assertEqual(c.receive(CREATE["Message"]("mark", CREATE["SYNC"], CREATE["NOTE_ID"], 1, mark=0)), c)
+
+    def test_create_a_stalled_syncs_late_reads(self):
+        # Round 5, S2-A: a read of an earlier round decides nothing; one of this round showing the mark synced to
+        # was late; a read while no sync is due decides nothing.
+        c = CREATE["Client"](synced=1, suspect=0, sync_round=2, sync_sends=4, sync_stalled="unanswered")
+        for rnd, shown, want in ((1, 1, c), (1, 0, c),
+                                 (2, 1, replace(c, suspect=None, left=frozenset({0}), sync_sends=0, sync_stalled=None))):
+            self.assertEqual(c.receive(CREATE["Message"]("mark", CREATE["SYNC"], CREATE["NOTE_ID"], rnd, mark=shown)), want)
+        idle = CREATE["Client"](synced=None)
+        self.assertEqual(idle.receive(CREATE["Message"]("mark", CREATE["SYNC"], CREATE["NOTE_ID"], 0, mark=1)), idle)
+
+    def test_create_a_crash_never_undoes_an_establishment(self):
+        # Round 4, S3-1: the answer that establishes the Note is written durably: no crash goes back past it.
+        w = self.cr("capture", "connect", "dispatch", "restart/timeout", "dispatch")
+        self.assertIsNotNone(w.previous)   # a resend: a crash before its answer goes back to before it
+        w = self.cr("capture", "connect", "dispatch", "restart/timeout", "dispatch", "serve 2", "deliver 2")
+        self.assertEqual((w.client.phase, w.previous), ("established", None))
+        self.assertNotIn("crash", [e for e, _ in CREATE["enabled"](w, self.CREATE_RESTORE)])
+
+    def test_create_restored_create_is_sent_again_on_no_node(self):
+        w = self.cr("capture", "connect", "backup", "dispatch", "restore", "serve 1", "deliver 1")
+        self.assertEqual((w.client.phase, w.client.suspect, w.client.synced), ("creating", 1, 0))
+        w = self.cr("capture", "connect", "backup", "dispatch", "restore", "serve 1", "deliver 1", "sync", "serve 0",
+                    "deliver 0")
+        self.assertEqual((w.client.phase, w.client.held, w.client.synced), ("checking", True, 1))
+        w = self.cr("capture", "connect", "backup", "dispatch", "restore", "serve 1", "deliver 1", "sync", "serve 0",
+                    "deliver 0", "dispatch", "serve 2", "deliver 2", "dispatch", "serve 3", "deliver 3")
+        self.assertEqual((w.client.phase, w.client.held, w.client.rid), ("creating", False, "c1"))
+        w = CREATE["step"](w, "dispatch", self.CREATE_RESTORE)
+        self.assertEqual((w.wire[0].kind, w.wire[0].rid, w.wire[0].mark), ("create", "c1", 1))
+
+    def test_create_held_create_found_is_ours(self):
+        w = self.cr("capture", "connect", "dispatch", "serve 1", "drop 1", "backup", "restore", "restart/timeout",
+                    "dispatch", "serve 2", "deliver 2")
+        # The resent copy carries the old mark; the request ID is judged first: a replay showing the new
+        # mark. Not taken from it: the sync's read shows the restore, and rule 5's lookup finds the create.
+        self.assertEqual((w.client.phase, w.client.suspect), ("creating", 1))
+        settled = set()
+        CREATE["settle"](w, settled)
+        end = next(v for v in settled if not v.wire and v.client.phase in CREATE["ENDS"])
+        self.assertEqual((end.client.phase, end.client.outcome, end.client.synced), ("established", ("c1", 1), 1))
+
+    def test_create_held_create_meeting_a_node_none_of_ours_made_reviews(self):
+        c = CREATE["Client"](phase="looking", uid=CREATE["NOTE_ID"], local=CREATE["Payload"](),
+                             frozen=CREATE["Payload"](), rid="c1", ids=1, live=4, covered=True, held=True,
+                             synced=1, left=frozenset({0}), detail=CREATE["Node"](CREATE["Payload"](title="Other")))
+        after = c.receive(CREATE["Message"]("unknown", 4, CREATE["NOTE_ID"], mark=1))
+        self.assertEqual((after.phase, after.result, after.outcome), ("review", Review("identity"), ("c1", None)))
+
+    def test_create_held_create_uncovered_reviews_on_unknown(self):
+        # A copy sent while the flag was clear may have landed unstamped: its unknown_request is not final.
+        c = CREATE["Client"](phase="looking", uid=CREATE["NOTE_ID"], local=CREATE["Payload"](),
+                             frozen=CREATE["Payload"](), rid="c1", ids=1, live=4, covered=False, held=True,
+                             synced=1, left=frozenset({0}), detail="none")
+        after = c.receive(CREATE["Message"]("unknown", 4, CREATE["NOTE_ID"], mark=1))
+        self.assertEqual((after.phase, after.result), ("review", Review("unresolved")))
+
+    def test_create_answer_of_the_replaced_database_settles_nothing(self):
+        c = CREATE["Client"](phase="checking", uid=CREATE["NOTE_ID"], local=CREATE["Payload"](),
+                             frozen=CREATE["Payload"](), rid="c1", ids=1, live=4, held=True, synced=1,
+                             left=frozenset({0}))
+        node = CREATE["Node"](CREATE["Payload"]())
+        self.assertEqual(c.receive(CREATE["Message"]("201", 1, CREATE["NOTE_ID"], node, "c1", True, 0)), c)
+
+    # The first mark (M1r2 review, S2-2): an install from before the mark, on a server that shows it.
+    BEFORE = UPLOAD["World"](client=UPLOAD["Client"](mark=None, synced=None))
+
+    def test_upload_first_mark_is_confirmed_by_the_syncs_read(self):
+        w = self.up("save A", "dispatch", start=self.BEFORE)
+        self.assertEqual((w.wire[0].kind, w.wire[0].mark), ("put", None))   # rule 2: none held, none sent
+        w = self.up("serve 1", "deliver 1", start=w)
+        c = w.client
+        # The first mark an answer shows is not taken from it: the sync's read confirms it first.
+        self.assertEqual((c.state, c.synced, c.suspect), ("waiting", None, 0))
+        w = self.up("sync", "serve 0", "deliver 0", start=w)
+        self.assertEqual((w.client.synced, w.client.left, w.client.suspect), (0, frozenset(), None))
+        w = self.drain(w)
+        self.assertEqual((w.client.state, w.client.mark, [rid for _, rid in w.landed]), ("clean", 0, ["r1"]))
+
+    def test_upload_base_held_from_before_the_mark_is_read_again_before_it_is_written(self):
+        # Rule 1: synced to 0 by another Note's answer, this Note's base has no mark. The write waits for
+        # the node read again; then it goes with the mark that read showed.
+        start = replace(self.BEFORE, client=replace(self.BEFORE.client, synced=0))
+        w = self.up("save A", "dispatch", start=start)
+        self.assertEqual(([m.kind for m in w.wire], w.client.phase, w.client.unresolved), (["get"], "checking",
+                                                                                           False))
+        w = self.up("serve 1", "deliver 1", start=w)
+        put = w.wire[0]
+        self.assertEqual((put.kind, put.data.rid, put.mark, w.client.mark), ("put", "r1", 0, 0))
+        w = self.up("serve 2", "deliver 2", start=w)
+        self.assertEqual((w.client.state, w.history[-1].text, [rid for _, rid in w.landed]), ("clean", "A", ["r1"]))
+
+    def test_upload_first_mark_either_order_ends_on_the_mark_the_syncs_read_shows(self):
+        # No mark held; answers from both sides of a restore, in either order. No answer's mark is taken:
+        # each brings a sync, and the read, sent after it, shows the database's mark since.
+        a = UPLOAD["Attempt"](1, "A", 7, rid="r1", mark=None, was=UPLOAD["INITIAL"])
+        c = UPLOAD["Client"](local="A", generation=1, phase="waiting", attempt=a, token=1, sends=1, mark=None,
+                             synced=None)
+        new = UPLOAD["Message"]("stale", 1, None, True, "r1", 1)
+        old = new._replace(mark=0)
+        # Live first, then late.
+        x, _ = c.receive(new)
+        x, _ = x.receive(self.read(x))
+        self.assertEqual((x.synced, x.left), (1, frozenset()))
+        x, _ = x.receive(old)
+        self.assertEqual(x.suspect, 0)
+        x, effect = x.receive(self.read(x))
+        self.assertEqual((x, effect), (replace(c, synced=1, left=frozenset({0}), sync_round=2), None))
+        # Late first, then live.
+        y, _ = c.receive(old)
+        y, _ = y.receive(self.read(y))
+        self.assertEqual((y, y.receive(old)[0]), (replace(c, synced=1, left=frozenset({0}), sync_round=1),) * 2)
+
+    def test_upload_landing_of_the_replaced_database_met_with_no_mark_ends_on_the_database_now(self):
+        # The round-2 review's case: our write landed under 0, the restore lost it, and its 200 reaches a
+        # client that holds no mark. It is not taken: the sync's read shows 1, and the same request, which
+        # carried no mark, goes again and lands in the database now serving.
+        w = self.up("backup", "save A", "dispatch", "serve 1", "restore", start=self.BEFORE)
+        late = next(m for m in w.wire if m.kind == "ok")
+        w = self.up("deliver 1", start=w)
+        self.assertEqual((late.mark, w.client.state, w.client.suspect), (0, "waiting", 0))
+        w = self.up("sync", "serve 0", "deliver 0", start=w)
+        self.assertEqual((w.client.synced, w.client.left), (1, frozenset({0})))
+        w = self.drain(w)
+        self.assertEqual((w.client.state, w.client.base.text, w.history[-1].text, w.client.mark), ("clean", "A", "A", 1))
+
+    def test_create_sent_with_no_mark_is_not_final_after_a_sync(self):
+        # A covered create's unknown_request after a sync is final only if every copy carried a mark. One
+        # sent before any mark was held carried none (`bare`): it may still land, so it reviews.
+        w = CREATE["trace"]("capture", "connect", "dispatch", client=CREATE["Client"](synced=None))
+        self.assertEqual((w.client.covered, w.wire[0].mark, w.client.bare), (True, None, True))
+        c = CREATE["Client"](phase="looking", uid=CREATE["NOTE_ID"], local=CREATE["Payload"](),
+                             frozen=CREATE["Payload"](), rid="c1", ids=1, live=4, covered=True, held=True, bare=True,
+                             synced=1, left=frozenset({0}), detail="none")
+        after = c.receive(CREATE["Message"]("unknown", 4, CREATE["NOTE_ID"], mark=1))
+        self.assertEqual((after.phase, after.result), ("review", Review("unresolved")))
+
+    def test_create_given_up_sent_with_no_mark_is_not_final_after_a_sync(self):
+        c = CREATE["Client"](phase="looking", uid=CREATE["NOTE_ID"], local=CREATE["Payload"](),
+                             frozen=CREATE["Payload"](), rid="c2", ids=2, live=4, covered=True, bare=True,
+                             given_up=(("c1", None, True, None),), synced=1, left=frozenset({0}))
+        after = c.receive(CREATE["Message"]("unknown", 4, CREATE["NOTE_ID"], mark=1))
+        self.assertEqual(after.given_up, (("c1", None, True, "unknown"),))
+
+    def test_create_first_mark_either_order_ends_on_the_mark_the_syncs_read_shows(self):
+        c = CREATE["Client"](phase="creating", uid=CREATE["NOTE_ID"], local=CREATE["Payload"](),
+                             frozen=CREATE["Payload"](), rid="c1", ids=1, live=1, covered=True, synced=None)
+        node = CREATE["Node"](CREATE["Payload"]())
+        old = CREATE["Message"]("201", 1, CREATE["NOTE_ID"], node, "c1", True, 0)
+        def read(x):   # the sync's read for the sync now due on x (its round, round 4), showing 1
+            return CREATE["Message"]("mark", CREATE["SYNC"], CREATE["NOTE_ID"], x.sync_round, mark=1)
+        # Late first: not taken; the read shows 1; the late mark is left.
+        after = c.receive(old)
+        self.assertEqual(after, replace(c, suspect=0, sync_round=1))
+        after = after.receive(read(after))
+        self.assertEqual(after, replace(c, synced=1, left=frozenset({0}), sync_round=1))
+        # Live first, then late: the late mark is left once the read shows 1 again.
+        live = c.receive(replace(old, mark=1))
+        live = live.receive(read(live))
+        self.assertEqual(live, replace(c, synced=1, sync_round=1))
+        late = live.receive(old)
+        self.assertEqual(late.receive(read(late)), replace(c, synced=1, left=frozenset({0}), sync_round=2))
+
+    def test_upload_base_held_from_before_the_mark_meets_a_peer_write_as_after_a_412(self):
+        start = replace(self.BEFORE, client=replace(self.BEFORE.client, synced=0))
+        w = self.up("save A", "dispatch", "peer title", "serve 1", "deliver 1", start=start)
+        c = w.client
+        self.assertEqual((c.phase, getattr(c.conflict, "title", None), c.base.revision, w.wire),
+                         ("merging", "Theirs", 7, ()))
+        w = self.up("apply", "dispatch", start=w)
+        self.assertEqual((w.wire[0].kind, w.wire[0].data.expected, w.wire[0].mark), ("put", 8, 0))
 
 
 if __name__ == "__main__":

@@ -214,16 +214,88 @@ cannot take it with now."
                            machine rest (nth 2 other)))))
               (plist-get machine :rows))))
 
+(defun techo-machine-test-unseen-p (machine row literal keys)
+  "Return non-nil if MACHINE's ROW needs LITERAL to take only facts met.
+Every key of KEYS at ROW's state and event that holds the rest of ROW's
+guard holds LITERAL too, the rest can hold without it, and another row of
+the same event names its fact: without LITERAL the row would take a
+combination no key has (round 5 of the M1r2 review)."
+  (let* ((rest (remove literal (nth 2 row)))
+         (fact (if (consp literal) (cadr literal) literal))
+         (opposite (if (consp literal) fact (list 'not fact))))
+    (and (not (techo-machine-test-exclusive-p machine rest (list opposite)))
+         (seq-every-p (lambda (key)
+                        (or (not (eq (plist-get key :state) (nth 0 row)))
+                            (not (eq (plist-get key :event) (nth 1 row)))
+                            (not (techo-machine--guard-holds-p
+                                  rest (plist-get key :facts)))
+                            (techo-machine--guard-holds-p
+                             (list literal) (plist-get key :facts))))
+                      keys)
+         (seq-some (lambda (other)
+                     (and (not (eq other row))
+                          (eq (nth 1 other) (nth 1 row))
+                          (memq fact (techo-machine-test-guard-facts
+                                      (nth 2 other)))))
+                   (plist-get machine :rows)))))
+
+(defun techo-machine-test-free (machine row)
+  "Return the facts MACHINE's ROW does not decide.
+Those another row of its event names, that ROW's guard neither names
+nor rules out by an exclusive group."
+  (let ((named (techo-machine-test-guard-facts (nth 2 row)))
+        (out nil))
+    (dolist (other (plist-get machine :rows))
+      (when (eq (nth 1 other) (nth 1 row))
+        (dolist (fact (techo-machine-test-guard-facts (nth 2 other)))
+          (unless (or (memq fact named)
+                      (techo-machine-test-exclusive-p
+                       machine (nth 2 row) (list fact)))
+            (cl-pushnew fact out)))))
+    (sort out #'string<)))
+
+(defun techo-machine-test-combinations (machine free)
+  "Return how many combinations of FREE MACHINE's exclusive groups allow."
+  (let ((n 1)
+        (grouped nil))
+    (dolist (group (plist-get machine :exclusive))
+      (let ((in (seq-intersection free group)))
+        (setq n (* n (1+ (length in))))
+        (setq grouped (append in grouped))))
+    (* n (expt 2 (length (seq-difference free grouped))))))
+
+(defun techo-machine-test-unexplored (machine)
+  "Return (STATE EVENT GUARD) for each row of MACHINE wider than its keys.
+A row takes every combination of its free facts; each must be one some
+key it takes has, so a combination no model met has no row."
+  (let ((keys (techo-machine-test-keys machine))
+        (out nil))
+    (dolist (row (plist-get machine :rows) (nreverse out))
+      (let ((free (techo-machine-test-free machine row))
+            (seen nil))
+        (dolist (key keys)
+          (when (and (eq (plist-get key :state) (nth 0 row))
+                     (eq (plist-get key :event) (nth 1 row))
+                     (techo-machine--guard-holds-p (nth 2 row)
+                                                   (plist-get key :facts)))
+            (cl-pushnew (sort (seq-intersection free (plist-get key :facts))
+                              #'string<)
+                        seen :test #'equal)))
+        (unless (= (length seen) (techo-machine-test-combinations machine free))
+          (push (list (nth 0 row) (nth 1 row) (nth 2 row)) out))))))
+
 (defun techo-machine-test-unwitnessed (machine)
   "Return (STATE EVENT GUARD LITERAL) for each unneeded literal of MACHINE.
-A literal is needed when a key witnesses it, or when it alone keeps its
-row exclusive of another: the static determinism spec then holds it."
+A literal is needed when a key witnesses it, when it alone keeps its
+row exclusive of another (the static determinism spec then holds it),
+or when it keeps the row off a combination of facts no model met."
   (let ((keys (techo-machine-test-keys machine))
         (out nil))
     (dolist (row (plist-get machine :rows) (nreverse out))
       (dolist (literal (nth 2 row))
         (unless (or (techo-machine-test-witness row literal keys)
-                    (techo-machine-test-separates-p machine row literal))
+                    (techo-machine-test-separates-p machine row literal)
+                    (techo-machine-test-unseen-p machine row literal keys))
           (push (list (nth 0 row) (nth 1 row) (nth 2 row) literal) out))))))
 
 (defun techo-machine-test-design-region (marker)
@@ -379,6 +451,10 @@ naming events or answers."
          ,(format "Every key of %s, named or explored, is one row's alone."
                   name)
          (should (equal (techo-machine-test-untaken ,machine) nil)))
+       (ert-deftest ,(intern (format "techo-machine-%s-no-row-guesses" name))
+           ()
+         ,(format "No row of %s takes facts no model met together." name)
+         (should (equal (techo-machine-test-unexplored ,machine) nil)))
        (ert-deftest ,(intern
                       (format "techo-machine-%s-literals-witnessed" name))
            ()
@@ -402,6 +478,7 @@ naming events or answers."
 (techo-machine-test-define create)
 (techo-machine-test-define upload)
 (techo-machine-test-define queue)
+(techo-machine-test-define sync)
 
 (ert-deftest techo-machine-every-machine-is-tested ()
   "Each machine in `techo-machine-machines' has its replay test."

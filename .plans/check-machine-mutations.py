@@ -29,7 +29,8 @@ U = '.plans/check-note-upload.py'
 O = '.plans/check-operations.py'
 MODELS = ('.plans/check-tag-nodes.py', C, U, '.plans/check-incoming.py', '.plans/check-bootstrap.py',
           '.plans/tag_model.py', O, '.plans/check-operations-specs.py')
-TRACES = tuple(f'test/traces/{m}{kind}.json' for m in ('create', 'upload', 'queue') for kind in ('', '-explored'))
+TRACES = tuple(f'test/traces/{m}{kind}.json' for m in ('create', 'upload', 'queue', 'sync')
+               for kind in ('', '-explored'))
 FILES = (M, D, 'test/techo-machine-test.el', X, G) + MODELS + TRACES
 ERT = 'techo-machine-test.el'
 TABLES = 'machine_tables.py --check'
@@ -44,8 +45,8 @@ STEP = (
      "    (cond ((null rows)\n           (list state 'techo-machine-no-transition"),
     ('effects-shared', '(copy-sequence (nth 4 (car rows)))', '(nth 4 (car rows))'),
     ('facts-dropped', '  (and (consp event) (cdr event)))', '  nil)'),
-    ('machine-untested', '                                       techo-machine-queue)\n',
-     "                                       techo-machine-queue\n                                       '(:name incoming))\n"),
+    ('machine-untested', '                                       techo-machine-sync)\n',
+     "                                       techo-machine-sync\n                                       '(:name incoming))\n"),
 )
 
 # The tables. For each machine: a changed next state, an effect dropped, one
@@ -54,101 +55,155 @@ STEP = (
 # and one per static check.
 CREATE = (
     ('create-next-changed', '(review recheck ((not base-known)) fetching', '(review recheck ((not base-known)) checking'),
-    ('create-effect-dropped', '(queued flag-set () queued (clear-flag-fresh set-flag))', '(queued flag-set () queued (set-flag))'),
+    ('create-effect-dropped', '(queued flag-set () queued (clear-flag-fresh set-flag))',
+     '(queued flag-set () queued (set-flag))'),
     ('create-effect-added', '(refused retry () queued (clear-refused))', '(refused retry () queued (clear-refused set-flag))'),
-    ('create-effects-swapped', '(checking dispatch (budget-spent) stalled (set-result set-stage))',
-     '(checking dispatch (budget-spent) stalled (set-stage set-result))'),
+    ('create-effects-swapped', '(checking dispatch ((not mark-unheld) (not syncing) budget-spent\n                         (not fresh) flag-set) stalled (set-result set-stage))',
+     '(checking dispatch ((not mark-unheld) (not syncing) budget-spent\n                         (not fresh) flag-set) stalled (set-stage set-result))'),
     ('create-row-removed', '     (stalled save () stalled (set-save))\n', ''),
-    ('create-guard-inverted', '(creating precondition-failed (live covered given-up-open) looking',
-     '(creating precondition-failed (live covered (not given-up-open)) looking'),
-    ('T1-create-literal-dropped', '(creating created ((not live) own (not tags-acknowledged)) established',
-     '(creating created ((not live) own) established'),
-    ('create-own-write-dropped', '(fetching revision (live (not own-write)) checking', '(fetching revision (live) checking'),
-    ('create-budget-left-dropped', '(probing fault ((not budget-left)) creating ())', '(probing fault () creating ())'),
-    ('create-state-undeclared', '(creating unauthorized (live) stalled', '(creating unauthorized (live) stall'),
-    ('create-fact-unused', '    :facts (live own given-up maker purged base-known at-revision',
-     '    :facts (spare live own given-up maker purged base-known at-revision'),
+    ('create-guard-inverted', '(creating precondition-failed (live covered echo given-up-open) looking',
+     '(creating precondition-failed (live covered echo (not given-up-open)) looking'),
+    ('T1-create-literal-dropped', '(creating created ((not mark-new) (not syncing) (not live) own (not maker)\n                        parent-intended (not tags-acknowledged)) established',
+     '(creating created ((not mark-new) (not syncing) (not live) own (not maker)\n                        parent-intended) established'),
+    ('create-own-write-dropped', '(fetching revision ((not mark-new) live (not own-write)) checking',
+     '(fetching revision ((not mark-new) live) checking'),
+    ('create-budget-left-dropped', '(probing fault ((not syncing) live (not may-have-landed)\n                     (not may-have-applied) (not budget-left)) creating ())',
+     '(probing fault ((not syncing) live (not may-have-landed)\n                     (not may-have-applied)) creating ())'),
+    ('create-state-undeclared', '(creating unauthorized ((not syncing) live) stalled',
+     '(creating unauthorized ((not syncing) live) stall'),
+    ('create-fact-unused', '    :facts (mark-new mark-unheld syncing held bare',
+     '    :facts (spare mark-new mark-unheld syncing held bare'),
     ('create-effect-undeclared', '    :effects (clear-covered clear-flag clear-flag-fresh clear-frozen clear-head',
      '    :effects (clear-flag clear-flag-fresh clear-frozen clear-head'),
     ('create-row-unused', '     (stalled save () stalled (set-save))\n',
      '     (stalled save () stalled (set-save))\n     (handoff save () handoff (set-save))\n'),
-    ('create-stages-not-exclusive', ':exclusive ((stage-creating stage-probing stage-checking stage-fetching))',
+    ('create-stages-not-exclusive', ':exclusive ((stage-creating stage-probing stage-checking stage-looking))',
      ':exclusive ()'),
     # Rows only explored keys take: the ERT's check that every key is one row's, as the model, holds them.
-    ('create-explored-stale-answer-moves', '(queued fault () queued ())', '(queued fault () stalled ())'),
+    ('create-explored-stale-answer-moves', '(queued fault ((not syncing) (not live) budget-left) queued ())',
+     '(queued fault ((not syncing) (not live) budget-left) stalled ())'),
     ('create-explored-save-writes-nothing', '(probing save () probing (set-save))', '(probing save () probing ())'),
     ('create-explored-restart-effect-changed', '(probing restart () probing (set-may-have-landed))',
      '(probing restart () probing (clear-may-have-landed))'),
     ('create-explored-effects-swapped', '(empty flag-set () empty (clear-flag-fresh set-flag))',
      '(empty flag-set () empty (set-flag clear-flag-fresh))'),
-    ('create-explored-row-removed', '     (queued unauthorized () queued ())\n', ''),
-    ('create-explored-idle-literal', '(queued refused () queued ())', '(queued refused ((not purged)) queued ())'),
-    ('create-merging-unreachable', '                     (not merge-conflict) (not merge-kept) (not adoptable))\n               merging',
-     '                     (not merge-conflict) (not merge-kept) (not adoptable))\n               review'),
+    ('create-explored-row-removed', '     (queued unauthorized ((not syncing) (not live)) queued ())\n',
+     ''),
+    ('create-explored-idle-literal', '(queued refused ((not syncing) (not live) echo (not holds-frozen)) queued',
+     '(queued refused ((not syncing) (not live) echo (not holds-frozen) (not purged)) queued'),
+    ('create-merging-unreachable', '(not meta-changed) (not merge-conflict) (not merge-kept)\n                     (not adoptable)) merging\n',
+     '(not meta-changed) (not merge-conflict) (not merge-kept)\n                     (not adoptable)) review\n'),
+    # Round 5 (S2-A): a literal only the closure needs, dropped: the row takes a combination no model met.
+    ('create-closure-literal-dropped', '(probing fault (syncing may-have-landed budget-left) probing ())',
+     '(probing fault (syncing budget-left) probing ())'),
 )
 UPLOAD = (
-    ('upload-next-changed', '(waiting unauthorized (live) stalled (set-result set-stage))',
-     '(waiting unauthorized (live) waiting (set-result set-stage))'),
+    ('upload-next-changed', '(waiting unauthorized ((not syncing) live) stalled',
+     '(waiting unauthorized ((not syncing) live) waiting'),
     ('upload-effect-dropped', '(idle flag-set () idle (clear-flag-fresh set-flag))', '(idle flag-set () idle (set-flag))'),
     ('upload-effect-added', '(review recheck (base-is-write) checking\n             (clear-result write-request-count send-get))',
      '(review recheck (base-is-write) checking\n             (clear-result set-head write-request-count send-get))'),
-    ('upload-effects-swapped', '     (merging apply (refusal-stands) refused\n              (clear-attempt clear-head',
-     '     (merging apply (refusal-stands) refused\n              (clear-head clear-attempt'),
-    ('upload-row-removed', '     (merging save () merging (write-generation write-text))\n', ''),
-    ('upload-guard-inverted', '(probing fault (live fresh) probing', '(probing fault (live (not fresh)) probing'),
-    ('upload-given-up-dropped', '(refused applied (given-up (not refusal-cleared)) refused',
-     '(refused applied ((not refusal-cleared)) refused'),
-    ('upload-echo-dropped', '(waiting not-found (live (not echo)) dead', '(waiting not-found (live) dead'),
-    ('upload-landed-dropped', '(stalled resume (given-up-landed stage-looking) fetching', '(stalled resume (stage-looking) fetching'),
-    ('upload-state-undeclared', '(waiting not-found (live echo) dead', '(waiting not-found (live echo) gone'),
+    ('upload-effects-swapped', '(merging apply ((not base-mark-stale) (not reading) refusal-stands\n                     (not merge-conflict)) refused\n              (clear-attempt clear-head',
+     '(merging apply ((not base-mark-stale) (not reading) refusal-stands\n                     (not merge-conflict)) refused\n              (clear-head clear-attempt'),
+    ('upload-row-removed', '     (merging save ((not refused-differs)) merging\n              (write-generation write-text))\n',
+     ''),
+    ('upload-guard-inverted', '(probing fault ((not syncing) live (not budget-spent) budget-left fresh\n                     covered) probing',
+     '(probing fault ((not syncing) live (not budget-spent) budget-left (not fresh)\n                     covered) probing'),
+    ('upload-given-up-dropped', '(refused applied ((not mark-new) (not syncing) (not base-mark-stale)\n                       (not live) (not own) given-up (not maker) (not no-news)\n                       (not refusal-cleared) (not tags-acknowledged) echo\n                       flag-set) refused',
+     '(refused applied ((not mark-new) (not syncing) (not base-mark-stale)\n                       (not live) (not own) (not maker) (not no-news)\n                       (not refusal-cleared) (not tags-acknowledged) echo\n                       flag-set) refused'),
+    ('upload-echo-dropped', '(waiting not-found ((not mark-new) (not reading) live (not echo)) dead',
+     '(waiting not-found ((not mark-new) (not reading) live) dead'),
+    ('upload-landed-dropped', '(stalled resume ((not syncing) (not reading) given-up-landed flag-set\n                      (not covered) stage-looking) fetching',
+     '(stalled resume ((not syncing) (not reading) flag-set\n                      (not covered) stage-looking) fetching'),
+    ('upload-state-undeclared', '(waiting not-found ((not mark-new) (not reading) live (not echo)) dead',
+     '(waiting not-found ((not mark-new) (not reading) live (not echo)) gone'),
     ('upload-effect-undeclared', '    :effects (clear-attempt clear-covered clear-flag clear-flag-fresh',
      '    :effects (clear-covered clear-flag clear-flag-fresh'),
     ('upload-stopped-unreachable', '(waiting request-id-reused () stopped\n', '(waiting request-id-reused () dead\n'),
     ('upload-state-unused', '    :states (idle waiting probing', '    :states (idle spare waiting probing'),
-    ('upload-explored-stale-answer-moves', '(waiting fault ((not live)) waiting ())',
-     '(waiting fault ((not live)) stalled ())'),
+    ('upload-explored-stale-answer-moves', '(waiting fault ((not syncing) (not live) (not budget-spent)\n                     (not budget-left) (not fresh)) waiting ())',
+     '(waiting fault ((not syncing) (not live) (not budget-spent)\n                     (not budget-left) (not fresh)) stalled ())'),
     ('upload-explored-save-title-effect-dropped', '(waiting save-title () waiting (write-generation write-title))',
      '(waiting save-title () waiting (write-title))'),
-    ('upload-explored-stale-guard-inverted', '(waiting too-large ((not live)) waiting ())',
-     '(waiting too-large (live) waiting ())'),
-    ('upload-explored-row-removed', '     (idle head () idle ())\n', ''),
-    ('upload-explored-idle-literal', '(idle head () idle ())', '(idle head ((not purged)) idle ())'),
+    ('upload-explored-stale-guard-inverted', '(waiting too-large ((not syncing) (not live)) waiting ())',
+     '(waiting too-large ((not syncing) live) waiting ())'),
+    ('upload-explored-row-removed', '     (idle head ((not mark-new) (not base-mark-stale) (not reading)\n                 (not as-it-was) (not live) (not refusal-stands)\n                 (not tags-acknowledged) given-up-none (not adoptable)\n                 (not budget-spent)) idle ())\n',
+     ''),
+    ('upload-explored-idle-literal', '                 (not budget-spent)) idle ())\n     (idle revision',
+     '                 (not budget-spent) (not purged)) idle ())\n     (idle revision'),
     ('upload-groups-not-exclusive', '                (life-changed merge-conflict merge-kept merge-changes)\n', ''),
+    ('upload-closure-literal-dropped', '(idle save ((not refused-differs)) idle (write-generation write-text))',
+     '(idle save () idle (write-generation write-text))'),
 )
 QUEUE = (
     ('queue-next-changed', '(out request-id-reused () stopped (clear-frozen set-reason))',
      '(out request-id-reused () dead (clear-frozen set-reason))'),
     ('queue-effect-dropped', '(idle orphaned () review (set-reason))', '(idle orphaned () review ())'),
-    ('queue-effect-added', '(out timeout ((not budget-spent)) out (write-request-count send-request))',
-     '(out timeout ((not budget-spent)) out (clear-frozen write-request-count send-request))'),
+    ('queue-effect-added', '(out timeout ((not syncing) (not budget-spent)) out\n          (write-request-count send-request))',
+     '(out timeout ((not syncing) (not budget-spent)) out\n          (clear-frozen write-request-count send-request))'),
     ('queue-effects-swapped', '(out not-found (live purge-step) purged\n          (clear-frozen clear-reason write-queue))',
      '(out not-found (live purge-step) purged\n          (clear-reason clear-frozen write-queue))'),
-    ('queue-explored-stale-answer-moves', '(out not-found ((not live)) out ())', '(out not-found ((not live)) dead ())'),
-    ('queue-explored-idle-literal', '(out not-found ((not live)) out ())', '(out not-found ((not live) (not purged)) out ())'),
+    ('queue-explored-stale-answer-moves', '(out not-found ((not live) (not purge-step)) out ())',
+     '(out not-found ((not live) (not purge-step)) dead ())'),
+    ('queue-explored-idle-literal', '(out not-found ((not live) (not purge-step)) out ())',
+     '(out not-found ((not live) (not purge-step) (not purged)) out ())'),
     ('queue-explored-carrier-effect-dropped', '(idle carrier-marked () idle (clear-frozen write-given-up))',
      '(idle carrier-marked () idle (write-given-up))'),
-    ('queue-explored-live-dropped', '(out replayed ((not live) given-up-held) out (write-given-up))',
-     '(out replayed (given-up-held) out (write-given-up))'),
-    ('queue-explored-effect-added', '(out command ((not refused-at-command)) out (write-queue))',
-     '(out command ((not refused-at-command)) out (set-frozen write-queue))'),
-    ('queue-row-removed', '     (look look (no-base found) read\n           (clear-head set-copy write-given-up write-queue))\n', ''),
-    ('queue-guard-inverted', '(read read (rule-9-due (not head-gone)) look (set-head))',
-     '(read read ((not rule-9-due) (not head-gone)) look (set-head))'),
-    ('T2-queue-literal-dropped', '(idle applied (given-up-held) idle', '(idle applied () idle'),
+    ('queue-explored-live-dropped', '(not sent-mark-stale) (not base-mark-stale) (not live)\n                    (not purged) past-revision (not purge-step)\n                    (not create-step) (not copy-step) (not given-up-held)\n                    (not trash-owed) (not given-up) (not given-up-copy-step))\n          out\n',
+     '(not sent-mark-stale) (not base-mark-stale)\n                    (not purged) past-revision (not purge-step)\n                    (not create-step) (not copy-step) (not given-up-held)\n                    (not trash-owed) (not given-up) (not given-up-copy-step))\n          out\n'),
+    ('queue-explored-effect-added', '(out command ((not refused-at-command) (not waits-on-lost)) out\n          (write-queue))',
+     '(out command ((not refused-at-command) (not waits-on-lost)) out\n          (set-frozen write-queue))'),
+    ('queue-row-removed', '     (look look ((not mark-new) (not held) (not held-given-found)\n                 (not held-given-unknown) (not held-given-landed)\n                 (not unmarked) (not as-it-was) (not create-step)\n                 (not copy-step) no-base (not field-changed-both)\n                 (not prose-conflict) found) read\n           (clear-head set-copy set-landing-taken write-given-up write-queue))\n',
+     ''),
+    ('queue-guard-inverted', '(read read ((not mark-new) (not took-landing) (not held)\n                 (not purge-queued) rule-9-due',
+     '(read read ((not mark-new) (not took-landing) (not held)\n                 (not purge-queued) (not rule-9-due)'),
+    ('T2-queue-literal-dropped', '                    given-up-held (not trash-owed) given-up) idle\n           (clear-copy clear-frozen clear-head clear-reason clear-settled\n            clear-true-base keep-conten',
+     '                    (not trash-owed) given-up) idle\n           (clear-copy clear-frozen clear-head clear-reason clear-settled\n            clear-true-base keep-conten'),
     ('queue-live-dropped', '(out not-found (live (not purge-step)) dead', '(out not-found ((not purge-step)) dead'),
     ('queue-orphaning-ignored', '(none make ((not refused-at-command) (not waits-on-lost)) idle',
      '(none make ((not refused-at-command) waits-on-lost) idle'),
-    ('queue-state-undeclared', '(out timeout (budget-spent) stalled ())', '(out timeout (budget-spent) stall ())'),
-    ('queue-moved-not-exclusive', ':exclusive ((moved left))', ':exclusive ()'),
-    ('queue-effect-undeclared', '    :effects (clear-copy clear-frozen clear-head clear-reason clear-save',
-     '    :effects (clear-frozen clear-head clear-reason clear-save'),
+    ('queue-state-undeclared', '(out timeout ((not syncing) budget-spent) stalled ())',
+     '(out timeout ((not syncing) budget-spent) stall ())'),
+    ('queue-moved-not-exclusive', ':exclusive ((moved left)\n', ':exclusive ((left)\n'),
+    ('queue-effect-undeclared', '    :effects (clear-copy clear-frozen clear-head clear-held clear-landing-taken',
+     '    :effects (clear-frozen clear-head clear-held clear-landing-taken'),
+    ('queue-closure-literal-dropped', '(none make (refused-at-command (not waits-on-lost)) none ())',
+     '(none make (refused-at-command) none ())'),
+)
+
+# Round 3 of the M1r2 review: the sync table, and the queue's row for a restore that changes nothing.
+SYNC = (
+    ('sync-stall-never-taken', '(due dispatch (budget-spent) stalled (set-sync-stalled))',
+     '(due dispatch (budget-spent) due (set-sync-stalled))'),
+    ('sync-restore-not-fanned-out', '          (clear-sync-due clear-sync-stalled restore-learned write-marks-left\n',
+     '          (clear-sync-due clear-sync-stalled write-marks-left\n'),
+    ('sync-guard-inverted', '((synced answer (mark-new) due (set-sync-due write-sync-round))',
+     '((synced answer ((not mark-new)) due (set-sync-due write-sync-round))'),
+    ('sync-unmarked-restored-row-removed', '     (synced answer (unmarked-restored) due (set-sync-due write-sync-round))\n', ''),
+    ('sync-answer-while-due-settles', '     (due answer () due ())', '     (due answer () synced (clear-sync-due))'),
+    ('sync-state-undeclared', '     (stalled answer () stalled ())', '     (stalled answer () stall ())'),
+    ('sync-fact-unused', '    :facts (unauthorized mark-none', '    :facts (spare unauthorized mark-none'),
+    ('sync-literal-unwitnessed', '(stalled resume () due', '(stalled resume ((not mark-new)) due'),
+    ('sync-effect-undeclared', '    :effects (clear-sync-due clear-sync-stalled restore-learned set-sync-due',
+     '    :effects (clear-sync-due clear-sync-stalled set-sync-due'),
+    ('sync-state-unreached', '    :states (synced due stalled)', '    :states (synced due stalled waiting)'),
+    # Round 4: a send while the sync is due; a read answered after the stall; a read of an earlier sync.
+    ('queue-sends-while-syncing', '(out timeout (syncing) out ())', '(out timeout (syncing) out (write-request-count send-request))'),
+    ('sync-late-read-after-the-stall-ignored', '     (stalled mark-read (mark-first) synced\n', '     (stalled mark-read (mark-first) stalled\n'),
+    ('sync-earlier-round-decides', '     (due mark-read (other-round) due ())\n', ''),
+    # Round 5 (S2-A): a stalled sync's late read of an earlier round, its row gone: it has no row.
+    ('sync-stalled-earlier-round-decides', '     (stalled mark-read (other-round) stalled ())\n', ''),
+    ('queue-restore-holds-a-read-with-no-landing', '     (read restore-learned ((not took-landing) (not given-up-landed)\n                            (not no-base)) read\n           (clear-copy clear-head set-true-base write-given-up))',
+     '     (read restore-learned ((not took-landing) (not given-up-landed)\n                            (not no-base)) read\n           (clear-copy clear-head set-frozen set-held set-true-base write-given-up))'),
 )
 
 # The design note, which the ERT holds to the tables and the explored keys.
 DOC = (
     ('doc-state-missing', '| States | `empty` `queued` `probing`', '| States | `empty` `probing`'),
-    ('doc-answer-missing', '`not-found`, `refused`, `has-children`, `request-id-reused` |', '`not-found`, `refused`, `request-id-reused` |'),
+    ('doc-answer-missing', '`not-found`, `refused`, `has-children`, `request-id-reused`, `restored` |',
+     '`not-found`, `refused`, `request-id-reused`, `restored` |'),
     ('doc-upload-state-missing', '| States | `idle` `waiting`', '| States | `waiting`'),
+    ('doc-sync-state-missing', '| States | `synced` `due` `stalled` |', '| States | `synced` `due` |'),
 )
 
 # The export. Each changes what a named trace says, so the files no longer
@@ -171,13 +226,40 @@ EXPORT = (
     ('export-upload-tags-as-text', "    if head == 'tags':\n        return 'save-tags'", "    if head == 'tags':\n        return 'save'"),
     ('export-upload-probe-flag-ignored', "            facts.add('fresh')                  # asked again",
      "            pass                  # asked again"),
-    ('export-upload-unknown-as-open', "        facts.add('given-up-unknown')", "        facts.add('given-up-open')"),
-    ('export-queue-resend-unseen', "(Counter(v.wire) - Counter(w.wire)).elements()", "set(v.wire) - set(w.wire)"),
+    ('export-upload-unknown-as-open', "        facts.add('given-up-unknown')\n        return facts\n    facts.add('given-up-none')",
+     "        facts.add('given-up-open')\n        return facts\n    facts.add('given-up-none')"),
+    ('export-queue-resend-unseen', "        sent = [m for m in (Counter(v.wire) - Counter(w.wire)).elements() if isinstance(m, M['Req'])]",
+     "        sent = [m for m in set(v.wire) - set(w.wire) if isinstance(m, M['Req'])]"),
     ('export-queue-slot-uncredited', "        writes.credit(n, {'with-slot'})\n", ''),
     ('export-queue-cause-misnamed', "QUEUE_CAUSES = {'orphan_waiters': 'orphaned'", "QUEUE_CAUSES = {'orphan_waiters': 'recheck-queued'"),
     ('export-queue-budget', "        if r.sends >= M['BUDGET']:", "        if r.sends > M['BUDGET']:"),
     ('export-queue-step-own-lost', "            facts.add('step-own')", "            pass"),
     ('export-entries-unwatched', '            project(self, _name, args, after, sent, fields)', '            pass'),
+    # Slice M1r2: the restore mark's facts.
+    ('export-mark-new-missed', "    elif msg.mark != c.synced:\n        facts.add('mark-new')",
+     "    elif msg.mark != c.synced:\n        facts.add('mark-old')"),
+    ('export-upload-held-never-missed', "        facts.add('held-never')               # rule 5: it never lands",
+     "        pass"),
+    ('export-upload-base-mark-stale-missed', "        facts.add('base-mark-stale')          # the base was read before the last sync (M1r2, rule 1)",
+     "        pass"),
+    ('export-queue-held-as-it-was-missed', "    if as_it_was:\n        facts.add('as-it-was')\n        return facts",
+     "    if as_it_was:\n        return facts"),
+    ('export-restored-as-precondition', "    if a.code == 'restored':\n        return 'restored'\n", ''),
+    ('export-mark-facts-takes-now', "def mark_facts(c, msg):", "def mark_facts(c, msg, now=None):"),
+    # Round 3 of the M1r2 review: the sync machine, and the keys that change nothing.
+    ('export-sync-fields-as-node-effects', "    return set(fields) - set(SYNC_FIELDS) - {FAN}", "    return set(fields) - {FAN}"),
+    ('export-sync-restore-learned-dropped', "    return sorted(names + (['restore-learned'] if FAN in fields else [])) + list(sends)",
+     "    return sorted(names) + list(sends)"),
+    ('export-sync-unmarked-restored-missed',
+     "    unmarked = msg.kind == 'restored' and msg.mark is None and c.mark == c.synced\n", "    unmarked = False\n"),
+    ('export-sync-read-first-missed', "    if c.synced is None:\n        return {'mark-first'}\n", ''),
+    ('export-queue-fan-out-skips-unchanged', "                    for n, rb in cb.recs:\n                        ra = M['rec'](ca, n)\n",
+     "                    for n, rb in cb.recs:\n                        ra = M['rec'](ca, n)\n                        if ra == rb:\n"
+     "                            continue\n"),
+    ('export-syncing-on-sends-missed', "    if c.suspect is not None and event in ('dispatch', 'timeout', 'resume'):", "    if False:"),
+    ('export-sync-other-round-missed', "    if read_round != c.sync_round:\n        return {'other-round'}\n", ''),
+    ('export-queue-no-change-cause-skipped', "            if rb == ra and (not causes or None in causes):",
+     "            if rb == ra:"),
 )
 
 # The generator. Each changes the tables it gives from the committed traces,
@@ -206,6 +288,10 @@ GENERATOR = (
         prune(m, rows, keys)"""),
     ('generator-guard-order-alphabetical', "r['guard'].sort(key=lambda l: (rank.get(l.lstrip('!'), len(rank)), l))",
      "r['guard'].sort()"),
+    # Round 5 (S2-A): the closure off, or stopping once no single fact is unmet.
+    ('generator-closure-off', '    closed(m, rows, keys)\n    rank = {f: i', '    rank = {f: i'),
+    ('generator-closure-never-splits', '        if len({frozenset(k & set(free)) for k in taken}) == cube(free):',
+     '        if len({frozenset(k & set(free)) for k in taken}) <= cube(free):'),
 )
 
 # The models. M1, M4, M6, M7, M8 and M11 are the review's; the others were
@@ -220,8 +306,8 @@ MODEL = (
     ('M7-upload-probe-budget-one-lower', U, 'if msg.kind in FAULTS and self.sends < ATTEMPT_BUDGET - 1:',
      'if msg.kind in FAULTS and self.sends < ATTEMPT_BUDGET - 2:'),
     ('M8-queue-settle-keeps-settled', O,
-     'r = r._replace(ph="idle", frozen=None, sends=0, tb=None, head=None, copy=None, why=None, settled=False)',
-     'r = r._replace(ph="idle", frozen=None, sends=0, tb=None, head=None, copy=None, why=None, settled=r.settled)'),
+     'r = r._replace(ph="idle", frozen=None, sends=0, tb=None, head=None, copy=None, why=None, settled=False,',
+     'r = r._replace(ph="idle", frozen=None, sends=0, tb=None, head=None, copy=None, why=None, settled=r.settled,'),
     ('M11-create-echo-elsewhere-leaves-fresh', C,
      'yield "elsewhere", replace(w, client=replace(c, keeps=True, fresh=False), flagged=True, previous=None)',
      'yield "elsewhere", replace(w, client=replace(c, keeps=True), flagged=True, previous=None)'),
@@ -244,7 +330,7 @@ MODEL = (
     ('upload-tag-save-keeps-any-ack', U, 'ack = self.tag_ack if same_raw(tags, self.tags) else None',
      'ack = self.tag_ack'),
     ('upload-recover-forgets-the-send', U,
-     'client = replace(self, unresolved=self.unresolved or self.attempt is not None)',
+     'client = replace(self, unresolved=self.unresolved or self.attempt is not None and not self.reading)',
      'client = replace(self, unresolved=self.unresolved)'),
     ('upload-retry-keeps-the-refusal', U, 'return replace(self, phase="idle", refused=None).issue("put")',
      'return replace(self, phase="idle").issue("put")'),
@@ -260,6 +346,9 @@ MODEL = (
     ('queue-cancel-keeps-a-create-never-sent', O,
      'return c._replace(recs=put(c.recs, n, None))   # never left: nothing is owed',
      'return setrec(c, n, r._replace(ph="watch", cancelled=True))'),
+    ('m1r3-queue-answer-taken-while-syncing', O,
+     '    if c.suspect is not None:\n        return c                                  # set aside',
+     '    if False:\n        return c                                  # set aside'),
     ('queue-move-children-stops-early', O,
      'return setrec(c, n, r._replace(queue=(st,) + r.queue))   # call until moved is 0',
      'return setrec(c, n, r)'),
@@ -268,8 +357,8 @@ MODEL = (
 EMACS = os.environ.get('EMACS', 'emacs')
 SUITE = Suite(
     title='Machine tables, design note, trace export and models: mutation evidence',
-    intro=('Mutants of [techo-machine.el](../techo-machine.el), its step function and its three\n'
-           'tables, of [machines.md](machines.md), of the trace export,\n'
+    intro=('Mutants of [techo-machine.el](../techo-machine.el), its step function and its four\n'
+           'tables (the sync\'s since round 3 of the M1r2 review), of [machines.md](machines.md), of the trace export,\n'
            '[machine_traces.py](machine_traces.py), and of the three models it watches, each\n'
            "run against the machines' ERT, [techo-machine-test.el](../test/techo-machine-test.el)\n"
            '(the static checks, the replay of every named trace, every named and explored\n'
@@ -290,7 +379,7 @@ SUITE = Suite(
     # A table or note mutant edits what the generator owns, which its check
     # catches by comparison alone: they run against the ERT alone, to show the
     # specs catch them.
-    mutants=tuple(Mutant(name, M, old, new, checks=(ERT,)) for name, old, new in CREATE + UPLOAD + QUEUE)
+    mutants=tuple(Mutant(name, M, old, new, checks=(ERT,)) for name, old, new in CREATE + UPLOAD + QUEUE + SYNC)
     + tuple(Mutant(name, M, old, new) for name, old, new in STEP)
     + tuple(Mutant(name, D, old, new, checks=(ERT,)) for name, old, new in DOC)
     + tuple(Mutant(name, X, old, new) for name, old, new in EXPORT)
@@ -312,9 +401,10 @@ SUITE = Suite(
         'generator-prune-ignores-witnesses': (
             'equivalent for the same reason: with every leaf a row, exclusivity alone keeps every literal, '
             'so whether the prune asks for a witness changes nothing.'),
-        'generator-merge-any-literal': (
-            'unreached: on the committed traces no two rows of one outcome differ in one literal of two '
-            'different facts, so the wider merge never fires and the tables are the same.'),
+        'generator-groups-not-exclusive': (
+            "equivalent since round 5's closure: a literal the prune drops only because a group keeps its row "
+            'exclusive is true of every key the row then takes, so the closure puts it back, or drops it when '
+            'a member of its group is in the guard; the tables come out the same.'),
         'create-revision-acknowledges-any-maker': (
             "the explored keys' check in make check-models kills it (create-explored.json out of date, run "
             '2026-12-03); no named trace reads revision 1 of a node a given-up ID made while the server '
