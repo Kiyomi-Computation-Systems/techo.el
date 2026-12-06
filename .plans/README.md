@@ -15,7 +15,8 @@ M0 ([m0.md](m0.md)) answered the [adversarial review of
 accepted the re-cut on 2026-12-03. Its coverage table says where each gap
 closed and which slice owns what is left. M1r, the restore mark, is under
 way: M1r1 moved the pin; M1r2 put the mark in the models
-([restore-mark.md](restore-mark.md)); M1r3, the mark in the shell, is next.
+([restore-mark.md](restore-mark.md)); M1r3 put it in the shell; M1r4, an
+interrupted hold, is next.
 
 1. Read the contract for what you will change: the
    [Org contract](body-contract.md), [the operation queue](operations.md),
@@ -32,8 +33,9 @@ way: M1r1 moved the pin; M1r2 put the mark in the models
    tests against production modules.
 
 Techo merged slice 8, the change feed, on 2026-11-29. The server pin is
-`6c2d7a1` ([server_pin.py](server_pin.py)), moved from `453cf48` in M1
-slice M1r1 (and from `eec26de` in M0 slice 0g); the [contract record](feed-contract.md)
+`748a236` ([server_pin.py](server_pin.py)), moved from `6c2d7a1` on
+2026-12-06 (from `453cf48` in M1 slice M1r1, and from `eec26de` in M0
+slice 0g); the [contract record](feed-contract.md)
 holds what the client relies on. The recorded HTTP result below was rerun at
 the pin but does not read the feed. A client runs against the real feed in
 `make check-e2e` ([one-note.md](one-note.md)).

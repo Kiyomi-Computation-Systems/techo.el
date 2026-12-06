@@ -16,11 +16,11 @@ commands and Task commands are the [operation queue](operations.md)'s (slice
 [rebase](operations.md#the-rebase-d).
 
 **Two kinds of server fact.** Facts cited by file and line hold at the
-pin, Techo `main` `6c2d7a1`: paths are in the Techo repository
+pin, Techo `main` `748a236`: paths are in the Techo repository
 (`docs/api.md`, `src/techo/*.sls`; `circuit` is the `vendor/circuit`
 submodule at `a39346c`). They were first read at `eec26de`; slices 0g
-(to `453cf48`) and M1r1 (to `6c2d7a1`) moved the pin and re-checked each
-line there. The request ID, the server's **slice 10**, is at the pin: its
+(to `453cf48`) and M1r1 (to `6c2d7a1`), and the move of 2026-12-06 (to
+`748a236`), moved the pin and re-checked each line there. The request ID, the server's **slice 10**, is at the pin: its
 contract is the guide, `docs/api.md`, "Request IDs", and what its plan
 says beyond the guide is what this build does. Those facts are cited from the plan,
 `techo/.plans/2026-11-30-slice-10-request-id.md` (2026-11-30), by section.
@@ -278,7 +278,7 @@ client cannot always predict (`Server Future`). Reading the copy gives the
 exact stored tags, so the merge needs no "unprovable" case, and the tag
 acknowledgment for the raw tags we sent is set from it. A content write
 always keeps a copy (`api.md:257-260`), so a 404 there means purged
-(`node-routes.sls:1063-1068`), as a 404 on any read does: a read tombstone,
+(`node-routes.sls:1087-1092`), as a 404 on any read does: a read tombstone,
 which the feed's purge row confirms ([incoming.md](incoming.md#purges-and-a-reads-404)). When the replay's node is at `r`, nothing is
 read: the node shown is what our request made, and its body is ours (the
 plan, "A replay's answer").
@@ -327,12 +327,12 @@ counts them.
 
 ## Answers
 
-The key comes first (`api.md:1423-1424`). The body is judged before the job;
+The key comes first (`api.md:1473-1474`). The body is judged before the job;
 in the job come 404, 412, the state, the kind, then the props
-(`node-routes.sls:79-121`). A refusal in the job rolls it back
-(`node-routes.sls:132-135`). Slice 10 puts the request ID's lookup before
+(`node-routes.sls:85-131`). A refusal in the job rolls it back
+(`node-routes.sls:142-145`). Slice 10 puts the request ID's lookup before
 404 (the plan, "What the server does with it"). Slice 11, at the pin, puts
-the restore mark after the lookup and before 404 (`node-routes.sls:111-115`).
+the restore mark after the lookup and before 404 (`node-routes.sls:121-125`).
 A final `412` below holds within one history of the database. Since M1r2
 the model's PUT carries the mark its base was read in, and an answer
 showing another mark, or a `412` `restored` to a write from a base read
@@ -361,19 +361,19 @@ it always did."
 
 | Answer | Codes | What it proves | Client | Server |
 |---|---|---|---|---|
-| 200 | | Applied, at `e+1` | Trust; base is the answer | `node-routes.sls:763-769` |
+| 200 | | Applied, at `e+1` | Trust; base is the answer | `node-routes.sls:787-793` |
 | 200, replayed | | Our write landed at `r` (slice 10) | Adopt, or read `r` and the head | the plan, "A replay's answer" |
-| 400 | `invalid_request`, `invalid_json` | Not applied: judged before the job, or in it after 404, 412, `wrong_state` and `kind_fixed` for props only another kind takes | Refused | `node-routes.sls:99-118`, `node-routes.sls:739-742`, `api.md:1399-1415` |
-| 413 | `payload_too_large`, `props_too_large` | Not applied: before the job, or `props_too_large` in it after the same four | Refused | `node-routes.sls:99-118`, `node-routes.sls:739-742`, `api.md:1394-1395` |
-| 404 | `not_found` | The node is purged, or never this account's; nothing of whether our write landed (L2) | Dead: nothing more is sent (O3) | `nodes.sls:425`, `node-routes.sls:178-180`, `api.md:311-312` |
-| 409 | `wrong_state`, `kind_fixed`, `status_fixed` | Not applied; the revision matched | Refused | `nodes.sls:640`, `node-routes.sls:116-118`, `api.md:303-306`, `api.md:638-641` |
+| 400 | `invalid_request`, `invalid_json` | Not applied: judged before the job, or in it after 404, 412, `wrong_state` and `kind_fixed` for props only another kind takes | Refused | `node-routes.sls:106-128`, `node-routes.sls:763-766`, `api.md:1449-1465` |
+| 413 | `payload_too_large`, `props_too_large` | Not applied: before the job, or `props_too_large` in it after the same four | Refused | `node-routes.sls:106-128`, `node-routes.sls:763-766`, `api.md:1444-1445` |
+| 404 | `not_found` | The node is purged, or never this account's; nothing of whether our write landed (L2) | Dead: nothing more is sent (O3) | `nodes.sls:425`, `node-routes.sls:188-190`, `api.md:311-312` |
+| 409 | `wrong_state`, `kind_fixed`, `status_fixed` | Not applied; the revision matched | Refused | `nodes.sls:640`, `node-routes.sls:126-128`, `api.md:303-306`, `api.md:638-641` |
 | 409 | `request_id_reused` | The ID is on another change (slice 10) | Stop, recording the error: the client's fault, never met | the plan, "What the server does with it" |
 | 412 | `precondition_failed` | With the echo, for a covered request: did not land and never will. Otherwise: this send only | Read the head | `nodes.sls:432`, `api.md:182-185`; the plan, rule 4 |
 | 412 | `restored` | The mark sent is not the database's: nothing written, no ID kept; not final (slice 11) | Hold the request: read the head, then the lookup ([restore-mark.md](restore-mark.md)) | the guide, "The restore mark" |
-| 401 | `unauthorized` | Not applied: the key is judged first | Stall; resume sends the same request | `node-routes.sls:81`, `node-routes.sls:111-112`, `api.md:1423-1424` |
+| 401 | `unauthorized` | Not applied: the key is judged first | Stall; resume sends the same request | `node-routes.sls:87`, `node-routes.sls:121-122`, `api.md:1473-1474` |
 | 503 | `unavailable` | Not applied: the database refused before the job ran, or the worker's queue was full or it stopped before the job ran | Send the same request again | `transaction.sls:137-145`, `doorway.sls:594-629`, `app.sls:70-72`; circuit `src/circuit/worker/machine.sls:271-288`, `414-431`, `src/circuit/worker/shell.sls:655-677` |
-| 500 | `internal` | Maybe applied: the answer is built after the commit | Send the same request again | `app.sls:72`, `auth.sls:203-204`, `auth.sls:309`, `node-routes.sls:69-70`, `transaction.sls:159` |
-| 504 | `timeout` | Maybe applied: a running write is never interrupted | Send the same request again | `app.sls:23-26`, `app.sls:73`, `doorway.sls:29-30`, `api.md:1429` |
+| 500 | `internal` | Maybe applied: the answer is built after the commit | Send the same request again | `app.sls:72`, `auth.sls:218-219`, `auth.sls:338`, `node-routes.sls:74-75`, `transaction.sls:159` |
+| 504 | `timeout` | Maybe applied: a running write is never interrupted | Send the same request again | `app.sls:23-26`, `app.sls:73`, `doorway.sls:29-30`, `api.md:1479` |
 
 The ID commits with the write, so after a 500, a 504 or no answer the resend
 is replayed if the first copy landed (the plan, rule 1). A read that answers
@@ -544,12 +544,12 @@ Refuse these before freezing, with the error shown on the save. No code yet.
 | Request ID | A lower-case UUID, one per frozen request | the plan, "The header" |
 | Title | At most 1,000 characters | `nodes.sls:77-79`, `nodes.sls:330`, `api.md:161` |
 | Body | At most 1,048,576 bytes of UTF-8 | `nodes.sls:69-71`, `nodes.sls:335-342`, `api.md:162` |
-| Whole request | At most 2,097,152 bytes of JSON | `nodes.sls:73-75`, `api.md:1394`, `api.md:1426-1428` |
+| Whole request | At most 2,097,152 bytes of JSON | `nodes.sls:73-75`, `api.md:1444`, `api.md:1476-1478` |
 | U+0000 | Not in the title or the body | `nodes.sls:240-245`, `nodes.sls:331`, `nodes.sls:336`, `api.md:169` |
 | Content type | 1 to 255 of U+0020-U+007E, with a `/` | `nodes.sls:214`, `nodes.sls:247-257`, `api.md:163` |
 | Props | At most 4,096 bytes of the client's own canonical text, for kinds whose form it knows | `props.sls:23-28`, `props.sls:47-50`, `api.md:532` |
-| Tag count | At most 50, counted as sent | `tags.sls:52-55`, `api.md:774` |
-| Tag length | At most 256 characters as sent; 64 once stored | `tags.sls:56-64`, `api.md:767` |
+| Tag count | At most 50, counted as sent | `tags.sls:54-57`, `api.md:774` |
+| Tag length | At most 256 characters as sent; 64 once stored | `tags.sls:58-66`, `api.md:767` |
 | Tag characters | None of the server's written-out lists (controls, line breaks, noncharacters, invisible, private use), and not empty or only spaces; slice 0g, [tags.md](tags.md#proven-refused-unproven) | `chars.sls:26-38`, `chars.sls:53-63`, `chars.sls:65-98`, `chars.sls:100-107`; the guide, "Tags" |
 
 The cap is on the server's stored text (`props.sls:23-28`), which the client
@@ -812,8 +812,8 @@ run against the whole suite: [mutation record](tag-model-mutations.md),
 
 ## Open
 
-- **The request ID is at our pin,** `6c2d7a1` (since slice 0g's `453cf48`;
-  moved again in M1r1). Against an older server, one without it, the
+- **The request ID is at our pin,** `748a236` (since slice 0g's `453cf48`;
+  moved again in M1r1 and on 2026-12-06). Against an older server, one without it, the
   fallback is what runs.
 - **The restore mark is at our pin** (the server's slice 11); this model
   takes it since M1r2 ([restore-mark.md](restore-mark.md)): one backup and

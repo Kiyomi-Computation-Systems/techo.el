@@ -1,5 +1,5 @@
 {
-  "server_revision": "6c2d7a14b0852920e9a5e4f499f94cb9322932b7",
+  "server_revision": "748a23609658ba84ae81c9a5f154f7c76f36f36e",
   "rows": 33010,
   "generator_unicode": "15.0.0",
   "corpus_sha256": "9f77980d6ca739aeacf532b21c7aaa8ba5fe11ef1e6f1380293b4bd3f9bd81b2",
@@ -7,7 +7,7 @@
   "emacs_runtime": "30.2",
   "candidate_sha256": "3b513678a52daf1221955e3ba3a9c26f06d2e85d4367c394db6a6f156cde2d8b",
   "source_sha256": {
-    "src/techo/tags.sls": "597894ff2e941980faf2b2bba2c3a24e9f7cd7df67d4fcc9f1a2fee5fd60b0ba",
+    "src/techo/tags.sls": "7632f1e47f183347491a66e5fceab7b1473807dd5b4b710a9804d2546b79c8c2",
     "src/techo/chars.sls": "e863588e645a6104563fb53f7304c5ffa6dfed8b0288b94ee15e6e9473b0dd0a"
   },
   "ascii_mismatches": 0,

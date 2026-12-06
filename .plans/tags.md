@@ -20,9 +20,14 @@ the bulk command.
 
 Server snapshot read: `8db1085` on `slice-7a-tags`, with a clean working tree
 (historical: that commit is on no branch now). The normalization probe was
-rerun at the server pin, `6c2d7a1`, on 2026-12-04 (slice M1r1; before it at
-`453cf48`, on 2026-12-02); the server's `tags.sls` and `chars.sls` there
-are byte for byte those at `eec26de`, where it ran on 2026-11-30. Server
+rerun at the server pin, `748a236`, on 2026-12-06 (before it at `6c2d7a1`
+on 2026-12-04, slice M1r1, and at `453cf48` on 2026-12-02). The server's
+`chars.sls` there is byte for byte that at `eec26de`, where it ran on
+2026-11-30. Its `tags.sls` gained one function in the server's slice 12
+(`9066a81`): `parse-normalise-body`, the normalise route's body, which
+calls `normalise-tag`; `normalise-tag` and all it calls are unchanged
+(`git diff 6c2d7a1 748a236`), and the probe's record differs from
+`6c2d7a1`'s only in the revision and that file's hash. Server
 citations below are at the pin, and are what this build does; the contract
 is the guide, `docs/api.md`, cited by section.
 
@@ -206,7 +211,7 @@ Each raw word of a tag set is one of three, judged in this order
    any node head of the account (the feed's `node.tags`, `GET /v1/tags`).
    Techo stores a stored tag as itself: the guide says so at the pin
    ("Tags": "A stored tag, sent again, is stored as it is."), this build's
-   source says so (`tags.sls:28-30`), and the probe finds every stored form
+   source says so (`tags.sls:30-32`), and the probe finds every stored form
    in its corpus folds to itself. Or it is ASCII and the restricted preview folds it, or
    an acknowledgment from our own write's answer maps it (both accepted).
 2. **Provably refused:** it holds a character from the server's lists,
@@ -218,7 +223,7 @@ Each raw word of a tag set is one of three, judged in this order
    characters as typed, or ASCII whose stored form is over 64. Folding maps
    each listed character to itself, or to another listed one (U+3164 and
    U+FFA0 to U+1160), and none composes with a neighbour, so the word is
-   refused whatever it folds to (`tags.sls:120-129`). That rests on
+   refused whatever it folds to (`tags.sls:122-131`). That rests on
    Emacs's Unicode data, 15.1 in the pinned container, which
    `techo-tags-refused-characters-survive-folding` reads in `make test`
    (no listed character in any canonical decomposition, none a Hangul jamo
@@ -331,8 +336,10 @@ In the explorations, normalization reviews with the ID fall from 4,796 to
 2,768 in the upload's first run and from 171 to 6 in the create's. What is
 left is rule 5: a peer removed a tag from the same node while it held a new
 word the client cannot fold. It ends when the word is stored anywhere in the
-account, or when the server offers a pure normalise route ([M0](m0.md)'s
-ask). G5 is the alternative.
+account, or when the client asks the server what the word would be stored
+as. The guide offers that at the pin, `748a236` ("Ask what a tag would be
+stored as", `POST /v1/tags/normalise`; [the ask](#questions-for-the-guide));
+the client does not ask yet (M4a). G5 is the alternative.
 
 ## The bulk command
 
@@ -354,7 +361,7 @@ request ID is refused (400). A `from` and `to` that are one tag stored are a
 copy, in every state. The guide at the pin says each name "is folded as a
 node's tags are", and "Each node it changes gets one more revision and a
 `tags` item in the feed." This build writes that item with `request` null
-(`node-store.sls:1336-1351`) and folds both names (`tags.sls:218-233`).
+(`node-store.sls:1336-1351`) and folds both names (`tags.sls:220-235`).
 
 **The record.** One durable entry for the account (0f's scope), queued as
 H says. It holds the kind; the names, frozen raw at issue (`from` as chosen,
@@ -544,8 +551,8 @@ Where the client needs more than the guide says. Each: the sentence to add,
 why the client needs it, and what the client does today.
 
 **Answered 2026-12-02, contract at the pin since slice M1r1:** the guide
-on Techo `main` says 1, 3 and 4 since `0af1484`, and the pin, `6c2d7a1`,
-holds it. In "Tags": "A stored tag, sent again, is stored as it is." (1).
+on Techo `main` says 1, 3 and 4 since `0af1484`, and the pin holds it
+(`6c2d7a1` then; `748a236` since 2026-12-06, each sentence unchanged). In "Tags": "A stored tag, sent again, is stored as it is." (1).
 Of a rename's and a removal's body: "Each is folded as a node's tags are."
 (3), and "Each node it changes gets one more revision and a `tags` item in
 the feed." (4). Of 2: "A later Techo may take more of these characters. It
@@ -555,7 +562,7 @@ questions stay below as they were asked.
 
 1. **"A stored tag, sent again, is stored as it is."** The client proves a
    word equal to a stored tag without folding it; the review rule and every
-   agreement check rest on it. Today: this build says so (`tags.sls:28-30`)
+   agreement check rest on it. Today: this build says so (`tags.sls:30-32`)
    and the probe finds it on its corpus; the client relies on it.
 2. **"These lists are fixed: a later Techo may take more of these
    characters, never refuse more", with the code points** (the invisible
@@ -570,7 +577,7 @@ questions stay below as they were asked.
    400", "Techo keeps one form of each tag") and says it outright only of
    `?tag=`; the ask is to say it of a rename's names. The client sends `to`
    as typed and never computes its stored form. Today: this build folds both
-   (`tags.sls:218-233`), and the client relies on the guide's implication.
+   (`tags.sls:220-235`), and the client relies on the guide's implication.
 4. **"Each node a rename or removal changes has a `tags` item in the
    feed."** The client reads no node after a command; the feed is how it
    learns what changed. Today: the guide lists the op `tags` and says a
@@ -580,6 +587,17 @@ questions stay below as they were asked.
 "`POST /v1/tags/normalise` answers each sent tag's stored form, or why it is
 refused, and stores nothing." The client could then prove every word, and
 rule 5's review would go. Today: the review, or G5.
+
+**Answered, contract at the pin since 2026-12-06** (`748a236`; the
+server's slice 12, `9066a81`), without the why: "Ask what a tag would be
+stored as". "Nothing is stored." "`stored` has one entry for each word, in
+the order you sent them." A `null` "means Techo refuses that word as a
+tag; it does not say why." "A stored form is exactly what a write, or a
+rename's `to`, would store for that word." "Each word is answered alone."
+"Keep a stored form for as long as you like. A `null` holds only for now:
+a later Techo may take the word, so ask again." "A Techo from before this
+route answers `404` `not_found`." It shows no `Techo-Mark`. The client
+does not ask it yet: the preview that would is M4a's.
 
 ## Implementation and verification backlog
 

@@ -35,9 +35,11 @@ is not judged, so each carries a body named after its ID.
 A wrong server (v1, v3, v4, v6-none, v6-wrong, v7) must disagree with our model
 somewhere in each of its traces: that is the check watching itself fail.
 
-Slice M1r1 took the export at the pin, techo 6c2d7a1 (slice 11, the restore
+Slice M1r1 took the export at techo 6c2d7a1 (slice 11, the restore
 mark): its 21 files above are byte for byte the ones held, and six more show
-the mark. Slice M1r2 replays those whole. Our servers keep the database's mark
+the mark. At the pin since 2026-12-06, 748a236, the export's script and
+every library it loads are those of 6c2d7a1 (git diff), so the 27 files
+stand. Slice M1r2 replays those whole. Our servers keep the database's mark
 (0 at the start, the file's m0) and take a copy's (m0, m1, or none); a
 restore puts the server back to the trace's start under a mark it never had
 (m1); every answer and lookup is compared with its mark too, and so are

@@ -2,8 +2,8 @@
 
 Status: **proposed**. Slice 0k of [M0](m0.md): the thin slice. An
 imperative shell around slice 0j's tables ([machines.md](machines.md)),
-run against a real Techo server at the pin (`6c2d7a1` since slice M1r1;
-built at `453cf48`; [server_pin.py](server_pin.py)). Since slice M1r3 it
+run against a real Techo server at the pin (`748a236` since 2026-12-06,
+`6c2d7a1` from slice M1r1; built at `453cf48`; [server_pin.py](server_pin.py)). Since slice M1r3 it
 reads and sends the restore mark and runs the shared sync table
 ([below](#the-restore-mark), [restore-mark.md](restore-mark.md)).
 
@@ -296,7 +296,7 @@ they come from the live checkout.
    table does not repeat it. So this is contract, not only what this
    build does; the question was a miss in reading the guide.
 
-   **And of a login's 401 at the pin, `6c2d7a1`** (since `76314ad`), in
+   **And of a login's 401 at the pin, `748a236`** (since `76314ad`), in
    "Authenticate": "Every `401` has `WWW-Authenticate: Bearer`, a login's
    too." So [what this build does](#what-this-build-does) no longer lists
    it; this build does it at `src/techo/errors.sls:170-171`.
@@ -392,7 +392,9 @@ decide each Note's step; around them:
   `auth-source` calls (a prompt, gpg) happen there, never in a callback.
 - **The Bearer registration is global** to url.el in that Emacs.
 - **Tags compare as sets, with no preview:** a raw tag the server folds
-  costs one needless replace before its acknowledgment.
+  costs one needless replace before its acknowledgment. The guide at the
+  pin, `748a236`, has the server's own fold ("Ask what a tag would be
+  stored as", `POST /v1/tags/normalise`); M4a's preview may ask it.
 - **The sync's own read is `GET /v1/changes/latest`**, a changes answer
   with the mark. One request is on the wire at a time, so a read goes
   again only after the last one answered or timed out (the models send

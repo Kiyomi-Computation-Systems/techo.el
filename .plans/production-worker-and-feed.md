@@ -28,8 +28,9 @@ general serialization, feed ingestion or editor responsiveness.
 
 The sibling Techo checkout was first inspected at
 `2f0075a4b77ed54deb292384b9704f883aa99d6e`, on `slice-7b-search` (historical:
-that commit is on no branch now). The server pin is `6c2d7a1`, `main` after
-slice 11, the restore mark ([server_pin.py](server_pin.py)).
+that commit is on no branch now). The server pin is `748a236`, `main` after
+slice 12, the tags' normalise route, and the guide's restore-mark sentences
+of PR #38 ([server_pin.py](server_pin.py)).
 Its [API](../../techo/docs/api.md),
 [routes](../../techo/src/techo/node-routes.sls),
 [store](../../techo/src/techo/node-store.sls) and
