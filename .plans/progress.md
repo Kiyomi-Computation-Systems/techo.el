@@ -29,9 +29,9 @@ close-out under **Close-outs**, newest first.
   ([local-boundary.md](local-boundary.md)); the create and upload machines
   on the server's request ID ([note-create.md](note-create.md),
   [note-upload.md](note-upload.md)).
-- **The server pin is `6c2d7a1`** ([server_pin.py](server_pin.py)), Techo
-  `main` after its slice 11, the restore mark (moved from `453cf48` in
-  M1r1). Both server probes (`make check-server`), `make check-e2e` and
+- **The server pin is `748a236`** ([server_pin.py](server_pin.py)), Techo
+  `main` after its slice 12, the tags' normalise route, and its PR #38
+  (moved from `6c2d7a1` on 2026-12-06). Both server probes (`make check-server`), `make check-e2e` and
   its breakages pass there, on the host, 2026-12-06.
 - **The models and the tables hold the restore mark** (M1r2,
   [restore-mark.md](restore-mark.md)): a mark kept with every base, a
@@ -62,13 +62,12 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1r4, what no model met after a restore, is proposed next**
-  ([milestones.md](milestones.md)): a hold that is interrupted, a `401`
-  to a write from an old base, the states with no row for a restore,
-  and the create that ends dead in upload. The owner has not accepted
-  it yet.
-- **A pin move to Techo `748a236`** is wanted: three sentences M1r2
-  asked for are contract there, and the tags normalise route.
+- **M1r4, an interrupted hold stays held, is next,** in the reduced
+  form the owner accepted ([milestones.md](milestones.md)): one general
+  rule, one build, one review. It carries the spec for the guide's
+  "Every read of one sync shows the same mark".
+- **After M1a, revisit the strict tables** (the owner, 2026-12-06;
+  [milestones.md](milestones.md)).
 - **M1a, the store,** follows: SQLite behind `techo-store.el`, a
   transaction per step, and the 0k round trip surviving a kill at every
   step.
@@ -91,6 +90,29 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### The pin moves to 748a236 (2026-12-06)
+
+- **Delivers:** the pin at Techo `748a236`: the tags' normalise route
+  ("Ask what a tag would be stored as") and three restore-mark sentences
+  M1r2 asked for (its questions 3, 4 and 7) are contract. 47 citations
+  renumbered: 10 of the guide, moved 50 lines with their text unchanged,
+  and 37 of the server's source. Every quoted span of the guide found
+  again in it. The client does not ask the normalise route yet (M4a).
+- **What this build does, not the guide:** nothing the probes or the
+  models rely on changed; the trace export loads no changed file, so the
+  27 trace files stand.
+- **Evidence:** on the host, `make check-server`,
+  `make check-tag-normalization` (its record re-taken: the hash of
+  `tags.sls` changed, its tag rules did not), `make check-e2e` and
+  `make check-e2e-breakages`; in the container `make test`,
+  `make checkdoc`, `make check-models` and `make check-records`. The
+  mutation suites were not rerun: no model, table or shell line changed
+  but three docstrings.
+- **Not done:** a named spec for "Every read of one sync shows the same
+  mark. If two differ, start the sync again." Run in the upload model
+  and in the shell, the sync does start again and nothing settles; the
+  Note then stops at the second restore, with no row. M1r4 carries it.
 
 ### M1 slice M1r3: the restore mark in the shell (2026-12-06)
 

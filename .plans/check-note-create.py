@@ -1,7 +1,7 @@
 """Offline Note creation model. Run with Python 3.10+ from any directory.
 
 Slice 0c, round 5: every create carries a request ID (Techo-Request-Id), the
-server's slice 10, at the pin 6c2d7a1 (there since 453cf48, slice 0g). A
+server's slice 10, at the pin 748a236 (there since 453cf48, slice 0g). A
 lost answer is followed by the same create with the same ID: a server that
 keeps the contract replays it if it landed. A create refused while a copy may be in
 flight is given up, and its fate is asked of GET /v1/requests/{id}. An

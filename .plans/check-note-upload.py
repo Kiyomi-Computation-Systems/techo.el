@@ -1,7 +1,7 @@
 """Executable design model for one existing Note. Run with Python 3.10+.
 
 Slice 0c, round 5: every PUT carries a request ID (Techo-Request-Id), the
-server's slice 10, at the pin 6c2d7a1 (there since 453cf48, slice 0g). One
+server's slice 10, at the pin 748a236 (there since 453cf48, slice 0g). One
 frozen request keeps one ID; after a lost answer it is sent again, the same,
 and a server that keeps the contract replays a write that landed. An answer
 without the echo comes from a server that ignored the header: the client

@@ -71,7 +71,7 @@ A head is the newest bodyless node seen: from a page's `node`, a node read
 replaces it; an older one never does. **A node read is a head too** (I6):
 its answer's metadata replaces an older head, so no target pairs a
 revision-5 title with a revision-6 body (T1). A node read has no
-`snapshot` (this build's `node->json`, `node-routes.sls:311-331`): a head
+`snapshot` (this build's `node->json`, `node-routes.sls:326-346`): a head
 it makes keeps the snapshot the feed last gave, and a page at the same
 revision fills it in.
 
@@ -546,7 +546,8 @@ took every recommendation, H1 to H4.
 The one list for this slice. Each: the sentence to add, why the client
 needs it, what the client does today.
 
-**Answered, and contract at the pin since slice M1r1** (`6c2d7a1`): Q1,
+**Answered, and contract at the pin since slice M1r1** (`6c2d7a1`; the pin
+is `748a236` since 2026-12-06, and each sentence below is unchanged there): Q1,
 since `0af1484`: "`updated` changes only when `revision` does." The
 cursor's bound, too: "It is at most 255 characters." Q3, as the server's
 slice 11, in another shape than asked: the mark is its own header, not

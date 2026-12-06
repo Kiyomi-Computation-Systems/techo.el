@@ -6,7 +6,7 @@ the mark in the models. The shell took it in M1r3
 
 A revision number is true only inside one history of the database. After
 `techo restore`, revision 2 can be other text than the revision 2 the
-client holds. The guide at the pin (`6c2d7a1`, "The restore mark") gives
+client holds. The guide at the pin (`748a236`, "The restore mark") gives
 the database a **mark**, shown on its answers and taken back on writes; a
 write whose mark is not the database's is a `412` `restored`, and nothing
 is written. This note says how the client uses it. The guide is the
@@ -35,7 +35,10 @@ contract; the server's traces and source are what this build does.
    read in.
 3. **Another mark brings a sync; the sync's own read decides.** No mark is
    taken from the answer that shows it: an answer can be late, made by a
-   database a restore replaced. An answer showing a mark other than the
+   database a restore replaced. The guide says so at the pin (rule 3,
+   question 7): "The mark you are now synced to is the one the sync's own
+   reads show, not the mark of the answer that told you: that answer may
+   be a late one, from a database already replaced." An answer showing a mark other than the
    one synced to (or any mark, while none is held) settles nothing; a sync
    falls due (`suspect`, durable). **While a sync is due the client does
    not know which database is serving, so no answer settles anything,
@@ -91,6 +94,18 @@ contract; the server's traces and source are what this build does.
    and of one stripped) and resume; a read that answers after the stall
    still decides. A `401` to the sync's read stalls it at once, shown as
    any `401` is ("log in again"). Nothing settles while it lasts.
+   The guide adds, at the pin: "Every read of one sync shows the same
+   mark. If two differ, start the sync again." The client's sync decides
+   on its one read; the reads after it, a held request's head read and
+   lookup, are answers like any other, so one showing yet another mark
+   brings a new sync and settles nothing (the upload model and the shell,
+   run on 2026-12-06). Not yet whole, and not specified: no model has a
+   second restore ([Bounds](#bounds)), so no table has a row for a held
+   Note's read showing another mark (the shell sets it aside before
+   asking), and in the shell the new sync's restore stops a held Note
+   (`restore-learned` with `held`, M1r4). And a second read of one round,
+   answered after the first decided, is dropped: the models may have two
+   out, the shell one.
 4. **An answer settles a request only under the mark it is judged by.** An
    answer showing a mark in `left` is late, from the database the restore
    replaced: it settles nothing, not a landed, not a `412`, not a link that
@@ -104,8 +119,10 @@ contract; the server's traces and source are what this build does.
    not final and reviews `unresolved`, as an uncovered one does. Then the
    frozen request: on the node as it was, it goes again unchanged, its ID,
    with the new mark; otherwise it is lost to the restore and decided as
-   after a final `412`. A given-up request is never sent again
-   (question 3).
+   after a final `412`. A given-up request is never sent again; the guide
+   says so at the pin (question 3): "A request you gave up is never sent
+   again or merged. The lookup settles it, and `unknown_request` is its
+   end."
 
 ## The node as it was
 
@@ -118,7 +135,7 @@ keeps it, taken when the request is frozen:
 | Upload ([check-note-upload.py](check-note-upload.py)) | `Attempt.was`, the base `Version` | the head equals it: revision, text, title, tags, state, parent |
 | Create ([check-note-create.py](check-note-create.py)) | nothing: no node | the read after the sync answers `404` |
 | Queue ([check-operations.py](check-operations.py)) | `Sent.was`, the base `Node`; `None` for a create | the head equals it: revision, kind, state, parent, text, links in the body, tags, status; a create: no node, and none purged |
-| Queue, a link or unlink | no revision is named | always: sent again (question 4) |
+| Queue, a link or unlink | no revision is named | always: sent again (question 4; the guide at the pin: "A link or an unlink names no node to compare: after `unknown_request` it is sent again unchanged.") |
 | Queue, move-children, a tag command | no request ID: no lookup | move-children: the folder as it was; a tag command is called again |
 | Incoming core ([feed_model.py](feed_model.py)) | the `Base` the frozen request was sent from | settle's "confirmed": the head at the base's revision holding its body, tags and place |
 
@@ -499,9 +516,11 @@ needs it, what the client does today.
 **Answered, 2026-12-05.** The owner had the list passed to the server
 session; its answers are facts about the build at Techo `9066a81`, not
 promises. Three became contract on Techo `main` at `748a236` (PR #38),
-past our pin: 3 and 4 in rule 5, and 7 in rule 3, which also says
-"Every read of one sync shows the same mark. If two differ, start the
-sync again." 1 and 8 are not in the guide; 2, 5 and 6 need no sentence.
+and are contract at the pin since it moved there on 2026-12-06: 3 and 4
+in rule 5, and 7 in rule 3 (each quoted in [the rules](#the-five-rules-as-this-client-applies-them)
+above), which also says "Every read of one sync shows the same mark. If
+two differ, start the sync again." (where the client stands: rule 3
+above). 1 and 8 are not in the guide; 2, 5 and 6 need no sentence.
 As this build does it: an answer made inside the database job shows the
 mark and one made before it shows none, so `props_too_large` can come
 either way; `techo restore` refuses while a server holds the database,

@@ -5,7 +5,7 @@ contract. The client's use of them is [incoming.md](incoming.md), proposed
 in slice 0h of [M0](m0.md), 2026-12-02.
 
 The guide is `docs/api.md` in the Techo repository, read at the server pin
-`6c2d7a1` ([server_pin.py](server_pin.py)): "Changes" and its "Keeping a
+`748a236` ([server_pin.py](server_pin.py)): "Changes" and its "Keeping a
 copy", "Request IDs", "The restore mark", "Links", "Putting a node away",
 "What can go wrong with a node" and "Paging". Anything read from the server's source, tests or
 traces is **what this build does**, labelled so and cited by `file:line` at
@@ -85,11 +85,11 @@ Read at the pin. The client relies on none of it unless a question in
 
 | Fact | Where | The client either way |
 |---|---|---|
-| A cursor is 64 hex digits: resume seq, newest seq, the digest of the whole row at the newest seq, the file's restore mark | `feed.sls:34-44`, `node-routes.sls:200-220` | Opaque text, bounded in bytes, never read |
-| A 410 when the mark differs, or the row at the cursor's newest seq is gone or changed; a 48-digit cursor is a 410 | `feed.sls:155-168`, `node-routes.sls:1096-1107` | Any 410 starts again; settle decides per node |
+| A cursor is 64 hex digits: resume seq, newest seq, the digest of the whole row at the newest seq, the file's restore mark | `feed.sls:34-44`, `node-routes.sls:210-230` | Opaque text, bounded in bytes, never read |
+| A 410 when the mark differs, or the row at the cursor's newest seq is gone or changed; a 48-digit cursor is a 410 | `feed.sls:155-168`, `node-routes.sls:1120-1131` | Any 410 starts again; settle decides per node |
 | A row's digest covers its request ID when it has one | `feed.sls:138-153` | Not read |
 | `updated` changes only with `revision`; a link writes no node | `node-store.sls:507-528`, `node-store.sls:651-654` | The first half is the guide's at the pin (Q1, answered): the fingerprint relies on it |
-| A node read's answer has no `snapshot` | `node-routes.sls:311-331` | A head made by a read keeps the feed's snapshot until a page gives it |
+| A node read's answer has no `snapshot` | `node-routes.sls:326-346` | A head made by a read keeps the feed's snapshot until a page gives it |
 | A purge writes a row, op `purge`, at the new revision | `node-store.sls:1334` | The guide lists the op; a read's 404 waits for that row |
 | A change row's `created` and its node's `updated` at that revision are one clock reading | `node-store.sls:1240-1251`, `1261-1266`, `1277-1282` | Not relied on; a candidate question in [incoming.md](incoming.md#questions-for-the-guide) |
 

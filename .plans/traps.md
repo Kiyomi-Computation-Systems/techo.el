@@ -118,7 +118,7 @@ rule that avoids it.
   the old base.
 - **Happened:** the server answers the same 404 for a revision that kept
   no copy (a state change, a move, a tag rename or removal) and for a node
-  purged after the head was read (`node-routes.sls:1063-1068` at the pin).
+  purged after the head was read (`node-routes.sls:1087-1092` at the pin).
   The two-peer exploration found the trace: our PUT lands, a peer writes,
   the head is read, a peer purges, the revision read answers 404, and the
   client reviews a node that no longer exists.

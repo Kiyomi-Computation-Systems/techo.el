@@ -184,7 +184,7 @@ is `v` normalised:
 **Decided 2026-12-03:** the owner kept both rules. Techo keeps a title and
 a body as sent, but this client does not hand another client's outer
 spaces or missing final newline back: its next content write sends Org's
-form. The guide allows it at the pin, `6c2d7a1` (since `76314ad`):
+form. The guide allows it at the pin, `748a236` (since `76314ad`):
 "Another client may store a value in a form that cannot hold all of it,
 such as a title without spaces at its ends or a body that ends in a
 newline, and send that form with its next change. Do not rely on another
@@ -851,7 +851,7 @@ upper and lower case name the same node, a content type's parameter "is
 kept as part of the string", a replace leaving a field out is a `400`,
 and a When has hours 00 to 23 and minutes and seconds 00 to 59. The one
 gap left then, id case beyond the `id` row, is closed at the pin,
-`6c2d7a1` (since `76314ad`): "Upper case and lower case are the same node
+`748a236` (since `76314ad`): "Upper case and lower case are the same node
 wherever an id is sent: in a path, as a `parent`, as a link's target."
 The client sends lower case only, so it was right either way. The
 questions stay below as they were asked.

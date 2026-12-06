@@ -107,17 +107,30 @@ mark since `6c2d7a1` ("The restore mark").
   with three ends that stop where they should recover, each the
   models' to fix (M1r4):
   [progress.md](progress.md#m1-slice-m1r3-the-restore-mark-in-the-shell-2026-12-06).
-- **M1r4, what no model met after a restore** (proposed 2026-12-06, the
-  owner to accept). The tables refuse what no model explored, so each
-  of these stops a Note: a hold met by anything but its own answers (a
-  timeout, a 5xx, a save, a late answer, a second restore; a held
-  upload then cannot be resumed); a `401` to a write from a base read
-  before the last sync; `restore-learned` in the states with no row;
-  and a create the replaced database established, which ends dead in
-  upload (a joined create-then-upload run, the create's ID carried
-  across the handoff). **Done when:** the two known gaps `make
-  check-e2e` prints are checks that pass, and a held Note interrupted
+- **M1r4, an interrupted hold stays held** (the owner accepted this
+  reduced form on 2026-12-06, over exploring more of what a restore can
+  meet: a restore is rare, and the returns were diminishing). One
+  general rule in the models: whatever meets a hold but its own answers
+  (a timeout, a 5xx, a save, a late answer, a second restore) leaves
+  the Note held, and a resume or the timer starts the hold again from
+  its first step, the read of the node. The hold is idempotent by
+  design. With it, the named spec for the guide's "Every read of one
+  sync shows the same mark. If two differ, start the sync again": the
+  sync already starts again, and the Note then stops at the second
+  restore, which this rule carries. The `401` to a write from a base
+  read before the last sync only if it falls out of the same rule.
+  **Not in it:** a create the replaced database established ends dead
+  in upload, its text kept: a known limit of a restore, recorded, not
+  modelled. `restore-learned` in the states with no row stays a
+  visible stop. **Timebox:** one build and one review; only a wrong
+  result is fixed after it. **Done when:** a held Note interrupted
   each of those ways carries on.
+- **To revisit after M1a (the owner, 2026-12-06):** whether the tables
+  should stay strict for everything. Since M1r3 a row takes only what
+  a model met, so every bound of a model is a Note that stops. That
+  found two shell faults and it made the interrupted hold. Look at how
+  often it bites outside restores, and whether to keep it for writes
+  only.
 - Items 44, 45 (the mark and the pin). Closes I4's window.
 
 ### M1a. The store
@@ -436,9 +449,9 @@ them stay below as the record of what was asked.
 |---|---|---|
 | A restore mark on answers and in `If-Match` (the server's slice 11; [incoming.md](incoming.md#questions-for-the-guide) Q3) | sends the mark; a write over a reused revision is a `412` | I4's window |
 | The pin moved to a commit with the 0g and 0h guide sentences, `0af1484` or later | re-check citations; rerun both server probes and `make check-e2e` at the new pin | — |
-| The pin moved to `748a236` or later: the three restore-mark sentences of Techo PR #38 (M1r2's questions 3, 4 and 7) and the normalise route | a named spec for "if two reads of one sync differ, start the sync again"; re-check citations; rerun the host checks | — |
+| The pin moved to `748a236` or later: the three restore-mark sentences of Techo PR #38 (M1r2's questions 3, 4 and 7) and the normalise route. **Moved 2026-12-06** | citations re-checked and the host checks rerun; the named spec for "if two reads of one sync differ, start the sync again" is M1r4's | — |
 | A `closed` argument on `done` and `wontdo` (issue 31) | sends the offline time (decision 6) | — |
-| A pure normalise route for tags (issue 33). **In the guide on Techo `main` at `9066a81`, 2026-12-05** ("Ask what a tag would be stored as", `POST /v1/tags/normalise`); our pin, `6c2d7a1`, is before it | M4a's preview asks the server, after a pin move | — |
+| A pure normalise route for tags (issue 33). **In the guide on Techo `main` at `9066a81`, 2026-12-05** ("Ask what a tag would be stored as", `POST /v1/tags/normalise`); contract at the pin since 2026-12-06 | M4a's preview asks the server | — |
 | The six guide items of Techo PR #35 (the questions of 0e, 0f and 0k) | relies on each once it is contract | — |
 
 Items 44, 45.

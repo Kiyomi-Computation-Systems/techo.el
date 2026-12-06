@@ -4,12 +4,12 @@ Status: **proposed**. Written 2026-11-30 during [M0](m0.md) slice 0c, for
 the Techo server's planning session. The ask at the top is as first
 written. The later sections record, in order, the server's plan, the
 client's reviews and the owner's rulings. Techo built it as its slice 10,
-merged on 2026-12-01; it is at the pin, `6c2d7a1`, and its guide, "Request
+merged on 2026-12-01; it is at the pin, `748a236`, and its guide, "Request
 IDs", is the contract.
 
 Server facts were cited at Techo `main` `eec26de`, before slice 10; slice
-0g re-checked each at `453cf48`, and M1r1 at the pin, `6c2d7a1`, and gives
-its lines there. Paths
+0g re-checked each at `453cf48`, M1r1 at `6c2d7a1`, and the move of
+2026-12-06 at the pin, `748a236`, and gives its lines there. Paths
 are in the Techo repository.
 
 ## The problem
@@ -27,7 +27,7 @@ data-losing ways the guess goes wrong:
 - **Some revisions keep no copy:** a state change, a move, a tag rename or
   removal (`docs/api.md:257-260`). There is nothing to compare.
 - **One 404 means two things** on `GET /revisions/{n}`: no copy was kept, or
-  the node was purged (`src/techo/node-routes.sls:1063-1068`).
+  the node was purged (`src/techo/node-routes.sls:1087-1092`).
 - **A create's ID is the client's own,** so "is this node mine?" is the same
   guess. A create refused for `invalid_parent` can land later, from an
   earlier copy still in flight, and the client no longer knows its own node.
@@ -245,6 +245,8 @@ The server's traces are in [request-traces/](request-traces/), copied
 2026-11-30 from its untracked `build/request-traces/` (branch
 `slice-10-request-id` on `952d1c1`, uncommitted; format
 `techo-request-traces/1`, described in its `scripts/request-traces.sps`).
-Slice M1r1 exported them again at the pin, `6c2d7a1`, from a `git archive`
+Slice M1r1 exported them again at `6c2d7a1`, from a `git archive`
 of it: the 21 files are byte for byte the same, and six new ones (slice
-11's restore runs) show the mark.
+11's restore runs) show the mark. At the pin, `748a236`, the export's
+script and every library it loads are those of `6c2d7a1` (`git diff`), so
+the 27 files stand.
