@@ -149,8 +149,8 @@ Read their bounds before extending a claim.
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
-| [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 152 mutants: 146 killed, 6 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 84 shell ERT specifications; 103 mutants: 101 killed, 2 survived (each equivalent); fourteen breakages the round trip fails |
+| [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 157 mutants: 151 killed, 6 survived |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 124 shell ERT specifications; 154 mutants: 152 killed, 2 survived (each equivalent); twenty breakages the round trip fails |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
 | [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 128 named incoming specifications and thirteen explorations, each state drained; 194 mutants: 194 killed, 0 survived |
@@ -168,7 +168,7 @@ Important boundaries to carry into implementation:
   restore mark (M1r2, [restore-mark.md](restore-mark.md)) keeps a write of
   ours off another device's version; a server or proxy that shows no mark,
   and a file put back by hand, are not covered ([incoming.md](incoming.md)
-  counts those ends). The shell takes the mark in M1r3.
+  counts those ends). The shell takes the mark since M1r3.
 - Process crashes around successful saves do not establish power-loss safety;
   [local-boundary.md](local-boundary.md) says what the worker's writes claim
   and what they do not. General body projection,

@@ -14,11 +14,15 @@
 ;;; Commentary:
 
 ;; Where the sync shell keeps what it must remember: each Note's sync
-;; record, keyed by node ID, and the server's few fields (the rule-7
-;; flag, the feed's cursor and seq, the account).  Slice 0k keeps them
-;; in memory only, behind these few functions, so that milestone M1 can
-;; put its SQLite store behind the same ones.  A crash or a restart of
-;; Emacs loses all of it; `.plans/one-note.md' says what that costs.
+;; record, keyed by node ID, the server's few fields (the rule-7 flag,
+;; the feed's cursor and seq, the account), and the client's one sync
+;; record of the restore mark (`.plans/restore-mark.md'): the mark
+;; synced to, the marks left behind, whether a sync is due and with
+;; which mark, its round, its read count and why it stalled.  Slice 0k
+;; keeps them in memory only, behind these few functions, so that
+;; milestone M1 can put its SQLite store behind the same ones.  A crash
+;; or a restart of Emacs loses all of it; `.plans/one-note.md' says
+;; what that costs.
 ;;
 ;; A record is a plist.  The store hands out copies and keeps copies, so
 ;; no caller can change a record behind its back.
@@ -28,11 +32,25 @@
 (require 'cl-lib)
 (require 'subr-x)
 
+(defconst techo-store-fresh-sync
+  '(:synced nil :left nil :suspect nil :sends 0 :round 0 :stalled nil)
+  "The sync record of a client that has met no mark: synced to none.")
+
 (cl-defstruct (techo-store (:constructor techo-store-create) (:copier nil))
   "Everything the sync shell remembers, in memory."
   (fields nil :documentation "The server's fields, a plist.")
   (records (make-hash-table :test #'equal) :documentation
-           "Each Note's record, by node ID."))
+           "Each Note's record, by node ID.")
+  (mark-sync (copy-sequence techo-store-fresh-sync) :documentation
+             "The client's one sync record of the restore mark, a plist."))
+
+(defun techo-store-sync (store)
+  "Return a copy of STORE's sync record of the restore mark."
+  (copy-sequence (techo-store-mark-sync store)))
+
+(defun techo-store-put-sync (store sync)
+  "Keep a copy of SYNC as STORE's sync record of the restore mark."
+  (setf (techo-store-mark-sync store) (copy-sequence sync)))
 
 (defun techo-store-field (store name)
   "Return the server field NAME of STORE, or nil."

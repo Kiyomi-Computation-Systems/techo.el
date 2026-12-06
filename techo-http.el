@@ -29,6 +29,11 @@
 ;; The key is in the headers, the password in a login's body: nothing
 ;; here logs a request, and every :detail is redacted of the request's
 ;; header values and body before it leaves (`techo-http--redact').
+;;
+;; The restore mark: an answer's `Techo-Mark', 16 lower-case hex digits,
+;; is its mark (`techo-http-mark'); a write carries the one its caller
+;; gives (`techo-http-with-mark'); a 412 whose code is `restored' is a
+;; refusal of a mark that is not the database's (`techo-http-restored-p').
 
 ;;; Code:
 
@@ -178,6 +183,32 @@ Return nil for an empty body and :invalid for one that is not JSON."
           (json-parse-string body :object-type 'alist :null-object :null
                              :false-object :false)
         (json-error :invalid)))))
+
+;;;; The restore mark
+
+(defun techo-http-mark (answer)
+  "Return the restore mark of ANSWER, or nil when there is none.
+The guide's `Techo-Mark' is 16 lower-case hex digits; anything else is
+no mark."
+  (let ((mark (techo-http-header answer "techo-mark"))
+        (case-fold-search nil))
+    (and (stringp mark) (string-match-p "\\`[0-9a-f]\\{16\\}\\'" mark) mark)))
+
+(defun techo-http-with-mark (request mark)
+  "Return REQUEST carrying MARK as its `Techo-Mark'; REQUEST itself for none."
+  (if mark
+      (plist-put (copy-sequence request) :headers
+                 (append (plist-get request :headers)
+                         (list (cons "Techo-Mark" mark))))
+    request))
+
+(defun techo-http-restored-p (answer)
+  "Return non-nil when ANSWER is a 412 whose code is `restored'.
+The guide: a write whose mark is not the database's; nothing was
+written."
+  (and (eql (plist-get answer :status) 412)
+       (let ((json (techo-http-json answer)))
+         (and (consp json) (equal (alist-get 'code json) "restored")))))
 
 ;;;; url.el
 

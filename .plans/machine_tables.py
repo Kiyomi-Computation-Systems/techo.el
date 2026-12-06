@@ -17,10 +17,13 @@ its row's outcome, as a named one is by the replay. Then two rows of
 one outcome whose guards differ in one fact, f against (not f), merge, and a
 literal is dropped when no key witnesses it (a key the row would take without
 it and not with it, whose outcome differs) and the row stays exclusive of
-every other row of its state and event. The literals left are each witnessed
-or keep their row exclusive: techo-machine-test.el checks both. Last, every
-key, no-change ones included, is replayed through the rows: exactly one row
-takes it, as the model did, or nothing is written (`replayed`).
+every other row of its state and event. Then each row is closed over every
+fact the keys of its event hold: it takes only combinations some key has
+(`closed`). The literals left are each witnessed, keep their row exclusive or
+keep it off a combination no model met: techo-machine-test.el checks all
+three. Last, every key, no-change ones included, is replayed through the rows:
+exactly one row takes it, as the model did, and no row takes a key's unmet
+one-fact neighbour, or nothing is written (`replayed`).
 
 The generator owns techo-machine.el between its BEGIN and END lines: the
 four table constants, their docstrings included. Everything else there is
@@ -266,17 +269,20 @@ UNMET = {}    # machine: what `closed' last returned, for --unmet
 
 
 def closed(m, rows, keys):
-    """Each row takes only combinations of its event's facts that some key has (the M1r2 review, round 5,
+    """Each row takes only combinations of the machine's facts that some key has (the M1r2 review, round 5,
     S2-A): an event in a state with facts no model met together has no row, so the machine signals no
-    transition there rather than guess. The facts are those the event's rows name anywhere; a row's free
-    ones are those its guard does not name or rule out by a group. A free fact true in every key the row
+    transition there rather than guess. The facts are every fact any key of the event holds, in any
+    state, whether or not a row of the event names it (slice M1r3: closed over only the facts the event's
+    rows named, the rows of many answers took `syncing' or `mark-old', which no model met there); a fact
+    no key of the event ever holds is one the export never computes for it. A row's free ones are
+    those its guard does not name or rule out by a group. A free fact true in every key the row
     takes becomes a literal, as does one true in none; while the keys still lack some combination of the
     rest, the row splits on the first in PREFER order. A key is never cut off: each is taken by the row
     it was. ROWS change in place; returned, and kept in UNMET, is for each row it was given that took a
     combination no key has the (state, event, guard, combinations it took, combinations a key has)."""
     named = defaultdict(set)
-    for r in rows:
-        named[r['event']] |= {l.lstrip('!') for l in r['guard']}
+    for k in keys:
+        named[k[1]] |= set(k[2])
     by = defaultdict(list)
     for k in keys:
         by[(k[0], k[1])].append(set(k[2]))
@@ -325,6 +331,17 @@ def closed(m, rows, keys):
         if have < took_all:
             gaps.append((r['state'], r['event'], list(r['guard']), took_all, have))
         out += leaves(dict(r, guard=list(r['guard'])))
+    # Each event's rows name every fact its keys hold, so a fact no row of an event names is one no model
+    # computes for it (the shell holds itself to that: `techo-sync--event-facts'). A fact free in every
+    # row, met both ways in each, is split on once, in the first row it varies in: both halves keep the
+    # outcome, and every combination they take is still met.
+    for event in sorted({r['event'] for r in out}):
+        named_now = {l.lstrip('!') for r in out if r['event'] == event for l in r['guard']}
+        for f in sorted(named[event] - named_now, key=lambda f: (rank.get(f, len(rank)), f)):
+            i = next(i for i, r in enumerate(out) if r['event'] == event and f in free_of(r)
+                     and any(f in k for k in took(r)) and not all(f in k for k in took(r)))
+            r = out[i]
+            out[i:i + 1] = [dict(r, guard=r['guard'] + [f]), dict(r, guard=r['guard'] + ['!' + f])]
     rows[:] = out
     return gaps
 
@@ -425,10 +442,36 @@ def replayed(m, rows, keys):
     """Every key, named or explored, no-change ones included, replayed through the rows: exactly one row
     takes it, as the model did (the M1r2 review, round 3, S2-B). And every node row that takes an answer
     while the sync is due changes nothing."""
+    # Each guard as two sets, the facts it needs and those it rules out, compared with a key's set.
+    by = defaultdict(list)
+    for r in rows:
+        by[(r['state'], r['event'])].append((frozenset(l for l in r['guard'] if not l.startswith('!')),
+                                             frozenset(l[1:] for l in r['guard'] if l.startswith('!')), r))
+
+    def taking(state, event, facts):
+        return [r for need, never, r in by[(state, event)] if need <= facts and not never & facts]
     for k in sorted(keys):
-        taking = [r for r in rows if (r['state'], r['event']) == k[:2] and holds(r['guard'], k[2])]
-        assert len(taking) == 1 and (taking[0]['next'], tuple(taking[0]['effects'])) == k[3:], \
-            f'{m}: the key {k} is taken by {taking}'
+        took = taking(k[0], k[1], frozenset(k[2]))
+        assert len(took) == 1 and (took[0]['next'], tuple(took[0]['effects'])) == k[3:], \
+            f'{m}: the key {k} is taken by {took}'
+    # No row takes a key's unmet neighbour: the key with one of its event's facts turned the other way,
+    # whose state, event and facts no key has, with at most one fact of each group (slice M1r3: the rows
+    # of many answers took a neighbour of the restore mark's facts, `syncing' or `mark-old'). A fact no
+    # key of the event holds is one the export never computes for it, and the shell computes facts as
+    # the export does (machines.md, "What is outside the tables").
+    met = {(k[0], k[1], frozenset(k[2])) for k in keys}
+    every = defaultdict(set)
+    for x in keys:
+        every[x[1]] |= set(x[2])
+    groups = [frozenset(g) for g in GROUPS[m]]
+    for k in sorted(keys):
+        for f in sorted(every[k[1]]):
+            other = frozenset(k[2]) ^ {f}
+            if (k[0], k[1], other) in met or any(len(other & g) > 1 for g in groups):
+                continue
+            took = taking(k[0], k[1], other)
+            assert not took, \
+                f'{m}: a row takes {k[:2]} {sorted(other)}, which no model met (from {k[2]}, {f}): {took}'
     for r in rows:
         if 'syncing' in r['guard']:
             # While the sync is due a node sends nothing; an answer changes nothing at all. A send event may

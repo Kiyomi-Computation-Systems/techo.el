@@ -103,7 +103,21 @@ mark since `6c2d7a1` ("The restore mark").
   Its end-to-end check takes the targets M1r2's reviews listed
   ([restore-mark.md](restore-mark.md#what-m1r3s-end-to-end-check-must-target)).
   **Done when:** `make check-e2e` restores the server with `techo restore`
-  mid-run and the Note ends right on both sides.
+  mid-run and the Note ends right on both sides. **Met, 2026-12-06,**
+  with three ends that stop where they should recover, each the
+  models' to fix (M1r4):
+  [progress.md](progress.md#m1-slice-m1r3-the-restore-mark-in-the-shell-2026-12-06).
+- **M1r4, what no model met after a restore** (proposed 2026-12-06, the
+  owner to accept). The tables refuse what no model explored, so each
+  of these stops a Note: a hold met by anything but its own answers (a
+  timeout, a 5xx, a save, a late answer, a second restore; a held
+  upload then cannot be resumed); a `401` to a write from a base read
+  before the last sync; `restore-learned` in the states with no row;
+  and a create the replaced database established, which ends dead in
+  upload (a joined create-then-upload run, the create's ID carried
+  across the handoff). **Done when:** the two known gaps `make
+  check-e2e` prints are checks that pass, and a held Note interrupted
+  each of those ways carries on.
 - Items 44, 45 (the mark and the pin). Closes I4's window.
 
 ### M1a. The store
@@ -422,6 +436,7 @@ them stay below as the record of what was asked.
 |---|---|---|
 | A restore mark on answers and in `If-Match` (the server's slice 11; [incoming.md](incoming.md#questions-for-the-guide) Q3) | sends the mark; a write over a reused revision is a `412` | I4's window |
 | The pin moved to a commit with the 0g and 0h guide sentences, `0af1484` or later | re-check citations; rerun both server probes and `make check-e2e` at the new pin | — |
+| The pin moved to `748a236` or later: the three restore-mark sentences of Techo PR #38 (M1r2's questions 3, 4 and 7) and the normalise route | a named spec for "if two reads of one sync differ, start the sync again"; re-check citations; rerun the host checks | — |
 | A `closed` argument on `done` and `wontdo` (issue 31) | sends the offline time (decision 6) | — |
 | A pure normalise route for tags (issue 33). **In the guide on Techo `main` at `9066a81`, 2026-12-05** ("Ask what a tag would be stored as", `POST /v1/tags/normalise`); our pin, `6c2d7a1`, is before it | M4a's preview asks the server, after a pin move | — |
 | The six guide items of Techo PR #35 (the questions of 0e, 0f and 0k) | relies on each once it is contract | — |

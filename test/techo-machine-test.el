@@ -186,25 +186,44 @@ not take as the model did, and the rows the steps used."
               (setq state (plist-get step :next)))))))
     (cons (nreverse failures) used)))
 
-(defun techo-machine-test-witness (row literal keys)
+(defun techo-machine-test-mask (bits facts)
+  "Return FACTS as an integer, a bit each, from the table BITS, grown as needed."
+  (let ((mask 0))
+    (dolist (fact facts mask)
+      (setq mask (logior mask (or (gethash fact bits)
+                                  (puthash fact (ash 1 (hash-table-count bits))
+                                           bits)))))))
+
+(defun techo-machine-test-guard-masks (bits guard)
+  "Return GUARD as (NEED . NEVER): masks, from BITS, of the facts it names."
+  (cons (techo-machine-test-mask bits (seq-remove #'consp guard))
+        (techo-machine-test-mask bits (mapcar #'cadr (seq-filter #'consp guard)))))
+
+(defun techo-machine-test-holds-p (masks facts)
+  "Return non-nil if the guard MASKS is true of FACTS, a mask."
+  (and (= (logand facts (car masks)) (car masks))
+       (zerop (logand facts (cdr masks)))))
+
+(defun techo-machine-test-witness (bits row literal keys)
   "Return a key of KEYS for which LITERAL of ROW decides the answer.
 The key matches ROW with LITERAL dropped, does not match ROW, and its
-outcome is not ROW's: without LITERAL the row would take it wrongly."
-  (let ((rest (remove literal (nth 2 row))))
+outcome is not ROW's: without LITERAL the row would take it wrongly.
+KEYS are ROW's state and event's, each (FACTS . OUTCOME), FACTS a mask
+from BITS."
+  (let ((guard (techo-machine-test-guard-masks bits (nth 2 row)))
+        (rest (techo-machine-test-guard-masks bits (remove literal (nth 2 row))))
+        (outcome (cons (nth 3 row) (nth 4 row))))
     (seq-find (lambda (key)
-                (and (eq (plist-get key :state) (nth 0 row))
-                     (eq (plist-get key :event) (nth 1 row))
-                     (techo-machine--guard-holds-p rest (plist-get key :facts))
-                     (not (techo-machine--guard-holds-p
-                           (nth 2 row) (plist-get key :facts)))
-                     (not (equal (techo-machine-test-outcome key)
-                                 (cons (nth 3 row) (nth 4 row))))))
+                (and (techo-machine-test-holds-p rest (car key))
+                     (not (techo-machine-test-holds-p guard (car key)))
+                     (not (equal (cdr key) outcome))))
               keys)))
 
-(defun techo-machine-test-separates-p (machine row literal)
+(defun techo-machine-test-separates-p (machine row literal &optional rows)
   "Return non-nil if MACHINE's ROW needs LITERAL to be exclusive of another row.
 Dropping it, ROW could take the same event in the same state as a row it
-cannot take it with now."
+cannot take it with now.  ROWS are the rows to compare, MACHINE's by
+default."
   (let ((rest (remove literal (nth 2 row))))
     (seq-some (lambda (other)
                 (and (not (eq other row))
@@ -212,47 +231,105 @@ cannot take it with now."
                      (eq (nth 1 other) (nth 1 row))
                      (not (techo-machine-test-exclusive-p
                            machine rest (nth 2 other)))))
-              (plist-get machine :rows))))
+              (or rows (plist-get machine :rows)))))
 
-(defun techo-machine-test-unseen-p (machine row literal keys)
+(defun techo-machine-test-unseen-p (machine bits row literal keys)
   "Return non-nil if MACHINE's ROW needs LITERAL to take only facts met.
-Every key of KEYS at ROW's state and event that holds the rest of ROW's
-guard holds LITERAL too, the rest can hold without it, and another row of
-the same event names its fact: without LITERAL the row would take a
-combination no key has (round 5 of the M1r2 review)."
+Every key of KEYS that holds the rest of ROW's guard holds LITERAL too,
+and the rest can hold without it: without LITERAL the row would take
+a combination no key has (round 5 of the M1r2 review).  Any fact the
+keys of ROW's event hold counts, not only those another row of the
+event names (slice M1r3); one they never hold is no fact of the
+event's, and a literal of it is needed by nothing.  KEYS are as
+`techo-machine-test-witness' takes them, their facts masks from BITS."
   (let* ((rest (remove literal (nth 2 row)))
          (fact (if (consp literal) (cadr literal) literal))
-         (opposite (if (consp literal) fact (list 'not fact))))
-    (and (not (techo-machine-test-exclusive-p machine rest (list opposite)))
+         (opposite (if (consp literal) fact (list 'not fact)))
+         (masks (techo-machine-test-guard-masks bits rest))
+         (own (techo-machine-test-guard-masks bits (list literal))))
+    (and (memq fact (techo-machine-test-event-facts machine (nth 1 row)))
+         (not (techo-machine-test-exclusive-p machine rest (list opposite)))
          (seq-every-p (lambda (key)
-                        (or (not (eq (plist-get key :state) (nth 0 row)))
-                            (not (eq (plist-get key :event) (nth 1 row)))
-                            (not (techo-machine--guard-holds-p
-                                  rest (plist-get key :facts)))
-                            (techo-machine--guard-holds-p
-                             (list literal) (plist-get key :facts))))
-                      keys)
-         (seq-some (lambda (other)
-                     (and (not (eq other row))
-                          (eq (nth 1 other) (nth 1 row))
-                          (memq fact (techo-machine-test-guard-facts
-                                      (nth 2 other)))))
-                   (plist-get machine :rows)))))
+                        (or (not (techo-machine-test-holds-p masks (car key)))
+                            (techo-machine-test-holds-p own (car key))))
+                      keys))))
+
+(defvar techo-machine-test--event-facts (make-hash-table :test #'equal)
+  "Per machine and event, the facts its keys hold, kept once read.")
+
+(defun techo-machine-test-event-facts (machine event)
+  "Return the facts the keys of EVENT in MACHINE hold, in any state.
+A fact no key of an event holds is one the export never computes for
+it, nor the shell (`.plans/machines.md')."
+  (let ((cache (or (gethash (plist-get machine :name) techo-machine-test--event-facts)
+                   (let ((facts (make-hash-table :test #'eq)))
+                     (dolist (key (techo-machine-test-keys machine))
+                       (dolist (fact (plist-get key :facts))
+                         (cl-pushnew fact (gethash (plist-get key :event) facts))))
+                     (puthash (plist-get machine :name) facts
+                              techo-machine-test--event-facts)))))
+    (gethash event cache)))
 
 (defun techo-machine-test-free (machine row)
   "Return the facts MACHINE's ROW does not decide.
-Those another row of its event names, that ROW's guard neither names
-nor rules out by an exclusive group."
+Those of the table's facts any key of ROW's event holds that ROW's guard
+neither names nor rules out by an exclusive group, whether or not a row
+of the event names them (slice M1r3)."
   (let ((named (techo-machine-test-guard-facts (nth 2 row)))
         (out nil))
-    (dolist (other (plist-get machine :rows))
-      (when (eq (nth 1 other) (nth 1 row))
-        (dolist (fact (techo-machine-test-guard-facts (nth 2 other)))
-          (unless (or (memq fact named)
-                      (techo-machine-test-exclusive-p
-                       machine (nth 2 row) (list fact)))
-            (cl-pushnew fact out)))))
+    (dolist (fact (seq-intersection (plist-get machine :facts)
+                                    (techo-machine-test-event-facts machine (nth 1 row))))
+      (unless (or (memq fact named)
+                  (techo-machine-test-exclusive-p machine (nth 2 row) (list fact)))
+        (push fact out)))
     (sort out #'string<)))
+
+(defun techo-machine-test-neighbours (machine)
+  "Return each unmet neighbour of a key of MACHINE that some row takes.
+A neighbour is a key with one of its event's facts turned the other
+way: its state, event and facts are no key's, named or explored, and
+it holds at most one fact of each exclusive group.  No model met it,
+so no row may take it (round 5 of the M1r2 review; slice M1r3 found
+the rows of many answers taking such a neighbour of the restore mark's
+facts)."
+  (let* ((keys (techo-machine-test-keys machine))
+         (bits (make-hash-table :test #'eq))
+         (met (make-hash-table :test #'equal))
+         (rows (make-hash-table :test #'equal))
+         (out nil))
+    ;; A set of facts is an integer, a bit per fact, so a neighbour is one
+    ;; `logxor' away and a guard two masks.
+    (cl-flet* ((bit (fact) (or (gethash fact bits)
+                               (puthash fact (ash 1 (hash-table-count bits)) bits)))
+               (mask (facts) (apply #'logior 0 (mapcar #'bit facts))))
+      (dolist (key keys)
+        (puthash (list (plist-get key :state) (plist-get key :event)
+                       (mask (plist-get key :facts)))
+                 t met))
+      (dolist (row (plist-get machine :rows))
+        (push (list (mask (seq-remove #'consp (nth 2 row)))
+                    (mask (mapcar #'cadr (seq-filter #'consp (nth 2 row))))
+                    row)
+              (gethash (cons (nth 0 row) (nth 1 row)) rows)))
+      (let ((groups (mapcar #'mask (plist-get machine :exclusive))))
+        (dolist (key keys (delete-dups (nreverse out)))
+          (let ((state (plist-get key :state)) (event (plist-get key :event))
+                (facts (mask (plist-get key :facts))))
+            (dolist (fact (seq-intersection (plist-get machine :facts)
+                                            (techo-machine-test-event-facts machine event)))
+              (let ((other (logxor facts (bit fact))))
+                (unless (or (gethash (list state event other) met)
+                            (seq-some (lambda (group)
+                                        (> (logcount (logand other group)) 1))
+                                      groups))
+                  (let ((taking (seq-find (lambda (guard)
+                                            (and (= (logand other (nth 0 guard))
+                                                    (nth 0 guard))
+                                                 (zerop (logand other (nth 1 guard)))))
+                                          (gethash (cons state event) rows))))
+                    (when taking
+                      (push (list state event fact :row (nth 2 (nth 2 taking)))
+                            out))))))))))))
 
 (defun techo-machine-test-combinations (machine free)
   "Return how many combinations of FREE MACHINE's exclusive groups allow."
@@ -264,20 +341,23 @@ nor rules out by an exclusive group."
         (setq grouped (append in grouped))))
     (* n (expt 2 (length (seq-difference free grouped))))))
 
+(defun techo-machine-test-by-pair (keys)
+  "Return KEYS in a table by their (STATE . EVENT)."
+  (let ((by (make-hash-table :test #'equal)))
+    (dolist (key keys by)
+      (push key (gethash (cons (plist-get key :state) (plist-get key :event)) by)))))
+
 (defun techo-machine-test-unexplored (machine)
   "Return (STATE EVENT GUARD) for each row of MACHINE wider than its keys.
 A row takes every combination of its free facts; each must be one some
 key it takes has, so a combination no model met has no row."
-  (let ((keys (techo-machine-test-keys machine))
+  (let ((by (techo-machine-test-by-pair (techo-machine-test-keys machine)))
         (out nil))
     (dolist (row (plist-get machine :rows) (nreverse out))
       (let ((free (techo-machine-test-free machine row))
             (seen nil))
-        (dolist (key keys)
-          (when (and (eq (plist-get key :state) (nth 0 row))
-                     (eq (plist-get key :event) (nth 1 row))
-                     (techo-machine--guard-holds-p (nth 2 row)
-                                                   (plist-get key :facts)))
+        (dolist (key (gethash (cons (nth 0 row) (nth 1 row)) by))
+          (when (techo-machine--guard-holds-p (nth 2 row) (plist-get key :facts))
             (cl-pushnew (sort (seq-intersection free (plist-get key :facts))
                               #'string<)
                         seen :test #'equal)))
@@ -289,14 +369,28 @@ key it takes has, so a combination no model met has no row."
 A literal is needed when a key witnesses it, when it alone keeps its
 row exclusive of another (the static determinism spec then holds it),
 or when it keeps the row off a combination of facts no model met."
-  (let ((keys (techo-machine-test-keys machine))
+  (let ((by (techo-machine-test-by-pair (techo-machine-test-keys machine)))
+        (bits (make-hash-table :test #'eq))
+        (rows (make-hash-table :test #'equal))
         (out nil))
+    (dolist (row (plist-get machine :rows))
+      (push row (gethash (cons (nth 0 row) (nth 1 row)) rows)))
+    (maphash (lambda (pair keys)
+               (puthash pair (mapcar (lambda (key)
+                                       (cons (techo-machine-test-mask
+                                              bits (plist-get key :facts))
+                                             (techo-machine-test-outcome key)))
+                                     keys)
+                        by))
+             by)
     (dolist (row (plist-get machine :rows) (nreverse out))
-      (dolist (literal (nth 2 row))
-        (unless (or (techo-machine-test-witness row literal keys)
-                    (techo-machine-test-separates-p machine row literal)
-                    (techo-machine-test-unseen-p machine row literal keys))
-          (push (list (nth 0 row) (nth 1 row) (nth 2 row) literal) out))))))
+      (let ((keys (gethash (cons (nth 0 row) (nth 1 row)) by))
+            (others (gethash (cons (nth 0 row) (nth 1 row)) rows)))
+        (dolist (literal (nth 2 row))
+          (unless (or (techo-machine-test-witness bits row literal keys)
+                      (techo-machine-test-separates-p machine row literal others)
+                      (techo-machine-test-unseen-p machine bits row literal keys))
+            (push (list (nth 0 row) (nth 1 row) (nth 2 row) literal) out)))))))
 
 (defun techo-machine-test-design-region (marker)
   "Return the text of `machines.md' between <!-- MARKER --> and <!-- end -->."
@@ -455,6 +549,30 @@ naming events or answers."
            ()
          ,(format "No row of %s takes facts no model met together." name)
          (should (equal (techo-machine-test-unexplored ,machine) nil)))
+       (ert-deftest ,(intern (format "techo-machine-%s-events-name-their-facts" name))
+           ()
+         ,(format "Each event of %s names in its rows the facts its keys hold." name)
+         ;; The shell stops a step whose event's rows name none of a fact
+         ;; it computed (`techo-sync--event-facts'): a fact the models
+         ;; never compute for that event.
+         (let ((m ,machine) (named (make-hash-table :test #'eq)) (wrong nil))
+           (dolist (row (plist-get m :rows))
+             (dolist (fact (techo-machine-test-guard-facts (nth 2 row)))
+               (cl-pushnew fact (gethash (nth 1 row) named))))
+           (dolist (event (plist-get m :events))
+             (let ((held (techo-machine-test-event-facts m event))
+                   (rows (gethash event named)))
+               (unless (and (null (seq-difference held rows))
+                            (null (seq-difference rows held)))
+                 (push (list event :unnamed (seq-difference held rows)
+                             :unheld (seq-difference rows held))
+                       wrong))))
+           (should (equal wrong nil))))
+       (ert-deftest ,(intern (format "techo-machine-%s-no-row-for-an-unmet-neighbour"
+                                     name))
+           ()
+         ,(format "No row of %s takes a key's unmet one-fact neighbour." name)
+         (should (equal (techo-machine-test-neighbours ,machine) nil)))
        (ert-deftest ,(intern
                       (format "techo-machine-%s-literals-witnessed" name))
            ()

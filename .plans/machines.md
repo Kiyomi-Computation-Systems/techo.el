@@ -115,6 +115,11 @@ Each sync read carries the sync's round: an answer to a read of an earlier
 sync decides nothing (`other-round`), since it was served before the answer
 that brought this one.
 
+The shell (slice M1r3, [one-note.md](one-note.md#the-restore-mark)) keeps
+this record in its store, steps it with every answer before the Note's own
+table, sends its read as `GET /v1/changes/latest`, and on `restore-learned`
+steps every Note's table with that event.
+
 ## What the tables leave out
 
 The tables are the control. Everything else is data the shell keeps and the
@@ -204,8 +209,11 @@ generator then replays every key, named and explored, no-change ones
 included, through the rows it wrote: each must be taken by exactly one row,
 as the model took it, or it writes nothing (the M1r2 review, round 3).
 Last (round 5), every row takes only combinations of facts the models
-met. The facts are those the event's rows name in any state; a row's free
-ones, those its guard neither names nor rules out by an exclusive group. A
+met. The facts are those any key of the event holds, in any state (slice
+M1r3: round 5 took those the event's rows named, so the rows of many
+answers took `syncing` or `mark-old` where no model met them, a late `200`
+showing a mark left behind among them); a row's free ones, those its guard
+neither names nor rules out by an exclusive group. A
 free fact true in every key the row takes becomes a literal, as does one
 true in none; while the row's keys still lack some combination of the
 rest, the row splits on the first in PREFER order, both halves keeping its
@@ -215,7 +223,10 @@ guess (the sync table's stalled sync once took a late read of an earlier
 round as a restore that way). Before it, 202 of create's 268 rows, 385 of
 upload's 428 and 203 of the queue's 243 took combinations no key has:
 8,152, 226,807 and 415,711 of them (the sync's none, once its stalled
-reads were explored). After it the tables hold 306, 566, 352 and 21 rows.
+reads were explored). After it the tables held 306, 566, 352 and 21 rows;
+closed over each event's facts (M1r3), 793, 1,384, 565 and 21. Each event's
+rows then name every fact its keys hold: one free in every row, met both
+ways in each, is split on once, both halves keeping the outcome.
 A combination with two facts of one exclusive group is impossible by
 construction: the export asserts no key holds one. The rest may be
 reachable; each one met is a combination to explore, never a row to add
@@ -223,8 +234,12 @@ by hand. The shell's own specs met one, an uncovered create's budget
 spent, now a named spec. `python3 -B machine_tables.py --unmet` lists each
 row the tree gave and how many combinations it took that no key has. The
 specs hold it: no row of any table takes a combination its keys lack
-(`no-row-guesses`), and a literal the closure alone needs counts as needed.
-The [mutation record](machine-mutations.md), 152 mutants: 146 killed, 6 survived, mutates the step
+(`no-row-guesses`), nor a key's unmet one-fact neighbour
+(`no-row-for-an-unmet-neighbour`, which the generator asserts too); each
+event's rows name exactly the facts its keys hold
+(`events-name-their-facts`); and a literal the closure alone needs counts
+as needed.
+The [mutation record](machine-mutations.md), 157 mutants: 151 killed, 6 survived, mutates the step
 function, each table (a next state changed, an effect dropped, added or
 swapped, a row removed, a guard inverted or dropped, and one per static
 check), the generator (its tie-break, prune, exclusivity, merge, leaf and
@@ -234,7 +249,7 @@ some mutant.
 ## What is outside the tables
 
 Nothing the models' named traces or explorations reach is: every key of
-both has its row. Two things are outside.
+both has its row. These are outside.
 
 - **What the explorations do not reach.** They are bounded. Create's runs
   go four to seven events deep (one Note, one or two peer actions, the
@@ -248,6 +263,33 @@ both has its row. Two things are outside.
   review reasons and the payloads; a fact the export computes from the
   models' own predicates. A model change that moves no state, effect name or
   fact is invisible here (machine-mutations.md lists the survivors).
+- **A fact no key of its event holds.** The closure is over each event's
+  facts, not every fact of the machine: a key holding a fact no key of its
+  event holds still matches a row. The shell stops such a step instead
+  (`techo-sync--event-facts`; the specs hold that each event's rows name
+  exactly the facts its keys hold), and that guard is load-bearing. Most
+  facts the export and the shell compute per event, so no such key comes
+  of them (`adoptable` on `created`); but both compute `held` for every
+  event, and an explored key holds it only with upload's `head`, `found`,
+  `not-found`, `not-so-far`, `applied` and `resume`, and create's
+  `created`, `dispatch`, `head`, `found`, `not-found`, `not-so-far` and
+  `resume`. So a Note holding a request after a restore stops when its
+  read times out (`fault`, create's `restart`), a `5xx` or a `401`
+  answers, the person saves, the feed shows its node changed, or a second
+  restore comes (`restore-learned`, `restored`); and a held upload's
+  resume, a `recover`, stops it again, until the models explore those
+  (the M1r3 review's F1). Closing over every fact of the machine
+  instead made the same rows with 145,133 literals, not 40,244, and a file
+  of 3.9 MB, not 1.1 MB (measured in M1r3).
+- **The mark's set-aside, twice.** Since the closure over each event's
+  facts, no row takes an answer showing `syncing`, `mark-new` or
+  `mark-old` where no model met it. The shell still sets such an answer
+  aside before asking the table, as the models' `judge_mark` comes first
+  ([one-note.md](one-note.md#the-restore-mark)): belt and braces.
+- **`restore-learned` where no model met it.** Upload's `probing`,
+  `looking`, `refused` and `stopped`, and create's `probing`, `checking`,
+  `merging` and `review` have no row for it, so a Note there at a restore
+  stops (`techo-machine-no-transition`); each is a combination to explore.
 
 ## Incoming: not tabled
 

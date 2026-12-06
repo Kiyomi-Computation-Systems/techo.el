@@ -1,7 +1,8 @@
 # The restore mark
 
 Status: **proposed**. Slice M1r2 of [M1](milestones.md#m1r-the-restore-mark-before-the-store):
-the mark in the models. The shell takes it in M1r3.
+the mark in the models. The shell took it in M1r3
+([below](#what-m1r3-implements)).
 
 A revision number is true only inside one history of the database. After
 `techo restore`, revision 2 can be other text than the revision 2 the
@@ -175,8 +176,8 @@ covered either, and the client does not claim today's safety there; it
 stops, visibly, within a budget (the M1r2 review, round 3):
 
 - **Stripped from the sync's read alone** (S2-C): the read decides nothing
-  and goes again; after four reads the sync stalls with "the restore mark
-  could not be read", for the person to resume. Every answer meanwhile is
+  and goes again; after four reads the sync stalls with "no answer to the
+  sync's read showed the restore mark", for the person to resume. Every answer meanwhile is
   set aside: nothing settles, nothing is written blind.
 - **Stripped from every answer** (S3-3): a `412` `restored` to a copy with
   the mark synced to brings a sync whose read shows none, so it stalls the
@@ -223,7 +224,10 @@ read under the new mark answers `404`: the node never existed in the
 database now serving. Upload ends `dead`, though the Note is the user's
 and should be reviewed (made again, or chosen by the person). Neither
 per-Note model can show it: create ends at the handoff, upload starts at
-a base. It is M1r3's end-to-end check's first target (below).
+a base. It is M1r3's end-to-end check's first target (below), which
+meets it with a real `techo restore`: still `dead`, printed as a known
+gap, never a pass. Closing it needs the models
+([below](#not-done-and-where-it-goes)).
 
 ### What M1r3's end-to-end check must target
 
@@ -231,23 +235,34 @@ The per-Note and per-node models hold one machine each. These are the
 cases only the shell, all machines at once, can show (the M1r2 review,
 round 4):
 
-1. Several Notes sharing one sync.
+1. Several Notes sharing one sync. **M1r3: met** (four Notes at the
+   first of three restores).
 2. Handoffs between machines across a restore: the create established by
    the replaced database and dead in upload (above); a queue child waiting
-   on such a parent.
+   on such a parent. **M1r3: the first met, a known gap; the queue is
+   M3a's.**
 3. Real retry timing, the sync's read answering after its resend or after
-   the stall.
+   the stall. **M1r3: reads that show no mark, four, then the stall and a
+   resume; a read answering after its resend cannot happen here (one
+   request at a time).**
 4. A reverse proxy dropping custom headers on a 4xx or a 401, only on the
-   sync read's route.
+   sync read's route. **M1r3: a proxy that drops `Techo-Mark` from every
+   answer of that route, across the second restore.**
 5. A restore that rolls back the keys table: a 401 everywhere, no mark on a
-   401.
-6. Two restores in a row, and a hand-copied file after a restore.
+   401. **M1r3: met; no sync. The write, from a base read before the last
+   sync, stops: no model met its `401` there (a known gap, below). After
+   the login a new create meets the third restore and is held, read,
+   looked up and made again with the new mark.**
+6. Two restores in a row, and a hand-copied file after a restore. **M1r3:
+   three restores; no hand-copied file.**
 7. A restore during the feed's bootstrap or mid-page, and the order of
-   settle against the per-node holds.
+   settle against the per-node holds. **Not met: the feed is one path,
+   and settle M2a's.**
 8. Crash durability across an establishment and across the sync's due and
-   stalled states.
-9. Settle's `updated` fingerprint against real timestamps.
-10. The cost and order of `restore-learned` with many nodes.
+   stalled states. **Not met: the store is memory until M1a.**
+9. Settle's `updated` fingerprint against real timestamps. **M2a's.**
+10. The cost and order of `restore-learned` with many nodes. **Order: by
+    node ID, one request at a time, the rest owed; cost not measured.**
 
 And the kinds and phases no restore run has (Bounds): a purge, move-children,
 trash, untrash, unarchive, wontdo, reopen, link and unlink edges, the tag
@@ -423,11 +438,12 @@ The one list for this slice. Each: the sentence to add, why the client
 needs it, what the client does today.
 
 1. **"A `412` `restored` showing the mark you synced to settles a held
-   request as `unknown_request` does."** The server's reference client sends
-   a held request again after such a refusal with no lookup
-   (`restore-clients.json`, any-mark and the others); rule 5 says
-   "Otherwise ask". The sentence would save one lookup. Today: the client
-   asks the lookup.
+   request as `unknown_request` does."** Rule 5 says "Otherwise ask". The
+   sentence would save one lookup. Today: the client asks the lookup.
+   (As first written this cited `restore-clients.json` as the server's
+   reference client. That file holds wrong clients, one trace each, as
+   `scripts/request-traces.sps` says at the pin; the right client asks
+   the lookup too.)
 2. **"An answer showing a mark you synced away from is late: drop it; it
    asks for no new sync."** Rule 3, read alone, syncs again on any mark not
    the one synced to. A second sync after the held request went again with
@@ -446,7 +462,7 @@ needs it, what the client does today.
 4. **"A link or an unlink names no node to compare: after
    `unknown_request` it is sent again."** Rule 5 gives the node as it was for
    a create (no node), not for a link. Today: a held link or unlink is sent
-   again unchanged, as the reference client does.
+   again unchanged.
 5. **"Which `400` and `413` show the mark."** "A `400` that needed the node
    read first has it": a refused tag, a body too large and props too large
    are not named. Today: the models show none on them, and an answer with
@@ -480,6 +496,18 @@ needs it, what the client does today.
    sync is due; its request is sent again or looked up once the sync
    decides. This rests on the guide as it is; the sentence would say it.
 
+**Answered, 2026-12-05.** The owner had the list passed to the server
+session; its answers are facts about the build at Techo `9066a81`, not
+promises. Three became contract on Techo `main` at `748a236` (PR #38),
+past our pin: 3 and 4 in rule 5, and 7 in rule 3, which also says
+"Every read of one sync shows the same mark. If two differ, start the
+sync again." 1 and 8 are not in the guide; 2, 5 and 6 need no sentence.
+As this build does it: an answer made inside the database job shows the
+mark and one made before it shows none, so `props_too_large` can come
+either way; `techo restore` refuses while a server holds the database,
+yet an answer made before the stop can still arrive after answers of
+the restored database.
+
 ## Open, for the owner
 
 - **A merge from a base the restore may have lost.** Rule 5 merges a write
@@ -502,57 +530,138 @@ needs it, what the client does today.
 - **A fresh client's first mark.** A create or a write sent before a first
   mark is held carries none and is not covered by it. Proposed as is.
 - **The sync's stall** (round 3). Four reads that show no mark, the attempt
-  budget, then a stall the person resumes, with "the restore mark could not
-  be read". Nothing settles while it lasts, so every Note waits on it.
-  Proposed as is; the words and where they show are M1r3's.
+  budget, then a stall the person resumes. Nothing settles while it lasts,
+  so every Note waits on it. Proposed as is. M1r3 shows "no answer to the
+  sync's read showed the restore mark; every Note waits for it: resume
+  (M-x techo-sync-resume) to read it again" (a `401`: "... log in again,
+  then resume") where a stopped Note's message shows, and
+  `techo-sync-resume` on any Note resumes the sync first.
 
 ## What M1r3 implements
 
-The shell (`techo-sync.el`) sends no mark and reads none in M1r2: every
-answer is judged as one that shows none, so no mark fact holds and no row
-that needs one is taken; a mark effect stops the Note with "outside this
-slice" (one-note.md). The regenerated tables in
+In M1r2 the shell (`techo-sync.el`) sent no mark and read none, and a
+mark effect stopped the Note "outside this slice". The regenerated tables in
 [../techo-machine.el](../techo-machine.el) went from 213, 315 and 142 rows
 (create, upload, the queue) to 306, 566 and 352, and a fourth table, the
-sync's, has 21 (round 3 moved the sync out of the create and upload
-tables, and added the queue's keys that change nothing; round 4 added the
-sends that wait while a sync is due, the sync's round, its `401`, and a
-read answered after the stall; round 5 added a stalled sync's late reads
-and kept every row to the combinations of facts the models met, so one
-no model met has no row and the Note stops, machines.md says how). One
-row that is no mark's is new to the shell: a create's dispatch with its
-budget spent stalls, as the model always did; the explorations reach it
-first in M1r2's restore run, for a covered create, and a named spec for
-an uncovered one (round 5: until then the kept rows left the shell's own
-case, `techo-sync-test-a-create-with-no-answer-stops-after-the-cap`, no
-row). The shell counts that budget, for a create being sent, in its
-own resends (`techo-sync-create-resends`), so the stall comes where main's
-cap stopped the Note. M1r3 implements:
+sync's, has 21. Closed over each event's facts in M1r3's fix round (a late
+answer showing a mark left behind, or one taken while a sync was due, had
+rows no model met), they hold 793, 1,384, 565 and 21
+([machines.md](machines.md#evidence-named-traces-and-explored-keys)). One
+row that is no mark's was new to the shell: a
+create's dispatch with its budget spent stalls; the shell counts that
+budget, for a create being sent, in its own resends
+(`techo-sync-create-resends`), so the stall comes where main's cap
+stopped the Note.
 
-| Fact, event or effect (tables) | What the shell must do |
-|---|---|
-| `Techo-Mark` on every answer | Read it, 16 lower-case hex digits; keep it as that answer's mark |
-| `techo-machine-sync` (the sync table) | One record for the client: `synced`, `due`, `stalled`; every answer a node takes goes through it first (`answer`) |
-| `mark-new`, `unmarked-restored` (sync); `set-sync-due`, `write-sync-round` | The answer shows a mark that is neither the synced one nor in `left` (or any while none is held), or is a `412` `restored` showing none that the node judges a sign (upload: to a copy of a base read under the synced mark; queue: to a copy not of a stale base; create: always): the sync falls due, durably, a new round; the answer settles nothing |
-| `syncing` (create, upload, queue) | A sync is due or stalled: every answer the node takes is set aside (its rows change nothing); no dispatch, resend or re-check is sent (those rows keep the state and send nothing; a timer's may note `may-have-landed`); a person's resume or retry leaves the stall or refusal and sends nothing (its request waits); the queue takes no read, look or ask |
-| `dispatch`, `budget-spent`, `send-sync`, `write-sync-count`, `set-sync-stalled` (sync) | Send the sync's own read, carrying the sync's round, again on its timer, one still out or not; after four with no answer showing a mark, stall (`sync_stalled` "unanswered") with "no answer to the sync's read showed the restore mark" |
-| `resume`, `clear-sync-stalled` (sync) | The person resumes a stalled sync: a new budget of reads |
-| `mark-read`, `unauthorized`, `mark-none`, `other-round`, `mark-first`, `mark-same` (sync) | A read's answer, due or stalled: a `401` stalls the sync (`sync_stalled` "401") with "log in again", as any 401; a fault, no mark, or a read of an earlier round decides nothing; else `clear-sync-due`, `write-synced-mark` (the read's mark), `write-marks-left` (below), `write-sync-count` (zero), `clear-sync-stalled`; and for another mark than the synced one, a restore, `restore-learned` |
-| `write-marks-left` (sync) | `left` gains the mark the answer that brought the sync showed (none for `unmarked-restored`) and the mark synced to before, less the read's own mark: one rule for the first mark, the same mark and a restore, from what the record holds and the read shows |
-| `restore-learned` (sync effect; create, upload, queue event) | Step every node machine with `restore-learned`: a request out is held and its node read again; a queue recovery reads again (a create's asks its given-up IDs anew); a landing taken is held again; a given-up ID's landing learnt is forgotten. The incoming core starts again as on a `410` (M2a ports the core) |
-| `mark-old` (create, upload, queue) | The answer's mark is in `left`: the answer settles nothing |
-| `mark-none` (create, upload) | A `412` `restored` with no mark: to a copy with the synced mark, a sync (above); upload, to a base read before the sync, hold and read the node |
-| `mark-unheld`, `bare`, `set-sent-unmarked` (create) | A create sent before any mark was held: noted, so its `unknown_request` after a sync is not final |
-| `took-landing`, `set-landing-taken` (queue) | A landing taken under the old mark when the sync comes: hold that request again and look it up (rule 5) |
-| `base-mark-stale` (upload, queue) | The record's base mark is not the synced mark |
-| `base-unmarked` (upload, queue) | A base from before any mark was kept: read the node before writing it |
-| `reading`, `set-reading`, `clear-reading` (upload) | Rule 1's read, durable: the frozen request waits for it, none of it sent |
-| `sent-mark-stale` (queue) | The frozen request's copies carry a mark that is not the synced one |
-| `held`, `asked-held`, `no-node`, `frozen` (create); `asked-held`, `marked`, `as-it-was`, `frozen` (upload); `held`, `as-it-was` (queue) | Rule 5's facts, from the record, the read after the sync, the request's mark and its node as it was |
-| `restored` (event: create, upload, queue) | A `412` with code `restored` |
-| `write-base-mark` (upload, queue) | Store the base's mark with the base |
-| `set-held`, `clear-held` (all three) | The durable hold |
-| Every write | `Techo-Mark`: the base's mark for a write naming a revision; the synced mark for a create, a link, an unlink, a tag command; none before any mark was met |
-| Rule 1 | A base kept from before any mark was met: read its node again before writing it (`base-unmarked`) |
-| A record or a recovery the sync meets | Upload: hold a merging, review or handoff record and read its head again; queue: read again a node in rule 9's read or look (`restore-learned`) |
-| The node as it was | Keep it with each waiting write: the base at freeze (upload, queue), nothing for a create |
+M1r3 built the rows below; the last column says what was done and where
+it differs ([one-note.md](one-note.md#the-restore-mark) says how the
+shell runs it). Specs: 31 new shell ERT specifications; the round trip
+restores the server three times ([one-note.md](one-note.md#verification)).
+
+| Fact, event or effect (tables) | What the shell must do | M1r3 |
+|---|---|---|
+| `Techo-Mark` on every answer | Read it, 16 lower-case hex digits; keep it as that answer's mark | Done (`techo-http-mark`) |
+| `techo-machine-sync` (the sync table) | One record for the client: `synced`, `due`, `stalled`; every answer a node takes goes through it first (`answer`) | Done: the store keeps it; the feed's answers go through it too |
+| `mark-new`, `unmarked-restored` (sync); `set-sync-due`, `write-sync-round` | The answer shows a mark that is neither the synced one nor in `left` (or any while none is held), or is a `412` `restored` showing none that the node judges a sign (upload: to a copy of a base read under the synced mark; queue: to a copy not of a stale base; create: always): the sync falls due, durably, a new round; the answer settles nothing | Done |
+| `syncing` (create, upload, queue) | A sync is due or stalled: every answer the node takes is set aside (its rows change nothing); no dispatch, resend or re-check is sent (those rows keep the state and send nothing; a timer's may note `may-have-landed`); a person's resume or retry leaves the stall or refusal and sends nothing (its request waits); the queue takes no read, look or ask | Done, before the table: an answer is set aside without asking it, and no Note is dispatched while the sync is due or stalled (below) |
+| `dispatch`, `budget-spent`, `send-sync`, `write-sync-count`, `set-sync-stalled` (sync) | Send the sync's own read, carrying the sync's round, again on its timer, one still out or not; after four with no answer showing a mark, stall (`sync_stalled` "unanswered") with "no answer to the sync's read showed the restore mark" | Done: `GET /v1/changes/latest`; again after the create's backoff, never while one is out (one request at a time) |
+| `resume`, `clear-sync-stalled` (sync) | The person resumes a stalled sync: a new budget of reads | Done: `techo-sync-resume` on any Note |
+| `mark-read`, `unauthorized`, `mark-none`, `other-round`, `mark-first`, `mark-same` (sync) | A read's answer, due or stalled: a `401` stalls the sync (`sync_stalled` "401") with "log in again", as any 401; a fault, no mark, or a read of an earlier round decides nothing; else `clear-sync-due`, `write-synced-mark` (the read's mark), `write-marks-left` (below), `write-sync-count` (zero), `clear-sync-stalled`; and for another mark than the synced one, a restore, `restore-learned` | Done |
+| `write-marks-left` (sync) | `left` gains the mark the answer that brought the sync showed (none for `unmarked-restored`) and the mark synced to before, less the read's own mark: one rule for the first mark, the same mark and a restore, from what the record holds and the read shows | Done |
+| `restore-learned` (sync effect; create, upload, queue event) | Step every node machine with `restore-learned`: a request out is held and its node read again; a queue recovery reads again (a create's asks its given-up IDs anew); a landing taken is held again; a given-up ID's landing learnt is forgotten. The incoming core starts again as on a `410` (M2a ports the core) | Done for every Note, a stopped one too (its read is owed till resumed). The core's start again is M2a's: the feed's next page meets the `410` and stops |
+| `mark-old` (create, upload, queue) | The answer's mark is in `left`: the answer settles nothing | Done, before the table; its request goes again after the backoff |
+| `mark-none` (create, upload) | A `412` `restored` with no mark: to a copy with the synced mark, a sync (above); upload, to a base read before the sync, hold and read the node | Done |
+| `mark-unheld`, `bare`, `set-sent-unmarked` (create) | A create sent before any mark was held: noted, so its `unknown_request` after a sync is not final | Done |
+| `took-landing`, `set-landing-taken` (queue) | A landing taken under the old mark when the sync comes: hold that request again and look it up (rule 5) | Not in the shell: the queue is M3a's |
+| `base-mark-stale` (upload, queue) | The record's base mark is not the synced mark | Done (upload) |
+| `base-unmarked` (upload, queue) | A base from before any mark was kept: read the node before writing it | Done (upload) |
+| `reading`, `set-reading`, `clear-reading` (upload) | Rule 1's read, durable: the frozen request waits for it, none of it sent | Done |
+| `sent-mark-stale` (queue) | The frozen request's copies carry a mark that is not the synced one | Not in the shell: M3a |
+| `held`, `asked-held`, `no-node`, `frozen` (create); `asked-held`, `marked`, `as-it-was`, `frozen` (upload); `held`, `as-it-was` (queue) | Rule 5's facts, from the record, the read after the sync, the request's mark and its node as it was | Done as far as the lookup: `unknown_request` on the node as it was sends the request again; not as it was, the Note stops before the merge (M2b). `found` (the backup kept the write): the tables read that revision back (`fetching`, or a stall staged there when the budget is spent), which is M2b's, so the Note stops saying the write landed. Rule 9's lookups of given-up IDs they lead to, done |
+| `restored` (event: create, upload, queue) | A `412` with code `restored` | Done (`techo-http-restored-p`) |
+| `write-base-mark` (upload, queue) | Store the base's mark with the base | Done: the mark synced to |
+| `set-held`, `clear-held` (all three) | The durable hold | Done (create, upload) |
+| Every write | `Techo-Mark`: the base's mark for a write naming a revision; the synced mark for a create, a link, an unlink, a tag command; none before any mark was met | Done for a create and a replace; the rest are M3a's |
+| Rule 1 | A base kept from before any mark was met: read its node again before writing it (`base-unmarked`) | Done |
+| A record or a recovery the sync meets | Upload: hold a merging, review or handoff record and read its head again; queue: read again a node in rule 9's read or look (`restore-learned`) | A record here is a stopped Note: it takes `restore-learned`, its read owed till resumed |
+| The node as it was | Keep it with each waiting write: the base at freeze (upload, queue), nothing for a create | Done: the attempt's `:was` |
+
+### Not done, and where it goes
+
+- **The create the replaced database established ends dead** (the end
+  "not yet right", above). The round trip meets it and prints it as a
+  known gap. The fix is the models', not the shell's. The upload model
+  would need, carried across create's handoff, the create's request ID
+  and whether every copy of it carried a mark; and, on a held read's
+  `404` whose base is revision 1 of that create, the create's own lookup
+  (rule 5): `unknown_request` there means the node never existed in the
+  database now serving, which ends in a review (or the create made
+  again), not `dead`. A model of the handoff across a restore, create
+  then upload, would explore it; the regenerated upload table would then
+  have the row.
+- **A write from a base read before the last sync, after a keys
+  rollback.** Its `401` and a resume's `dispatch` in `waiting` with
+  `base-mark-stale` have no upload row: no model met them, so the Note
+  stops where it should stall to log in again. The upload model would
+  need a restore run that rolls the key back while a base is stale (a
+  `401` to its write, then a resume). The round trip prints it as a
+  known gap.
+- **A merge after a restore** (a node not as it was): M2b. The Note
+  stops, nothing sent.
+- **The incoming core's start again**: M2a. The feed stops at the `410`.
+- **The queue's rows** (`took-landing`, `sent-mark-stale`, its holds and
+  the mark on links, unlinks and tag commands): M3a.
+- **A hold met by anything but its own answers** (the M1r3 review's F1):
+  no model met a held request with a timeout, a `5xx`, a `401`, a save,
+  a change the feed shows or a second restore: an explored key holds
+  `held` only with the hold's own answers and `resume` (and create's
+  `dispatch`, `created`; [machines.md](machines.md#what-is-outside-the-tables)
+  lists them).
+  The visible end: the Note stops ("no model has met … yet"), and a held
+  upload cannot be resumed: its resume stops it again. The models'
+  explorations would need those events during a hold.
+- **Durability** of the sync record and the holds: the store is memory
+  until M1a. M1a must write the sync's decision and every Note's
+  `restore-learned` step in one transaction: today
+  `techo-sync--sync-answered` keeps the new mark (`techo-sync--sync-take`)
+  before `techo-sync--restore-learned` steps each Note, so a crash between
+  them, once the store is durable, would keep the new mark with no Note
+  held (the M1r3 review's F6).
+
+### Where the shell differs from the tables
+
+- **The set-aside comes before the table.** An answer showing a sync
+  due, a mark left behind or another mark is set aside as the models'
+  `judge_mark` does first, without asking the Note's table. Belt and
+  braces since M1r3's fix round: closed over each event's facts, the
+  tables have no row for such an answer where no model met it (before,
+  a late `200` showing a mark left behind was applied;
+  [machines.md](machines.md#what-is-outside-the-tables)).
+- **A fact its event's rows never name** stops the step
+  (`techo-sync--event-facts`), saying that no model has met the event
+  with it yet. Load-bearing: the shell, as the export, computes `held`
+  for every event, and no model met a held request with a timeout, a
+  `5xx`, a `401`, a save or a second restore (the bound under
+  [Not done](#not-done-and-where-it-goes)).
+- **No dispatch while a sync is due or stalled.** The rows would send
+  nothing; where a combination has no row, the Note would stop.
+- **`undecided`.** Where the models would merge, adopt or decide on a
+  head (a node not as it was, rule 1's read of another node), the shell
+  stops the Note before the step.
+- **Backoffs.** The sync's read goes again after the create's backoff,
+  never while one is out; a request whose answer showed a mark left
+  behind goes again after it too (the models resend at once).
+- **A stall's stage** is the request the models' `issue` would have
+  sent (`techo-sync--stage`), not the state before.
+- **An upload read with nothing out** (after a resume) goes again as the
+  models' `recover`; for a held request no model met `recover`, so the
+  resume stops the Note again (the bound under
+  [Not done](#not-done-and-where-it-goes)).
+- **A resume** of a Note stopped where this slice sends nothing (a
+  merge's `checking`, `fetching`, `dead`) says why again and leaves it
+  stopped. While the sync is stalled, a resume resumes the sync, and a
+  Note stopped while holding a request keeps its own stop and reason
+  until the next resume.
+- **The feed's answers** go through the sync; one while a sync is due,
+  or that brings one, is set aside and asked again after it; one showing
+  a mark left behind stops the feed.

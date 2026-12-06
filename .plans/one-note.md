@@ -3,7 +3,9 @@
 Status: **proposed**. Slice 0k of [M0](m0.md): the thin slice. An
 imperative shell around slice 0j's tables ([machines.md](machines.md)),
 run against a real Techo server at the pin (`6c2d7a1` since slice M1r1;
-built at `453cf48`; [server_pin.py](server_pin.py)).
+built at `453cf48`; [server_pin.py](server_pin.py)). Since slice M1r3 it
+reads and sends the restore mark and runs the shared sync table
+([below](#the-restore-mark), [restore-mark.md](restore-mark.md)).
 
 ## What it is
 
@@ -83,14 +85,16 @@ combining sequence in every title and body.
 4. **The first save.** `after-save-hook` reads the file's bytes,
    projects them and feeds `capture` (`empty` → `queued`). The flag is
    fresh, so dispatch probes: `GET /v1/requests/{a fresh ID}` →
-   `404 unknown_request`, which sets the flag. Then the create:
-   `PUT /v1/nodes/{id}` with `If-None-Match: *` and its
-   `Techo-Request-Id` → `201` with the echo → `established`. The base,
-   the save, the agreement and the tag acknowledgment go to the upload
-   machine, `idle`.
+   `404 unknown_request`. Its `Techo-Mark` is the first the session
+   meets: the answer is set aside and a sync falls due, whose own read,
+   `GET /v1/changes/latest`, gives the mark synced to. The probe goes
+   again and sets the flag. Then the create: `PUT /v1/nodes/{id}` with
+   `If-None-Match: *`, its `Techo-Request-Id` and the mark → `201` with
+   the echo → `established`. The base, its mark, the save, the
+   agreement and the tag acknowledgment go to the upload machine, `idle`.
 5. **A later save.** `save` → dispatch → `PUT /v1/nodes/{id}` with
-   `If-Match: "1"` (from the base's JSON revision) and a new request ID →
-   `200` with the echo → `idle` at revision 2.
+   `If-Match: "1"` (from the base's JSON revision), the base's mark and
+   a new request ID → `200` with the echo → `idle` at revision 2.
 6. **A remote edit.** The file is closed; another device writes.
    `GET /v1/changes?after=CURSOR&limit=50` → three items, all ours but
    the last. The newest node is past our base and its `snapshot` is too,
@@ -111,7 +115,8 @@ carries it on):
 | No row for the state and event | `techo-machine-no-transition`; the message names machine, state, event and facts |
 | A row whose value the slice cannot work out | a base, an outcome, a tag acknowledgment, given-up IDs or a refusal from any answer but our latest request's own |
 | A row asking for a read this slice does not send | a final `412` → `checking` and `send-get`: the step is taken, the read is not sent |
-| A state the slice does not carry on from | `stalled` (a `401`, or a budget of 4 requests spent), `dead`, `stopped`, `review`, `handoff`, `merging`, `fetching`, `looking` |
+| A state the slice does not carry on from | `stalled` (a `401`, or a budget of 4 requests spent), `dead`, `stopped`, `review`, `handoff`, `merging`, `fetching`; `checking` and `looking` but for the restore mark's reads |
+| After a restore, a node not as it was | the merge is M2b's: the step is not taken, nothing is sent ("not as it was") |
 | An answer no event names | e.g. `415`, `428`, `502` |
 | A `201` or `200` with no revision | not taken |
 | A request the transport refuses | a URL or header that is not ASCII, a body that is not UTF-8 bytes; url.el while `url-debug` is on |
@@ -159,11 +164,19 @@ recovery syncs and acknowledges the file later. This slice keeps no
 intent to recover from, so it records the agreement at once and does not
 retry the sync.
 
-**No-transition cases met:** one, in the unit specs, on purpose: a
+**No-transition cases met:** in the unit specs, on purpose, a
 `409 request_id_reused` to a create (`creating`, `request-id-reused`).
-The round trip meets none. Every row of a state the shell carries on
-from, for an event it feeds, reads only facts the shell computes and
-writes only effects it handles (a spec checks the tables).
+The round trip meets three, each a combination to explore in the
+upload model: `restore-learned` in `looking` (no model met a second
+restore there), where a Note already stopped there stops again; and,
+after a restore, a `401` and a resume's `dispatch` in `waiting` with a
+base read before the last sync, where the Note stops instead of
+stalling to log in again (a known gap the round trip prints). No row either for `restore-learned` in upload's
+`probing`, `refused` and `stopped`, nor create's `probing`, `checking`,
+`merging` and `review`: a Note resting there at a restore stops. Every
+row of a state the shell carries on from, or reads in for the mark, for
+an event it feeds, reads only facts the shell computes and writes only
+effects it handles (a spec checks the tables).
 
 ## The feed's wire facts, through HTTP
 
@@ -244,6 +257,9 @@ session uses it. After a restart:
   and stops: the Note is ours, but nothing remembers.
 - **The base, the agreement, the given-up IDs, the tag acknowledgment,
   the flag** and the enrolled files.
+- **The restore mark's records:** the mark synced to, the marks left, a
+  sync due or stalled, each base's mark, the holds and rule 1's reads.
+  The next session meets its first mark again, by a sync.
 
 Every write into a file is the worker's, and a file is never written
 while it holds a save the server has not agreed: a save made while the
@@ -299,12 +315,53 @@ the slice named ([milestones.md](milestones.md)).
 | I9, plain `http:` refused off loopback | Not checked | M1b |
 | Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | `techo-note-write` refuses a hard link only; an unwritable file or directory is an error that stops the feed, and a file another user owns is replaced as this user's | M1c |
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Agreed at once when the sync fails (decided 2026-12-03, while the store is in memory) | M1c |
-| The restore mark ([restore-mark.md](restore-mark.md)): kept with every revision, sent on every write, a new one a restore | The shell sends no `Techo-Mark` and reads none: every answer is judged as one that shows none, so the tables' mark facts never hold, and a row that writes a mark effect stops the Note "outside this slice" | M1r3 |
+| The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
+
+## The restore mark
+
+Slice M1r3 ([restore-mark.md](restore-mark.md)). The tables still
+decide each Note's step; around them:
+
+- **One sync for the client** (`techo-machine-sync`), kept in the store
+  with the Notes. Every answer to a Note's request, and the feed's, goes
+  through it first; a mark neither synced to nor left behind (or any,
+  while none is held) brings a sync. While it is due or stalled nothing
+  is sent but its own read, and no Note is dispatched. Its read decides:
+  the same mark, the first, or a restore, which every Note takes as
+  `restore-learned`, stopped ones too (their read waits for the resume).
+- **Set aside before the table.** An answer whose mark shows a sync due,
+  a mark left behind or another mark is not given to the Note's table,
+  as the models' `judge_mark` comes before anything else. Since the
+  tables are closed over each event's facts no row would take such an
+  answer where no model met it, so this is belt and braces
+  ([machines.md](machines.md#what-is-outside-the-tables)).
+- **Facts its event's rows name.** A step whose facts include one its
+  event's rows never name stops the Note ("no model has met … yet"): no
+  row could judge it. Load-bearing for a Note holding a request after a
+  restore: no model met it with a timeout, a `5xx`, a `401`, a save or a
+  second restore, so any of those stops it, and a held upload's resume
+  stops it again ([restore-mark.md](restore-mark.md#not-done-and-where-it-goes)).
+- **True stops after a restore.** A held write the lookup finds landed
+  stops saying so (reading it back is M2b's); a stall at a dispatch, its
+  budget spent before any read went, says the budget is spent, not "no
+  answer"; and resuming a stalled sync leaves a held Note's own stop as
+  it was.
+- **The mark's reads.** A request held after a restore, or rule 1's
+  read, sends `GET /v1/nodes/{id}` and the lookup; the Note carries on in
+  `checking` and `looking` only then. On the node as it was the same
+  request goes again, with the mark synced to; otherwise the Note stops.
+- **Owed sends.** A step whose request cannot go now (the wire busy, a
+  sync due, the Note stopped) owes it; the pump sends owed requests
+  first.
+- **The words**, where a stopped Note's show: "no answer to the sync's
+  read showed the restore mark" (resume, `M-x techo-sync-resume`, reads
+  again) and, for its `401`, "log in again".
 
 ## What later slices replace
 
 - **The store:** SQLite for the records, the flag, the cursor, the
-  agreement, the given-up IDs and the enrolled files (M1a); the scope and
+  agreement, the given-up IDs and the enrolled files (M1a), the sync's
+  decision and every Note's hold after a restore in one transaction; the scope and
   the locks (M1b, [identity.md](identity.md)).
 - **The incoming core** (0h), ported whole: provisional landings, heads,
   links, purges, `410` and settle (M2a). This slice has one path.
@@ -336,28 +393,42 @@ the slice named ([milestones.md](milestones.md)).
 - **The Bearer registration is global** to url.el in that Emacs.
 - **Tags compare as sets, with no preview:** a raw tag the server folds
   costs one needless replace before its acknowledgment.
+- **The sync's own read is `GET /v1/changes/latest`**, a changes answer
+  with the mark. One request is on the wire at a time, so a read goes
+  again only after the last one answered or timed out (the models send
+  one "still out or not"); between reads, and before a request whose
+  answer showed a mark left behind goes again, the create's backoff.
 
 ## Verification
 
-- `make test` runs 84 shell ERT specifications: the shell with a fake
+- `make test` runs 124 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype.
-- [The mutation record](shell-mutations.md): 103 mutants: 101 killed, 2
+- [The mutation record](shell-mutations.md): 154 mutants: 152 killed, 2
   survived (each equivalent: one orders Notes no rule orders; the other
   drops the shell's create cap, which the table's budget row now reaches
-  first). Every spec is failed by some mutant. M1r2 added three: a mark
-  fact the shell leaves out of its computed facts, and a create's budget
-  counted against the attempt budget, and in requests in its stall's
-  words, rather than in its own sends. Round 5 of its review added one: a
-  fact no Note holds in this slice, which a row the shell takes negates
-  (`techo-sync-absent-facts`), left off that list.
-- `make check-e2e` (host): the round trip with url.el and with curl, 218
-  checks each.
-- `make check-e2e-breakages` (host): fourteen deliberate breakages, each
+  first). Every spec is failed by some mutant. M1r3 dropped one (the
+  list of facts no Note held, gone) and added 52, each breaking one rule
+  of the mark: read or sent, the sync's facts, its
+  budget, round, stall and resume, the set-aside, the hold, rule 1,
+  the node as it was, the owed sends, the feed, the backoffs; and the
+  facts per event: `pending` only in `idle`, no echo read on a `401`,
+  and a fact its event's rows never name stopping the step; the review's
+  eight (every field of the node as it was, the hold on every Note, a
+  given-up ID asked first and anew, `unknown_request` final only when
+  every copy was marked); and true stops after a restore (a write that
+  landed, a budget spent before it, a held Note's stop kept on a resume,
+  a stop re-said where nothing can be sent).
+- `make check-e2e` (host): the round trip with url.el and with curl, 261
+  checks each, three `techo restore`s among them, and two known gaps
+  printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
+- `make check-e2e-breakages` (host): twenty deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the
   create, the probe skipped, the save during the node read not seen, a
   local edit judged against the server's raw value, the stored key
-  ignored, Bearer not registered, url.el's headers left multibyte, and
-  curl reading `~/.curlrc`.
+  ignored, Bearer not registered, url.el's headers left multibyte,
+  curl reading `~/.curlrc`; no mark on a replace or on a create, no
+  mark read, a restore not learnt, a sync that never stalls, and the
+  stall's words lost.
