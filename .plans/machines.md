@@ -2,8 +2,8 @@
 
 Status: **proposed**. Slice 0j of [M0](m0.md): closes V5, the review's "no
 link between the Python models and the Elisp", for the create, upload and
-queue machines. The incoming core is [not tabled](#incoming-not-tabled): decided
-2026-12-03.
+queue machines, and (M1r2) the restore mark's sync, which all three share. The
+incoming core is [not tabled](#incoming-not-tabled): decided 2026-12-03.
 
 [techo-machine.el](../techo-machine.el) is the first production module. Each
 machine is a table. `techo-machine-step` reads one: it takes a state and an
@@ -35,7 +35,7 @@ A row is `(STATE EVENT GUARD NEXT EFFECTS)`.
 No row matching signals `techo-machine-no-transition`; two would signal
 `techo-machine-ambiguous`.
 
-## The three machines
+## The four machines
 
 ### Create ([note-create.md](note-create.md), [check-note-create.py](check-note-create.py))
 
@@ -44,8 +44,9 @@ No row matching signals `techo-machine-no-transition`; two would signal
 |---|---|
 | States | `empty` `queued` `probing` `creating` `checking` `fetching` `looking` `stalled` `refused` `merging` `review` `established` `handoff` |
 | User and shell events | `capture` `save` `flag-set` (another Note's echo) `dispatch` `restart` `resume` `retry` `apply` `recheck` |
-| Answers | `created` (201), `replayed`, `precondition-failed` (412), `refused` (400, 409), `too-large` (413), `fault` (503, 500, 504), `unauthorized` (401), `not-found`, `head`, `revision`, `found`, `not-so-far` |
-| Effects | a field each: the save, the frozen create, its request ID and covered mark, the base, the head, the tag acknowledgment, may-have-landed, the refusal, the result, the given-up IDs, the outcome and its maker's parent, the flag, the stall's stage, the request count; and `send-create`, `send-probe`, `send-get`, `send-getrev`, `send-lookup` |
+| Answers | `created` (201), `replayed`, `precondition-failed` (412), `refused` (400, 409), `too-large` (413), `fault` (503, 500, 504), `unauthorized` (401), `not-found`, `head`, `revision`, `found`, `not-so-far`, `restored` (a 412 restored) |
+| The sync's event | `restore-learned` (the sync's read showed a restore: a create out is held, its node read again) |
+| Effects | a field each: the save, the frozen create, its request ID and covered mark, the base, the head, the tag acknowledgment, may-have-landed, the refusal, the result, the given-up IDs, the outcome and its maker's parent, the flag, the stall's stage, the request count, a copy sent with no mark, the hold; and `send-create`, `send-probe`, `send-get`, `send-getrev`, `send-lookup` |
 <!-- end -->
 
 ### Upload ([note-upload.md](note-upload.md), [check-note-upload.py](check-note-upload.py))
@@ -55,8 +56,9 @@ No row matching signals `techo-machine-no-transition`; two would signal
 |---|---|
 | States | `idle` `waiting` `probing` `checking` `fetching` `looking` `stalled` `refused` `merging` `review` `handoff` `dead` `stopped` |
 | User and shell events | `save` `save-title` `save-tags` `canonical-write` (the acknowledged tags written back) `flag-set` `dispatch` `recover` (a timeout or a restart) `resume` `retry` `apply` `recheck` |
-| Answers | `applied` (200), `replayed`, `precondition-failed`, `refused` (400, 409, wrong_state), `too-large`, `request-id-reused`, `fault`, `unauthorized`, `not-found`, `head`, `revision`, `found`, `not-so-far` |
-| Effects | as create's, with the attempt for the frozen create and the text, title, tags and generation for the save; and `send-put` for `send-create` |
+| Answers | `applied` (200), `replayed`, `precondition-failed`, `refused` (400, 409, wrong_state), `too-large`, `request-id-reused`, `fault`, `unauthorized`, `not-found`, `head`, `revision`, `found`, `not-so-far`, `restored` |
+| The sync's event | `restore-learned` (the frozen request held, the head read again; rule 1's read asks its given-up IDs anew) |
+| Effects | as create's, with the attempt for the frozen create, the text, title, tags and generation for the save, the base's mark and rule 1's read; and `send-put` for `send-create` |
 <!-- end -->
 
 The model's `clean`, `unsettled` and `pending` are `idle` seen through its
@@ -72,15 +74,46 @@ state hangs on a comparison of content.
 | States | `none` `idle` `out` `read` `look` `stalled` `refused` `review` `watch` `dead` `purged` `stopped` |
 | User events | `make` `save` `promote` `command` (a step queued: move, a Task command, archive, trash, untrash, purge, folder purge) `cancel` `retry` `resolve` |
 | Queue events | `dispatch` `recheck` `timeout` `resume` `read` `look` `ask` (a watched create's lookup) |
-| Answers | `applied`, `replayed`, `precondition-failed`, `not-found`, `refused`, `has-children`, `request-id-reused` |
-| Another node's event | `orphaned` (a node it waits on is lost), `recheck-queued` (its folder's move-children answered), `carrier-marked` (a tag command's loop finished) |
-| Effects | a field each of the node's record; `new-record`, `drop-record`, `keep-content-slot` and `send-request` |
+| Answers | `applied`, `replayed`, `precondition-failed`, `not-found`, `refused`, `has-children`, `request-id-reused`, `restored` |
+| Another node's event | `orphaned` (a node it waits on is lost), `recheck-queued` (its folder's move-children answered), `carrier-marked` (a tag command's loop finished), `restore-learned` (the sync's read showed a restore: its request is held, its read and look begun again, a landing it took held again) |
+| Effects | a field each of the node's record, the base's mark and the hold among them; `new-record`, `drop-record`, `keep-content-slot` and `send-request` |
 <!-- end -->
 
 One table per node; the state `none` is a node with no record yet. An event
 on one node that changes another is a step of the other node's own trace,
 named for the model function that made the change (`orphan_waiters` and
-`orphan`, `on_children`, `on_bulk`), never for what it did.
+`orphan`, `on_children`, `on_bulk`), never for what it did; a node that
+function stored again unchanged takes the step too (the M1r2 review, round
+3: a key that changes nothing is evidence that the row's guard needs). On a
+restore every node takes `restore-learned`, changed or not.
+
+### The sync (M1r2, [restore-mark.md](restore-mark.md))
+
+<!-- vocabulary sync -->
+| | |
+|---|---|
+| States | `synced` `due` `stalled` |
+| Events | `answer` (any answer a node takes, taken here first) `dispatch` (the sync's own read sent, again on its timer, within its budget) `mark-read` (a read's answer) `resume` (the person, after a stall) |
+| Facts | `mark-new` (a mark that is neither the one synced to nor in `left`, or any mark while none is held), `unmarked-restored` (a 412 restored showing no mark that the node judges a sign of a restore: upload's to a copy of a base read under the mark synced to, the queue's to a copy that is not a stale base's, create's always); on `mark-read`, `unauthorized` (a 401), `mark-none` (a fault, or no mark shown), `other-round` (a read of an earlier sync), `mark-first`, `mark-same`; on `dispatch`, `budget-spent`. The export also computes `mark-old`; no row needs it here |
+| Effects | the sync due, the mark synced to, the marks left, the read count, the sync's round, the stall and why; `send-sync`; `restore-learned`, every node machine's step of that name |
+<!-- end -->
+
+One table for the client: the mark is the server's, so the sync is too. The
+queue's model keeps it on the client; the create and upload models keep it
+on their one Note's record, so the export projects its five fields (the
+sync due, the mark synced to, the marks left, the read count, the stall)
+there, and never as a node's effects. Every model's sync is the same code
+over those fields, and the generator writes this table from all three
+models' keys at once: a key two of them took differently would fail it.
+While the sync is `due` or `stalled` a node sends nothing and takes no read,
+look or ask (the M1r2 review, round 4): its send events (a dispatch, a
+timer's resend, a resume, a retry, a re-check) and every answer it takes
+have the fact `syncing`, and the generator checks that each such row sends
+nothing, and that an answer's changes nothing at all (a person's resume or
+retry leaves the stall or the refusal, its request waiting: round 5).
+Each sync read carries the sync's round: an answer to a read of an earlier
+sync decides nothing (`other-round`), since it was served before the answer
+that brought this one.
 
 ## What the tables leave out
 
@@ -128,7 +161,9 @@ facts summarise:
 - **Explored keys** (`test/traces/NAME-explored.json`, `make check-models`
   checks they are current; a few minutes): every transition of the model's
   own explorations, recovery and drains included, projected the same way and
-  kept once.
+  kept once. Each model's file also keeps the sync's keys its explorations
+  reached (`sync`); `sync-explored.json` is their union, checked from the
+  three files.
 
 A step's facts come from the record before it and the event's own data,
 never from the outcome; its effects, from the fields the model's own code
@@ -147,7 +182,7 @@ explored key, matches exactly one row, which takes it as the model did, and
 every row takes some key; and every guard literal is needed.
 
 **The tables are generated, and why each literal is there.**
-[machine_tables.py](machine_tables.py) writes the three tables into
+[machine_tables.py](machine_tables.py) writes the four tables into
 techo-machine.el, between its two generated-section lines, from the committed
 `test/traces/` (`make machine-tables`, under a second). `make test` fails
 when the tables differ from what it gives; everything else in the file is
@@ -164,13 +199,36 @@ some key matches its row without it but not with it, and has another
 outcome: without the literal the row would take that key wrongly. Or when
 it alone keeps its row exclusive of a sibling row: no key falls between the
 two, and the determinism spec holds the literal. Every literal is one or the
-other, which the specs check; none is kept on an argument alone.
-
-The [mutation record](machine-mutations.md), 116 mutants: 110 killed, 6 survived, mutates the step
+other, which the specs check; none is kept on an argument alone. The
+generator then replays every key, named and explored, no-change ones
+included, through the rows it wrote: each must be taken by exactly one row,
+as the model took it, or it writes nothing (the M1r2 review, round 3).
+Last (round 5), every row takes only combinations of facts the models
+met. The facts are those the event's rows name in any state; a row's free
+ones, those its guard neither names nor rules out by an exclusive group. A
+free fact true in every key the row takes becomes a literal, as does one
+true in none; while the row's keys still lack some combination of the
+rest, the row splits on the first in PREFER order, both halves keeping its
+outcome. So an event in a state with facts no model met together has no
+row, and the machine signals `techo-machine-no-transition` rather than
+guess (the sync table's stalled sync once took a late read of an earlier
+round as a restore that way). Before it, 202 of create's 268 rows, 385 of
+upload's 428 and 203 of the queue's 243 took combinations no key has:
+8,152, 226,807 and 415,711 of them (the sync's none, once its stalled
+reads were explored). After it the tables hold 306, 566, 352 and 21 rows.
+A combination with two facts of one exclusive group is impossible by
+construction: the export asserts no key holds one. The rest may be
+reachable; each one met is a combination to explore, never a row to add
+by hand. The shell's own specs met one, an uncovered create's budget
+spent, now a named spec. `python3 -B machine_tables.py --unmet` lists each
+row the tree gave and how many combinations it took that no key has. The
+specs hold it: no row of any table takes a combination its keys lack
+(`no-row-guesses`), and a literal the closure alone needs counts as needed.
+The [mutation record](machine-mutations.md), 152 mutants: 146 killed, 6 survived, mutates the step
 function, each table (a next state changed, an effect dropped, added or
 swapped, a row removed, a guard inverted or dropped, and one per static
-check), the generator (its tie-break, prune, exclusivity, merge and leaf
-rules), the export, and the models themselves; every ERT spec is failed by
+check), the generator (its tie-break, prune, exclusivity, merge, leaf and
+closure rules), the export, and the models themselves; every ERT spec is failed by
 some mutant.
 
 ## What is outside the tables
@@ -180,12 +238,12 @@ both has its row. Two things are outside.
 
 - **What the explorations do not reach.** They are bounded. Create's runs
   go four to seven events deep (one Note, one or two peer actions, the
-  seeds note-create.md lists); upload's three to five (one Note, at most
-  three peer actions, a server with the ID or without); the queue's fifteen
+  seeds note-create.md lists); upload's three to seven (one Note, at most
+  three peer actions, a server with the ID or without); the queue's twenty-six
   scripted runs go to a fixpoint, so each script is whole, but nothing
   beyond its nodes, commands and peer actions is in. An event in a state
-  with facts no key of either corpus has signals
-  `techo-machine-no-transition`, loudly.
+  with facts no key of either corpus has together signals
+  `techo-machine-no-transition`, loudly (round 5).
 - **What the projection abstracts.** The values the effects stand for, the
   review reasons and the payloads; a fact the export computes from the
   models' own predicates. A model change that moves no state, effect name or

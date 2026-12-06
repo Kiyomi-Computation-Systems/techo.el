@@ -1,0 +1,296 @@
+{
+ "keys": [
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [],
+   "next": "due",
+   "state": "due"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [
+    "mark-new"
+   ],
+   "next": "due",
+   "state": "due"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [
+    "unmarked-restored"
+   ],
+   "next": "due",
+   "state": "due"
+  },
+  {
+   "effects": [
+    "write-sync-count",
+    "send-sync"
+   ],
+   "event": "dispatch",
+   "facts": [],
+   "next": "due",
+   "state": "due"
+  },
+  {
+   "effects": [
+    "set-sync-stalled"
+   ],
+   "event": "dispatch",
+   "facts": [
+    "budget-spent"
+   ],
+   "next": "stalled",
+   "state": "due"
+  },
+  {
+   "effects": [
+    "clear-sync-due",
+    "clear-sync-stalled",
+    "restore-learned",
+    "write-marks-left",
+    "write-sync-count",
+    "write-synced-mark"
+   ],
+   "event": "mark-read",
+   "facts": [],
+   "next": "synced",
+   "state": "due"
+  },
+  {
+   "effects": [
+    "clear-sync-due",
+    "clear-sync-stalled",
+    "write-marks-left",
+    "write-sync-count",
+    "write-synced-mark"
+   ],
+   "event": "mark-read",
+   "facts": [
+    "mark-first"
+   ],
+   "next": "synced",
+   "state": "due"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "mark-none"
+   ],
+   "next": "due",
+   "state": "due"
+  },
+  {
+   "effects": [
+    "clear-sync-due",
+    "clear-sync-stalled",
+    "write-marks-left",
+    "write-sync-count",
+    "write-synced-mark"
+   ],
+   "event": "mark-read",
+   "facts": [
+    "mark-same"
+   ],
+   "next": "synced",
+   "state": "due"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "other-round"
+   ],
+   "next": "due",
+   "state": "due"
+  },
+  {
+   "effects": [
+    "set-sync-stalled"
+   ],
+   "event": "mark-read",
+   "facts": [
+    "unauthorized"
+   ],
+   "next": "stalled",
+   "state": "due"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [
+    "mark-new"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [
+    "unmarked-restored"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-sync-due",
+    "clear-sync-stalled",
+    "restore-learned",
+    "write-marks-left",
+    "write-sync-count",
+    "write-synced-mark"
+   ],
+   "event": "mark-read",
+   "facts": [],
+   "next": "synced",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-sync-due",
+    "clear-sync-stalled",
+    "write-marks-left",
+    "write-sync-count",
+    "write-synced-mark"
+   ],
+   "event": "mark-read",
+   "facts": [
+    "mark-first"
+   ],
+   "next": "synced",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "mark-none"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "set-sync-stalled"
+   ],
+   "event": "mark-read",
+   "facts": [
+    "unauthorized"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-sync-stalled",
+    "write-sync-count"
+   ],
+   "event": "resume",
+   "facts": [],
+   "next": "due",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [],
+   "next": "synced",
+   "state": "synced"
+  },
+  {
+   "effects": [
+    "set-sync-due",
+    "write-sync-round"
+   ],
+   "event": "answer",
+   "facts": [
+    "mark-new"
+   ],
+   "next": "due",
+   "state": "synced"
+  },
+  {
+   "effects": [],
+   "event": "answer",
+   "facts": [
+    "mark-old"
+   ],
+   "next": "synced",
+   "state": "synced"
+  },
+  {
+   "effects": [
+    "set-sync-due",
+    "write-sync-round"
+   ],
+   "event": "answer",
+   "facts": [
+    "unmarked-restored"
+   ],
+   "next": "due",
+   "state": "synced"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [],
+   "next": "synced",
+   "state": "synced"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "mark-none"
+   ],
+   "next": "synced",
+   "state": "synced"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "mark-same"
+   ],
+   "next": "synced",
+   "state": "synced"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "other-round"
+   ],
+   "next": "synced",
+   "state": "synced"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "unauthorized"
+   ],
+   "next": "synced",
+   "state": "synced"
+  }
+ ],
+ "machine": "sync",
+ "sources": [
+  "check-note-create.py",
+  "check-note-upload.py",
+  "check-operations.py"
+ ]
+}

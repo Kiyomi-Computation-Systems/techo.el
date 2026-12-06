@@ -94,6 +94,22 @@ REVIEW_0G = (
      'if b.phase in ("ready", "waiting") and not barrier(w):'),
 )
 
+# Slice M1r2: the restore mark on the command's call (restore-mark.md).
+MARK = (
+    ('m1r2-call-sends-no-mark', M, 'wire=w.wire + (Msg("call", t, b.names, mark=b.synced),))',
+     'wire=w.wire + (Msg("call", t, b.names),))'),
+    ('m1r2-restored-answer-settles', M,
+     '    if m.mark is not None and b.synced is not None and (m.mark != b.synced or m.status == 412):',
+     '    if False:'),
+    ('m1r2-call-again-keeps-the-old-mark', M, "return replace(w, bulk=replace(b, phase=\"ready\", synced=m.mark))",
+     "return replace(w, bulk=replace(b, phase=\"ready\"))"),
+    ('m1r2-no-mark-is-a-restore', M,
+     '    if m.mark is not None and b.synced is not None and (m.mark != b.synced or m.status == 412):',
+     '    if b.synced is not None and (m.mark != b.synced or m.status == 412):'),
+    ('m1r2-server-ignores-the-mark', M, '    if w.mark is not None and m.mark is not None and m.mark != w.mark:',
+     '    if False:'),
+)
+
 SUITE = Suite(
     title='Bulk tag command mutation evidence',
     intro=('Mutants of the bulk tag command\'s model, [check-tag-bulk.py](check-tag-bulk.py), against the\n'
@@ -107,7 +123,7 @@ SUITE = Suite(
     checks=(Check('check-tag-bulk-specs.py', 'unittest', (sys.executable, '-B', '{dir}/check-tag-bulk-specs.py'),
                   prefix='test_'),
             Check('check-tag-bulk.py', 'script', (sys.executable, '-B', '{dir}/check-tag-bulk.py'), timeout=3600)),
-    mutants=tuple(Mutant(*row) for row in MUTANTS + REVIEW_0G),
+    mutants=tuple(Mutant(*row) for row in MUTANTS + REVIEW_0G + MARK),
 )
 
 if __name__ == '__main__':

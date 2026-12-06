@@ -37,15 +37,24 @@ somewhere in each of its traces: that is the check watching itself fail.
 
 Slice M1r1 took the export at the pin, techo 6c2d7a1 (slice 11, the restore
 mark): its 21 files above are byte for byte the ones held, and six more show
-the mark (MARKED). Our models keep no mark until M1r2. Before a trace's first
-restore every copy carries the file's own mark, m0, or none, so the server
-judges it as it judged one with no mark: those steps are replayed as above,
-and the check fails if a mark other than m0 or none, or a sync, comes before
-the restore. The mark on an answer is not compared. At the restore the
-replay stops: that and every later step, the end and the stamps are not
-compared. M1r2 replays them whole: once a listed file's trace is replayed
-past its restore, this check fails until the file leaves MARKED, and a file
-that shows a mark and is not listed fails when a trace stops at its restore.
+the mark. Slice M1r2 replays those whole. Our servers keep the database's mark
+(0 at the start, the file's m0) and take a copy's (m0, m1, or none); a
+restore puts the server back to the trace's start under a mark it never had
+(m1); every answer and lookup is compared with its mark too, and so are
+the restore's new mark, each read of a sync (the head and the mark) and the
+end's mark. The trace names marks by their order of first appearance (MARKS).
+A file that shows a mark must replay whole, every mark in it compared: a
+trace followed in part, or a mark left uncompared, fails the check (MARKED,
+the files once replayed only up to their restore, is empty and must stay so).
+Of the copies that arrive after a restore in those files, one alone carries
+the new mark (the summary counts them): the replay is evidence for old-mark
+copies above all; writes under the new mark are the models' explorations'.
+The weaker clients of the restore runs (no-mark, one-mark, any-mark,
+landed-any-mark, kept-any-mark, no-reread) are server conformance only, as
+pipeline is: our server answers each copy they send as theirs did. Their
+beliefs, and the properties they break, are the reference model's; our
+client's rules are held by named specifications and the models' restore
+explorations (restore-mark.md).
 Run with Python 3.10+: python3 -B .plans/check-request-traces.py [TRACES-DIRECTORY]
 """
 
@@ -75,17 +84,38 @@ OUT_OF_SCOPE = {} if OPS else {s: NO_OPS for s in ("link", "move", "two-nodes", 
 NOT_OUR_CLIENT = {"pipeline": "sends a replace before its create is answered; ours never does"}
 FIELDS = ("status", "code", "replayed", "echo", "revision")
 PEERS = UPLOAD["Bounds"](peers=10 ** 6)
-# Slice 11's restore traces, replayed only up to each trace's first restore until our models keep the
-# mark. M1r2 replays them whole and empties this set; the check fails while a listed file replays past
-# its restore, and when a file that shows a mark, not listed, stops at one.
-MARKED = {"depth-restore-replace", "depth-restore-create", "depth-restore-link", "restore-hole",
-          "restore-clients", "restore-limits"}
-NO_MARK = "the mark: our models keep none until M1r2 (MARKED), so a restore run is replayed up to its restore"
-OWN_MARKS = {"m0", "none"}  # before a restore, the file's own mark, or none: judged as a copy with no mark
+RESTORE = UPLOAD["Bounds"](peers=0, faults=False, refusable=False, edits=False, restores=1)
+CREATE_RESTORE = CREATE["Bounds"](peers=0, faults=False, refusable=False, edits=False, restores=1)
+# Slice 11's restore traces were replayed only up to their restore until M1r2. Empty since: every file
+# that shows a mark replays whole, and the check fails on one that does not.
+MARKED = set()
+MARKS = {"m0": 0, "m1": 1, "m2": 2, "none": None}   # the trace's mark names, as our servers number them
 
 
 class Missing(Exception):
     """A step our server model cannot express."""
+
+
+def mark_count(value):
+    """How many marks VALUE shows that the replay compares: an answer's or a lookup's, a read's or a
+    merge's head, a restore's, a sync's for each read, the end's. A copy's own mark (on send, arrive,
+    drop, reuse) is what the client sent, not compared; a belief's is the client's."""
+    if isinstance(value, list):
+        return sum(mark_count(v) for v in value)
+    if not isinstance(value, dict):
+        return 0
+    if "runs" in value:
+        return sum(mark_count(t) for run in value["runs"] for t in run["traces"])
+    if "steps" in value:
+        return mark_count(value["steps"]) + ("mark" in value["end"])
+    kind = value.get("step")
+    if kind in ("arrive", "arrive_reused", "probe", "ask"):
+        return "mark" in value["answer"]
+    if kind in ("read", "merge", "restore"):
+        return "mark" in value
+    if kind == "sync":
+        return len(value["reads"])
+    return 0
 
 
 def marks_in(value):
@@ -97,15 +127,18 @@ def marks_in(value):
     return set()
 
 
-def before_restore(trace):
-    """The steps before TRACE's first restore, held to what makes their replay honest: no sync, and no
-    mark but the file's own or none. Returns the first restore's index, or None for a trace with none."""
-    for i, step in enumerate(trace["steps"]):
-        if step["step"] == "restore":
-            return i
-        assert step["step"] != "sync", f"{trace['name']}: a sync at step {i}, before any restore"
-        assert marks_in(step) <= OWN_MARKS, f"{trace['name']}: step {i} shows {marks_in(step) - OWN_MARKS}"
-    return None
+def mark_of(step):
+    """A copy's mark, as our servers number it: None for none, and for a step with no mark at all (a
+    file from before slice 11)."""
+    return MARKS[step["mark"]] if "mark" in step else None
+
+
+def theirs_of(answer, fields):
+    """The trace's answer, its mark numbered as ours, on FIELDS and the mark when it shows one."""
+    out = {f: answer[f] for f in fields if f in answer}
+    if "mark" in answer:
+        out["mark"] = MARKS[answer["mark"]]
+    return out
 
 
 def start_node(start, name):
@@ -120,16 +153,18 @@ class UploadServer:
         a = start_node(start, "A")
         assert a["revision"] is not None and a["state"] == "active", "upload: A starts made and active"
         first = UPLOAD["Version"](a["revision"], "-".join(a["content"]))
-        self.w = UPLOAD["World"](history=(first,), modern=modern, seen=frozenset({first.revision}))
+        w = UPLOAD["World"](history=(first,), modern=modern, seen=frozenset({first.revision}))
+        # The trace's backup is its start: `techo restore` puts the server back to it (the model's edge).
+        self.w = replace(w, backup=(w.history, w.stamps, w.bare, w.purged, w.landed))
         self.token = 0
 
-    def arrive(self, request):
+    def arrive(self, request, mark=None):
         if request["op"] != "put" or request["create"] or request["node"] != "A":
             raise Missing(f"the upload model's server takes a replace of A only, not {request['op']} "
                           f"{'create' if request['create'] else ''} of {request['node']}")
         self.token += 1
         attempt = UPLOAD["Attempt"](0, f"body of {request['id']}", request["if_match"], (), rid=request["id"])
-        msg = UPLOAD["Message"]("put", self.token, attempt)
+        msg = UPLOAD["Message"]("put", self.token, attempt, mark=mark)
         w = replace(self.w, wire=(msg,))
         after = dict(UPLOAD["edges"](w, PEERS))[f"serve {self.token}"]
         self.w = replace(after, wire=())
@@ -152,19 +187,28 @@ class UploadServer:
 
     def serve(self, msg):
         return UPLOAD["serve"](self.w.history, msg, self.w.bare, self.w.purged, None, self.w.stamps,
-                               self.w.modern, self.w.upgraded)[1]
+                               self.w.modern, self.w.upgraded, self.w.mark)[1]
 
     def ask(self, rid):
         self.token += 1
         return UPLOAD["answer"](self.serve(UPLOAD["Message"]("lookup", self.token, rid)))
 
     def read(self, name):
+        """The head, as (revision and state, or None for a 404) and the answer's mark."""
         self.token += 1
         reply = self.serve(UPLOAD["Message"]("get", self.token))
-        return None if reply.kind == "404" else {"revision": reply.data.revision, "state": reply.data.state}
+        head = None if reply.kind == "404" else {"revision": reply.data.revision, "state": reply.data.state}
+        return head, reply.mark
 
     def upgrade(self):
         self.w = dict(UPLOAD["edges"](self.w, PEERS))["upgrade"]
+
+    def restore(self):
+        self.w = dict(UPLOAD["edges"](self.w, RESTORE))["restore"]
+        return self.w.mark
+
+    def mark(self):
+        return self.w.mark
 
     def end(self):
         head = self.w.history[-1]
@@ -182,18 +226,19 @@ class CreateServer:
         a, p = start_node(start, "A"), start_node(start, "P")
         assert a["revision"] is None and p["state"] == "active", "create: A starts unmade, under an active P"
         self.server = CREATE["Server"](modern=modern)
+        self.backup = self.server   # the trace's backup is its start
         self.token = 0
 
     def message(self, kind, **fields):
         self.token += 1
         return CREATE["Message"](kind, self.token, CREATE["NOTE_ID"], **fields)
 
-    def arrive(self, request):
+    def arrive(self, request, mark=None):
         if request["op"] != "put" or not request["create"] or request["node"] != "A":
             raise Missing("the create model's server takes a create of A only; a replace is the upload "
                           "model's, which does not share its server")
         payload = CREATE["Payload"](body=f"body of {request['id']}", parent=request["parent"])
-        self.server, reply = self.server.handle(self.message("create", data=payload, rid=request["id"]))
+        self.server, reply = self.server.handle(self.message("create", data=payload, rid=request["id"], mark=mark))
         return CREATE["answer"](reply)
 
     def peer(self, step):
@@ -219,9 +264,19 @@ class CreateServer:
         w = CREATE["World"](server=self.server, upgraded=False)
         self.server = dict(CREATE["enabled"](w, CREATE["DRAIN"]))["upgrade"].server
 
+    def restore(self):
+        """`techo restore` to the trace's start, through the model's own edge."""
+        w = CREATE["World"](server=self.server, backup=self.backup)
+        self.server = dict(CREATE["enabled"](w, CREATE_RESTORE))["restore"].server
+        return self.server.mark
+
+    def mark(self):
+        return self.server.mark
+
     def read(self, name):
         _, reply = self.server.handle(self.message("get"))
-        return None if reply.kind == "404" else {"revision": reply.data.revision, "state": reply.data.state}
+        head = None if reply.kind == "404" else {"revision": reply.data.revision, "state": reply.data.state}
+        return head, reply.mark
 
     def end(self):
         s = self.server
@@ -246,6 +301,7 @@ class OpsServer:
                  for n in start["nodes"] if n["revision"] is not None}
         edges = frozenset((x["source"], x["type"], x["target"]) for x in start["links"])
         self.s = OPS["Server"](nodes=tuple(sorted(nodes.items())), edges=edges, modern=modern)
+        self.backup = self.s   # the trace's backup is its start
         self.gone = {}  # node: (the revision its purge's change row carries, the parent it had)
 
     def request(self, r):
@@ -270,13 +326,13 @@ class OpsServer:
             _, _, row = OPS["work"](before, OPS["Req"](None, n, "purge", m.rev), "peer")
             self.gone[n] = (row[2], m.parent)
 
-    def arrive(self, request):
+    def arrive(self, request, mark=None):
         before = self.s
-        self.s, a = OPS["receive"](self.s, self.request(request))
+        self.s, a = OPS["receive"](self.s, self.request(request), mark=mark)
         self.keep_purged(before)
         # node_revision is a replay's: None on any other answer, as the 0c models' answers give it.
         return {"status": a.status, "code": a.code, "replayed": a.replayed, "echo": a.echo, "revision": a.rev,
-                "node_revision": a.now.rev if a.replayed and a.now is not None else None}
+                "node_revision": a.now.rev if a.replayed and a.now is not None else None, "mark": a.mark}
 
     def peer(self, step):
         before = self.s
@@ -306,19 +362,29 @@ class OpsServer:
 
     def ask(self, rid):
         if not self.s.modern:
-            return {"status": 404, "code": "not_found", "revision": None}
+            return {"status": 404, "code": "not_found", "revision": None, "mark": None}
         found = OPS["lookup"](self.s, rid)
         if found is None:
-            return {"status": 404, "code": "unknown_request", "revision": None}
+            return {"status": 404, "code": "unknown_request", "revision": None, "mark": self.s.mark}
         return {"status": 200, "code": None, "revision": found[0],
-                "node_revision": found[1].rev if found[1] is not None else None}
+                "node_revision": found[1].rev if found[1] is not None else None, "mark": self.s.mark}
 
     def read(self, name):
         head = OPS["live"](self.s, name)
-        return None if head is None else {"revision": head.rev, "state": head.state}
+        return (None if head is None else {"revision": head.rev, "state": head.state}), self.s.mark
 
     def upgrade(self):
         self.s = self.s._replace(modern=True)
+
+    def restore(self):
+        """`techo restore` to the trace's start: the model's own, a fresh mark; what a purge since took
+        is back."""
+        self.s = OPS["restored"](self.s, self.backup)
+        self.gone = {}
+        return self.s.mark
+
+    def mark(self):
+        return self.s.mark
 
     def end(self):
         """Each node's (revision, state, parent); one never made is (None, None, None)."""
@@ -383,9 +449,22 @@ def compare_end(server, trace, compared, disagreements):
             disagreements.append((at, "end links", sorted(theirs), sorted(server.edges())))
 
 
-def replay(run, trace, modern, marked=False):
-    """Drive our server through one trace. Returns (compared, disagreements, missing). MARKED: a trace of
-    a file in MARKED, whose restore stops the replay for the mark's sake."""
+def compare_read(server, node, head, mark, what, i, compared, disagreements):
+    """One head read: its revision and state (None for a 404), and its mark where the trace shows one."""
+    ours, ours_mark = server.read(node)
+    theirs = head and {"revision": head["revision"], "state": head["state"]}
+    compared[what] += 1
+    if ours != theirs:
+        disagreements.append((i, f"{what} {node}", theirs, ours))
+    if mark is not None:
+        compared["marks"] += 1
+        if ours_mark != MARKS[mark]:
+            disagreements.append((i, f"{what} {node}'s mark", MARKS[mark], ours_mark))
+
+
+def replay(run, trace, modern):
+    """Drive our server through one trace. Returns (compared, disagreements, missing). A step's mark, an
+    answer's or a lookup's, a restore's and a sync's, is compared where the trace shows one."""
     modern = modern and run.get("mode", "new") != "old"  # an old build answers as v2 until the upgrade step
     server = {"upload": UploadServer, "create": CreateServer, "ops": OpsServer}[MODEL[run["scenario"]]](
         run["start"], modern)
@@ -400,6 +479,11 @@ def replay(run, trace, modern, marked=False):
                 requests[step["successor"]["id"]] = step["successor"]
             elif kind in ("next", "merge"):
                 requests[step["request"]["id"]] = step["request"]
+                if kind == "merge" and "mark" in step:
+                    # Rule 4's merge reads the head in the same step: compared where the trace says the
+                    # mark it was read under (slice 11's files).
+                    compare_read(server, step["request"]["node"], step["head"], step["mark"], "merge heads", i,
+                                 compared, disagreements)
             elif kind in ("arrive", "arrive_reused"):
                 if kind == "arrive":
                     request = requests[step["id"]]
@@ -407,13 +491,14 @@ def replay(run, trace, modern, marked=False):
                     raise Missing("one node a model: a reused ID on another node is the two-node scenario's")
                 else:
                     request = reused[step["id"], step["how"]]
-                ours = server.arrive(request)
+                ours = server.arrive(request, mark_of(step))
                 fields = FIELDS + (("node_revision",) if "node_revision" in step["answer"] else ())
-                theirs = {f: step["answer"][f] for f in fields}
+                theirs = theirs_of(step["answer"], fields)
                 compared["arrivals"] += 1
+                compared["marks"] += "mark" in theirs
                 if step["answer"]["replayed"] and "node_revision" not in step["answer"]:
                     compared["not compared: node_revision absent"] += 1
-                if {f: ours[f] for f in fields} != theirs:
+                if {f: ours[f] for f in theirs} != theirs:
                     disagreements.append((i, f"{kind} {step['id']}", theirs, ours))
             elif kind == "reuse":
                 reused[step["id"], step["how"]] = step["request"]
@@ -421,27 +506,38 @@ def replay(run, trace, modern, marked=False):
                 server.upgrade()
             elif kind == "probe":
                 ours = server.ask(f"probe-{i}")  # a fresh ID no request uses
-                theirs = {f: step["answer"][f] for f in ("status", "code", "revision")}
+                theirs = theirs_of(step["answer"], ("status", "code", "revision"))
                 compared["probes"] += 1
+                compared["marks"] += "mark" in theirs
                 if {f: ours[f] for f in theirs} != theirs:
                     disagreements.append((i, "probe", theirs, ours))
             elif kind == "peer":
                 server.peer(step)
             elif kind == "ask":
                 ours = server.ask(step["id"])
-                theirs = {f: step["answer"][f] for f in ("status", "code", "revision", "node_revision")
-                          if f in step["answer"]}
+                theirs = theirs_of(step["answer"], ("status", "code", "revision", "node_revision"))
                 compared["lookups"] += 1
+                compared["marks"] += "mark" in theirs
                 if {f: ours[f] for f in theirs} != theirs:
                     disagreements.append((i, f"ask {step['id']}", theirs, ours))
             elif kind == "read":
-                ours, head = server.read(step["node"]), step["head"]
-                theirs = head and {"revision": head["revision"], "state": head["state"]}
-                compared["reads"] += 1
-                if ours != theirs:
-                    disagreements.append((i, f"read {step['node']}", theirs, ours))
+                compare_read(server, step["node"], step["head"], step.get("mark"), "reads", i, compared,
+                             disagreements)
+            elif kind == "sync":
+                # The client reads each node it has a request on, all from one database, under MARK.
+                compared["syncs"] += 1
+                for got in step["reads"]:
+                    compare_read(server, got["node"], got["head"], step["mark"], "sync reads", i, compared,
+                                 disagreements)
             elif kind == "restore":
-                raise Missing(NO_MARK if marked else "no model server is restored from a backup (rule 7)")
+                # Put back to the start, a backup's, under a mark the database never had. A file from before
+                # slice 11 (limits.json, rule 7's limit) shows none: its restore is not compared by mark.
+                ours = server.restore()
+                compared["restores"] += 1
+                if "mark" in step:
+                    compared["marks"] += 1
+                    if ours != MARKS[step["mark"]]:
+                        disagreements.append((i, "restore's mark", MARKS[step["mark"]], ours))
         except Missing as why:
             missing.append((i, kind, str(why)))
             if kind == "ask":
@@ -453,6 +549,11 @@ def replay(run, trace, modern, marked=False):
             compared["part: stamp sets not compared"] += 1
             return compared, disagreements, missing
     compare_end(server, trace, compared, disagreements)
+    if "mark" in trace["end"]:
+        compared["end marks"] += 1
+        compared["marks"] += 1
+        if server.mark() != MARKS[trace["end"]["mark"]]:
+            disagreements.append((len(trace["steps"]), "end mark", MARKS[trace["end"]["mark"]], server.mark()))
     # Which request ID is on which change: the server's own record (of A, but for the operations model's
     # every node).
     if hasattr(server, "their_stamps"):
@@ -468,16 +569,17 @@ def replay(run, trace, modern, marked=False):
 
 def main():
     totals, skipped, partial, found, findings, agreed = Counter(), Counter(), Counter(), [], [], []
-    conformance_only, restores, past, unlisted = Counter(), Counter(), [], []
+    conformance_only, restores, unmarked = Counter(), Counter(), []
     files = runs = traces = 0
-    absent = MARKED - {path.stem for path in TRACES}
-    assert not absent, f"MARKED lists {sorted(absent)}, which the traces directory lacks"
+    assert not MARKED, f"MARKED lists {sorted(MARKED)}: M1r2 replays every file that shows a mark whole"
     for path in TRACES:
         doc = json.loads(path.read_text())
         assert doc["format"] == "techo-request-traces/1", f"{path.name}: format {doc['format']}"
         files += 1
-        marked, shows_mark = path.stem in MARKED, bool(marks_in(doc))
-        restores["files"] += marked
+        shows_mark = bool(marks_in(doc))
+        restores["files"] += shows_mark
+        restores["marks shown"] += shows_mark and mark_count(doc)
+        before = totals["marks"]
         for run in doc["runs"]:
             runs += 1
             scenario, server = run["scenario"], run["server"]
@@ -490,23 +592,20 @@ def main():
                 conformance_only[f"{scenario} on {server}, whose client ({flag}) {NOT_OUR_CLIENT[flag]}"] += \
                     len(run["traces"])
             for trace in run["traces"]:
-                stop = before_restore(trace) if marked or shows_mark else None
-                compared, disagreements, missing = replay(run, trace, SERVERS.get(server, True), marked)
+                compared, disagreements, missing = replay(run, trace, SERVERS.get(server, True))
                 ended = next((i for i, kind, _ in missing if kind != "ask"), None)
-                where = f"  {path.name}, {scenario} on {server}, {trace['name']}"
-                if marked:
+                if shows_mark:
                     restores["traces"] += 1
-                    if stop is None:
-                        restores["no restore"] += 1
-                    elif ended is None or ended > stop:
-                        past.append(where)
-                    elif ended == stop:
-                        restores["to the restore"] += 1
-                        restores["steps after"] += len(trace["steps"]) - stop
-                    else:
-                        restores["stopped before"] += 1
-                elif stop is not None and ended == stop:
-                    unlisted.append(where)
+                    restores["restores"] += sum(step["step"] == "restore" for step in trace["steps"])
+                    new = None
+                    for step in trace["steps"]:
+                        new = step["mark"] if step["step"] == "restore" else new
+                        if step["step"] == "arrive" and new is not None:
+                            restores["arrivals after"] += 1
+                            restores["arrivals with the new mark"] += step.get("mark") == new
+                    if ended is not None or any(kind == "ask" for _, kind, _ in missing):
+                        unmarked.append(f"  {path.name}, {scenario} on {server}, {trace['name']}: step "
+                                        f"{missing[0][0]}, {missing[0][2]}")
                 totals.update(compared)
                 for i, kind, why in missing:
                     (skipped if kind == "ask" else partial)[why] += 1
@@ -524,15 +623,16 @@ def main():
                 else:
                     findings += [f"  {where}: step {i}, {what}: theirs {theirs}, ours {ours}"
                                  for i, what, theirs, ours in disagreements]
+        if shows_mark and not OUT_OF_SCOPE:
+            # Every mark the file shows is compared: an answer's, a lookup's, a read's, a restore's, the end's.
+            assert totals["marks"] - before == mark_count(doc), \
+                f"{path.name}: {mark_count(doc)} marks shown, {totals['marks'] - before} compared"
     if findings:
         print(f"Our model disagrees with {len(findings)} steps of right or v2 traces:")
         print("\n".join(findings[:40] + ([f"  ... and {len(findings) - 40} more"] if len(findings) > 40 else [])))
     assert not findings, "a right or v2 trace disagrees with our model"
     assert not agreed, "a wrong server's trace that our model agrees with:\n" + "\n".join(agreed)
-    assert not past, ("traces replayed past their restore: take their files off MARKED (M1r2) and compare "
-                      "the mark:\n" + "\n".join(past))
-    assert not unlisted, ("traces that show the restore mark stop at their restore, and their files are not "
-                          "in MARKED:\n" + "\n".join(unlisted))
+    assert not unmarked, ("traces that show the restore mark and are not replayed whole:\n" + "\n".join(unmarked))
     assert TRACES, "no request traces found"
     print("Each wrong server's trace disagrees with our model:")
     print("\n".join(found))
@@ -562,11 +662,15 @@ def main():
         print(f"  Not compared, {parents} end parents and {links} traces' end links: the upload and create "
               f"models' traces; parents and links are compared on the operations model's server only.")
     if restores["files"]:
-        print(f"  Slice 11's restore traces, {restores['files']} files of MARKED, {restores['traces']} traces: "
-              f"{restores['no restore']} with no restore, replayed as above; {restores['to the restore']} up to "
-              f"their first restore, every step before it agreeing; {restores['stopped before']} stopped "
-              f"earlier, for a reason above. The mark on an answer is not compared. Not replayed until M1r2: "
-              f"the restores and the {restores['steps after']} steps from them on, with those traces' ends.")
+        print(f"  Slice 11's restore traces, {restores['files']} files that show the mark, {restores['traces']} "
+              f"traces, each replayed whole: {restores['restores']} restores, {totals['syncs']} syncs "
+              f"({totals['sync reads']} reads), {totals['merge heads']} merge heads and {totals['end marks']} end "
+              f"marks; every one of the {totals['marks']:,} marks shown compared (an answer's, a lookup's, a "
+              f"read's, a restore's, the end's), and every one agrees.")
+        print(f"  Of their {restores['arrivals after']} copies that arrive after a restore, "
+              f"{restores['arrivals with the new mark']} carries the new mark: the replay holds above all the "
+              f"refusal of old-mark copies and the replay of landed ones; a write sent under the new mark is "
+              f"held by the models' explorations (restore-mark.md).")
     if totals["not compared: end links absent"]:
         print(f"  Not compared, {totals['not compared: end links absent']} traces' end links: the operations "
               f"model's traces, from an export without end links.")

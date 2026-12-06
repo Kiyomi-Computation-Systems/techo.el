@@ -55,7 +55,7 @@
               "More than one transition for this state and event"
               'techo-machine-error)
 
-;; The three tables are generated from the models' evidence, the named
+;; The four tables are generated from the models' evidence, the named
 ;; traces and explored keys under test/traces/: `make machine-tables'
 ;; writes them, and `make test' fails if they differ.  Change the
 ;; generator, `.plans/machine_tables.py', not the tables.
@@ -67,364 +67,730 @@
              refused merging review established handoff)
     :events (capture save flag-set dispatch restart resume retry apply recheck
              created replayed precondition-failed refused too-large fault
-             unauthorized not-found head revision found not-so-far)
-    :facts (live own given-up maker purged base-known at-revision
-            parent-intended tags-acknowledged own-write budget-spent fresh
-            flag-set covered may-have-landed may-have-applied echo
-            given-up-open holds-frozen outcome-known life-changed meta-changed
-            merge-conflict merge-kept adoptable other-open budget-left
-            stage-creating stage-probing stage-checking stage-fetching)
-    :exclusive ((stage-creating stage-probing stage-checking stage-fetching))
+             unauthorized not-found head revision found not-so-far restored
+             restore-learned)
+    :facts (mark-new mark-unheld syncing held bare asked-held no-node live own
+            given-up maker purged base-known at-revision parent-intended
+            tags-acknowledged own-write budget-spent fresh flag-set covered
+            may-have-landed may-have-applied echo given-up-open holds-frozen
+            outcome-known life-changed meta-changed merge-conflict merge-kept
+            adoptable other-open budget-left stage-creating stage-probing
+            stage-checking stage-looking)
+    :exclusive ((stage-creating stage-probing stage-checking stage-looking))
     :effects (clear-covered clear-flag clear-flag-fresh clear-frozen clear-head
-              clear-may-have-landed clear-outcome clear-refusal-code
+              clear-held clear-may-have-landed clear-outcome clear-refusal-code
               clear-refused clear-request-id clear-result clear-tag-ack
-              set-base set-covered set-flag set-frozen set-head set-identity
-              set-may-have-landed set-outcome set-refusal-code set-refused
-              set-request-id set-result set-save set-stage set-tag-ack
-              write-given-up write-maker-parent write-request-count
-              write-request-ids send-create send-get send-getrev send-lookup
-              send-probe)
+              set-base set-covered set-flag set-frozen set-head set-held
+              set-identity set-may-have-landed set-outcome set-refusal-code
+              set-refused set-request-id set-result set-save set-sent-unmarked
+              set-stage set-tag-ack write-given-up write-maker-parent
+              write-request-count write-request-ids send-create send-get
+              send-getrev send-lookup send-probe)
     :rows
     ((empty capture () queued (set-identity set-save))
      (empty flag-set () empty (clear-flag-fresh set-flag))
+     (empty restore-learned () empty ())
      (queued save () queued (set-save))
      (queued flag-set () queued (clear-flag-fresh set-flag))
-     (queued dispatch (flag-set) creating
+     (queued dispatch (mark-unheld (not syncing) (not budget-spent) (not fresh)
+                       flag-set (not covered)) creating
+             (clear-flag-fresh clear-may-have-landed clear-outcome
+              clear-refusal-code clear-result set-covered set-frozen
+              set-request-id set-sent-unmarked write-maker-parent
+              write-request-count write-request-ids send-create))
+     (queued dispatch ((not mark-unheld) syncing (not budget-spent) (not fresh)
+                       flag-set covered) queued ())
+     (queued dispatch ((not mark-unheld) (not syncing) (not budget-spent)
+                       (not fresh) flag-set) creating
              (clear-flag-fresh clear-may-have-landed clear-outcome
               clear-refusal-code clear-result set-covered set-frozen
               set-request-id write-maker-parent write-request-count
               write-request-ids send-create))
-     (queued dispatch (fresh (not flag-set)) probing
+     (queued dispatch ((not syncing) (not budget-spent) fresh (not flag-set)
+                       (not covered)) probing
              (clear-may-have-landed clear-outcome clear-refusal-code
               set-covered set-frozen set-request-id write-maker-parent
               write-request-count write-request-ids send-probe))
-     (queued dispatch ((not fresh) (not flag-set)) creating
+     (queued dispatch (mark-unheld (not syncing) (not budget-spent) (not fresh)
+                       (not flag-set) (not covered)) creating
+             (clear-covered clear-flag-fresh clear-may-have-landed
+              clear-outcome clear-refusal-code clear-result set-frozen
+              set-request-id set-sent-unmarked write-maker-parent
+              write-request-count write-request-ids send-create))
+     (queued dispatch ((not mark-unheld) (not syncing) (not budget-spent)
+                       (not fresh) (not flag-set) (not covered)) creating
              (clear-covered clear-flag-fresh clear-may-have-landed
               clear-outcome clear-refusal-code clear-result set-frozen
               set-request-id write-maker-parent write-request-count
               write-request-ids send-create))
-     (queued created (parent-intended) established
+     (queued created ((not mark-new) (not syncing) (not live) (not own)
+                      (not maker) parent-intended (not tags-acknowledged) echo)
+             established
              (clear-frozen clear-head clear-refused clear-result clear-tag-ack
               set-base set-outcome write-given-up write-maker-parent
               write-request-count))
-     (queued created ((not parent-intended)) handoff
+     (queued created ((not mark-new) (not syncing) (not live) (not own)
+                      (not maker) (not parent-intended) (not tags-acknowledged)
+                      echo) handoff
              (clear-head clear-refused clear-request-id clear-result set-base
               set-frozen set-outcome write-given-up write-maker-parent
               write-request-count))
-     (queued replayed (purged) handoff
+     (queued replayed ((not mark-new) (not live) (not own) given-up purged
+                       (not at-revision) (not tags-acknowledged)) handoff
              (clear-refused clear-request-id set-frozen set-head set-outcome
               write-given-up write-maker-parent write-request-count))
-     (queued replayed ((not purged)) fetching
+     (queued replayed ((not mark-new) (not live) (not own) given-up
+                       (not purged) (not tags-acknowledged)) fetching
              (clear-refused clear-request-id set-frozen set-outcome
               write-given-up write-maker-parent write-request-count))
-     (queued precondition-failed () queued ())
-     (queued refused () queued ())
-     (queued fault () queued ())
-     (queued unauthorized () queued ())
+     (queued precondition-failed ((not live) covered echo given-up-open) queued
+             ())
+     (queued refused ((not syncing) (not live) echo (not holds-frozen)) queued
+             ())
+     (queued fault ((not syncing) (not live) budget-left) queued ())
+     (queued unauthorized ((not syncing) (not live)) queued ())
+     (queued restored () queued ())
+     (queued restore-learned () queued ())
      (probing save () probing (set-save))
      (probing flag-set () probing (clear-flag-fresh set-flag))
-     (probing dispatch (fresh) probing (write-request-count send-probe))
-     (probing dispatch ((not fresh)) creating
+     (probing dispatch (mark-unheld syncing (not budget-spent) fresh
+                        (not flag-set) covered) probing ())
+     (probing dispatch ((not syncing) (not budget-spent) fresh (not flag-set)
+                        covered) probing (write-request-count send-probe))
+     (probing dispatch (mark-unheld (not syncing) (not budget-spent)
+                        (not fresh) flag-set covered) creating
+              (clear-flag-fresh clear-result set-covered set-sent-unmarked
+               write-request-count send-create))
+     (probing dispatch ((not mark-unheld) (not syncing) (not budget-spent)
+                        (not fresh) flag-set covered) creating
               (clear-flag-fresh clear-result set-covered write-request-count
                send-create))
      (probing restart () probing (set-may-have-landed))
-     (probing created () established
-              (clear-frozen clear-head clear-tag-ack set-base set-outcome
-               write-given-up write-maker-parent write-request-count))
-     (probing fault (budget-left) probing ())
-     (probing fault ((not budget-left)) creating ())
-     (probing unauthorized (live) stalled (set-result set-stage))
+     (probing created (mark-new syncing (not live) own (not maker)
+                       parent-intended (not tags-acknowledged) echo) probing
+              ())
+     (probing fault (syncing may-have-landed budget-left) probing ())
+     (probing fault ((not syncing) live budget-left) probing ())
+     (probing fault ((not syncing) (not live) may-have-landed budget-left)
+              probing
+              ())
+     (probing fault ((not syncing) live (not may-have-landed)
+                     (not may-have-applied) (not budget-left)) creating ())
+     (probing unauthorized (syncing live) probing ())
+     (probing unauthorized ((not syncing) live) stalled
+              (set-result set-stage))
      (probing unauthorized ((not live)) probing ())
-     (probing not-found (live) creating (clear-flag))
-     (probing not-found ((not live)) probing ())
-     (probing not-so-far (live) creating (set-flag))
-     (probing not-so-far ((not live)) probing ())
+     (probing not-found ((not mark-new) (not held) live (not own-write))
+              creating
+              (clear-flag))
+     (probing not-found ((not mark-new) (not held) (not live) (not own-write))
+              probing
+              ())
+     (probing not-so-far (mark-new (not held) (not bare) (not asked-held)
+                          (not no-node) covered (not other-open)) probing ())
+     (probing not-so-far ((not mark-new) (not held) (not bare) (not asked-held)
+                          (not no-node) live covered (not other-open)) creating
+              (set-flag))
+     (probing not-so-far ((not mark-new) (not held) (not bare) (not asked-held)
+                          (not no-node) (not live) covered (not other-open))
+              probing
+              ())
      (creating save () creating (set-save))
      (creating flag-set () creating (clear-flag-fresh set-flag))
-     (creating dispatch (flag-set covered) creating
+     (creating dispatch (mark-unheld (not syncing) (not budget-spent) flag-set
+                         covered) creating
+               (clear-flag-fresh clear-result set-covered set-sent-unmarked
+                write-request-count send-create))
+     (creating dispatch (mark-unheld (not syncing) (not budget-spent)
+                         (not flag-set) covered) creating
+               (clear-covered clear-flag-fresh clear-result set-sent-unmarked
+                write-request-count send-create))
+     (creating dispatch ((not mark-unheld) (not syncing) budget-spent fresh
+                         flag-set covered) stalled (set-result set-stage))
+     (creating dispatch ((not mark-unheld) (not syncing) budget-spent
+                         (not fresh) flag-set covered) stalled
+               (set-result set-stage))
+     (creating dispatch ((not mark-unheld) (not syncing) budget-spent
+                         (not fresh) (not flag-set) (not covered)) stalled
+               (set-result set-stage))
+     (creating dispatch ((not mark-unheld) syncing (not budget-spent)
+                         (not fresh) flag-set covered) creating ())
+     (creating dispatch ((not mark-unheld) (not syncing) (not budget-spent)
+                         flag-set covered) creating
                (clear-flag-fresh clear-result set-covered write-request-count
                 send-create))
-     (creating dispatch (flag-set (not covered)) creating
+     (creating dispatch ((not mark-unheld) (not syncing) (not budget-spent)
+                         fresh (not flag-set) covered) creating
                (clear-covered clear-flag-fresh clear-result write-request-count
                 send-create))
-     (creating dispatch ((not flag-set)) creating
+     (creating dispatch ((not mark-unheld) (not syncing) (not budget-spent)
+                         (not fresh) (not covered)) creating
                (clear-covered clear-flag-fresh clear-result write-request-count
                 send-create))
      (creating restart () creating (set-may-have-landed))
-     (creating created (live tags-acknowledged echo) established
+     (creating created (mark-new live own (not maker) parent-intended echo)
+               creating
+               ())
+     (creating created ((not mark-new) (not syncing) live own (not maker)
+                        parent-intended tags-acknowledged echo) established
                (clear-frozen clear-head set-base set-flag set-outcome
                 set-tag-ack write-given-up write-maker-parent
                 write-request-count))
-     (creating created (live tags-acknowledged (not echo)) established
+     (creating created ((not mark-new) (not syncing) live own (not maker)
+                        parent-intended tags-acknowledged (not echo))
+               established
                (clear-flag clear-frozen clear-head set-base set-outcome
                 set-tag-ack write-given-up write-maker-parent
                 write-request-count))
-     (creating created (live (not tags-acknowledged) echo) established
+     (creating created ((not mark-new) syncing live own (not maker)
+                        parent-intended (not tags-acknowledged) echo) creating
+               ())
+     (creating created ((not mark-new) (not syncing) live own (not maker)
+                        parent-intended (not tags-acknowledged) echo)
+               established
                (clear-frozen clear-head clear-tag-ack set-base set-flag
                 set-outcome write-given-up write-maker-parent
                 write-request-count))
-     (creating created (live (not tags-acknowledged) (not echo)) established
+     (creating created ((not mark-new) (not syncing) live own (not maker)
+                        parent-intended (not tags-acknowledged) (not echo))
+               established
                (clear-flag clear-frozen clear-head clear-tag-ack set-base
                 set-outcome write-given-up write-maker-parent
                 write-request-count))
-     (creating created ((not live) own tags-acknowledged) established
+     (creating created (mark-new syncing (not live) own (not maker)
+                        parent-intended (not tags-acknowledged) echo) creating
+               ())
+     (creating created (mark-new (not syncing) (not live) own (not maker)
+                        parent-intended echo) creating ())
+     (creating created ((not mark-new) (not syncing) (not live) own (not maker)
+                        parent-intended tags-acknowledged) established
                (clear-frozen clear-head set-base set-outcome set-tag-ack
                 write-given-up write-maker-parent write-request-count))
-     (creating created ((not live) own (not tags-acknowledged)) established
+     (creating created ((not mark-new) syncing (not live) own (not maker)
+                        parent-intended (not tags-acknowledged) echo) creating
+               ())
+     (creating created ((not mark-new) (not syncing) (not live) own (not maker)
+                        parent-intended (not tags-acknowledged)) established
                (clear-frozen clear-head clear-tag-ack set-base set-outcome
                 write-given-up write-maker-parent write-request-count))
-     (creating created ((not live) (not own) parent-intended) established
+     (creating created ((not mark-new) (not syncing) (not live) (not own)
+                        (not maker) parent-intended echo) established
                (clear-frozen clear-head clear-refused clear-result
                 clear-tag-ack set-base set-outcome write-given-up
                 write-maker-parent write-request-count))
-     (creating created ((not live) (not own) (not parent-intended)) handoff
+     (creating created ((not mark-new) (not syncing) (not live) (not own)
+                        (not maker) (not parent-intended) echo) handoff
                (clear-head clear-result set-base set-outcome write-given-up
                 write-maker-parent write-request-count))
-     (creating replayed (live at-revision tags-acknowledged) established
+     (creating replayed (mark-new live own (not given-up) purged
+                         (not at-revision) (not tags-acknowledged)) creating
+               ())
+     (creating replayed (mark-new live own (not given-up) (not purged))
+               creating
+               ())
+     (creating replayed (mark-new (not live) own (not given-up) purged
+                         (not at-revision) (not tags-acknowledged)) creating
+               ())
+     (creating replayed (mark-new (not live) own (not given-up) (not purged)
+                         at-revision (not tags-acknowledged)) creating ())
+     (creating replayed (mark-new (not live) own (not given-up) (not purged)
+                         (not at-revision)) creating ())
+     (creating replayed ((not mark-new) live own (not given-up) (not purged)
+                         at-revision tags-acknowledged) established
                (clear-frozen clear-head set-base set-flag set-outcome
                 set-tag-ack write-given-up write-maker-parent
                 write-request-count))
-     (creating replayed (live at-revision (not tags-acknowledged)) established
+     (creating replayed ((not mark-new) live own (not given-up) (not purged)
+                         at-revision (not tags-acknowledged)) established
                (clear-frozen clear-head clear-tag-ack set-base set-flag
                 set-outcome write-given-up write-maker-parent
                 write-request-count))
-     (creating replayed (live purged (not at-revision)) handoff
+     (creating replayed ((not mark-new) live own (not given-up) purged
+                         (not at-revision) (not tags-acknowledged)) handoff
                (set-head set-outcome write-given-up write-maker-parent
                 write-request-count))
-     (creating replayed (live (not purged) (not at-revision)) fetching
+     (creating replayed ((not mark-new) live own (not given-up) (not purged)
+                         (not at-revision)) fetching
                (set-flag set-outcome write-given-up write-maker-parent))
-     (creating replayed ((not live) purged) handoff
+     (creating replayed ((not mark-new) (not live) own (not given-up) purged
+                         (not at-revision) (not tags-acknowledged)) handoff
                (set-head set-outcome write-given-up write-maker-parent
                 write-request-count))
-     (creating replayed ((not live) own (not purged) at-revision
-                         tags-acknowledged) established
+     (creating replayed ((not mark-new) (not live) (not own) given-up purged
+                         (not at-revision) (not tags-acknowledged)) handoff
+               (set-head set-outcome write-given-up write-maker-parent
+                write-request-count))
+     (creating replayed ((not mark-new) (not live) own (not given-up)
+                         (not purged) at-revision tags-acknowledged)
+               established
                (clear-frozen clear-head set-base set-outcome set-tag-ack
                 write-given-up write-maker-parent write-request-count))
-     (creating replayed ((not live) own (not purged) at-revision
-                         (not tags-acknowledged)) established
+     (creating replayed ((not mark-new) (not live) own (not given-up)
+                         (not purged) at-revision (not tags-acknowledged))
+               established
                (clear-frozen clear-head clear-tag-ack set-base set-outcome
                 write-given-up write-maker-parent write-request-count))
-     (creating replayed ((not live) own (not purged) (not at-revision))
-               fetching
+     (creating replayed ((not mark-new) (not live) own (not given-up)
+                         (not purged) (not at-revision)) fetching
                (set-outcome write-given-up write-maker-parent))
-     (creating replayed ((not live) (not own) (not purged)) fetching
+     (creating replayed ((not mark-new) (not live) (not own) given-up
+                         (not purged)) fetching
                (set-outcome write-given-up write-maker-parent))
-     (creating precondition-failed (live covered given-up-open) looking
+     (creating precondition-failed (live covered echo given-up-open) looking
                (set-flag set-outcome))
-     (creating precondition-failed (live covered (not given-up-open)) review
+     (creating precondition-failed (live covered echo (not given-up-open))
+               review
                (set-flag set-outcome set-result))
      (creating precondition-failed (live (not covered) echo) checking
                (set-flag))
      (creating precondition-failed (live (not covered) (not echo)) checking
                (clear-flag))
-     (creating precondition-failed ((not live)) creating ())
-     (creating refused (live echo holds-frozen) refused
+     (creating precondition-failed ((not live) covered echo) creating ())
+     (creating precondition-failed ((not live) (not covered)) creating ())
+     (creating refused (syncing live echo holds-frozen) creating ())
+     (creating refused ((not syncing) live echo holds-frozen) refused
                (clear-frozen set-flag set-refusal-code set-refused
                 write-given-up write-request-count))
-     (creating refused (live (not echo) holds-frozen) refused
+     (creating refused ((not syncing) live (not echo) holds-frozen) refused
                (clear-flag clear-frozen set-refusal-code set-refused
                 write-given-up write-request-count))
-     (creating refused (live echo (not holds-frozen)) queued
+     (creating refused ((not syncing) live echo (not holds-frozen)) queued
                (clear-frozen clear-refused set-flag set-refusal-code
                 write-given-up write-request-count))
-     (creating refused (live (not echo) (not holds-frozen)) queued
+     (creating refused ((not syncing) live (not echo) (not holds-frozen))
+               queued
                (clear-flag clear-frozen clear-refused set-refusal-code
                 write-given-up write-request-count))
-     (creating refused ((not live)) creating ())
-     (creating too-large (live echo holds-frozen) refused
+     (creating refused (syncing (not live) echo holds-frozen) creating ())
+     (creating refused ((not syncing) (not live)) creating ())
+     (creating too-large (syncing live echo holds-frozen) creating ())
+     (creating too-large ((not syncing) live echo holds-frozen) refused
                (clear-frozen set-flag set-refusal-code set-refused
                 write-given-up write-request-count))
-     (creating too-large (live (not echo) holds-frozen) refused
+     (creating too-large ((not syncing) (not live)) creating ())
+     (creating too-large ((not syncing) live (not echo) holds-frozen) refused
                (clear-frozen set-refusal-code set-refused write-given-up
                 write-request-count))
-     (creating too-large ((not live)) creating ())
-     (creating too-large (live echo (not holds-frozen)) queued
+     (creating too-large ((not syncing) live echo (not holds-frozen)) queued
                (clear-frozen clear-refused set-flag set-refusal-code
                 write-given-up write-request-count))
-     (creating too-large (live (not echo) (not holds-frozen)) queued
+     (creating too-large ((not syncing) live (not echo) (not holds-frozen))
+               queued
                (clear-frozen clear-refused set-refusal-code write-given-up
                 write-request-count))
-     (creating fault (live may-have-landed) creating (set-may-have-landed))
-     (creating fault (live (not may-have-landed) may-have-applied) creating
+     (creating fault (syncing live may-have-landed) creating ())
+     (creating fault (syncing live (not may-have-landed) budget-left) creating
+               ())
+     (creating fault ((not syncing) live may-have-landed) creating
                (set-may-have-landed))
-     (creating fault (live (not may-have-landed) (not may-have-applied))
+     (creating fault ((not syncing) live (not may-have-landed) may-have-applied)
                creating
+               (set-may-have-landed))
+     (creating fault ((not syncing) live (not may-have-landed)
+                      (not may-have-applied)) creating
                (clear-may-have-landed))
-     (creating fault ((not live)) creating ())
-     (creating unauthorized (live) stalled (set-result set-stage))
+     (creating fault (syncing (not live) may-have-landed) creating ())
+     (creating fault (syncing (not live) (not may-have-landed) budget-left)
+               creating
+               ())
+     (creating fault ((not syncing) (not live) may-have-landed) creating ())
+     (creating fault ((not syncing) (not live) (not may-have-landed)
+                      budget-left) creating ())
+     (creating unauthorized (syncing live) creating ())
+     (creating unauthorized ((not syncing) live) stalled
+               (set-result set-stage))
      (creating unauthorized ((not live)) creating ())
-     (creating not-found () creating ())
-     (creating not-so-far () creating ())
+     (creating not-found ((not mark-new) (not held) (not live) (not own-write))
+               creating
+               ())
+     (creating not-so-far (mark-new (not held) bare (not asked-held)
+                           (not no-node) (not live) covered (not other-open))
+               creating
+               ())
+     (creating restored () creating ())
+     (creating restore-learned () checking
+               (clear-head clear-outcome set-held write-given-up))
      (checking save () checking (set-save))
      (checking flag-set () checking (clear-flag-fresh set-flag))
-     (checking dispatch (budget-spent) stalled (set-result set-stage))
-     (checking dispatch ((not budget-spent)) checking
+     (checking dispatch ((not mark-unheld) (not syncing) budget-spent
+                         (not fresh) flag-set) stalled (set-result set-stage))
+     (checking dispatch ((not mark-unheld) (not syncing) budget-spent
+                         (not fresh) (not flag-set) (not covered)) stalled
+               (set-result set-stage))
+     (checking dispatch ((not mark-unheld) (not syncing) (not budget-spent)
+                         (not fresh) flag-set) checking
+               (write-request-count send-get))
+     (checking dispatch ((not mark-unheld) (not syncing) (not budget-spent)
+                         (not fresh) (not flag-set) (not covered)) checking
                (write-request-count send-get))
      (checking restart () checking (set-may-have-landed))
-     (checking created (base-known) checking ())
-     (checking created ((not base-known)) established
+     (checking created ((not mark-new) (not syncing) (not live) own (not maker)
+                        parent-intended (not tags-acknowledged) echo) checking
+               ())
+     (checking created ((not mark-new) (not syncing) (not live) own (not maker)
+                        parent-intended (not tags-acknowledged) (not echo))
+               established
                (clear-frozen clear-head clear-tag-ack set-base set-outcome
                 write-given-up write-maker-parent write-request-count))
-     (checking replayed (purged) handoff
+     (checking replayed ((not mark-new) (not live) (not own) given-up purged
+                         (not at-revision) (not tags-acknowledged)) handoff
                (set-head set-outcome write-given-up write-maker-parent
                 write-request-count))
-     (checking replayed (given-up (not purged)) fetching
+     (checking replayed ((not mark-new) (not live) (not own) given-up
+                         (not purged) at-revision (not tags-acknowledged))
+               fetching
                (set-outcome write-given-up write-maker-parent))
-     (checking replayed ((not given-up) (not purged)) checking ())
-     (checking precondition-failed () checking ())
-     (checking fault () checking ())
-     (checking unauthorized (live) stalled (set-result set-stage))
-     (checking unauthorized ((not live)) checking ())
-     (checking not-found (live) handoff (set-head))
-     (checking not-found ((not live)) checking ())
-     (checking head (live merge-kept) established
+     (checking replayed ((not mark-new) (not live) (not own) given-up
+                         (not purged) (not at-revision)) fetching
+               (set-outcome write-given-up write-maker-parent))
+     (checking replayed ((not mark-new) (not live) (not own) (not given-up)
+                         (not purged) at-revision (not tags-acknowledged))
+               checking
+               ())
+     (checking precondition-failed ((not live) covered echo (not given-up-open))
+               checking
+               ())
+     (checking precondition-failed ((not live) (not covered)) checking ())
+     (checking fault ((not syncing) live may-have-landed (not budget-left))
+               checking
+               ())
+     (checking fault ((not syncing) live (not may-have-landed) budget-left)
+               checking
+               ())
+     (checking fault ((not syncing) (not live) may-have-landed) checking ())
+     (checking fault ((not syncing) (not live) (not may-have-landed)
+                      budget-left) checking ())
+     (checking unauthorized ((not syncing) live) stalled
+               (set-result set-stage))
+     (checking unauthorized ((not syncing) (not live)) checking ())
+     (checking not-found ((not mark-new) held live (not own-write)) looking
+               (set-head))
+     (checking not-found ((not mark-new) (not held) live) handoff (set-head))
+     (checking not-found ((not mark-new) (not held) (not live) (not own-write))
+               checking
+               ())
+     (checking head ((not held) live outcome-known (not life-changed)
+                     (not meta-changed) (not merge-conflict) merge-kept
+                     (not adoptable)) established
                (clear-frozen clear-head set-base write-request-count))
-     (checking head ((not live) merge-kept) checking ())
-     (checking head (life-changed (not merge-kept)) handoff (set-head))
-     (checking head (live tags-acknowledged (not life-changed) (not merge-kept)
-                     adoptable) established
+     (checking head ((not held) (not live) tags-acknowledged outcome-known
+                     (not life-changed) (not meta-changed) (not merge-conflict)
+                     merge-kept (not adoptable)) checking ())
+     (checking head ((not held) live outcome-known life-changed
+                     (not meta-changed) (not merge-conflict) (not merge-kept)
+                     (not adoptable)) handoff (set-head))
+     (checking head ((not held) live outcome-known (not life-changed)
+                     meta-changed (not merge-conflict) (not merge-kept)
+                     (not adoptable)) review (set-head set-result))
+     (checking head ((not held) live outcome-known (not life-changed)
+                     (not meta-changed) merge-conflict (not merge-kept)
+                     (not adoptable)) review (set-head set-result))
+     (checking head ((not held) live outcome-known (not life-changed)
+                     (not meta-changed) (not merge-conflict) (not merge-kept)
+                     (not adoptable)) merging
+               (set-head set-result write-request-count))
+     (checking head (held live tags-acknowledged (not outcome-known)
+                     (not life-changed) (not meta-changed) (not merge-conflict)
+                     (not merge-kept) (not adoptable)) looking (set-head))
+     (checking head (held live (not tags-acknowledged) (not outcome-known)
+                     (not life-changed) (not meta-changed) (not merge-conflict)
+                     (not merge-kept)) looking (set-head))
+     (checking head ((not held) live tags-acknowledged (not outcome-known)
+                     (not life-changed) (not meta-changed) (not merge-conflict)
+                     (not merge-kept) adoptable) established
                (clear-frozen clear-head set-base set-tag-ack write-given-up
                 write-request-count))
-     (checking head (live (not tags-acknowledged) (not life-changed)
-                     (not merge-kept) adoptable) established
+     (checking head ((not held) live (not tags-acknowledged)
+                     (not outcome-known) (not life-changed) (not meta-changed)
+                     (not merge-conflict) (not merge-kept) adoptable)
+               established
                (clear-frozen clear-head clear-tag-ack set-base write-given-up
                 write-request-count))
-     (checking head (live outcome-known (not life-changed) meta-changed
-                     (not merge-kept) (not adoptable)) review
-               (set-head set-result))
-     (checking head (live outcome-known (not life-changed) (not meta-changed)
-                     merge-conflict (not merge-kept) (not adoptable)) review
-               (set-head set-result))
-     (checking head (live outcome-known (not life-changed) (not meta-changed)
+     (checking head ((not held) live (not outcome-known) (not life-changed)
+                     (not meta-changed) (not merge-conflict) (not merge-kept)
+                     (not adoptable)) review (set-head set-result))
+     (checking head ((not held) (not live) tags-acknowledged
+                     (not outcome-known) (not life-changed) (not meta-changed)
                      (not merge-conflict) (not merge-kept) (not adoptable))
-               merging
-               (set-head set-result write-request-count))
-     (checking head (live (not outcome-known) (not life-changed)
-                     (not merge-kept) (not adoptable)) review
-               (set-head set-result))
-     (checking head ((not live) (not life-changed) (not merge-kept)) checking
+               checking
                ())
-     (checking found () checking ())
+     (checking head ((not held) (not live) (not tags-acknowledged)
+                     (not outcome-known) (not life-changed) (not meta-changed)
+                     (not merge-conflict) (not merge-kept)) checking ())
+     (checking found ((not held) (not no-node) (not live) (not purged))
+               checking
+               ())
      (fetching save () fetching (set-save))
      (fetching flag-set () fetching (clear-flag-fresh set-flag))
-     (fetching dispatch (budget-spent) stalled (set-result set-stage))
-     (fetching dispatch ((not budget-spent)) fetching
+     (fetching dispatch ((not mark-unheld) (not syncing) budget-spent
+                         (not fresh) flag-set covered) stalled
+               (set-result set-stage))
+     (fetching dispatch ((not mark-unheld) (not syncing) (not budget-spent)
+                         (not fresh) flag-set) fetching
+               (write-request-count send-getrev))
+     (fetching dispatch ((not mark-unheld) (not syncing) (not budget-spent)
+                         (not fresh) (not flag-set) (not covered)) fetching
                (write-request-count send-getrev))
      (fetching restart () fetching (set-may-have-landed))
-     (fetching created (own) established
+     (fetching created ((not mark-new) (not syncing) (not live) own (not maker)
+                        parent-intended (not tags-acknowledged) echo)
+               established
                (clear-frozen clear-head clear-tag-ack set-base set-outcome
                 write-given-up write-maker-parent write-request-count))
-     (fetching created ((not own)) fetching ())
-     (fetching replayed (purged) handoff (set-head write-request-count))
-     (fetching replayed ((not purged)) fetching ())
-     (fetching precondition-failed () fetching ())
-     (fetching refused () fetching ())
-     (fetching too-large () fetching ())
-     (fetching fault () fetching ())
-     (fetching unauthorized (live) stalled (set-result set-stage))
-     (fetching unauthorized ((not live)) fetching ())
-     (fetching not-found (live) handoff (set-head))
-     (fetching not-found ((not live)) fetching ())
-     (fetching head () fetching ())
-     (fetching revision (live tags-acknowledged own-write) checking
+     (fetching created ((not mark-new) (not syncing) (not live) (not own)
+                        (not maker) parent-intended (not tags-acknowledged)
+                        echo) fetching ())
+     (fetching replayed ((not mark-new) (not live) own (not given-up)
+                         (not purged) (not at-revision)) fetching
+               (set-outcome write-given-up write-maker-parent))
+     (fetching replayed ((not mark-new) (not live) (not own) (not given-up)
+                         purged (not at-revision) (not tags-acknowledged))
+               handoff
+               (set-head write-request-count))
+     (fetching replayed ((not mark-new) (not live) (not own) (not given-up)
+                         (not purged) at-revision (not tags-acknowledged))
+               fetching
+               ())
+     (fetching replayed ((not mark-new) (not live) (not own) (not given-up)
+                         (not purged) (not at-revision)) fetching ())
+     (fetching precondition-failed ((not live) echo (not given-up-open))
+               fetching
+               ())
+     (fetching refused ((not syncing) (not live) echo) fetching ())
+     (fetching too-large ((not syncing) (not live) echo) fetching ())
+     (fetching fault ((not syncing)) fetching ())
+     (fetching unauthorized ((not syncing) live) stalled
+               (set-result set-stage))
+     (fetching unauthorized ((not syncing) (not live)) fetching ())
+     (fetching not-found (mark-new (not held) live own-write) fetching ())
+     (fetching not-found ((not mark-new) (not held) live own-write) handoff
+               (set-head))
+     (fetching not-found ((not mark-new) (not held) (not live) own-write)
+               fetching
+               ())
+     (fetching not-found ((not mark-new) (not held) live (not own-write))
+               handoff
+               (set-head))
+     (fetching head ((not held) (not live) tags-acknowledged outcome-known
+                     (not life-changed) (not meta-changed) (not merge-conflict)
+                     (not merge-kept) (not adoptable)) fetching ())
+     (fetching head ((not held) (not live) (not tags-acknowledged)
+                     outcome-known life-changed (not meta-changed)
+                     (not merge-conflict) (not merge-kept) (not adoptable))
+               fetching
+               ())
+     (fetching head ((not held) (not live) (not tags-acknowledged)
+                     outcome-known (not life-changed) (not merge-conflict)
+                     (not merge-kept) (not adoptable)) fetching ())
+     (fetching revision ((not mark-new) live tags-acknowledged own-write)
+               checking
                (set-base set-tag-ack))
-     (fetching revision (live (not tags-acknowledged) own-write) checking
+     (fetching revision (mark-new live (not tags-acknowledged) own-write)
+               fetching
+               ())
+     (fetching revision ((not mark-new) live (not tags-acknowledged) own-write)
+               checking
                (clear-tag-ack set-base))
-     (fetching revision (live (not own-write)) checking
+     (fetching revision ((not mark-new) live (not own-write)) checking
                (clear-tag-ack set-base))
-     (fetching revision ((not live)) fetching ())
-     (fetching found () fetching ())
+     (fetching revision ((not mark-new) (not live) (not tags-acknowledged))
+               fetching
+               ())
+     (fetching found ((not held) (not no-node) (not live)) fetching ())
+     (fetching restore-learned () checking
+               (clear-head clear-outcome set-held write-given-up))
      (looking save () looking (set-save))
-     (looking dispatch () looking (write-request-count send-lookup))
+     (looking dispatch ((not mark-unheld) (not syncing) budget-spent
+                        (not fresh) flag-set covered) stalled
+              (set-result set-stage))
+     (looking dispatch ((not mark-unheld) (not syncing) (not budget-spent)
+                        (not fresh) flag-set covered) looking
+              (write-request-count send-lookup))
      (looking restart () looking (set-may-have-landed))
-     (looking created (parent-intended) established
+     (looking created ((not mark-new) (not syncing) (not live) (not own)
+                       (not maker) parent-intended) established
               (clear-frozen clear-head clear-refused clear-result clear-tag-ack
                set-base set-outcome write-given-up write-maker-parent
                write-request-count))
-     (looking created ((not parent-intended)) handoff
+     (looking created ((not mark-new) (not syncing) (not live) (not own)
+                       (not maker) (not parent-intended) echo) handoff
               (clear-head clear-result set-base set-outcome write-given-up
                write-maker-parent write-request-count))
-     (looking replayed (purged) handoff
+     (looking replayed ((not mark-new) (not live) (not own) given-up purged
+                        (not at-revision) (not tags-acknowledged)) handoff
               (set-head set-outcome write-given-up write-maker-parent
                write-request-count))
-     (looking replayed ((not purged)) fetching
+     (looking replayed ((not mark-new) (not live) (not own) given-up
+                        (not purged)) fetching
               (set-outcome write-given-up write-maker-parent))
-     (looking precondition-failed () looking ())
-     (looking refused () looking ())
-     (looking fault () looking ())
-     (looking unauthorized (live) stalled (set-result set-stage))
-     (looking unauthorized ((not live)) looking ())
-     (looking not-found () review (clear-flag set-result))
-     (looking found (live purged) handoff
+     (looking precondition-failed ((not live) covered echo given-up-open)
+              looking
+              ())
+     (looking refused ((not syncing) (not live) echo holds-frozen) looking ())
+     (looking fault ((not syncing)) looking ())
+     (looking unauthorized ((not syncing) live) stalled
+              (set-result set-stage))
+     (looking unauthorized ((not syncing) (not live)) looking ())
+     (looking not-found ((not mark-new) (not held) live own-write) review
+              (clear-flag set-result))
+     (looking found (held no-node live purged) handoff
+              (clear-held set-flag set-head set-outcome write-given-up
+               write-maker-parent))
+     (looking found (held (not no-node) live (not purged)) fetching
+              (clear-held set-flag set-outcome write-given-up
+               write-maker-parent))
+     (looking found ((not held) (not no-node) live purged) handoff
               (set-flag set-head set-outcome write-given-up write-maker-parent))
-     (looking found (live (not purged)) fetching
+     (looking found ((not held) (not no-node) live (not purged)) fetching
               (set-flag set-outcome write-given-up write-maker-parent))
-     (looking found ((not live)) looking ())
-     (looking not-so-far (live other-open) looking (set-flag write-given-up))
-     (looking not-so-far (live (not other-open)) review
+     (looking found ((not held) (not no-node) (not live)) looking ())
+     (looking not-so-far ((not mark-new) held bare asked-held no-node live
+                          covered (not other-open)) review
+              (clear-held set-flag set-result))
+     (looking not-so-far ((not mark-new) held (not bare) asked-held no-node
+                          live covered (not other-open)) creating
+              (clear-head clear-held clear-may-have-landed set-flag))
+     (looking not-so-far ((not mark-new) held (not bare) asked-held no-node
+                          live (not covered) (not other-open)) review
+              (clear-held set-flag set-result))
+     (looking not-so-far ((not mark-new) held (not bare) asked-held
+                          (not no-node) live covered (not other-open)) review
+              (clear-held set-flag set-outcome set-result))
+     (looking not-so-far ((not mark-new) held (not bare) (not asked-held)
+                          (not no-node) live covered) looking
+              (set-flag write-given-up))
+     (looking not-so-far (mark-new (not held) (not bare) (not asked-held)
+                          (not no-node) live covered (not other-open)) looking
+              ())
+     (looking not-so-far ((not mark-new) (not held) (not bare) (not asked-held)
+                          (not no-node) live covered other-open) looking
+              (set-flag write-given-up))
+     (looking not-so-far ((not mark-new) (not held) (not asked-held)
+                          (not no-node) live covered (not other-open)) review
               (set-flag set-result write-given-up))
-     (looking not-so-far ((not live)) looking ())
+     (looking not-so-far ((not mark-new) (not held) (not bare) (not asked-held)
+                          (not no-node) (not live) covered (not other-open))
+              looking
+              ())
+     (looking restore-learned () checking
+              (clear-head clear-outcome set-held write-given-up))
      (stalled save () stalled (set-save))
      (stalled flag-set () stalled (clear-flag-fresh set-flag))
+     (stalled resume (stage-checking) checking
+              (clear-result write-request-count))
+     (stalled resume (stage-looking) looking
+              (clear-result write-request-count))
      (stalled resume (stage-creating) creating
               (clear-result write-request-count))
      (stalled resume (stage-probing) probing
               (clear-result write-request-count))
-     (stalled resume (stage-checking) checking
-              (clear-result write-request-count))
-     (stalled resume (stage-fetching) fetching
-              (clear-result write-request-count))
      (stalled resume ((not stage-creating) (not stage-probing)
-                      (not stage-checking) (not stage-fetching)) looking
+                      (not stage-checking) (not stage-looking)) fetching
               (clear-result write-request-count))
-     (stalled created (own tags-acknowledged) established
+     (stalled created (mark-new (not syncing) (not live) own (not maker)
+                       parent-intended (not tags-acknowledged) echo) stalled
+              ())
+     (stalled created ((not mark-new) (not syncing) (not live) own (not maker)
+                       parent-intended tags-acknowledged echo) established
               (clear-frozen clear-head set-base set-outcome set-tag-ack
                write-given-up write-maker-parent write-request-count))
-     (stalled created (own (not tags-acknowledged)) established
+     (stalled created ((not mark-new) (not syncing) (not live) own (not maker)
+                       parent-intended (not tags-acknowledged)) established
               (clear-frozen clear-head clear-tag-ack set-base set-outcome
                write-given-up write-maker-parent write-request-count))
-     (stalled created ((not own) parent-intended) established
+     (stalled created ((not mark-new) (not syncing) (not live) (not own)
+                       (not maker) parent-intended) established
               (clear-frozen clear-head clear-refused clear-result clear-tag-ack
                set-base set-outcome write-given-up write-maker-parent
                write-request-count))
-     (stalled created ((not own) (not parent-intended)) handoff
+     (stalled created ((not mark-new) (not syncing) (not live) (not own)
+                       (not maker) (not parent-intended) echo) handoff
               (clear-head clear-result set-base set-outcome write-given-up
                write-maker-parent write-request-count))
-     (stalled replayed (purged) handoff
+     (stalled replayed ((not mark-new) (not live) own (not given-up) purged
+                        (not at-revision) (not tags-acknowledged)) handoff
               (set-head set-outcome write-given-up write-maker-parent
                write-request-count))
-     (stalled replayed (given-up (not purged)) fetching
+     (stalled replayed ((not mark-new) (not live) (not own) given-up purged
+                        (not at-revision) (not tags-acknowledged)) handoff
+              (set-head set-outcome write-given-up write-maker-parent
+               write-request-count))
+     (stalled replayed ((not mark-new) (not live) (not own) given-up
+                        (not purged)) fetching
               (set-outcome write-given-up write-maker-parent))
-     (stalled replayed ((not given-up) (not purged)) stalled ())
-     (stalled precondition-failed () stalled ())
-     (stalled refused () stalled ())
-     (stalled too-large () stalled ())
-     (stalled fault () stalled ())
-     (stalled unauthorized () stalled ())
-     (stalled not-found () stalled ())
-     (stalled found () stalled ())
-     (stalled not-so-far () stalled ())
+     (stalled replayed ((not mark-new) (not live) own (not given-up)
+                        (not purged) at-revision (not tags-acknowledged))
+              established
+              (clear-frozen clear-head clear-tag-ack set-base set-outcome
+               write-given-up write-maker-parent write-request-count))
+     (stalled replayed ((not mark-new) (not live) (not own) (not given-up)
+                        (not purged) at-revision (not tags-acknowledged))
+              stalled
+              ())
+     (stalled replayed ((not mark-new) (not live) own (not given-up)
+                        (not purged) (not at-revision)) fetching
+              (set-outcome write-given-up write-maker-parent))
+     (stalled precondition-failed ((not live) covered echo) stalled ())
+     (stalled precondition-failed ((not live) (not covered)) stalled ())
+     (stalled refused ((not syncing) (not live) echo) stalled ())
+     (stalled too-large ((not syncing) (not live) echo holds-frozen) stalled
+              ())
+     (stalled fault ((not syncing) (not live) may-have-landed) stalled ())
+     (stalled fault ((not syncing) (not live) (not may-have-landed) budget-left)
+              stalled
+              ())
+     (stalled unauthorized ((not syncing) (not live)) stalled ())
+     (stalled not-found ((not mark-new) (not held) (not live) (not own-write))
+              stalled
+              ())
+     (stalled found ((not held) (not no-node) (not live) (not purged)) stalled
+              ())
+     (stalled not-so-far (mark-new (not held) (not asked-held) (not no-node)
+                          (not live) covered (not other-open)) stalled ())
+     (stalled not-so-far ((not mark-new) (not held) (not bare) (not asked-held)
+                          (not no-node) (not live) covered (not other-open))
+              stalled
+              ())
+     (stalled restored () stalled ())
+     (stalled restore-learned () stalled
+              (clear-head clear-outcome set-held set-stage write-given-up))
      (refused save () queued (clear-refused set-save))
      (refused retry () queued (clear-refused))
-     (refused created (parent-intended) established
+     (refused created ((not mark-new) (not syncing) (not live) (not own)
+                       (not maker) parent-intended (not tags-acknowledged) echo)
+              established
               (clear-frozen clear-head clear-refused clear-result clear-tag-ack
                set-base set-outcome write-given-up write-maker-parent
                write-request-count))
-     (refused created ((not parent-intended)) handoff
+     (refused created ((not mark-new) (not syncing) (not live) (not own)
+                       (not maker) (not parent-intended)
+                       (not tags-acknowledged) echo) handoff
               (clear-head clear-refused clear-request-id clear-result set-base
                set-frozen set-outcome write-given-up write-maker-parent
                write-request-count))
-     (refused replayed (purged) handoff
+     (refused replayed ((not mark-new) (not live) (not own) given-up purged
+                        (not at-revision) (not tags-acknowledged)) handoff
               (clear-refused clear-request-id set-frozen set-head set-outcome
                write-given-up write-maker-parent write-request-count))
-     (refused replayed ((not purged)) fetching
+     (refused replayed ((not mark-new) (not live) (not own) given-up
+                        (not purged) (not tags-acknowledged)) fetching
               (clear-refused clear-request-id set-frozen set-outcome
                write-given-up write-maker-parent write-request-count))
-     (refused precondition-failed () refused ())
-     (refused refused () refused ())
-     (refused too-large () refused ())
-     (refused fault () refused ())
-     (refused unauthorized () refused ())
+     (refused precondition-failed ((not live) covered echo given-up-open)
+              refused
+              ())
+     (refused refused ((not syncing) (not live) echo (not holds-frozen))
+              refused
+              ())
+     (refused too-large ((not syncing) (not live) echo (not holds-frozen))
+              refused
+              ())
+     (refused fault ((not syncing) (not live) (not may-have-landed) budget-left)
+              refused
+              ())
+     (refused unauthorized ((not syncing) (not live)) refused ())
+     (refused restored () refused ())
+     (refused restore-learned () refused ())
      (merging apply () established
               (clear-frozen clear-head clear-result clear-tag-ack set-base
                set-save))
@@ -432,50 +798,114 @@
      (review recheck (base-known) checking (clear-result write-request-count))
      (review recheck ((not base-known)) fetching
              (clear-result write-request-count))
-     (review created (maker) review
+     (review created ((not mark-new) (not syncing) (not live) (not own) maker
+                      parent-intended (not tags-acknowledged) echo) review
              (clear-tag-ack set-base set-outcome write-given-up
               write-maker-parent))
-     (review created (own (not maker) tags-acknowledged) review
+     (review created ((not mark-new) (not syncing) (not live) own (not maker)
+                      parent-intended tags-acknowledged (not echo)) review
              (set-base set-outcome set-result set-tag-ack write-given-up
               write-maker-parent))
-     (review created (own (not maker) (not tags-acknowledged)) review
+     (review created ((not mark-new) (not syncing) (not live) own (not maker)
+                      parent-intended (not tags-acknowledged) (not echo))
+             review
              (clear-tag-ack set-base set-outcome set-result write-given-up
               write-maker-parent))
-     (review created ((not own) (not maker)) review
+     (review created ((not mark-new) (not syncing) (not live) (not own)
+                      (not maker) parent-intended tags-acknowledged (not echo))
+             review
              (clear-tag-ack set-base set-outcome set-result write-given-up
               write-maker-parent))
-     (review replayed (given-up) review
+     (review created ((not mark-new) (not syncing) (not live) (not own)
+                      (not maker) parent-intended (not tags-acknowledged))
+             review
+             (clear-tag-ack set-base set-outcome set-result write-given-up
+              write-maker-parent))
+     (review replayed ((not mark-new) (not live) (not own) given-up
+                       (not purged) (not tags-acknowledged)) review
              (set-outcome set-result write-given-up write-maker-parent))
-     (review replayed ((not given-up)) review ())
-     (review precondition-failed () review ())
-     (review fault () review ())
-     (review unauthorized () review ())
-     (review not-so-far () review ())
+     (review replayed ((not mark-new) (not live) (not own) (not given-up)
+                       (not purged) (not at-revision) (not tags-acknowledged))
+             review
+             ())
+     (review precondition-failed ((not live) covered echo (not given-up-open))
+             review
+             ())
+     (review fault ((not syncing) (not live) may-have-landed budget-left)
+             review
+             ())
+     (review unauthorized ((not syncing) (not live)) review ())
+     (review not-so-far ((not mark-new) (not held) (not bare) (not asked-held)
+                         (not no-node) (not live) covered (not other-open))
+             review
+             ())
      (established flag-set () established (clear-flag-fresh set-flag))
-     (established replayed (purged) handoff
+     (established created ((not mark-new) (not syncing) (not live) (not own)
+                           (not maker) (not tags-acknowledged) echo)
+                  established
+                  ())
+     (established replayed ((not mark-new) (not live) (not own) (not given-up)
+                            purged (not at-revision) (not tags-acknowledged))
+                  handoff
                   (clear-refused clear-request-id set-frozen set-head
                    write-request-count))
-     (established replayed ((not purged)) established ())
-     (established precondition-failed () established ())
-     (established refused () established ())
-     (established too-large () established ())
-     (established fault () established ())
-     (established unauthorized () established ())
-     (established not-found () established ())
-     (established head () established ())
-     (established revision () established ())
-     (established found () established ())
-     (established not-so-far () established ())
+     (established replayed ((not mark-new) (not live) (not own) (not given-up)
+                            (not purged) (not tags-acknowledged)) established
+                  ())
+     (established precondition-failed ((not live) covered echo
+                                       (not given-up-open)) established ())
+     (established precondition-failed ((not live) (not covered)
+                                       (not given-up-open)) established ())
+     (established refused ((not syncing) (not live) echo (not holds-frozen))
+                  established
+                  ())
+     (established too-large ((not syncing) (not live) echo (not holds-frozen))
+                  established
+                  ())
+     (established fault ((not syncing) (not live) budget-left) established ())
+     (established unauthorized ((not syncing) (not live)) established ())
+     (established not-found ((not held) (not live) own-write) established ())
+     (established head ((not held) (not live) (not tags-acknowledged)
+                        (not outcome-known) (not life-changed)
+                        (not meta-changed) (not merge-conflict)
+                        (not merge-kept) (not adoptable)) established ())
+     (established revision ((not mark-new) (not live) (not tags-acknowledged)
+                            own-write) established ())
+     (established found ((not held) (not no-node) (not live)) established ())
+     (established not-so-far ((not mark-new) (not held) (not bare)
+                              (not asked-held) (not no-node) (not live) covered
+                              (not other-open)) established ())
+     (established restored () established ())
+     (established restore-learned () established ())
      (handoff flag-set () handoff (clear-flag-fresh set-flag))
-     (handoff created () handoff ())
-     (handoff replayed () handoff ())
-     (handoff precondition-failed () handoff ())
-     (handoff refused () handoff ())
-     (handoff too-large () handoff ())
-     (handoff fault () handoff ())
-     (handoff unauthorized () handoff ())
-     (handoff not-found () handoff ())
-     (handoff found () handoff ())))
+     (handoff created ((not mark-new) (not syncing) (not live) own (not maker)
+                       parent-intended (not tags-acknowledged)) handoff ())
+     (handoff created ((not mark-new) (not syncing) (not live) (not own)
+                       (not maker) parent-intended (not tags-acknowledged) echo)
+              handoff
+              ())
+     (handoff replayed ((not mark-new) (not live) own (not given-up) purged
+                        (not at-revision) (not tags-acknowledged)) handoff ())
+     (handoff replayed ((not mark-new) (not live) (not own) (not given-up)
+                        purged (not at-revision) (not tags-acknowledged))
+              handoff
+              ())
+     (handoff replayed ((not mark-new) (not live) (not own) (not given-up)
+                        (not purged) at-revision (not tags-acknowledged))
+              handoff
+              ())
+     (handoff precondition-failed ((not live) echo (not given-up-open)) handoff
+              ())
+     (handoff refused ((not syncing) (not live) echo) handoff ())
+     (handoff too-large ((not syncing) (not live) echo) handoff ())
+     (handoff fault ((not syncing) (not live) budget-left) handoff ())
+     (handoff unauthorized ((not syncing) (not live)) handoff ())
+     (handoff not-found ((not mark-new) (not held) (not live) (not own-write))
+              handoff
+              ())
+     (handoff found ((not held) (not no-node) (not live)) handoff ())
+     (handoff restored () handoff ())
+     (handoff restore-learned () handoff ())))
   "The create machine: one Note from its first save to its first base.
 The design is `.plans/note-create.md'; the model is
 `.plans/check-note-create.py'.  The state is the model's phase.  An
@@ -483,7 +913,9 @@ answer to a request is an event named for what it says: `created' for
 a 201, `replayed', `precondition-failed' for a 412, `refused' for a
 400 or a 409, `too-large' for a 413, `fault' for a 503, 500 or 504,
 `unauthorized' for a 401, `not-found', `head', `revision', `found'
-and `not-so-far' for the reads and the lookup.")
+and `not-so-far' for the reads and the lookup, `restored' for a 412
+`restored' (the restore mark, `.plans/restore-mark.md'), and
+`restore-learned' when `techo-machine-sync' learns a restore.")
 
 (defconst techo-machine-upload
   '(:name upload
@@ -493,29 +925,32 @@ and `not-so-far' for the reads and the lookup.")
     :events (save save-title save-tags canonical-write flag-set dispatch
              recover resume retry apply recheck applied replayed
              precondition-failed refused too-large request-id-reused fault
-             unauthorized not-found head revision found not-so-far)
-    :facts (live purged own given-up maker no-news at-revision refusal-cleared
-            refusal-stands tags-acknowledged own-write given-up-covered
-            landed-covered echo holds-attempt given-up-landed given-up-open
-            given-up-none life-changed merge-conflict merge-kept merge-changes
-            adoptable budget-spent budget-left fresh flag-set covered
-            may-have-landed may-have-applied refused-differs ack-kept
-            acknowledged base-is-write stage-checking stage-fetching
-            stage-looking)
-    :exclusive ((given-up-landed given-up-open given-up-none)
+             unauthorized not-found head revision found not-so-far restored
+             restore-learned)
+    :facts (mark-old mark-new syncing base-unmarked base-mark-stale reading
+            asked-held marked as-it-was live purged own given-up maker no-news
+            at-revision refusal-cleared refusal-stands tags-acknowledged
+            own-write given-up-covered landed-covered echo holds-attempt
+            given-up-landed given-up-unknown given-up-none true-base-known
+            life-changed merge-conflict merge-kept merge-changes adoptable
+            budget-spent budget-left fresh flag-set covered may-have-landed
+            may-have-applied refused-differs ack-kept acknowledged
+            base-is-write stage-checking stage-fetching stage-looking)
+    :exclusive ((given-up-landed given-up-unknown given-up-none)
                 (life-changed merge-conflict merge-kept merge-changes)
                 (stage-checking stage-fetching stage-looking))
     :effects (clear-attempt clear-covered clear-flag clear-flag-fresh
-              clear-head clear-may-have-landed clear-outcome clear-refusal-code
-              clear-refused clear-result clear-tag-ack set-attempt set-covered
-              set-flag set-head set-may-have-landed set-outcome
-              set-refusal-code set-refused set-result set-stage set-tag-ack
-              write-base write-generation write-given-up
+              clear-head clear-held clear-may-have-landed clear-outcome
+              clear-reading clear-refusal-code clear-refused clear-result
+              clear-tag-ack set-attempt set-covered set-flag set-head set-held
+              set-may-have-landed set-outcome set-reading set-refusal-code
+              set-refused set-result set-stage set-tag-ack write-base
+              write-base-mark write-generation write-given-up
               write-given-up-requests write-request-count write-request-ids
               write-tags write-text write-title send-get send-getrev
               send-lookup send-probe send-put)
     :rows
-    ((idle save () idle (write-generation write-text))
+    ((idle save ((not refused-differs)) idle (write-generation write-text))
      (idle save-title () idle (write-generation write-title))
      (idle save-tags (ack-kept) idle
            (set-tag-ack write-generation write-tags))
@@ -524,658 +959,2126 @@ and `not-so-far' for the reads and the lookup.")
      (idle canonical-write (acknowledged) idle (clear-tag-ack write-tags))
      (idle canonical-write ((not acknowledged)) idle ())
      (idle flag-set () idle (clear-flag-fresh set-flag))
-     (idle dispatch (flag-set) waiting
+     (idle dispatch ((not syncing) base-unmarked (not fresh) flag-set) checking
+           (clear-may-have-landed clear-outcome clear-refusal-code clear-result
+            set-attempt set-covered set-reading write-request-count
+            write-request-ids send-get))
+     (idle dispatch (syncing (not base-unmarked) (not fresh) flag-set) idle ())
+     (idle dispatch ((not syncing) (not base-unmarked) (not fresh) flag-set)
+           waiting
            (clear-flag-fresh clear-may-have-landed clear-outcome
             clear-refusal-code clear-result set-attempt set-covered
             write-request-count write-request-ids send-put))
-     (idle dispatch (fresh (not flag-set)) probing
+     (idle dispatch ((not syncing) (not base-unmarked) fresh (not flag-set))
+           probing
            (clear-may-have-landed clear-outcome clear-refusal-code clear-result
             set-attempt set-covered write-request-count write-request-ids
             send-probe))
-     (idle dispatch ((not fresh) (not flag-set)) waiting
+     (idle dispatch ((not syncing) (not base-unmarked) (not fresh)
+                     (not flag-set)) waiting
            (clear-covered clear-flag-fresh clear-may-have-landed clear-outcome
             clear-refusal-code clear-result set-attempt write-request-count
             write-request-ids send-put))
-     (idle applied (no-news) idle ())
-     (idle applied ((not no-news) tags-acknowledged) idle
+     (idle applied ((not mark-new) (not syncing) (not base-mark-stale)
+                    (not live) (not own) given-up (not maker) no-news
+                    (not refusal-cleared) (not tags-acknowledged) echo flag-set)
+           idle
+           ())
+     (idle applied ((not mark-new) (not syncing) (not base-mark-stale)
+                    (not live) (not own) (not given-up) (not maker) no-news
+                    (not refusal-cleared) (not tags-acknowledged) echo) idle
+           ())
+     (idle applied ((not mark-new) (not syncing) (not base-mark-stale)
+                    (not live) (not own) given-up (not maker) (not no-news)
+                    (not refusal-cleared) tags-acknowledged echo flag-set) idle
            (set-tag-ack write-base write-given-up))
-     (idle applied ((not no-news) (not tags-acknowledged)) idle
+     (idle applied ((not mark-new) (not syncing) (not base-mark-stale)
+                    (not live) (not own) given-up (not maker) (not no-news)
+                    (not refusal-cleared) (not tags-acknowledged) echo) idle
            (clear-tag-ack write-base write-given-up))
-     (idle replayed (no-news) idle ())
-     (idle replayed (purged (not no-news)) dead
+     (idle replayed (mark-new (not syncing) (not base-mark-stale) (not live)
+                     (not purged) (not own) (not given-up) no-news at-revision
+                     (not refusal-stands) (not tags-acknowledged)
+                     (not given-up-covered) (not budget-spent)) idle ())
+     (idle replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                     (not live) (not purged) (not own) (not given-up) no-news
+                     (not refusal-stands) (not tags-acknowledged)
+                     (not given-up-covered) (not budget-spent)) idle ())
+     (idle replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                     (not live) purged (not own) (not given-up) (not no-news)
+                     (not at-revision) (not refusal-stands)
+                     (not tags-acknowledged) (not given-up-covered)
+                     (not budget-spent)) dead
            (clear-attempt clear-head set-outcome set-refusal-code
             write-given-up write-request-count))
-     (idle replayed ((not purged) (not no-news) at-revision tags-acknowledged
-                     given-up-covered) idle
+     (idle replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                     (not live) (not purged) (not own) given-up (not no-news)
+                     at-revision (not refusal-stands) tags-acknowledged
+                     given-up-covered (not budget-spent)) idle
            (clear-attempt clear-head clear-may-have-landed clear-refused
             set-covered set-outcome set-tag-ack write-base write-given-up
             write-request-count))
-     (idle replayed ((not purged) (not no-news) at-revision
-                     (not tags-acknowledged) given-up-covered) idle
+     (idle replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                     (not live) (not purged) (not own) given-up (not no-news)
+                     at-revision (not refusal-stands) (not tags-acknowledged)
+                     given-up-covered (not budget-spent)) idle
            (clear-attempt clear-head clear-may-have-landed clear-refused
             clear-tag-ack set-covered set-outcome write-base write-given-up
             write-request-count))
-     (idle replayed ((not purged) (not no-news) at-revision
-                     (not given-up-covered)) idle
+     (idle replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                     (not live) (not purged) (not own) given-up (not no-news)
+                     at-revision (not refusal-stands) (not tags-acknowledged)
+                     (not given-up-covered) (not budget-spent)) idle
            (clear-attempt clear-covered clear-head clear-may-have-landed
             clear-refused clear-tag-ack set-outcome write-base write-given-up
             write-request-count))
-     (idle replayed ((not purged) (not no-news) (not at-revision)
-                     given-up-covered) fetching
+     (idle replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                     (not live) (not purged) (not own) given-up (not no-news)
+                     (not at-revision) (not refusal-stands)
+                     (not tags-acknowledged) given-up-covered
+                     (not budget-spent)) fetching
            (clear-head clear-may-have-landed clear-result set-attempt
             set-covered set-outcome write-given-up write-request-count
             send-getrev))
-     (idle replayed ((not purged) (not no-news) (not at-revision)
-                     (not given-up-covered)) fetching
+     (idle replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                     (not live) (not purged) (not own) given-up (not no-news)
+                     (not at-revision) (not refusal-stands)
+                     (not tags-acknowledged) (not given-up-covered)
+                     (not budget-spent)) fetching
            (clear-covered clear-head clear-may-have-landed clear-result
             set-attempt set-outcome write-given-up write-request-count
             send-getrev))
-     (idle precondition-failed () idle ())
-     (idle refused () idle ())
-     (idle too-large () idle ())
-     (idle fault () idle ())
-     (idle unauthorized () idle ())
-     (idle not-found () idle ())
-     (idle head () idle ())
-     (idle revision () idle ())
-     (idle not-so-far () idle ())
-     (waiting save () waiting (write-generation write-text))
+     (idle precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                (not live) echo (not budget-spent)) idle ())
+     (idle precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                (not live) (not echo) (not budget-spent)
+                                (not covered)) idle ())
+     (idle refused ((not mark-new) (not syncing) (not live)
+                    (not landed-covered) echo (not holds-attempt)
+                    (not given-up-landed)) idle ())
+     (idle too-large ((not syncing) (not live) (not holds-attempt)) idle ())
+     (idle fault ((not syncing) (not live) (not budget-spent) (not budget-left)
+                  (not fresh) covered) idle ())
+     (idle fault ((not syncing) (not live) (not budget-spent) (not budget-left)
+                  (not fresh) (not covered) may-have-landed) idle ())
+     (idle unauthorized ((not syncing) (not live)) idle ())
+     (idle not-found (mark-new (not reading) (not live) (not echo)) idle ())
+     (idle not-found ((not mark-new) (not reading) (not live)) idle ())
+     (idle head ((not mark-new) (not base-mark-stale) (not reading)
+                 (not as-it-was) (not live) (not refusal-stands)
+                 (not tags-acknowledged) given-up-none (not adoptable)
+                 (not budget-spent)) idle ())
+     (idle revision ((not mark-new) (not base-mark-stale) (not live)
+                     (not tags-acknowledged) (not own-write) (not budget-spent))
+           idle
+           ())
+     (idle not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                       (not marked) (not as-it-was) (not live)
+                       (not given-up-unknown) (not true-base-known)
+                       (not life-changed) (not merge-conflict) (not merge-kept)
+                       (not budget-spent)) idle ())
+     (idle restored ((not base-mark-stale)) idle ())
+     (idle restore-learned ((not reading) (not budget-spent)) idle ())
+     (waiting save ((not refused-differs)) waiting
+              (write-generation write-text))
      (waiting save-title () waiting (write-generation write-title))
-     (waiting save-tags () waiting
+     (waiting save-tags ((not ack-kept)) waiting
               (clear-tag-ack write-generation write-tags))
      (waiting flag-set () waiting (clear-flag-fresh set-flag))
-     (waiting dispatch () waiting
+     (waiting dispatch ((not syncing) (not base-unmarked) (not fresh) flag-set)
+              waiting
               (clear-flag-fresh clear-result set-covered write-request-count
                send-put))
-     (waiting recover (budget-spent) stalled
+     (waiting recover ((not syncing) base-mark-stale budget-spent flag-set
+                       covered) stalled
               (set-may-have-landed set-result set-stage))
-     (waiting recover ((not budget-spent) covered) waiting
+     (waiting recover ((not syncing) (not base-mark-stale) budget-spent
+                       flag-set covered) stalled
+              (set-may-have-landed set-result set-stage))
+     (waiting recover ((not syncing) (not base-mark-stale) budget-spent
+                       (not flag-set) (not covered)) stalled
+              (set-may-have-landed set-result set-stage))
+     (waiting recover (syncing (not base-mark-stale) (not budget-spent)
+                       flag-set covered) waiting (set-may-have-landed))
+     (waiting recover ((not syncing) (not budget-spent) flag-set covered)
+              waiting
               (clear-flag-fresh clear-result set-covered set-may-have-landed
                write-request-count send-put))
-     (waiting recover ((not budget-spent) (not covered)) waiting
+     (waiting recover ((not syncing) (not base-mark-stale) (not budget-spent)
+                       (not covered)) waiting
               (clear-covered clear-flag-fresh clear-result set-may-have-landed
                write-request-count send-put))
-     (waiting applied (live tags-acknowledged echo) idle
+     (waiting applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not own) given-up (not maker) (not no-news)
+                       (not refusal-cleared) tags-acknowledged echo flag-set)
+              waiting
+              (write-given-up))
+     (waiting applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not own) given-up (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo)
+              waiting
+              (write-given-up))
+     (waiting applied (mark-new (not base-mark-stale) own (not given-up)
+                       (not maker) (not no-news) (not refusal-cleared)
+                       tags-acknowledged echo flag-set) waiting ())
+     (waiting applied ((not mark-new) (not syncing) base-mark-stale live own
+                       (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) tags-acknowledged echo flag-set)
+              idle
+              (clear-attempt clear-head clear-refused set-flag set-outcome
+               set-tag-ack write-base write-base-mark write-given-up
+               write-request-count))
+     (waiting applied ((not mark-new) (not syncing) (not base-mark-stale) live
+                       own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) tags-acknowledged echo) idle
               (clear-attempt clear-head clear-refused set-flag set-outcome
                set-tag-ack write-base write-given-up write-request-count))
-     (waiting applied (live tags-acknowledged (not echo)) idle
+     (waiting applied ((not mark-new) (not syncing) (not base-mark-stale) live
+                       own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) tags-acknowledged (not echo)
+                       (not flag-set)) idle
               (clear-attempt clear-flag clear-head clear-refused set-outcome
                set-tag-ack write-base write-given-up write-request-count))
-     (waiting applied (live (not tags-acknowledged) echo) idle
+     (waiting applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) tags-acknowledged echo) idle
+              (clear-attempt clear-head clear-refused set-outcome set-tag-ack
+               write-base write-given-up write-request-count))
+     (waiting applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) tags-acknowledged (not echo)
+                       (not flag-set)) idle
+              (clear-attempt clear-head clear-refused set-outcome set-tag-ack
+               write-base write-given-up write-request-count))
+     (waiting applied ((not mark-new) (not syncing) base-mark-stale live own
+                       (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) idle
+              (clear-attempt clear-head clear-refused clear-tag-ack set-flag
+               set-outcome write-base write-base-mark write-given-up
+               write-request-count))
+     (waiting applied (mark-new (not base-mark-stale) live own (not given-up)
+                       (not maker) (not no-news) (not refusal-cleared)
+                       (not tags-acknowledged) echo flag-set) waiting ())
+     (waiting applied ((not mark-new) syncing (not base-mark-stale) live own
+                       (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) waiting ())
+     (waiting applied ((not mark-new) (not syncing) (not base-mark-stale) live
+                       own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo) idle
               (clear-attempt clear-head clear-refused clear-tag-ack set-flag
                set-outcome write-base write-given-up write-request-count))
-     (waiting applied (live (not tags-acknowledged) (not echo)) idle
+     (waiting applied (mark-new (not syncing) base-mark-stale (not live) own
+                       (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) waiting ())
+     (waiting applied ((not mark-new) (not syncing) base-mark-stale (not live)
+                       own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) idle
+              (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
+               write-base write-base-mark write-given-up write-request-count))
+     (waiting applied (mark-new (not base-mark-stale) (not live) own
+                       (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) waiting ())
+     (waiting applied ((not mark-new) syncing (not base-mark-stale) (not live)
+                       own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) waiting ())
+     (waiting applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) idle
+              (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
+               write-base write-given-up write-request-count))
+     (waiting applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not own) (not given-up) (not maker) no-news
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) waiting ())
+     (waiting applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       (not flag-set)) idle
+              (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
+               write-base write-given-up write-request-count))
+     (waiting applied ((not mark-new) (not syncing) (not base-mark-stale) live
+                       own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) (not echo))
+              idle
               (clear-attempt clear-flag clear-head clear-refused clear-tag-ack
                set-outcome write-base write-given-up write-request-count))
-     (waiting applied ((not live) given-up) waiting (write-given-up))
-     (waiting applied ((not live) (not given-up) tags-acknowledged) idle
-              (clear-attempt clear-head clear-refused set-outcome set-tag-ack
-               write-base write-given-up write-request-count))
-     (waiting applied ((not live) own (not given-up) (not tags-acknowledged))
-              idle
+     (waiting applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) (not echo)
+                       (not flag-set)) idle
               (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
                write-base write-given-up write-request-count))
-     (waiting applied ((not live) (not own) (not given-up)
-                       (not tags-acknowledged)) waiting ())
-     (waiting replayed (given-up) waiting (write-given-up))
-     (waiting replayed (live (not given-up) at-revision tags-acknowledged) idle
+     (waiting replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) given-up
+                        (not no-news) (not refusal-stands)
+                        (not tags-acknowledged) (not budget-spent)) waiting
+              (write-given-up))
+     (waiting replayed (mark-new syncing (not base-mark-stale) live purged
+                        (not own) (not given-up) (not no-news)
+                        (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) waiting ())
+     (waiting replayed (mark-new syncing (not base-mark-stale) live
+                        (not purged) own (not given-up) (not no-news)
+                        at-revision (not refusal-stands) (not given-up-covered)
+                        (not budget-spent)) waiting ())
+     (waiting replayed (mark-new syncing (not base-mark-stale) live
+                        (not purged) own (not given-up) (not no-news)
+                        (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)) waiting
+              ())
+     (waiting replayed (mark-new syncing (not base-mark-stale) (not live)
+                        purged (not own) (not given-up) (not no-news)
+                        (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) waiting ())
+     (waiting replayed (mark-new syncing (not base-mark-stale) (not live)
+                        (not purged) own (not given-up) (not no-news)
+                        at-revision (not refusal-stands) (not given-up-covered)
+                        (not budget-spent)) waiting ())
+     (waiting replayed (mark-new syncing (not base-mark-stale) (not live)
+                        (not purged) own (not given-up) (not no-news)
+                        (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) waiting ())
+     (waiting replayed (mark-new (not syncing) (not base-mark-stale) live
+                        purged (not own) (not given-up) (not no-news)
+                        (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) waiting ())
+     (waiting replayed (mark-new (not syncing) (not base-mark-stale) live
+                        (not purged) own (not given-up) (not no-news)
+                        at-revision (not refusal-stands) (not given-up-covered)
+                        (not budget-spent)) waiting ())
+     (waiting replayed (mark-new (not syncing) (not base-mark-stale) live
+                        (not purged) own (not given-up) (not no-news)
+                        (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)) waiting
+              ())
+     (waiting replayed (mark-new (not syncing) (not base-mark-stale) (not live)
+                        purged (not own) (not given-up) (not no-news)
+                        (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) waiting ())
+     (waiting replayed (mark-new (not syncing) (not base-mark-stale) (not live)
+                        (not purged) own (not given-up) (not no-news)
+                        at-revision (not refusal-stands) (not given-up-covered)
+                        (not budget-spent)) waiting ())
+     (waiting replayed (mark-new (not syncing) (not base-mark-stale) (not live)
+                        (not purged) own (not given-up) (not no-news)
+                        (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)) waiting
+              ())
+     (waiting replayed ((not mark-new) (not syncing) base-mark-stale live
+                        (not purged) own (not given-up) (not no-news)
+                        at-revision (not refusal-stands) tags-acknowledged
+                        (not given-up-covered) (not budget-spent)) idle
+              (clear-attempt clear-head clear-refused set-flag set-outcome
+               set-tag-ack write-base write-base-mark write-given-up
+               write-request-count))
+     (waiting replayed ((not mark-new) (not syncing) (not base-mark-stale) live
+                        (not purged) own (not given-up) (not no-news)
+                        at-revision (not refusal-stands) tags-acknowledged
+                        (not given-up-covered) (not budget-spent)) idle
               (clear-attempt clear-head clear-refused set-flag set-outcome
                set-tag-ack write-base write-given-up write-request-count))
-     (waiting replayed (live (not given-up) at-revision (not tags-acknowledged))
-              idle
+     (waiting replayed ((not mark-new) syncing (not base-mark-stale) live
+                        (not purged) own (not given-up) (not no-news)
+                        at-revision (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) waiting ())
+     (waiting replayed ((not mark-new) (not syncing) base-mark-stale live
+                        (not purged) own (not given-up) (not no-news)
+                        at-revision (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) idle
+              (clear-attempt clear-head clear-refused clear-tag-ack set-flag
+               set-outcome write-base write-base-mark write-given-up
+               write-request-count))
+     (waiting replayed ((not mark-new) (not syncing) (not base-mark-stale) live
+                        (not purged) own (not given-up) (not no-news)
+                        at-revision (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) idle
               (clear-attempt clear-head clear-refused clear-tag-ack set-flag
                set-outcome write-base write-given-up write-request-count))
-     (waiting replayed (live purged (not given-up) (not at-revision)) dead
+     (waiting replayed ((not mark-new) (not syncing) live purged (not own)
+                        (not given-up) (not no-news) (not at-revision)
+                        (not refusal-stands) (not tags-acknowledged)
+                        (not given-up-covered) (not budget-spent)) dead
               (clear-attempt clear-head set-flag set-outcome set-refusal-code
                write-given-up write-request-count))
-     (waiting replayed (live (not purged) (not given-up) (not at-revision)
-                        budget-spent) stalled
+     (waiting replayed ((not mark-new) (not syncing) live (not purged) own
+                        (not given-up) (not no-news) (not at-revision)
+                        (not refusal-stands) (not tags-acknowledged)
+                        (not given-up-covered) budget-spent) stalled
               (clear-head set-flag set-outcome set-result set-stage
                write-given-up))
-     (waiting replayed (live (not purged) (not given-up) (not at-revision)
-                        (not budget-spent)) fetching
+     (waiting replayed ((not mark-new) (not syncing) live (not purged) own
+                        (not given-up) (not no-news) (not at-revision)
+                        (not refusal-stands) (not tags-acknowledged)
+                        (not given-up-covered) (not budget-spent)) fetching
               (clear-head clear-result set-flag set-outcome write-given-up
                write-request-count send-getrev))
-     (waiting replayed ((not live) purged (not given-up)) dead
+     (waiting replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) purged (not own) (not given-up)
+                        (not no-news) (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) dead
               (clear-attempt clear-head set-outcome set-refusal-code
                write-given-up write-request-count))
-     (waiting replayed ((not live) (not purged) own (not given-up) at-revision
-                        tags-acknowledged) idle
+     (waiting replayed ((not mark-new) syncing (not base-mark-stale) (not live)
+                        (not purged) own (not given-up) (not no-news)
+                        at-revision (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) waiting ())
+     (waiting replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) own (not given-up)
+                        (not no-news) at-revision (not refusal-stands)
+                        tags-acknowledged (not given-up-covered)
+                        (not budget-spent)) idle
               (clear-attempt clear-head clear-refused set-outcome set-tag-ack
                write-base write-given-up write-request-count))
-     (waiting replayed ((not live) (not purged) own (not given-up) at-revision
-                        (not tags-acknowledged)) idle
+     (waiting replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) own (not given-up)
+                        (not no-news) at-revision (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) idle
               (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
                write-base write-given-up write-request-count))
-     (waiting replayed ((not live) (not purged) (not own) (not given-up)
-                        at-revision) waiting ())
-     (waiting replayed ((not live) (not purged) (not given-up)
-                        (not at-revision) budget-spent) stalled
+     (waiting replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) own (not given-up)
+                        (not no-news) (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        budget-spent) stalled
               (clear-head set-outcome set-result set-stage write-given-up))
-     (waiting replayed ((not live) (not purged) (not given-up)
-                        (not at-revision) (not budget-spent)) fetching
+     (waiting replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) own (not given-up)
+                        (not no-news) (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) fetching
               (clear-head clear-result set-outcome write-given-up
                write-request-count send-getrev))
-     (waiting precondition-failed (live budget-spent covered) stalled
+     (waiting replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) (not given-up)
+                        no-news (not refusal-stands) (not tags-acknowledged)
+                        (not given-up-covered) (not budget-spent)) waiting ())
+     (waiting precondition-failed ((not mark-old) mark-new live echo covered)
+              waiting
+              ())
+     (waiting precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   live echo budget-spent covered) stalled
               (set-flag set-outcome set-result set-stage))
-     (waiting precondition-failed (live echo (not budget-spent) covered)
+     (waiting precondition-failed ((not mark-old) (not mark-new) syncing live
+                                   echo (not budget-spent) covered) waiting ())
+     (waiting precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   live echo (not budget-spent) covered)
               checking
               (clear-result set-flag set-outcome write-request-count send-get))
-     (waiting precondition-failed (live (not echo) (not budget-spent)) checking
+     (waiting precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   live (not echo) (not budget-spent) covered)
+              checking
               (clear-flag clear-outcome clear-result write-request-count
                send-get))
-     (waiting precondition-failed (live echo budget-spent (not covered))
+     (waiting precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   live echo budget-spent (not covered))
               stalled
               (clear-outcome set-flag set-result set-stage))
-     (waiting precondition-failed (live echo (not budget-spent) (not covered))
+     (waiting precondition-failed ((not mark-old) mark-new (not syncing) live
+                                   echo (not budget-spent) (not covered))
+              waiting
+              ())
+     (waiting precondition-failed (mark-old (not mark-new) (not syncing) live
+                                   echo (not budget-spent) (not covered))
+              waiting
+              ())
+     (waiting precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   live echo (not budget-spent) (not covered))
               checking
               (clear-outcome clear-result set-flag write-request-count send-get))
-     (waiting precondition-failed (live (not echo) budget-spent (not covered))
+     (waiting precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   live (not echo) budget-spent (not covered))
               stalled
               (clear-flag clear-outcome set-result set-stage))
-     (waiting precondition-failed ((not live)) waiting ())
-     (waiting refused (landed-covered holds-attempt given-up-landed) fetching
+     (waiting precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   live (not echo) (not budget-spent)
+                                   (not covered)) checking
+              (clear-flag clear-outcome clear-result write-request-count
+               send-get))
+     (waiting precondition-failed ((not mark-old) mark-new syncing (not live)
+                                   echo (not budget-spent) covered) waiting ())
+     (waiting precondition-failed ((not mark-old) mark-new (not syncing)
+                                   (not live) echo covered) waiting ())
+     (waiting precondition-failed ((not mark-old) (not mark-new) syncing
+                                   (not live) echo (not budget-spent) covered)
+              waiting
+              ())
+     (waiting precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   (not live) echo) waiting ())
+     (waiting precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   (not live) (not echo) (not covered)) waiting
+              ())
+     (waiting refused ((not mark-new) (not syncing) live landed-covered echo
+                       holds-attempt given-up-landed) fetching
               (clear-head clear-may-have-landed clear-result set-attempt
                set-covered set-flag set-outcome set-refusal-code set-refused
                write-given-up write-given-up-requests write-request-count
                send-getrev))
-     (waiting refused (landed-covered (not holds-attempt) given-up-landed)
-              fetching
+     (waiting refused ((not mark-new) (not syncing) live landed-covered echo
+                       (not holds-attempt) given-up-landed) fetching
               (clear-head clear-may-have-landed clear-refused clear-result
                set-attempt set-covered set-flag set-outcome set-refusal-code
                write-given-up write-given-up-requests write-request-count
                send-getrev))
-     (waiting refused ((not landed-covered) holds-attempt given-up-landed)
-              fetching
+     (waiting refused ((not mark-new) (not syncing) live (not landed-covered)
+                       echo holds-attempt given-up-landed) fetching
               (clear-covered clear-head clear-may-have-landed clear-result
                set-attempt set-flag set-outcome set-refusal-code set-refused
                write-given-up write-given-up-requests write-request-count
                send-getrev))
-     (waiting refused ((not landed-covered) (not holds-attempt) given-up-landed)
-              fetching
+     (waiting refused ((not mark-new) (not syncing) live (not landed-covered)
+                       echo (not holds-attempt) given-up-landed) fetching
               (clear-covered clear-head clear-may-have-landed clear-refused
                clear-result set-attempt set-flag set-outcome set-refusal-code
                write-given-up write-given-up-requests write-request-count
                send-getrev))
-     (waiting refused (live echo holds-attempt (not given-up-landed)) refused
+     (waiting refused (mark-new live (not landed-covered) echo holds-attempt
+                       (not given-up-landed)) waiting ())
+     (waiting refused ((not mark-new) syncing live (not landed-covered) echo
+                       holds-attempt (not given-up-landed)) waiting ())
+     (waiting refused ((not mark-new) (not syncing) live (not landed-covered)
+                       echo holds-attempt (not given-up-landed)) refused
               (clear-attempt clear-head set-flag set-refusal-code set-refused
                write-given-up write-given-up-requests write-request-count))
-     (waiting refused (live (not echo) holds-attempt (not given-up-landed))
-              refused
+     (waiting refused (mark-new (not live) (not landed-covered) echo
+                       holds-attempt (not given-up-landed)) waiting ())
+     (waiting refused ((not mark-new) (not syncing) (not live)
+                       (not landed-covered) holds-attempt (not given-up-landed))
+              waiting
+              ())
+     (waiting refused ((not mark-new) (not syncing) live (not landed-covered)
+                       (not echo) holds-attempt (not given-up-landed)) refused
               (clear-attempt clear-flag clear-head set-refusal-code set-refused
                write-given-up write-given-up-requests write-request-count))
-     (waiting refused (live echo (not holds-attempt) (not given-up-landed))
-              idle
+     (waiting refused (mark-new (not landed-covered) echo (not holds-attempt)
+                       (not given-up-landed)) waiting ())
+     (waiting refused ((not mark-new) (not syncing) live (not landed-covered)
+                       echo (not holds-attempt) (not given-up-landed)) idle
               (clear-attempt clear-head clear-refused set-flag set-refusal-code
                write-given-up write-given-up-requests write-request-count))
-     (waiting refused (live (not echo) (not holds-attempt)
-                       (not given-up-landed)) idle
+     (waiting refused ((not mark-new) (not syncing) live (not landed-covered)
+                       (not echo) (not holds-attempt) (not given-up-landed))
+              idle
               (clear-attempt clear-flag clear-head clear-refused
                set-refusal-code write-given-up write-given-up-requests
                write-request-count))
-     (waiting refused ((not live) (not given-up-landed)) waiting ())
-     (waiting too-large (live echo holds-attempt) refused
+     (waiting refused ((not mark-new) (not syncing) (not live)
+                       (not landed-covered) (not holds-attempt)
+                       (not given-up-landed)) waiting ())
+     (waiting too-large (syncing live echo holds-attempt) waiting ())
+     (waiting too-large ((not syncing) live echo holds-attempt) refused
               (clear-attempt clear-head set-flag set-refusal-code set-refused
                write-given-up write-given-up-requests write-request-count))
-     (waiting too-large (live echo (not holds-attempt)) idle
-              (clear-attempt clear-head clear-refused set-flag set-refusal-code
-               write-given-up write-given-up-requests write-request-count))
-     (waiting too-large (live (not echo) holds-attempt) refused
+     (waiting too-large ((not syncing) live (not echo) holds-attempt) refused
               (clear-attempt clear-head set-refusal-code set-refused
                write-given-up write-given-up-requests write-request-count))
-     (waiting too-large (live (not echo) (not holds-attempt)) idle
+     (waiting too-large ((not syncing) live echo (not holds-attempt)) idle
+              (clear-attempt clear-head clear-refused set-flag set-refusal-code
+               write-given-up write-given-up-requests write-request-count))
+     (waiting too-large ((not syncing) live (not echo) (not holds-attempt))
+              idle
               (clear-attempt clear-head clear-refused set-refusal-code
                write-given-up write-given-up-requests write-request-count))
-     (waiting too-large ((not live)) waiting ())
+     (waiting too-large ((not syncing) (not live)) waiting ())
      (waiting request-id-reused () stopped
               (clear-attempt clear-head set-flag set-refusal-code
                write-request-count))
-     (waiting fault (live budget-spent covered may-have-landed) stalled
+     (waiting fault (syncing live budget-spent (not budget-left) (not fresh)
+                     covered may-have-landed) waiting ())
+     (waiting fault (syncing live (not budget-spent) (not budget-left)
+                     (not fresh) covered) waiting ())
+     (waiting fault ((not syncing) live budget-spent (not budget-left)
+                     (not fresh) covered may-have-landed) stalled
               (set-may-have-landed set-result set-stage))
-     (waiting fault (live budget-spent covered (not may-have-landed)
-                     may-have-applied) stalled
+     (waiting fault ((not syncing) live budget-spent (not budget-left)
+                     (not fresh) covered (not may-have-landed) may-have-applied)
+              stalled
               (set-may-have-landed set-result set-stage))
-     (waiting fault (live budget-spent covered (not may-have-landed)
+     (waiting fault ((not syncing) live budget-spent (not budget-left)
+                     (not fresh) covered (not may-have-landed)
                      (not may-have-applied)) stalled
               (clear-may-have-landed set-result set-stage))
-     (waiting fault (live (not budget-spent) covered may-have-applied) waiting
+     (waiting fault ((not syncing) live (not budget-spent) (not budget-left)
+                     (not fresh) covered may-have-landed) waiting
               (clear-flag-fresh clear-result set-covered set-may-have-landed
                write-request-count send-put))
-     (waiting fault (live (not budget-spent) covered may-have-landed
-                     (not may-have-applied)) waiting
+     (waiting fault ((not syncing) live (not budget-spent) (not budget-left)
+                     (not fresh) covered (not may-have-landed) may-have-applied)
+              waiting
               (clear-flag-fresh clear-result set-covered set-may-have-landed
                write-request-count send-put))
-     (waiting fault (live (not budget-spent) covered (not may-have-landed)
+     (waiting fault ((not syncing) live (not budget-spent) (not budget-left)
+                     (not fresh) covered (not may-have-landed)
                      (not may-have-applied)) waiting
               (clear-flag-fresh clear-may-have-landed clear-result set-covered
                write-request-count send-put))
-     (waiting fault (live budget-spent (not covered)) stalled
+     (waiting fault ((not syncing) live budget-spent (not budget-left)
+                     (not fresh) (not covered) may-have-landed) stalled
               (set-may-have-landed set-result set-stage))
-     (waiting fault (live (not budget-spent) (not covered) may-have-landed)
-              waiting
+     (waiting fault ((not syncing) live (not budget-spent) (not budget-left)
+                     (not fresh) (not covered) may-have-landed) waiting
               (clear-covered clear-flag-fresh clear-result set-may-have-landed
                write-request-count send-put))
-     (waiting fault (live (not budget-spent) (not covered)
-                     (not may-have-landed) may-have-applied) waiting
+     (waiting fault ((not syncing) live (not budget-spent) (not budget-left)
+                     (not fresh) (not covered) (not may-have-landed)
+                     may-have-applied) waiting
               (clear-covered clear-flag-fresh clear-result set-may-have-landed
                write-request-count send-put))
-     (waiting fault (live (not budget-spent) (not covered)
-                     (not may-have-landed) (not may-have-applied)) waiting
+     (waiting fault ((not syncing) live (not budget-spent) (not budget-left)
+                     (not fresh) (not covered) (not may-have-landed)
+                     (not may-have-applied)) waiting
               (clear-covered clear-flag-fresh clear-may-have-landed
                clear-result write-request-count send-put))
-     (waiting fault ((not live)) waiting ())
-     (waiting unauthorized (live) stalled (set-result set-stage))
+     (waiting fault (syncing (not live) (not budget-spent) (not budget-left)
+                     (not fresh) covered) waiting ())
+     (waiting fault ((not syncing) (not live) budget-spent (not budget-left)
+                     (not fresh) may-have-landed) waiting ())
+     (waiting fault ((not syncing) (not live) (not budget-spent)
+                     (not budget-left) (not fresh)) waiting ())
+     (waiting unauthorized (syncing live) waiting ())
+     (waiting unauthorized ((not syncing) live) stalled
+              (set-result set-stage))
      (waiting unauthorized ((not live)) waiting ())
-     (waiting not-found (live echo) dead
+     (waiting not-found (mark-new (not reading) live echo) waiting ())
+     (waiting not-found ((not mark-new) (not reading) live echo) dead
               (clear-attempt clear-head set-flag set-refusal-code
                write-request-count))
-     (waiting not-found (live (not echo)) dead
+     (waiting not-found ((not mark-new) (not reading) live (not echo)) dead
               (clear-attempt clear-flag clear-head set-refusal-code
                write-request-count))
-     (waiting not-found ((not live)) waiting ())
-     (waiting head () waiting ())
-     (waiting revision () waiting ())
-     (waiting not-so-far () waiting ())
-     (probing save () probing (write-generation write-text))
+     (waiting not-found (mark-new (not reading) (not live) echo) waiting ())
+     (waiting not-found ((not mark-new) (not reading) (not live)) waiting ())
+     (waiting head (mark-new (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged given-up-none merge-kept (not adoptable)
+                    (not budget-spent)) waiting ())
+     (waiting head (mark-new (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none (not life-changed)
+                    (not merge-changes) (not adoptable) (not budget-spent))
+              waiting
+              ())
+     (waiting head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged given-up-none life-changed
+                    (not adoptable) (not budget-spent)) waiting ())
+     (waiting head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged given-up-none merge-kept (not adoptable)
+                    (not budget-spent)) waiting ())
+     (waiting head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged given-up-none merge-changes
+                    (not adoptable) (not budget-spent)) waiting ())
+     (waiting head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged given-up-none (not life-changed)
+                    (not merge-kept) (not merge-changes) (not adoptable))
+              waiting
+              ())
+     (waiting head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not given-up-landed) (not given-up-none)
+                    (not life-changed) (not merge-kept) (not merge-changes)
+                    (not adoptable) (not budget-spent)) waiting ())
+     (waiting head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none life-changed
+                    (not adoptable) (not budget-spent)) waiting ())
+     (waiting head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none merge-kept
+                    (not adoptable) (not budget-spent)) waiting ())
+     (waiting head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none merge-changes
+                    (not adoptable) (not budget-spent)) waiting ())
+     (waiting head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none (not life-changed)
+                    (not merge-kept) (not merge-changes)) waiting ())
+     (waiting head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not given-up-landed)
+                    (not given-up-none) (not life-changed) (not merge-kept)
+                    (not merge-changes) (not adoptable)) waiting ())
+     (waiting revision ((not mark-new) (not base-mark-stale) (not live)
+                        (not own-write)) waiting ())
+     (waiting not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) (not live)
+                          (not given-up-unknown) (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not budget-spent)) waiting ())
+     (waiting restored (base-mark-stale) checking
+              (clear-head clear-outcome clear-result set-held write-given-up
+               write-request-count send-get))
+     (waiting restored ((not base-mark-stale)) waiting ())
+     (waiting restore-learned ((not reading) budget-spent) stalled
+              (clear-head clear-outcome set-held set-result set-stage
+               write-given-up))
+     (waiting restore-learned ((not reading) (not budget-spent)) checking
+              (clear-head clear-outcome clear-result set-held write-given-up
+               write-request-count send-get))
+     (probing save ((not refused-differs)) probing
+              (write-generation write-text))
      (probing save-title () probing (write-generation write-title))
-     (probing save-tags () probing
+     (probing save-tags ((not ack-kept)) probing
               (clear-tag-ack write-generation write-tags))
      (probing flag-set () probing (clear-flag-fresh set-flag))
-     (probing recover (flag-set) waiting
+     (probing recover ((not syncing) (not base-mark-stale) (not budget-spent)
+                       flag-set covered) waiting
               (clear-flag-fresh clear-result set-covered set-may-have-landed
                write-request-count send-put))
-     (probing recover ((not flag-set)) probing
+     (probing recover ((not syncing) (not base-mark-stale) (not budget-spent)
+                       (not flag-set) covered) probing
               (clear-result set-may-have-landed write-request-count send-probe))
-     (probing applied (tags-acknowledged) idle
+     (probing applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) tags-acknowledged echo
+                       (not flag-set)) idle
               (clear-attempt clear-head clear-refused set-outcome set-tag-ack
                write-base write-given-up write-request-count))
-     (probing applied ((not tags-acknowledged)) idle
+     (probing applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       (not flag-set)) idle
               (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
                write-base write-given-up write-request-count))
-     (probing refused () probing ())
-     (probing too-large () probing ())
-     (probing fault (live fresh) probing
+     (probing refused ((not mark-new) (not syncing) (not live)
+                       (not landed-covered) echo holds-attempt
+                       (not given-up-landed)) probing ())
+     (probing too-large ((not syncing) (not live) echo holds-attempt) probing
+              ())
+     (probing fault ((not syncing) live (not budget-spent) budget-left fresh
+                     covered) probing
               (clear-result write-request-count send-probe))
-     (probing fault (live budget-left (not fresh)) waiting
+     (probing fault ((not syncing) live (not budget-spent) budget-left
+                     (not fresh) covered) waiting
               (clear-flag-fresh clear-result set-covered write-request-count
                send-put))
-     (probing fault (live (not budget-left) (not fresh)) waiting
+     (probing fault ((not syncing) live (not budget-spent) (not budget-left)
+                     (not fresh) covered (not may-have-landed)
+                     (not may-have-applied)) waiting
               (clear-covered clear-flag-fresh clear-result write-request-count
                send-put))
-     (probing fault ((not live)) probing ())
-     (probing unauthorized (live) stalled (set-result set-stage))
-     (probing unauthorized ((not live)) probing ())
-     (probing not-found (live) waiting
+     (probing fault ((not syncing) (not live) (not budget-spent) budget-left
+                     covered may-have-landed) probing ())
+     (probing fault ((not syncing) (not live) (not budget-spent)
+                     (not budget-left) (not fresh) covered may-have-landed)
+              probing
+              ())
+     (probing unauthorized ((not syncing) live) stalled
+              (set-result set-stage))
+     (probing unauthorized ((not syncing) (not live)) probing ())
+     (probing not-found ((not mark-new) (not reading) live (not echo)) waiting
               (clear-covered clear-flag clear-flag-fresh clear-result
                write-request-count send-put))
-     (probing not-found ((not live)) probing ())
-     (probing not-so-far (live) waiting
+     (probing not-found ((not mark-new) (not reading) (not live) (not echo))
+              probing
+              ())
+     (probing not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) live
+                          (not given-up-unknown) (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not budget-spent)) waiting
               (clear-flag-fresh clear-result set-covered set-flag
                write-request-count send-put))
-     (probing not-so-far ((not live)) probing ())
-     (checking save () checking (write-generation write-text))
+     (probing not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) (not live)
+                          (not given-up-unknown) (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not budget-spent)) probing ())
+     (checking save ((not refused-differs)) checking
+               (write-generation write-text))
      (checking save-title () checking (write-generation write-title))
-     (checking save-tags () checking
+     (checking save-tags ((not ack-kept)) checking
                (clear-tag-ack write-generation write-tags))
      (checking flag-set () checking (clear-flag-fresh set-flag))
-     (checking recover (budget-spent) stalled
+     (checking recover ((not syncing) (not base-mark-stale) budget-spent
+                        flag-set) stalled
                (set-may-have-landed set-result set-stage))
-     (checking recover ((not budget-spent)) checking
+     (checking recover ((not syncing) (not base-mark-stale) budget-spent
+                        (not flag-set) (not covered)) stalled
+               (set-may-have-landed set-result set-stage))
+     (checking recover (syncing (not base-mark-stale) (not budget-spent)
+                        flag-set covered) checking (set-may-have-landed))
+     (checking recover ((not syncing) base-mark-stale (not budget-spent)
+                        flag-set covered) checking
+               (clear-may-have-landed clear-result write-request-count send-get))
+     (checking recover ((not syncing) (not base-mark-stale) (not budget-spent)
+                        flag-set) checking
                (clear-result set-may-have-landed write-request-count send-get))
-     (checking applied (own) checking ())
-     (checking applied ((not own)) checking (write-given-up))
-     (checking replayed (purged) dead
+     (checking recover ((not syncing) (not base-mark-stale) (not budget-spent)
+                        (not flag-set) (not covered)) checking
+               (clear-result set-may-have-landed write-request-count send-get))
+     (checking applied ((not mark-new) (not syncing) base-mark-stale (not live)
+                        own (not given-up) (not maker) (not no-news)
+                        (not refusal-cleared) (not tags-acknowledged) echo
+                        flag-set) checking ())
+     (checking applied ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) own (not given-up) (not maker) no-news
+                        (not refusal-cleared) (not tags-acknowledged) echo
+                        flag-set) checking ())
+     (checking applied ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not own) given-up (not maker) (not no-news)
+                        (not refusal-cleared) (not tags-acknowledged) echo
+                        flag-set) checking (write-given-up))
+     (checking replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                         (not live) purged (not own) (not given-up)
+                         (not no-news) (not at-revision) (not refusal-stands)
+                         (not tags-acknowledged) (not given-up-covered)
+                         (not budget-spent)) dead
                (clear-attempt clear-head set-outcome set-refusal-code
                 write-given-up write-request-count))
-     (checking replayed ((not purged)) checking (write-given-up))
-     (checking precondition-failed () checking ())
-     (checking too-large () checking ())
-     (checking fault (live budget-spent) stalled (set-result set-stage))
-     (checking fault (live (not budget-spent)) checking
+     (checking replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                         (not live) (not purged) (not own) given-up
+                         (not no-news) (not refusal-stands)
+                         (not tags-acknowledged) (not budget-spent)) checking
+               (write-given-up))
+     (checking precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                    (not live) echo) checking ())
+     (checking precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                    (not live) (not echo) budget-spent
+                                    (not covered)) checking ())
+     (checking too-large ((not syncing) (not live) echo holds-attempt) checking
+               ())
+     (checking fault ((not syncing) live budget-spent (not budget-left)
+                      (not fresh) may-have-landed) stalled
+               (set-result set-stage))
+     (checking fault (syncing live (not budget-spent) (not budget-left)
+                      (not fresh) covered may-have-landed) checking ())
+     (checking fault ((not syncing) live (not budget-spent) (not budget-left)
+                      (not fresh)) checking
                (clear-result write-request-count send-get))
-     (checking fault ((not live)) checking ())
-     (checking unauthorized (live) stalled (set-result set-stage))
+     (checking fault (syncing (not live) (not budget-spent) (not budget-left)
+                      (not fresh) covered may-have-landed) checking ())
+     (checking fault ((not syncing) (not live) budget-spent (not budget-left)
+                      (not fresh) may-have-landed) checking ())
+     (checking fault ((not syncing) (not live) (not budget-spent)
+                      (not budget-left) (not fresh)) checking ())
+     (checking unauthorized (syncing live) checking ())
+     (checking unauthorized ((not syncing) live) stalled
+               (set-result set-stage))
      (checking unauthorized ((not live)) checking ())
-     (checking not-found (live) dead
+     (checking not-found (mark-new live (not echo)) checking ())
+     (checking not-found ((not mark-new) reading live (not echo)) dead
+               (clear-attempt clear-head clear-reading set-refusal-code
+                write-request-count))
+     (checking not-found ((not mark-new) (not reading) live (not echo)) dead
                (clear-attempt clear-head set-refusal-code write-request-count))
-     (checking not-found ((not live)) checking ())
-     (checking head (live merge-changes) merging
+     (checking not-found (mark-new reading (not live) (not echo)) checking ())
+     (checking not-found ((not mark-new) reading (not live) (not echo))
+               checking
+               ())
+     (checking not-found ((not mark-new) (not reading) (not live)) checking ())
+     (checking head (mark-new base-mark-stale reading (not as-it-was)
+                     (not refusal-stands) given-up-none merge-changes
+                     (not adoptable) (not budget-spent)) checking ())
+     (checking head (mark-new (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged given-up-none merge-changes
+                     (not adoptable) budget-spent) checking ())
+     (checking head (mark-new (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) given-up-none merge-changes
+                     (not adoptable)) checking ())
+     (checking head ((not mark-new) base-mark-stale reading (not as-it-was)
+                     live (not refusal-stands) given-up-none merge-changes
+                     (not adoptable) (not budget-spent)) merging
                (set-head set-result write-request-count))
-     (checking head ((not live)) checking ())
-     (checking head (live given-up-none life-changed) handoff
+     (checking head ((not mark-new) base-mark-stale (not reading)
+                     (not as-it-was) live (not refusal-stands) given-up-none
+                     merge-changes (not adoptable)) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands) given-up-none
+                     merge-changes (not adoptable)) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-new) base-mark-stale reading (not as-it-was)
+                     (not live) (not refusal-stands) given-up-none
+                     merge-changes (not adoptable) (not budget-spent)) checking
+               ())
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     given-up-none merge-changes (not adoptable)) checking ())
+     (checking head (mark-new base-mark-stale reading (not as-it-was)
+                     (not refusal-stands) given-up-none life-changed
+                     (not adoptable) (not budget-spent)) checking ())
+     (checking head (mark-new (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) given-up-none life-changed
+                     (not adoptable) budget-spent) checking ())
+     (checking head ((not mark-new) base-mark-stale reading (not as-it-was)
+                     live (not refusal-stands) given-up-none life-changed
+                     (not adoptable) (not budget-spent)) handoff
                (set-head write-request-count))
-     (checking head (live refusal-stands given-up-none merge-kept) refused
+     (checking head ((not mark-new) base-mark-stale (not reading)
+                     (not as-it-was) live (not refusal-stands) given-up-none
+                     life-changed (not adoptable)) handoff
+               (set-head write-request-count))
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands) given-up-none
+                     life-changed (not adoptable)) handoff
+               (set-head write-request-count))
+     (checking head ((not mark-new) base-mark-stale reading (not as-it-was)
+                     (not live) (not refusal-stands) given-up-none life-changed
+                     (not adoptable) (not budget-spent)) checking ())
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) given-up-none life-changed
+                     (not adoptable)) checking ())
+     (checking head (mark-new base-mark-stale reading (not as-it-was)
+                     (not refusal-stands) given-up-none merge-kept
+                     (not adoptable) (not budget-spent)) checking ())
+     (checking head (mark-new (not base-mark-stale) (not reading)
+                     (not as-it-was) (not refusal-stands)
+                     (not tags-acknowledged) given-up-none merge-kept
+                     (not adoptable)) checking ())
+     (checking head ((not mark-new) base-mark-stale reading (not as-it-was)
+                     live (not refusal-stands) given-up-none merge-kept
+                     (not adoptable) (not budget-spent)) idle
+               (clear-attempt clear-head clear-reading clear-refused write-base
+                write-base-mark write-request-count))
+     (checking head ((not mark-new) base-mark-stale reading (not as-it-was)
+                     (not live) (not refusal-stands) given-up-none merge-kept
+                     (not adoptable) (not budget-spent)) checking ())
+     (checking head ((not mark-new) base-mark-stale (not reading)
+                     (not as-it-was) live (not refusal-stands) given-up-none
+                     merge-kept (not adoptable)) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-base-mark write-request-count))
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) live refusal-stands
+                     (not tags-acknowledged) given-up-none merge-kept
+                     (not adoptable) (not budget-spent)) refused
                (clear-attempt clear-head set-refused write-base
                 write-request-count))
-     (checking head (live (not refusal-stands) given-up-none merge-kept) idle
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands) given-up-none
+                     merge-kept (not adoptable)) idle
                (clear-attempt clear-head clear-refused write-base
                 write-request-count))
-     (checking head (live tags-acknowledged given-up-none (not life-changed)
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) given-up-none merge-kept
+                     (not adoptable)) checking ())
+     (checking head (mark-new base-mark-stale reading (not as-it-was) live
+                     (not refusal-stands) given-up-none (not life-changed)
+                     (not merge-kept) (not merge-changes) (not adoptable)
+                     (not budget-spent)) checking ())
+     (checking head (mark-new (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) given-up-none (not life-changed)
+                     (not merge-kept) (not merge-changes) (not adoptable))
+               checking
+               ())
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged given-up-none (not life-changed)
                      (not merge-kept) (not merge-changes) adoptable) idle
                (clear-attempt clear-head clear-outcome clear-refused
                 set-tag-ack write-base write-given-up write-request-count))
-     (checking head (live (not tags-acknowledged) given-up-none
-                     (not life-changed) (not merge-kept) (not merge-changes)
-                     adoptable) idle
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) given-up-none (not life-changed)
+                     (not merge-kept) (not merge-changes) adoptable) idle
                (clear-attempt clear-head clear-outcome clear-refused
                 clear-tag-ack write-base write-given-up write-request-count))
-     (checking head (live given-up-none (not life-changed) (not merge-kept)
-                     (not merge-changes) (not adoptable)) review
+     (checking head ((not mark-new) base-mark-stale reading (not as-it-was)
+                     live (not refusal-stands) given-up-none (not life-changed)
+                     (not merge-kept) (not merge-changes) (not adoptable)
+                     (not budget-spent)) review
                (set-head set-result write-request-count))
-     (checking head (live given-up-landed (not merge-changes) budget-spent)
-               stalled
+     (checking head ((not mark-new) base-mark-stale (not reading)
+                     (not as-it-was) live (not refusal-stands) given-up-none
+                     (not life-changed) (not merge-kept) (not merge-changes)
+                     (not adoptable)) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands) given-up-none
+                     (not life-changed) (not merge-kept) (not merge-changes)
+                     (not adoptable)) review
+               (set-head set-result write-request-count))
+     (checking head (mark-new base-mark-stale reading (not as-it-was)
+                     (not live) (not refusal-stands) given-up-none
+                     (not life-changed) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent)) checking ())
+     (checking head ((not mark-new) base-mark-stale reading (not as-it-was)
+                     (not live) (not refusal-stands) given-up-none
+                     (not life-changed) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent)) checking ())
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged given-up-none (not life-changed)
+                     (not merge-kept) (not merge-changes) (not adoptable))
+               checking
+               ())
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) given-up-none (not life-changed)
+                     (not merge-kept) (not merge-changes) adoptable
+                     budget-spent) checking ())
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) given-up-none (not life-changed)
+                     (not merge-kept) (not merge-changes) (not adoptable))
+               checking
+               ())
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands) given-up-landed
+                     (not life-changed) (not merge-kept) (not merge-changes)
+                     (not adoptable) budget-spent) stalled
                (set-head set-outcome set-result set-stage write-given-up))
-     (checking head (live given-up-landed (not merge-changes)
-                     (not budget-spent)) fetching
+     (checking head (mark-new base-mark-stale reading as-it-was (not live)
+                     (not refusal-stands) (not given-up-landed)
+                     (not given-up-none) (not life-changed) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent))
+               checking
+               ())
+     (checking head ((not mark-new) base-mark-stale reading as-it-was
+                     (not live) (not refusal-stands) tags-acknowledged
+                     (not given-up-landed) (not given-up-none)
+                     (not life-changed) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent)) checking ())
+     (checking head ((not mark-new) base-mark-stale reading as-it-was
+                     (not live) (not refusal-stands) (not tags-acknowledged)
+                     (not given-up-landed) (not given-up-none)
+                     (not life-changed) (not merge-kept) (not merge-changes)
+                     (not adoptable)) checking ())
+     (checking head ((not mark-new) base-mark-stale reading (not as-it-was)
+                     (not live) (not refusal-stands) (not given-up-landed)
+                     (not given-up-none) (not life-changed) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent))
+               checking
+               ())
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged given-up-landed (not life-changed)
+                     (not merge-kept) (not merge-changes) (not adoptable)
+                     (not budget-spent)) checking ())
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged (not given-up-landed)
+                     (not given-up-none) (not life-changed) (not merge-kept)
+                     (not merge-changes) (not adoptable)) checking ())
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) (not given-up-none)
+                     (not life-changed) (not merge-kept) (not merge-changes)
+                     (not adoptable)) checking ())
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands) given-up-landed
+                     (not life-changed) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent)) fetching
                (clear-result set-head set-outcome write-given-up
                 write-request-count send-getrev))
-     (checking head (live (not given-up-landed) (not given-up-none)
-                     (not merge-changes) budget-spent) stalled
+     (checking head ((not mark-new) base-mark-stale reading as-it-was live
+                     (not refusal-stands) (not given-up-landed)
+                     (not given-up-none) (not life-changed) (not merge-kept)
+                     (not merge-changes) (not adoptable) budget-spent) stalled
+               (set-attempt set-result set-stage write-base write-base-mark))
+     (checking head ((not mark-new) (not reading) (not as-it-was) live
+                     (not refusal-stands) (not given-up-landed)
+                     (not given-up-none) (not life-changed) (not merge-kept)
+                     (not merge-changes) (not adoptable) budget-spent) stalled
                (set-head set-result set-stage))
-     (checking head (live (not given-up-landed) (not given-up-none)
-                     (not merge-changes) (not budget-spent)) looking
+     (checking head (mark-new base-mark-stale reading as-it-was live
+                     (not refusal-stands) (not given-up-landed)
+                     (not given-up-none) (not life-changed) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent))
+               checking
+               ())
+     (checking head (mark-new (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not given-up-landed)
+                     (not given-up-none) (not life-changed) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent))
+               checking
+               ())
+     (checking head ((not mark-new) base-mark-stale reading as-it-was live
+                     (not refusal-stands) (not given-up-landed)
+                     (not given-up-none) (not life-changed) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent))
+               waiting
+               (clear-flag-fresh clear-reading clear-result set-attempt
+                set-covered write-base write-base-mark write-request-count
+                send-put))
+     (checking head ((not mark-new) base-mark-stale (not as-it-was) live
+                     (not refusal-stands) (not given-up-landed)
+                     (not given-up-none) (not life-changed) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent))
+               looking
                (clear-result set-head write-request-count send-lookup))
-     (checking revision () checking ())
-     (checking found () checking ())
-     (checking not-so-far () checking ())
+     (checking head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) live (not refusal-stands)
+                     (not given-up-landed) (not given-up-none)
+                     (not life-changed) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent)) looking
+               (clear-result set-head write-request-count send-lookup))
+     (checking revision ((not mark-new) (not base-mark-stale) (not live)
+                         tags-acknowledged own-write (not budget-spent))
+               checking
+               ())
+     (checking found ((not base-mark-stale) (not live) purged
+                      (not budget-spent)) checking ())
+     (checking found ((not base-mark-stale) (not live) (not purged)) checking
+               ())
+     (checking not-so-far (base-mark-stale reading (not asked-held)
+                           (not marked) (not as-it-was) (not live)
+                           (not given-up-unknown) (not true-base-known)
+                           (not life-changed) (not merge-conflict)
+                           (not merge-kept) (not budget-spent)) checking ())
+     (checking not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                           (not marked) (not as-it-was) (not live)
+                           (not given-up-unknown) (not true-base-known)
+                           (not life-changed) (not merge-conflict)
+                           (not merge-kept)) checking ())
+     (checking restored ((not base-mark-stale)) checking ())
+     (checking restore-learned (reading (not budget-spent)) checking
+               (write-given-up))
+     (checking restore-learned ((not reading) budget-spent) stalled
+               (clear-head clear-outcome set-held set-result set-stage
+                write-given-up))
+     (checking restore-learned ((not reading) (not budget-spent)) checking
+               (clear-head clear-outcome clear-result set-held write-given-up
+                write-request-count send-get))
      (fetching save (refused-differs) fetching
                (clear-refused write-generation write-text))
      (fetching save ((not refused-differs)) fetching
                (write-generation write-text))
      (fetching save-title () fetching (write-generation write-title))
-     (fetching save-tags () fetching
+     (fetching save-tags ((not ack-kept)) fetching
                (clear-tag-ack write-generation write-tags))
-     (fetching recover (budget-spent) stalled
+     (fetching recover ((not syncing) (not base-mark-stale) budget-spent
+                        flag-set covered) stalled
                (set-may-have-landed set-result set-stage))
-     (fetching recover ((not budget-spent)) fetching
+     (fetching recover ((not syncing) (not base-mark-stale) (not budget-spent)
+                        flag-set covered) fetching
                (clear-result set-may-have-landed write-request-count
                 send-getrev))
-     (fetching applied () idle
+     (fetching applied ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) own (not given-up) (not maker) (not no-news)
+                        (not refusal-cleared) (not tags-acknowledged) echo
+                        flag-set) idle
                (clear-attempt clear-head clear-refused clear-tag-ack
                 set-outcome write-base write-given-up write-request-count))
-     (fetching replayed (purged) dead
+     (fetching replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                         (not live) purged (not own) (not given-up)
+                         (not no-news) (not at-revision) (not refusal-stands)
+                         (not tags-acknowledged) (not given-up-covered)
+                         (not budget-spent)) dead
                (clear-attempt clear-head set-outcome set-refusal-code
                 write-given-up write-request-count))
-     (fetching replayed ((not purged)) fetching ())
-     (fetching precondition-failed () fetching ())
-     (fetching fault (live budget-spent) stalled (set-result set-stage))
-     (fetching fault (live (not budget-spent)) fetching
+     (fetching replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                         (not live) (not purged) own (not given-up) no-news
+                         (not at-revision) (not refusal-stands)
+                         (not tags-acknowledged) (not given-up-covered)
+                         (not budget-spent)) fetching ())
+     (fetching replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                         (not live) (not purged) (not own) (not given-up)
+                         no-news (not refusal-stands) (not tags-acknowledged)
+                         (not given-up-covered) (not budget-spent)) fetching
+               ())
+     (fetching precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                    (not live) echo (not budget-spent) covered)
+               fetching
+               ())
+     (fetching fault ((not syncing) live budget-spent (not budget-left)
+                      (not fresh) covered may-have-landed) stalled
+               (set-result set-stage))
+     (fetching fault ((not syncing) live (not budget-spent) (not budget-left)
+                      (not fresh) covered may-have-landed) fetching
                (clear-result write-request-count send-getrev))
-     (fetching fault ((not live)) fetching ())
-     (fetching unauthorized (live) stalled (set-result set-stage))
-     (fetching unauthorized ((not live)) fetching ())
-     (fetching not-found (live) dead
+     (fetching fault ((not syncing) (not live) budget-spent (not budget-left)
+                      (not fresh) covered) fetching ())
+     (fetching unauthorized ((not syncing) live) stalled
+               (set-result set-stage))
+     (fetching unauthorized ((not syncing) (not live)) fetching ())
+     (fetching not-found (mark-new (not reading) live (not echo)) fetching ())
+     (fetching not-found ((not mark-new) (not reading) live (not echo)) dead
                (clear-attempt clear-head set-refusal-code write-request-count))
-     (fetching not-found ((not live)) fetching ())
-     (fetching head () fetching ())
-     (fetching revision (live tags-acknowledged own-write budget-spent) stalled
+     (fetching not-found ((not mark-new) (not reading) (not live) (not echo))
+               fetching
+               ())
+     (fetching head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged given-up-none (not merge-changes)
+                     (not adoptable) budget-spent) fetching ())
+     (fetching head ((not mark-new) (not base-mark-stale) (not reading)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) given-up-none (not life-changed)
+                     (not adoptable) budget-spent) fetching ())
+     (fetching revision ((not mark-new) base-mark-stale live tags-acknowledged
+                         own-write budget-spent) stalled
+               (set-result set-stage set-tag-ack write-base write-base-mark))
+     (fetching revision ((not mark-new) base-mark-stale live
+                         (not tags-acknowledged) own-write budget-spent)
+               stalled
+               (clear-tag-ack set-result set-stage write-base write-base-mark))
+     (fetching revision ((not mark-new) (not base-mark-stale) live
+                         tags-acknowledged own-write budget-spent) stalled
                (set-result set-stage set-tag-ack write-base))
-     (fetching revision (live (not tags-acknowledged) own-write budget-spent)
+     (fetching revision ((not mark-new) (not base-mark-stale) live
+                         (not tags-acknowledged) own-write budget-spent)
                stalled
                (clear-tag-ack set-result set-stage write-base))
-     (fetching revision (live (not own-write) budget-spent) stalled
+     (fetching revision ((not mark-new) (not base-mark-stale) (not live)
+                         own-write budget-spent) fetching ())
+     (fetching revision ((not mark-new) (not base-mark-stale) live
+                         (not own-write) budget-spent) stalled
                (clear-tag-ack set-result set-stage write-base))
-     (fetching revision ((not live) budget-spent) fetching ())
-     (fetching revision (live tags-acknowledged own-write (not budget-spent))
+     (fetching revision ((not mark-new) base-mark-stale live tags-acknowledged
+                         own-write (not budget-spent)) checking
+               (clear-result set-tag-ack write-base write-base-mark
+                write-request-count send-get))
+     (fetching revision ((not mark-new) base-mark-stale live
+                         (not tags-acknowledged) own-write (not budget-spent))
+               checking
+               (clear-result clear-tag-ack write-base write-base-mark
+                write-request-count send-get))
+     (fetching revision ((not mark-new) (not base-mark-stale) live
+                         tags-acknowledged own-write (not budget-spent))
                checking
                (clear-result set-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not live) tags-acknowledged own-write
-                         (not budget-spent)) fetching ())
-     (fetching revision (tags-acknowledged (not own-write) (not budget-spent))
+     (fetching revision ((not mark-new) (not base-mark-stale) (not live)
+                         tags-acknowledged own-write (not budget-spent))
+               fetching
+               ())
+     (fetching revision (mark-new (not base-mark-stale) live
+                         (not tags-acknowledged) own-write (not budget-spent))
+               fetching
+               ())
+     (fetching revision ((not mark-new) (not base-mark-stale) live
+                         (not tags-acknowledged) own-write (not budget-spent))
                checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not tags-acknowledged) (not budget-spent)) checking
+     (fetching revision ((not mark-new) (not base-mark-stale) live
+                         (not own-write) (not budget-spent)) checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
-     (fetching found () fetching ())
-     (looking save () looking (write-generation write-text))
+     (fetching found ((not base-mark-stale) (not live) (not purged)
+                      budget-spent) fetching ())
+     (fetching restore-learned ((not reading) (not budget-spent)) checking
+               (clear-head clear-outcome clear-result set-held write-given-up
+                write-request-count send-get))
+     (looking save ((not refused-differs)) looking
+              (write-generation write-text))
      (looking save-title () looking (write-generation write-title))
-     (looking save-tags () looking
+     (looking save-tags ((not ack-kept)) looking
               (clear-tag-ack write-generation write-tags))
-     (looking recover (budget-spent) stalled
+     (looking recover ((not syncing) (not base-mark-stale) budget-spent
+                       flag-set) stalled
               (set-may-have-landed set-result set-stage))
-     (looking recover ((not budget-spent)) looking
+     (looking recover ((not syncing) base-mark-stale (not budget-spent)
+                       flag-set covered) looking
+              (clear-may-have-landed clear-result write-request-count
+               send-lookup))
+     (looking recover ((not syncing) (not base-mark-stale) (not budget-spent)
+                       flag-set) looking
               (clear-result set-may-have-landed write-request-count send-lookup))
-     (looking applied () fetching
+     (looking applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not own) given-up (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) fetching
               (clear-result set-outcome write-given-up write-request-count
                send-getrev))
-     (looking replayed (budget-spent) stalled
+     (looking replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) given-up
+                        (not no-news) at-revision (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        budget-spent) stalled
               (set-outcome set-result set-stage write-given-up))
-     (looking replayed (purged (not budget-spent)) dead
+     (looking replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) purged (not own) (not given-up)
+                        (not no-news) (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) dead
               (clear-attempt clear-head set-outcome set-refusal-code
                write-given-up write-request-count))
-     (looking replayed ((not purged) (not budget-spent)) fetching
+     (looking replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) given-up
+                        (not no-news) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) fetching
               (clear-result set-outcome write-given-up write-request-count
                send-getrev))
-     (looking precondition-failed () looking ())
-     (looking fault (live budget-spent) stalled (set-result set-stage))
-     (looking fault (live (not budget-spent)) looking
+     (looking precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   (not live) echo (not covered)) looking ())
+     (looking fault ((not syncing) live budget-spent (not budget-left)
+                     (not fresh) covered may-have-landed) stalled
+              (set-result set-stage))
+     (looking fault ((not syncing) live budget-spent (not budget-left)
+                     (not fresh) (not covered)) stalled
+              (set-result set-stage))
+     (looking fault ((not syncing) live (not budget-spent) (not budget-left)
+                     (not fresh) (not may-have-landed)) looking
               (clear-result write-request-count send-lookup))
-     (looking fault ((not live)) looking ())
-     (looking unauthorized (live) stalled (set-result set-stage))
-     (looking unauthorized ((not live)) looking ())
-     (looking not-found (live) review
+     (looking fault ((not syncing) (not live) budget-spent (not budget-left)
+                     (not fresh) covered may-have-landed) looking ())
+     (looking fault ((not syncing) (not live) budget-spent (not budget-left)
+                     (not fresh) (not covered)) looking ())
+     (looking fault ((not syncing) (not live) (not budget-spent)
+                     (not budget-left) (not fresh) (not may-have-landed))
+              looking
+              ())
+     (looking unauthorized ((not syncing) live) stalled
+              (set-result set-stage))
+     (looking unauthorized ((not syncing) (not live)) looking ())
+     (looking not-found ((not mark-new) (not reading) live (not echo)) review
               (clear-flag set-result write-request-count))
-     (looking not-found ((not live)) looking ())
-     (looking head () looking ())
-     (looking found (live budget-spent) stalled
+     (looking not-found ((not mark-new) (not reading) (not live)) looking ())
+     (looking head ((not mark-new) base-mark-stale reading (not as-it-was)
+                    (not live) (not refusal-stands) (not given-up-landed)
+                    (not given-up-none) (not life-changed) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent))
+              looking
+              ())
+     (looking head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not given-up-landed) (not given-up-none)
+                    (not life-changed) (not merge-kept) (not merge-changes)
+                    (not adoptable) budget-spent) looking ())
+     (looking found (base-mark-stale live (not purged) budget-spent) stalled
+              (clear-held set-flag set-outcome set-result set-stage
+               write-given-up))
+     (looking found ((not base-mark-stale) live (not purged) budget-spent)
+              stalled
               (set-flag set-outcome set-result set-stage write-given-up))
-     (looking found ((not live) budget-spent) looking ())
-     (looking found (live purged (not budget-spent)) dead
+     (looking found ((not base-mark-stale) (not live) (not purged) budget-spent)
+              looking
+              ())
+     (looking found ((not base-mark-stale) live purged (not budget-spent)) dead
               (clear-attempt clear-head set-flag set-outcome set-refusal-code
                write-given-up write-request-count))
-     (looking found ((not live) purged (not budget-spent)) looking ())
-     (looking found ((not purged) (not budget-spent)) fetching
+     (looking found ((not base-mark-stale) (not live) purged (not budget-spent))
+              looking
+              ())
+     (looking found (base-mark-stale live (not purged) (not budget-spent))
+              fetching
+              (clear-held clear-result set-flag set-outcome write-given-up
+               write-request-count send-getrev))
+     (looking found ((not base-mark-stale) live (not purged) (not budget-spent))
+              fetching
               (clear-result set-flag set-outcome write-given-up
                write-request-count send-getrev))
-     (looking not-so-far (given-up-none life-changed) handoff
+     (looking not-so-far (base-mark-stale reading (not asked-held) (not marked)
+                          (not as-it-was) live (not given-up-unknown)
+                          true-base-known life-changed) handoff
               (set-flag set-head write-given-up write-request-count))
-     (looking not-so-far (given-up-none merge-conflict) review
+     (looking not-so-far (base-mark-stale (not reading) (not asked-held)
+                          (not marked) (not as-it-was) live
+                          (not given-up-unknown) true-base-known life-changed
+                          budget-spent) handoff
+              (set-flag set-head write-given-up write-request-count))
+     (looking not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) live
+                          (not given-up-unknown) true-base-known life-changed)
+              handoff
+              (set-flag set-head write-given-up write-request-count))
+     (looking not-so-far (base-mark-stale reading (not asked-held) (not marked)
+                          (not as-it-was) (not live) (not given-up-unknown)
+                          true-base-known life-changed (not budget-spent))
+              looking
+              ())
+     (looking not-so-far (base-mark-stale reading (not asked-held) (not marked)
+                          (not as-it-was) live (not given-up-unknown)
+                          true-base-known merge-conflict) review
               (set-flag set-head set-result write-given-up write-request-count))
-     (looking not-so-far (given-up-none merge-kept) idle
+     (looking not-so-far (base-mark-stale (not reading) (not asked-held)
+                          (not marked) (not as-it-was) live
+                          (not given-up-unknown) true-base-known merge-conflict
+                          budget-spent) review
+              (set-flag set-head set-result write-given-up write-request-count))
+     (looking not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) live
+                          (not given-up-unknown) true-base-known merge-conflict)
+              review
+              (set-flag set-head set-result write-given-up write-request-count))
+     (looking not-so-far (base-mark-stale reading (not asked-held) (not marked)
+                          (not as-it-was) (not live) (not given-up-unknown)
+                          true-base-known merge-conflict (not budget-spent))
+              looking
+              ())
+     (looking not-so-far (base-mark-stale reading (not asked-held) (not marked)
+                          (not as-it-was) live (not given-up-unknown)
+                          true-base-known merge-kept) idle
+              (clear-attempt clear-head clear-reading clear-refused set-flag
+               write-base write-base-mark write-given-up write-request-count))
+     (looking not-so-far (base-mark-stale reading (not asked-held) (not marked)
+                          (not as-it-was) (not live) (not given-up-unknown)
+                          true-base-known merge-kept (not budget-spent))
+              looking
+              ())
+     (looking not-so-far (base-mark-stale (not reading) (not asked-held)
+                          (not marked) (not as-it-was) live
+                          (not given-up-unknown) true-base-known merge-kept
+                          budget-spent) idle
+              (clear-attempt clear-head clear-refused set-flag write-base
+               write-base-mark write-given-up write-request-count))
+     (looking not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) live
+                          (not given-up-unknown) true-base-known merge-kept)
+              idle
               (clear-attempt clear-head clear-refused set-flag write-base
                write-given-up write-request-count))
-     (looking not-so-far (given-up-none (not life-changed) (not merge-conflict)
+     (looking not-so-far (base-mark-stale reading (not asked-held) (not marked)
+                          (not as-it-was) live (not given-up-unknown)
+                          true-base-known (not life-changed)
+                          (not merge-conflict) (not merge-kept)) merging
+              (set-flag set-head set-result write-given-up write-request-count))
+     (looking not-so-far (base-mark-stale (not reading) (not asked-held)
+                          (not marked) (not as-it-was) live
+                          (not given-up-unknown) true-base-known
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) budget-spent) merging
+              (set-flag set-head set-result write-given-up write-request-count))
+     (looking not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) live
+                          (not given-up-unknown) true-base-known
+                          (not life-changed) (not merge-conflict)
                           (not merge-kept)) merging
               (set-flag set-head set-result write-given-up write-request-count))
-     (looking not-so-far (live given-up-open budget-spent) stalled
+     (looking not-so-far (base-mark-stale reading (not asked-held) (not marked)
+                          (not as-it-was) (not live) (not given-up-unknown)
+                          true-base-known (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not budget-spent)) looking ())
+     (looking not-so-far (base-mark-stale (not reading) asked-held marked
+                          (not as-it-was) live (not given-up-unknown)
+                          (not true-base-known) merge-conflict) review
+              (clear-held set-flag set-head set-outcome set-result write-base
+               write-request-count))
+     (looking not-so-far (base-mark-stale (not reading) asked-held marked
+                          as-it-was live (not given-up-unknown)
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept) budget-spent)
+              stalled
+              (clear-head clear-held clear-may-have-landed clear-outcome
+               set-flag set-result set-stage write-base write-base-mark))
+     (looking not-so-far (base-mark-stale (not reading) asked-held marked
+                          as-it-was live (not given-up-unknown)
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not budget-spent)) waiting
+              (clear-flag-fresh clear-head clear-held clear-may-have-landed
+               clear-outcome clear-result set-covered set-flag write-base
+               write-base-mark write-request-count send-put))
+     (looking not-so-far (base-mark-stale (not reading) asked-held marked
+                          (not as-it-was) live (not given-up-unknown)
+                          (not true-base-known) life-changed) handoff
+              (clear-held set-flag set-head set-outcome write-base
+               write-request-count))
+     (looking not-so-far (base-mark-stale (not reading) asked-held marked
+                          (not as-it-was) live (not given-up-unknown)
+                          (not true-base-known) merge-kept) idle
+              (clear-attempt clear-head clear-held clear-refused set-flag
+               set-outcome write-base write-base-mark write-request-count))
+     (looking not-so-far (base-mark-stale (not reading) asked-held marked
+                          (not as-it-was) live (not given-up-unknown)
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)) merging
+              (clear-held set-flag set-head set-outcome set-result write-base
+               write-request-count))
+     (looking not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) live given-up-unknown
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept) budget-spent)
+              review
+              (set-flag set-result write-given-up write-request-count))
+     (looking not-so-far ((not reading) (not asked-held) (not marked)
+                          (not as-it-was) live (not given-up-unknown)
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept) budget-spent)
+              stalled
               (set-flag set-result set-stage write-given-up))
-     (looking not-so-far ((not live) given-up-open budget-spent) looking ())
-     (looking not-so-far (given-up-open (not budget-spent)) looking
+     (looking not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) (not live)
+                          (not given-up-unknown) (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) budget-spent) looking ())
+     (looking not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) live given-up-unknown
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not budget-spent)) review
+              (set-flag set-result write-given-up write-request-count))
+     (looking not-so-far (base-mark-stale (not reading) asked-held (not marked)
+                          (not as-it-was) live (not given-up-unknown)
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not budget-spent)) review
+              (clear-held set-flag set-result write-request-count))
+     (looking not-so-far ((not reading) (not asked-held) (not marked)
+                          (not as-it-was) live (not given-up-unknown)
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not budget-spent)) looking
               (clear-result set-flag write-given-up write-request-count
                send-lookup))
-     (looking not-so-far ((not given-up-open) (not given-up-none)) review
-              (set-flag set-result write-given-up write-request-count))
-     (stalled save () stalled (write-generation write-text))
+     (stalled save ((not refused-differs)) stalled
+              (write-generation write-text))
      (stalled save-title () stalled (write-generation write-title))
-     (stalled save-tags () stalled
+     (stalled save-tags ((not ack-kept)) stalled
               (clear-tag-ack write-generation write-tags))
      (stalled flag-set () stalled (clear-flag-fresh set-flag))
-     (stalled recover () stalled (set-may-have-landed))
-     (stalled resume (stage-checking) checking
+     (stalled recover ((not syncing) base-mark-stale (not budget-spent)
+                       flag-set covered) stalled (clear-may-have-landed))
+     (stalled recover ((not syncing) (not base-mark-stale) budget-spent
+                       flag-set covered) stalled (set-may-have-landed))
+     (stalled recover ((not syncing) (not base-mark-stale) (not budget-spent)
+                       flag-set covered) stalled (set-may-have-landed))
+     (stalled recover ((not syncing) (not base-mark-stale) (not budget-spent)
+                       (not flag-set) (not covered)) stalled
+              (set-may-have-landed))
+     (stalled resume ((not syncing) reading (not given-up-landed) flag-set
+                      covered stage-checking) checking
               (clear-result write-request-count send-get))
-     (stalled resume (given-up-landed stage-looking) fetching
+     (stalled resume ((not syncing) (not reading) (not given-up-landed)
+                      flag-set stage-checking) checking
+              (clear-result write-request-count send-get))
+     (stalled resume ((not syncing) (not reading) (not given-up-landed)
+                      (not flag-set) (not covered) stage-checking) checking
+              (clear-result write-request-count send-get))
+     (stalled resume ((not syncing) (not reading) given-up-landed flag-set
+                      (not covered) stage-looking) fetching
               (clear-result set-outcome write-given-up write-request-count
                send-getrev))
-     (stalled resume ((not given-up-landed) stage-looking) looking
+     (stalled resume ((not syncing) reading (not given-up-landed) flag-set
+                      covered stage-looking) looking
               (clear-result write-request-count send-lookup))
-     (stalled resume (stage-fetching) fetching
+     (stalled resume ((not syncing) (not reading) (not given-up-landed)
+                      flag-set stage-looking) looking
+              (clear-result write-request-count send-lookup))
+     (stalled resume ((not syncing) (not reading) (not given-up-landed)
+                      flag-set stage-fetching) fetching
               (clear-result write-request-count send-getrev))
-     (stalled resume (flag-set covered (not stage-checking)
+     (stalled resume (syncing (not reading) (not given-up-landed) flag-set
+                      covered (not stage-checking) (not stage-fetching)
+                      (not stage-looking)) waiting
+              (clear-result write-request-count))
+     (stalled resume ((not syncing) reading (not given-up-landed) flag-set
+                      covered (not stage-checking) (not stage-fetching)
+                      (not stage-looking)) waiting
+              (clear-flag-fresh clear-reading clear-result set-covered
+               write-request-count send-put))
+     (stalled resume ((not syncing) (not reading) (not given-up-landed)
+                      flag-set covered (not stage-checking)
                       (not stage-fetching) (not stage-looking)) waiting
               (clear-flag-fresh clear-result set-covered write-request-count
                send-put))
-     (stalled resume ((not flag-set) covered (not stage-checking)
+     (stalled resume ((not syncing) (not reading) (not given-up-landed)
+                      (not flag-set) covered (not stage-checking)
                       (not stage-fetching) (not stage-looking)) probing
               (clear-result write-request-count send-probe))
-     (stalled resume ((not covered) (not stage-checking) (not stage-fetching)
+     (stalled resume ((not syncing) (not reading) (not given-up-landed)
+                      (not covered) (not stage-checking) (not stage-fetching)
                       (not stage-looking)) waiting
               (clear-covered clear-flag-fresh clear-result write-request-count
                send-put))
-     (stalled applied (own tags-acknowledged) idle
+     (stalled applied (mark-new (not syncing) (not base-mark-stale) (not live)
+                       own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) echo flag-set) stalled ())
+     (stalled applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) tags-acknowledged echo flag-set)
+              idle
               (clear-attempt clear-head clear-refused set-outcome set-tag-ack
                write-base write-given-up write-request-count))
-     (stalled applied (own (not tags-acknowledged)) idle
+     (stalled applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) tags-acknowledged (not echo)
+                       (not flag-set)) idle
+              (clear-attempt clear-head clear-refused set-outcome set-tag-ack
+               write-base write-given-up write-request-count))
+     (stalled applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo) idle
               (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
                write-base write-given-up write-request-count))
-     (stalled applied ((not own)) stalled (write-given-up))
-     (stalled replayed (given-up) stalled (write-given-up))
-     (stalled replayed (purged (not given-up)) dead
+     (stalled applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) (not echo)
+                       (not flag-set)) idle
+              (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
+               write-base write-given-up write-request-count))
+     (stalled applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not own) given-up (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo)
+              stalled
+              (write-given-up))
+     (stalled replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) given-up
+                        (not no-news) (not refusal-stands)
+                        (not tags-acknowledged) (not budget-spent)) stalled
+              (write-given-up))
+     (stalled replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) purged (not own) (not given-up)
+                        (not no-news) (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) dead
               (clear-attempt clear-head set-outcome set-refusal-code
                write-given-up write-request-count))
-     (stalled replayed ((not purged) (not given-up) no-news) stalled ())
-     (stalled replayed ((not purged) (not given-up) (not no-news) at-revision)
-              idle
+     (stalled replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) own (not given-up)
+                        (not no-news) (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        budget-spent) stalled
+              (clear-head set-outcome set-result set-stage write-given-up))
+     (stalled replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) own (not given-up) no-news
+                        (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) stalled ())
+     (stalled replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) (not given-up)
+                        no-news at-revision (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) stalled ())
+     (stalled replayed (mark-new (not syncing) (not base-mark-stale) (not live)
+                        (not purged) own (not given-up) (not no-news)
+                        at-revision (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) stalled ())
+     (stalled replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) own (not given-up)
+                        (not no-news) at-revision (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) idle
               (clear-attempt clear-head clear-refused clear-tag-ack set-outcome
                write-base write-given-up write-request-count))
-     (stalled replayed ((not purged) (not given-up) (not no-news)
-                        (not at-revision) budget-spent) stalled
-              (clear-head set-outcome set-result set-stage write-given-up))
-     (stalled replayed ((not purged) (not given-up) (not no-news)
-                        (not at-revision) (not budget-spent)) fetching
+     (stalled replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) own (not given-up)
+                        (not no-news) (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) fetching
               (clear-head clear-result set-outcome write-given-up
                write-request-count send-getrev))
-     (stalled precondition-failed () stalled ())
-     (stalled refused () stalled ())
-     (stalled too-large () stalled ())
-     (stalled fault () stalled ())
-     (stalled unauthorized () stalled ())
-     (stalled not-found () stalled ())
-     (stalled head () stalled ())
-     (stalled revision () stalled ())
-     (stalled found () stalled ())
-     (stalled not-so-far () stalled ())
-     (refused save () idle (clear-refused write-generation write-text))
+     (stalled precondition-failed ((not mark-old) mark-new (not syncing)
+                                   (not live) echo (not budget-spent) covered)
+              stalled
+              ())
+     (stalled precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   (not live) echo) stalled ())
+     (stalled precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   (not live) (not echo) (not covered)) stalled
+              ())
+     (stalled refused (mark-new (not syncing) (not live) (not landed-covered)
+                       echo (not given-up-landed)) stalled ())
+     (stalled refused ((not mark-new) (not syncing) (not live)
+                       (not landed-covered) echo (not given-up-landed)) stalled
+              ())
+     (stalled refused ((not mark-new) (not syncing) (not live)
+                       (not landed-covered) (not echo) holds-attempt
+                       (not given-up-landed)) stalled ())
+     (stalled too-large ((not syncing) (not live) echo) stalled ())
+     (stalled too-large ((not syncing) (not live) (not echo) holds-attempt)
+              stalled
+              ())
+     (stalled fault ((not syncing) (not live) budget-spent (not budget-left)
+                     (not fresh) may-have-landed) stalled ())
+     (stalled fault ((not syncing) (not live) (not budget-spent)
+                     (not budget-left) (not fresh)) stalled ())
+     (stalled unauthorized ((not syncing) (not live)) stalled ())
+     (stalled not-found (mark-new (not reading) (not live) echo) stalled ())
+     (stalled not-found ((not mark-new) reading (not live) (not echo)) stalled
+              ())
+     (stalled not-found ((not mark-new) (not reading) (not live)) stalled ())
+     (stalled head (mark-new base-mark-stale reading as-it-was (not live)
+                    (not refusal-stands) (not given-up-landed)
+                    (not given-up-none) (not life-changed) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent))
+              stalled
+              ())
+     (stalled head (mark-new (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none (not life-changed)
+                    (not merge-changes) (not adoptable) (not budget-spent))
+              stalled
+              ())
+     (stalled head ((not mark-new) base-mark-stale reading as-it-was (not live)
+                    (not refusal-stands) (not given-up-landed)
+                    (not given-up-none) (not life-changed) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent))
+              stalled
+              ())
+     (stalled head ((not mark-new) base-mark-stale reading (not as-it-was)
+                    (not live) (not refusal-stands) tags-acknowledged
+                    given-up-none (not adoptable) (not budget-spent)) stalled
+              ())
+     (stalled head ((not mark-new) base-mark-stale reading (not as-it-was)
+                    (not live) (not refusal-stands) tags-acknowledged
+                    (not given-up-landed) (not given-up-none)
+                    (not life-changed) (not merge-kept) (not merge-changes)
+                    (not adoptable) (not budget-spent)) stalled ())
+     (stalled head ((not mark-new) base-mark-stale reading (not as-it-was)
+                    (not live) (not refusal-stands) (not tags-acknowledged)
+                    given-up-none (not adoptable) (not budget-spent)) stalled
+              ())
+     (stalled head ((not mark-new) base-mark-stale reading (not as-it-was)
+                    (not live) (not refusal-stands) (not tags-acknowledged)
+                    (not given-up-landed) (not given-up-none)
+                    (not life-changed) (not merge-kept) (not merge-changes)
+                    (not adoptable) (not budget-spent)) stalled ())
+     (stalled head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged given-up-none life-changed
+                    (not adoptable) budget-spent) stalled ())
+     (stalled head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged given-up-none (not life-changed)
+                    (not merge-kept) (not adoptable)) stalled ())
+     (stalled head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not given-up-landed) (not given-up-none)
+                    (not life-changed) (not merge-kept) (not merge-changes)
+                    (not adoptable) (not budget-spent)) stalled ())
+     (stalled head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-landed (not life-changed)
+                    (not merge-kept) (not merge-changes) (not adoptable)
+                    (not budget-spent)) stalled ())
+     (stalled head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none life-changed
+                    (not adoptable)) stalled ())
+     (stalled head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none merge-kept
+                    (not adoptable)) stalled ())
+     (stalled head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none merge-changes
+                    (not adoptable)) stalled ())
+     (stalled head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none (not life-changed)
+                    (not merge-kept) (not merge-changes)) stalled ())
+     (stalled head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not given-up-landed)
+                    (not given-up-none) (not life-changed) (not merge-kept)
+                    (not merge-changes) (not adoptable)) stalled ())
+     (stalled revision ((not mark-new) (not base-mark-stale) (not live)
+                        tags-acknowledged) stalled ())
+     (stalled revision ((not mark-new) (not base-mark-stale) (not live)
+                        (not tags-acknowledged) own-write budget-spent) stalled
+              ())
+     (stalled revision ((not mark-new) (not base-mark-stale) (not live)
+                        (not tags-acknowledged) (not own-write)
+                        (not budget-spent)) stalled ())
+     (stalled found ((not base-mark-stale) (not live) (not purged)) stalled ())
+     (stalled not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) (not live)
+                          given-up-unknown (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) budget-spent) stalled ())
+     (stalled not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) (not live)
+                          (not given-up-unknown) (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept)) stalled ())
+     (stalled restored ((not base-mark-stale)) stalled ())
+     (stalled restore-learned (reading (not budget-spent)) stalled
+              (write-given-up))
+     (stalled restore-learned ((not reading)) stalled
+              (clear-head clear-outcome set-held set-stage write-given-up))
+     (refused save (refused-differs) idle
+              (clear-refused write-generation write-text))
      (refused save-title () idle (clear-refused write-generation write-title))
-     (refused save-tags () idle
+     (refused save-tags ((not ack-kept)) idle
               (clear-refused clear-tag-ack write-generation write-tags))
      (refused flag-set () refused (clear-flag-fresh set-flag))
-     (refused retry (flag-set) waiting
+     (refused retry (syncing (not base-unmarked) flag-set) idle
+              (clear-refused))
+     (refused retry ((not syncing) base-unmarked flag-set) checking
+              (clear-may-have-landed clear-outcome clear-refusal-code
+               clear-refused clear-result set-attempt set-covered set-reading
+               write-request-count write-request-ids send-get))
+     (refused retry ((not syncing) (not base-unmarked) flag-set) waiting
               (clear-flag-fresh clear-may-have-landed clear-outcome
                clear-refusal-code clear-refused clear-result set-attempt
                set-covered write-request-count write-request-ids send-put))
-     (refused retry ((not flag-set)) waiting
+     (refused retry ((not syncing) (not base-unmarked) (not flag-set)) waiting
               (clear-covered clear-flag-fresh clear-may-have-landed
                clear-outcome clear-refusal-code clear-refused clear-result
                set-attempt write-request-count write-request-ids send-put))
-     (refused applied (refusal-cleared tags-acknowledged) idle
+     (refused applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not own) given-up (not maker) (not no-news)
+                       refusal-cleared tags-acknowledged echo flag-set) idle
               (clear-refused set-tag-ack write-base write-given-up))
-     (refused applied (refusal-cleared (not tags-acknowledged)) idle
+     (refused applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not own) given-up (not maker) (not no-news)
+                       refusal-cleared (not tags-acknowledged) echo) idle
               (clear-refused clear-tag-ack write-base write-given-up))
-     (refused applied (given-up (not refusal-cleared)) refused
+     (refused applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not own) given-up (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) refused
               (clear-tag-ack write-base write-given-up))
-     (refused applied ((not given-up) (not refusal-cleared)) refused ())
-     (refused replayed (given-up refusal-stands given-up-covered) refused
+     (refused applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not own) (not given-up) (not maker) no-news
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) refused ())
+     (refused replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) given-up
+                        (not no-news) at-revision refusal-stands
+                        (not tags-acknowledged) given-up-covered
+                        (not budget-spent)) refused
               (clear-attempt clear-head clear-may-have-landed clear-tag-ack
                set-covered set-outcome set-refused write-base write-given-up
                write-request-count))
-     (refused replayed (given-up at-revision (not refusal-stands)
-                        given-up-covered) idle
+     (refused replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) given-up
+                        (not no-news) at-revision (not refusal-stands)
+                        (not tags-acknowledged) given-up-covered
+                        (not budget-spent)) idle
               (clear-attempt clear-head clear-may-have-landed clear-refused
                clear-tag-ack set-covered set-outcome write-base write-given-up
                write-request-count))
-     (refused replayed (given-up (not at-revision) (not refusal-stands)
-                        given-up-covered) fetching
+     (refused replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) given-up
+                        (not no-news) (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) given-up-covered
+                        (not budget-spent)) fetching
               (clear-head clear-may-have-landed clear-result set-attempt
                set-covered set-outcome write-given-up write-request-count
                send-getrev))
-     (refused replayed (given-up at-revision refusal-stands
-                        (not given-up-covered)) refused
+     (refused replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) given-up
+                        (not no-news) at-revision refusal-stands
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) refused
               (clear-attempt clear-covered clear-head clear-may-have-landed
                clear-tag-ack set-outcome set-refused write-base write-given-up
                write-request-count))
-     (refused replayed (given-up at-revision (not refusal-stands)
-                        (not given-up-covered)) idle
+     (refused replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) given-up
+                        (not no-news) at-revision (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) idle
               (clear-attempt clear-covered clear-head clear-may-have-landed
                clear-refused clear-tag-ack set-outcome write-base
                write-given-up write-request-count))
-     (refused replayed (given-up (not at-revision) (not given-up-covered))
-              fetching
+     (refused replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) given-up
+                        (not no-news) (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) fetching
               (clear-covered clear-head clear-may-have-landed clear-result
                set-attempt set-outcome write-given-up write-request-count
                send-getrev))
-     (refused replayed (purged (not given-up)) dead
+     (refused replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) purged (not own) (not given-up)
+                        (not no-news) (not at-revision) (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) dead
               (clear-attempt clear-head set-outcome set-refusal-code
                write-given-up write-request-count))
-     (refused replayed ((not purged) (not given-up)) refused ())
-     (refused precondition-failed () refused ())
-     (refused refused () refused ())
-     (refused too-large () refused ())
-     (refused fault () refused ())
-     (refused unauthorized () refused ())
-     (refused not-found () refused ())
-     (refused not-so-far () refused ())
-     (merging save () merging (write-generation write-text))
+     (refused replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) (not own) (not given-up)
+                        no-news (not refusal-stands) (not tags-acknowledged)
+                        (not given-up-covered) (not budget-spent)) refused ())
+     (refused precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   (not live) echo (not budget-spent) covered)
+              refused
+              ())
+     (refused refused ((not mark-new) (not syncing) (not live)
+                       (not landed-covered) (not holds-attempt)
+                       (not given-up-landed)) refused ())
+     (refused too-large ((not syncing) (not live) (not holds-attempt)) refused
+              ())
+     (refused fault ((not syncing) (not live) (not budget-spent)
+                     (not budget-left) (not fresh) covered) refused ())
+     (refused fault ((not syncing) (not live) (not budget-spent)
+                     (not budget-left) (not fresh) (not covered)
+                     may-have-landed) refused ())
+     (refused unauthorized ((not syncing) (not live)) refused ())
+     (refused not-found ((not mark-new) (not reading) (not live) echo) refused
+              ())
+     (refused head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not given-up-landed)
+                    (not given-up-none) (not life-changed) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent))
+              refused
+              ())
+     (refused not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                          (not marked) (not as-it-was) (not live)
+                          (not given-up-unknown) (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not budget-spent)) refused ())
+     (merging save ((not refused-differs)) merging
+              (write-generation write-text))
      (merging save-title () merging (write-generation write-title))
-     (merging save-tags () merging
+     (merging save-tags ((not ack-kept)) merging
               (clear-tag-ack write-generation write-tags))
-     (merging apply (refusal-stands) refused
+     (merging apply (base-mark-stale reading (not refusal-stands)
+                     (not merge-conflict)) idle
+              (clear-attempt clear-head clear-reading clear-refused
+               clear-result clear-tag-ack write-base write-base-mark
+               write-generation write-request-count write-tags write-text
+               write-title))
+     (merging apply (base-mark-stale (not reading) (not refusal-stands)
+                     (not merge-conflict)) idle
+              (clear-attempt clear-head clear-refused clear-result
+               clear-tag-ack write-base write-base-mark write-generation
+               write-request-count write-tags write-text write-title))
+     (merging apply ((not base-mark-stale) (not reading) refusal-stands
+                     (not merge-conflict)) refused
               (clear-attempt clear-head clear-result clear-tag-ack set-refused
                write-base write-generation write-request-count write-tags
                write-text write-title))
-     (merging apply ((not refusal-stands) merge-conflict) review (set-result))
-     (merging apply ((not refusal-stands) (not merge-conflict)) idle
+     (merging apply ((not base-mark-stale) (not reading) (not refusal-stands)
+                     merge-conflict) review (set-result))
+     (merging apply ((not base-mark-stale) (not reading) (not refusal-stands)
+                     (not merge-conflict)) idle
               (clear-attempt clear-head clear-refused clear-result
                clear-tag-ack write-base write-generation write-request-count
                write-tags write-text write-title))
-     (merging applied () merging
+     (merging applied (mark-new (not syncing) (not base-mark-stale) (not live)
+                       (not own) given-up (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) merging ())
+     (merging applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) (not echo)
+                       flag-set) merging
               (clear-tag-ack set-outcome write-base write-given-up))
-     (merging replayed () merging
+     (merging replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) own (not given-up)
+                        (not no-news) at-revision (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) merging
               (clear-tag-ack set-outcome write-base write-given-up))
-     (merging fault () merging ())
-     (merging unauthorized () merging ())
-     (merging not-found () merging ())
-     (merging head () merging ())
-     (review save () review (write-generation write-text))
+     (merging precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   (not live) echo (not budget-spent) covered)
+              merging
+              ())
+     (merging fault ((not syncing) (not live) (not budget-spent)
+                     (not budget-left) (not fresh) covered may-have-landed)
+              merging
+              ())
+     (merging unauthorized ((not syncing) (not live)) merging ())
+     (merging not-found ((not mark-new) (not reading) (not live)) merging ())
+     (merging head (mark-new (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none merge-kept
+                    (not adoptable) (not budget-spent)) merging ())
+     (merging head ((not mark-new) base-mark-stale reading (not as-it-was)
+                    (not live) (not refusal-stands) given-up-none merge-changes
+                    (not adoptable) (not budget-spent)) merging ())
+     (merging head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged given-up-none merge-changes
+                    (not adoptable) (not budget-spent)) merging ())
+     (merging head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none (not adoptable)
+                    (not budget-spent)) merging ())
+     (merging restored ((not base-mark-stale)) merging ())
+     (merging restore-learned ((not reading) (not budget-spent)) checking
+              (clear-head clear-outcome clear-result set-held write-given-up
+               write-request-count send-get))
+     (review save ((not refused-differs)) review
+             (write-generation write-text))
      (review save-title () review (write-generation write-title))
-     (review save-tags () review (clear-tag-ack write-generation write-tags))
+     (review save-tags ((not ack-kept)) review
+             (clear-tag-ack write-generation write-tags))
      (review flag-set () review (clear-flag-fresh set-flag))
-     (review recover () review (set-may-have-landed))
+     (review recover ((not syncing) (not base-mark-stale) (not budget-spent)
+                      (not flag-set) (not covered)) review
+             (set-may-have-landed))
      (review recheck (base-is-write) checking
              (clear-result write-request-count send-get))
      (review recheck ((not base-is-write)) fetching
              (clear-result write-request-count send-getrev))
-     (review applied (maker) review
+     (review applied ((not mark-new) (not syncing) (not base-mark-stale)
+                      (not live) (not given-up) maker (not no-news)
+                      (not refusal-cleared) (not tags-acknowledged) echo
+                      flag-set) review
              (clear-tag-ack set-outcome write-base write-given-up))
-     (review applied ((not maker) tags-acknowledged) review
+     (review applied ((not mark-new) (not syncing) (not base-mark-stale)
+                      (not live) own (not given-up) (not maker) (not no-news)
+                      (not refusal-cleared) tags-acknowledged (not echo)
+                      (not flag-set)) review
              (set-outcome set-result set-tag-ack write-base write-given-up))
-     (review applied ((not maker) (not tags-acknowledged)) review
+     (review applied ((not mark-new) (not syncing) (not base-mark-stale)
+                      (not live) own (not given-up) (not maker) (not no-news)
+                      (not refusal-cleared) (not tags-acknowledged) echo
+                      flag-set) review
              (clear-tag-ack set-outcome set-result write-base write-given-up))
-     (review replayed (at-revision) review
+     (review applied ((not mark-new) (not syncing) (not base-mark-stale)
+                      (not live) own (not given-up) (not maker) (not no-news)
+                      (not refusal-cleared) (not tags-acknowledged) (not echo))
+             review
+             (clear-tag-ack set-outcome set-result write-base write-given-up))
+     (review applied ((not mark-new) (not syncing) (not base-mark-stale)
+                      (not live) (not own) given-up (not maker) (not no-news)
+                      (not refusal-cleared) (not tags-acknowledged) flag-set)
+             review
+             (clear-tag-ack set-outcome set-result write-base write-given-up))
+     (review replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not purged) own (not given-up) (not no-news)
+                       at-revision (not refusal-stands) tags-acknowledged
+                       (not given-up-covered) (not budget-spent)) review
              (set-outcome set-result set-tag-ack write-base write-given-up))
-     (review replayed ((not at-revision)) review
+     (review replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not purged) own (not given-up) (not no-news)
+                       (not at-revision) (not refusal-stands)
+                       (not tags-acknowledged) (not given-up-covered)
+                       (not budget-spent)) review
              (set-outcome set-result write-given-up))
-     (review precondition-failed () review ())
-     (review fault () review ())
-     (review unauthorized () review ())
-     (review not-found () review ())
-     (review head () review ())
-     (handoff save () handoff (write-generation write-text))
+     (review replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not purged) (not own) given-up (not no-news)
+                       (not at-revision) (not refusal-stands)
+                       (not tags-acknowledged) (not given-up-covered)
+                       (not budget-spent)) review
+             (set-outcome set-result write-given-up))
+     (review precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                  (not live) echo (not budget-spent)) review
+             ())
+     (review precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                  (not live) (not echo) (not budget-spent)
+                                  (not covered)) review ())
+     (review fault ((not syncing) (not live) (not budget-spent)
+                    (not budget-left) (not fresh) may-have-landed) review ())
+     (review unauthorized ((not syncing) (not live)) review ())
+     (review not-found ((not mark-new) (not reading) (not live)) review ())
+     (review head (mark-new (not base-mark-stale) (not reading) (not as-it-was)
+                   (not live) (not refusal-stands) (not tags-acknowledged)
+                   given-up-none merge-kept (not adoptable) (not budget-spent))
+             review
+             ())
+     (review head ((not mark-new) base-mark-stale reading (not as-it-was)
+                   (not live) (not refusal-stands) given-up-none
+                   (not life-changed) (not merge-kept) (not merge-changes)
+                   (not adoptable) (not budget-spent)) review ())
+     (review head ((not mark-new) (not base-mark-stale) (not reading)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   tags-acknowledged given-up-none (not life-changed)
+                   (not merge-kept) (not merge-changes) (not adoptable)
+                   (not budget-spent)) review ())
+     (review head ((not mark-new) (not base-mark-stale) (not reading)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) given-up-none life-changed
+                   (not adoptable) (not budget-spent)) review ())
+     (review head ((not mark-new) (not base-mark-stale) (not reading)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) given-up-none merge-kept
+                   (not adoptable) (not budget-spent)) review ())
+     (review head ((not mark-new) (not base-mark-stale) (not reading)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) given-up-none merge-changes
+                   (not adoptable) (not budget-spent)) review ())
+     (review head ((not mark-new) (not base-mark-stale) (not reading)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) given-up-none (not life-changed)
+                   (not merge-kept) (not merge-changes) (not budget-spent))
+             review
+             ())
+     (review restored ((not base-mark-stale)) review ())
+     (review restore-learned ((not reading) (not budget-spent)) checking
+             (clear-head clear-outcome clear-result set-held write-given-up
+              write-request-count send-get))
+     (handoff save ((not refused-differs)) handoff
+              (write-generation write-text))
      (handoff save-title () handoff (write-generation write-title))
-     (handoff save-tags () handoff
+     (handoff save-tags ((not ack-kept)) handoff
               (clear-tag-ack write-generation write-tags))
-     (handoff applied () handoff
+     (handoff applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) own (not given-up) (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) (not echo)
+                       flag-set) handoff
               (clear-tag-ack set-outcome write-base write-given-up))
-     (handoff replayed () handoff
+     (handoff replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                        (not live) (not purged) own (not given-up)
+                        (not no-news) at-revision (not refusal-stands)
+                        (not tags-acknowledged) (not given-up-covered)
+                        (not budget-spent)) handoff
               (clear-tag-ack set-outcome write-base write-given-up))
-     (handoff fault () handoff ())
-     (handoff unauthorized () handoff ())
-     (handoff head () handoff ())
-     (dead save () dead (write-generation write-text))
+     (handoff precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   (not live) echo (not budget-spent) covered)
+              handoff
+              ())
+     (handoff fault ((not syncing) (not live) (not budget-spent)
+                     (not budget-left) (not fresh) covered may-have-landed)
+              handoff
+              ())
+     (handoff unauthorized ((not syncing) (not live)) handoff ())
+     (handoff not-found ((not mark-new) (not reading) (not live) echo) handoff
+              ())
+     (handoff head ((not mark-new) base-mark-stale reading (not as-it-was)
+                    (not live) (not refusal-stands) given-up-none life-changed
+                    (not adoptable) (not budget-spent)) handoff ())
+     (handoff head ((not mark-new) (not base-mark-stale) (not reading)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) given-up-none life-changed
+                    (not adoptable) (not budget-spent)) handoff ())
+     (handoff restored ((not base-mark-stale)) handoff ())
+     (handoff restore-learned ((not reading) (not budget-spent)) checking
+              (clear-head clear-outcome clear-result set-held write-given-up
+               write-request-count send-get))
+     (dead save ((not refused-differs)) dead (write-generation write-text))
      (dead save-title () dead (write-generation write-title))
-     (dead save-tags () dead (clear-tag-ack write-generation write-tags))
-     (dead applied () dead ())
-     (dead replayed () dead ())
-     (dead refused () dead ())
-     (dead too-large () dead ())
-     (dead fault () dead ())
-     (dead unauthorized () dead ())
-     (dead not-found () dead ())
-     (dead found () dead ())
-     (dead not-so-far () dead ())
-     (stopped applied () stopped ())))
+     (dead save-tags ((not ack-kept)) dead
+           (clear-tag-ack write-generation write-tags))
+     (dead applied ((not mark-new) (not syncing) (not base-mark-stale)
+                    (not live) (not own) (not maker) (not no-news)
+                    (not refusal-cleared) (not tags-acknowledged) echo flag-set)
+           dead
+           ())
+     (dead replayed ((not mark-new) (not syncing) (not base-mark-stale)
+                     (not live) purged (not own) (not given-up) (not no-news)
+                     (not at-revision) (not refusal-stands)
+                     (not tags-acknowledged) (not given-up-covered)
+                     (not budget-spent)) dead ())
+     (dead precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                (not live) echo (not budget-spent) covered)
+           dead
+           ())
+     (dead refused ((not mark-new) (not syncing) (not live)
+                    (not landed-covered) echo (not holds-attempt)
+                    (not given-up-landed)) dead ())
+     (dead too-large ((not syncing) (not live) echo (not holds-attempt)) dead
+           ())
+     (dead fault ((not syncing) (not live) (not budget-spent) (not budget-left)
+                  (not fresh) covered) dead ())
+     (dead fault ((not syncing) (not live) (not budget-spent) (not budget-left)
+                  (not fresh) (not covered) may-have-landed) dead ())
+     (dead unauthorized ((not syncing) (not live)) dead ())
+     (dead not-found ((not mark-new) (not reading) (not live)) dead ())
+     (dead found ((not base-mark-stale) (not live) (not purged)
+                  (not budget-spent)) dead ())
+     (dead not-so-far ((not base-mark-stale) (not reading) (not asked-held)
+                       (not marked) (not as-it-was) (not live)
+                       (not given-up-unknown) (not true-base-known)
+                       (not life-changed) (not merge-conflict) (not merge-kept)
+                       (not budget-spent)) dead ())
+     (dead restored ((not base-mark-stale)) dead ())
+     (dead restore-learned ((not reading) (not budget-spent)) dead ())
+     (stopped applied ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not live) (not own) given-up (not maker) (not no-news)
+                       (not refusal-cleared) (not tags-acknowledged) echo
+                       flag-set) stopped ())))
   "The upload machine: one existing Note's content writes.
 The design is `.plans/note-upload.md'; the model is
 `.plans/check-note-upload.py'.  The state is the model's phase.  The
@@ -1187,7 +3090,9 @@ named for what it says: `applied' for a 200, `replayed',
 `precondition-failed' for a 412, `refused' for a 400 or a 409,
 `too-large' for a 413, `request-id-reused', `fault' for a 503, 500 or
 504, `unauthorized' for a 401, `not-found', `head', `revision', `found'
-and `not-so-far' for the reads and the lookup.")
+and `not-so-far' for the reads and the lookup, `restored' for a 412
+`restored' (the restore mark, `.plans/restore-mark.md'), and
+`restore-learned' when `techo-machine-sync' learns a restore.")
 
 (defconst techo-machine-queue
   '(:name queue
@@ -1196,292 +3101,1520 @@ and `not-so-far' for the reads and the lookup.")
              stopped)
     :events (make save promote command cancel retry resolve dispatch recheck
              timeout resume read look ask applied replayed precondition-failed
-             not-found refused has-children request-id-reused orphaned
-             recheck-queued carrier-marked)
-    :facts (live applied-for-us purged past-revision moved left purge-step
+             not-found refused has-children request-id-reused restored orphaned
+             recheck-queued carrier-marked restore-learned)
+    :facts (mark-old mark-new syncing sent-mark-stale base-mark-stale
+            base-unmarked took-landing given-up-landed held held-given-found
+            held-given-unknown held-given-landed unmarked as-it-was live
+            applied-for-us purged past-revision moved left purge-step
             create-step copy-step given-up-held purge-queued trash-owed
             given-up given-up-copy-step step-own no-base refused-at-command
-            waits-on-lost never-sent depended-on has-base identity-review
-            unresolved-review budget-spent rule-9-due copy-due head-gone
-            field-changed-both prose-conflict found has-children-review)
-    :exclusive ((moved left))
-    :effects (clear-copy clear-frozen clear-head clear-reason clear-save
-              clear-settled clear-true-base drop-record keep-content-slot
-              new-record set-base set-cancelled set-copy set-dependency
-              set-frozen set-head set-reason set-save set-settled set-true-base
+            waits-on-lost never-sent depended-on has-base unresolved-review
+            budget-spent rule-9-due copy-due head-gone field-changed-both
+            prose-conflict found has-children-review)
+    :exclusive ((moved left)
+                (held-given-found held-given-unknown held-given-landed))
+    :effects (clear-copy clear-frozen clear-head clear-held clear-landing-taken
+              clear-reason clear-save clear-settled clear-true-base drop-record
+              keep-content-slot new-record set-base set-cancelled set-copy
+              set-dependency set-frozen set-head set-held set-landing-taken
+              set-reason set-save set-settled set-true-base write-base-mark
               write-freezes write-given-up write-loops write-queue
               write-request-count send-request)
     :rows
-    ((none make (refused-at-command) none ())
+    ((none make (refused-at-command (not waits-on-lost)) none ())
      (none make ((not refused-at-command) waits-on-lost) review
            (new-record set-reason write-queue))
      (none make ((not refused-at-command) (not waits-on-lost)) idle
            (new-record write-queue))
      (idle save () idle (keep-content-slot set-save))
      (idle promote () idle (keep-content-slot set-dependency set-save))
-     (idle command (refused-at-command) idle ())
-     (idle command ((not refused-at-command) waits-on-lost) review
-           (set-reason write-queue))
+     (idle command ((not base-mark-stale) refused-at-command
+                    (not waits-on-lost)) idle ())
+     (idle command ((not base-mark-stale) (not refused-at-command)
+                    waits-on-lost) review (set-reason write-queue))
      (idle command ((not refused-at-command) (not waits-on-lost)) idle
            (write-queue))
-     (idle cancel (depended-on) idle ())
-     (idle cancel ((not depended-on)) none (drop-record))
-     (idle dispatch () out
+     (idle cancel ((not took-landing) never-sent depended-on (not has-base)
+                   (not unresolved-review)) idle ())
+     (idle cancel ((not took-landing) never-sent (not depended-on)
+                   (not has-base) (not unresolved-review)) none (drop-record))
+     (idle dispatch (base-unmarked) read (clear-head set-true-base))
+     (idle dispatch (syncing (not base-unmarked)) idle ())
+     (idle dispatch ((not syncing) (not base-unmarked)) out
            (clear-reason set-frozen write-freezes write-queue
             write-request-count send-request))
      (idle recheck () read (clear-head set-true-base write-queue))
-     (idle applied (given-up-held) idle
+     (idle applied (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    (not live) applied-for-us (not moved) (not left)
+                    (not purge-step) given-up-held (not trash-owed) given-up
+                    step-own) idle ())
+     (idle applied ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                    (not base-mark-stale) (not live) applied-for-us (not moved)
+                    (not left) (not purge-step) given-up-held (not trash-owed)
+                    given-up step-own) idle ())
+     (idle applied ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    applied-for-us (not moved) (not left) (not purge-step)
+                    given-up-held (not trash-owed) given-up) idle
            (clear-copy clear-frozen clear-head clear-reason clear-settled
             clear-true-base keep-content-slot set-base write-given-up
             write-queue write-request-count))
-     (idle applied ((not given-up-held)) idle ())
-     (idle replayed (past-revision given-up-held given-up-copy-step) read
+     (idle applied (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    (not live) applied-for-us (not moved) (not left)
+                    (not purge-step) (not given-up-held) (not trash-owed)
+                    (not given-up) (not step-own)) idle ())
+     (idle applied ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                    (not base-mark-stale) (not live) applied-for-us (not moved)
+                    (not left) (not purge-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not step-own)) idle ())
+     (idle applied ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    applied-for-us (not moved) (not left) (not purge-step)
+                    (not given-up-held) (not given-up) (not step-own)) idle ())
+     (idle replayed ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     (not purged) past-revision (not purge-step)
+                     (not create-step) (not copy-step) given-up-held
+                     (not trash-owed) given-up given-up-copy-step) read
            (clear-frozen clear-head clear-reason clear-true-base set-copy
-            write-given-up write-queue write-request-count))
-     (idle replayed (past-revision given-up-held (not given-up-copy-step)) read
-           (clear-copy clear-frozen clear-head clear-reason set-true-base
-            write-given-up write-queue write-request-count))
-     (idle replayed ((not past-revision) given-up-held) idle
+            set-landing-taken write-given-up write-queue write-request-count))
+     (idle replayed ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     (not purged) past-revision (not purge-step)
+                     (not create-step) (not copy-step) given-up-held
+                     (not trash-owed) given-up (not given-up-copy-step)) read
+           (clear-copy clear-frozen clear-head clear-reason set-landing-taken
+            set-true-base write-given-up write-queue write-request-count))
+     (idle replayed (mark-old (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     (not purged) (not past-revision) (not purge-step)
+                     (not create-step) (not copy-step) given-up-held
+                     (not trash-owed) given-up given-up-copy-step) idle ())
+     (idle replayed ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     (not purged) (not past-revision) (not purge-step)
+                     (not create-step) (not copy-step) given-up-held
+                     (not trash-owed) given-up) idle
            (clear-copy clear-frozen clear-head clear-reason clear-settled
             clear-true-base keep-content-slot set-base write-given-up
             write-queue write-request-count))
-     (idle replayed ((not given-up-held)) idle ())
-     (idle precondition-failed () idle ())
-     (idle not-found () idle ())
-     (idle refused () idle ())
+     (idle replayed (mark-old (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not live) (not purged)
+                     (not purge-step) (not create-step) (not copy-step)
+                     (not given-up-held) (not trash-owed) (not given-up)
+                     (not given-up-copy-step)) idle ())
+     (idle replayed ((not mark-old) mark-new (not sent-mark-stale)
+                     (not base-mark-stale) (not live) (not purged)
+                     (not purge-step) (not create-step) (not copy-step)
+                     (not given-up-held) (not trash-owed) (not given-up)
+                     (not given-up-copy-step)) idle ())
+     (idle replayed ((not mark-old) (not mark-new) syncing
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     (not purged) (not purge-step) (not create-step)
+                     (not copy-step) (not given-up-held) (not trash-owed)
+                     (not given-up) (not given-up-copy-step)) idle ())
+     (idle replayed ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) base-mark-stale (not live)
+                     (not purged) (not purge-step) (not create-step)
+                     (not copy-step) (not given-up-held) (not trash-owed)
+                     (not given-up) (not given-up-copy-step)) idle ())
+     (idle replayed ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     purged (not past-revision) (not purge-step)
+                     (not create-step) (not copy-step) (not given-up-held)
+                     (not trash-owed) (not given-up) (not given-up-copy-step))
+           idle
+           ())
+     (idle replayed ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     (not purged) past-revision (not purge-step)
+                     (not create-step) (not copy-step) (not given-up-held)
+                     (not trash-owed) (not given-up) (not given-up-copy-step))
+           idle
+           ())
+     (idle replayed ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     (not purged) (not past-revision) (not purge-step)
+                     (not create-step) (not copy-step) (not given-up-held)
+                     (not given-up) (not given-up-copy-step)) idle ())
+     (idle precondition-failed (mark-old (not mark-new) (not syncing)
+                                (not live) (not create-step)
+                                (not given-up-held) (not purge-queued)) idle
+           ())
+     (idle precondition-failed ((not mark-old) (not mark-new) syncing
+                                (not live) (not create-step)
+                                (not given-up-held) (not purge-queued)) idle
+           ())
+     (idle precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                (not live) (not create-step) (not purge-queued))
+           idle
+           ())
+     (idle not-found ((not live) (not purge-step)) idle ())
+     (idle refused (mark-old (not syncing) (not live)) idle ())
+     (idle refused ((not mark-old) (not live)) idle ())
+     (idle restored ((not sent-mark-stale) (not live)) idle ())
      (idle orphaned () review (set-reason))
      (idle recheck-queued () idle (write-queue))
      (idle carrier-marked () idle (clear-frozen write-given-up))
+     (idle restore-learned ((not took-landing) (not given-up-landed)) idle ())
      (out save () out (keep-content-slot set-save))
-     (out command (refused-at-command) out ())
-     (out command ((not refused-at-command)) out (write-queue))
-     (out cancel () out (set-cancelled write-queue))
-     (out timeout (budget-spent) stalled ())
-     (out timeout ((not budget-spent)) out (write-request-count send-request))
-     (out applied (live applied-for-us purge-step) purged
-          (clear-frozen write-queue))
-     (out applied (live applied-for-us (not purge-step) trash-owed) idle
+     (out command ((not base-mark-stale) refused-at-command (not waits-on-lost))
+          out
+          ())
+     (out command ((not refused-at-command) (not waits-on-lost)) out
+          (write-queue))
+     (out cancel ((not took-landing) (not never-sent) (not depended-on)
+                  (not has-base) (not unresolved-review)) out
+          (set-cancelled write-queue))
+     (out timeout (syncing) out ())
+     (out timeout ((not syncing) budget-spent) stalled ())
+     (out timeout ((not syncing) (not budget-spent)) out
+          (write-request-count send-request))
+     (out applied (mark-old (not mark-new) (not syncing) sent-mark-stale
+                   base-mark-stale applied-for-us (not moved) (not left)
+                   (not purge-step) (not given-up-held) (not trash-owed)
+                   (not given-up) (not step-own)) out ())
+     (out applied (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                   base-mark-stale (not live) applied-for-us (not moved)
+                   (not left) (not purge-step) given-up-held (not trash-owed)
+                   given-up (not step-own)) out ())
+     (out applied (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                   base-mark-stale (not live) applied-for-us (not moved)
+                   (not left) (not purge-step) (not given-up-held)
+                   (not trash-owed) (not given-up) (not step-own)) out ())
+     (out applied ((not mark-old) mark-new syncing sent-mark-stale
+                   base-mark-stale live applied-for-us (not moved) (not left)
+                   (not purge-step) (not given-up-held) (not trash-owed)
+                   (not given-up) (not step-own)) out ())
+     (out applied ((not mark-old) (not mark-new) syncing base-mark-stale live
+                   applied-for-us (not moved) (not left) (not purge-step)
+                   (not given-up-held) (not trash-owed) (not given-up)
+                   (not step-own)) out ())
+     (out applied ((not mark-old) mark-new (not syncing) sent-mark-stale
+                   base-mark-stale live applied-for-us (not moved) (not left)
+                   (not purge-step) (not given-up-held) (not trash-owed)
+                   (not given-up) (not step-own)) out ())
+     (out applied ((not mark-old) (not mark-new) (not syncing) sent-mark-stale
+                   base-mark-stale live applied-for-us (not moved) (not left)
+                   (not purge-step) (not given-up-held) (not trash-owed)
+                   (not given-up) (not step-own)) idle
+          (clear-copy clear-frozen clear-head clear-reason clear-settled
+           clear-true-base keep-content-slot set-base write-base-mark
+           write-given-up write-request-count))
+     (out applied ((not mark-old) (not mark-new) (not syncing)
+                   (not sent-mark-stale) base-mark-stale live applied-for-us
+                   (not moved) (not left) (not purge-step) (not trash-owed)
+                   (not given-up) (not step-own)) idle
+          (clear-copy clear-frozen clear-head clear-reason clear-settled
+           clear-true-base keep-content-slot set-base write-base-mark
+           write-given-up write-request-count))
+     (out applied ((not mark-old) mark-new syncing (not sent-mark-stale)
+                   (not base-mark-stale) live applied-for-us (not moved)
+                   (not left) (not purge-step) (not given-up-held)
+                   (not trash-owed) (not given-up) (not step-own)) out ())
+     (out applied ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                   (not base-mark-stale) live applied-for-us (not moved)
+                   (not left) (not purge-step) (not trash-owed) (not given-up)
+                   (not step-own)) out ())
+     (out applied (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                   (not base-mark-stale) live applied-for-us (not moved)
+                   (not left) (not purge-step) (not given-up-held)
+                   (not trash-owed) (not given-up) (not step-own)) out ())
+     (out applied ((not mark-old) mark-new (not syncing) (not sent-mark-stale)
+                   (not base-mark-stale) live applied-for-us (not moved)
+                   (not left) (not purge-step) (not given-up-held)
+                   (not trash-owed) (not given-up) (not step-own)) out ())
+     (out applied ((not mark-old) (not mark-new) (not syncing)
+                   (not sent-mark-stale) (not base-mark-stale) live
+                   applied-for-us (not moved) (not left) purge-step
+                   (not given-up-held) (not trash-owed) (not given-up)
+                   (not step-own)) purged (clear-frozen write-queue))
+     (out applied ((not mark-old) (not mark-new) (not syncing)
+                   (not sent-mark-stale) (not base-mark-stale) live
+                   applied-for-us (not moved) (not left) (not purge-step)
+                   (not given-up-held) trash-owed (not given-up) (not step-own))
+          idle
           (clear-copy clear-frozen clear-head clear-reason clear-settled
            clear-true-base keep-content-slot set-base write-given-up
            write-queue write-request-count))
-     (out applied (live applied-for-us (not purge-step) (not trash-owed)) idle
+     (out applied ((not mark-old) (not mark-new) (not syncing)
+                   (not sent-mark-stale) (not base-mark-stale) live
+                   applied-for-us (not moved) (not left) (not purge-step)
+                   (not trash-owed) (not given-up) (not step-own)) idle
           (clear-copy clear-frozen clear-head clear-reason clear-settled
            clear-true-base keep-content-slot set-base write-given-up
            write-request-count))
-     (out applied (live (not applied-for-us) moved) idle
+     (out applied (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                   (not base-mark-stale) (not live) applied-for-us (not moved)
+                   (not left) (not purge-step) given-up-held (not trash-owed)
+                   given-up (not step-own)) out ())
+     (out applied ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                   (not base-mark-stale) (not live) applied-for-us (not moved)
+                   (not left) (not purge-step) given-up-held (not trash-owed)
+                   given-up (not step-own)) out ())
+     (out applied ((not mark-old) (not mark-new) (not syncing)
+                   (not sent-mark-stale) (not base-mark-stale) (not live)
+                   applied-for-us (not moved) (not left) (not purge-step)
+                   given-up-held (not trash-owed) given-up (not step-own)) out
+          (write-given-up))
+     (out applied (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                   (not base-mark-stale) (not live) applied-for-us (not moved)
+                   (not left) (not purge-step) (not given-up-held)
+                   (not trash-owed) (not given-up) (not step-own)) out ())
+     (out applied ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                   (not base-mark-stale) (not live) applied-for-us (not moved)
+                   (not left) (not purge-step) (not given-up-held)
+                   (not trash-owed) (not given-up) (not step-own)) out ())
+     (out applied ((not mark-old) (not mark-new) (not syncing)
+                   (not sent-mark-stale) (not base-mark-stale) (not live)
+                   applied-for-us (not moved) (not left) (not purge-step)
+                   (not given-up-held) (not given-up) (not step-own)) out ())
+     (out applied ((not mark-old) (not mark-new) (not syncing)
+                   (not sent-mark-stale) (not base-mark-stale) live
+                   (not applied-for-us) moved (not purge-step)
+                   (not given-up-held) (not trash-owed) (not given-up)
+                   (not step-own)) idle
           (clear-frozen write-queue write-request-count))
-     (out applied (live (not applied-for-us) left) review
+     (out applied ((not mark-old) (not mark-new) (not syncing)
+                   (not sent-mark-stale) (not base-mark-stale) live
+                   (not applied-for-us) left (not purge-step)
+                   (not given-up-held) (not trash-owed) (not given-up)
+                   (not step-own)) review
           (clear-frozen set-reason write-queue write-request-count))
-     (out applied (live (not applied-for-us) (not moved) (not left)) idle
-          (clear-frozen write-request-count))
-     (out applied ((not live) given-up-held) out (write-given-up))
-     (out applied ((not live) (not given-up-held)) out ())
-     (out replayed (live past-revision copy-step) read
+     (out applied ((not mark-old) (not mark-new) (not syncing)
+                   (not sent-mark-stale) (not base-mark-stale) live
+                   (not applied-for-us) (not moved) (not left) (not purge-step)
+                   (not given-up-held) (not trash-owed) (not given-up)
+                   (not step-own)) idle (clear-frozen write-request-count))
+     (out replayed (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) (not live) (not purged)
+                    (not past-revision) (not purge-step) create-step copy-step
+                    given-up-held (not trash-owed) given-up given-up-copy-step)
+          out
+          ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    (not purged) past-revision (not purge-step) create-step
+                    copy-step given-up-held (not trash-owed) given-up
+                    given-up-copy-step) out (write-given-up))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    (not purged) past-revision (not purge-step)
+                    (not create-step) (not copy-step) given-up-held
+                    (not trash-owed) given-up (not given-up-copy-step)) out
+          (write-given-up))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    (not purged) (not past-revision) (not purge-step)
+                    create-step copy-step given-up-held (not trash-owed)
+                    given-up given-up-copy-step) out (write-given-up))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    (not purged) (not past-revision) (not purge-step)
+                    (not create-step) (not copy-step) given-up-held
+                    (not trash-owed) given-up (not given-up-copy-step)) out
+          (write-given-up))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) live
+                    (not purged) past-revision (not purge-step) create-step
+                    copy-step (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) read
           (clear-frozen clear-head clear-reason clear-true-base set-copy
+           set-landing-taken write-given-up write-request-count))
+     (out replayed ((not mark-old) mark-new syncing sent-mark-stale
+                    base-mark-stale live (not purged) past-revision
+                    (not purge-step) (not create-step) copy-step
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) mark-new syncing (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) past-revision
+                    (not purge-step) (not create-step) copy-step
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) mark-new (not syncing) sent-mark-stale
+                    base-mark-stale live (not purged) past-revision
+                    (not purge-step) (not create-step) copy-step
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) mark-new (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) past-revision
+                    (not purge-step) (not create-step) copy-step
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale live (not purged) past-revision
+                    (not purge-step) (not create-step) copy-step
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) past-revision
+                    (not purge-step) (not create-step) copy-step
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) syncing sent-mark-stale
+                    base-mark-stale live (not purged) past-revision
+                    (not purge-step) (not create-step) copy-step
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) past-revision
+                    (not purge-step) (not create-step) copy-step
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale live (not purged) past-revision
+                    (not purge-step) (not create-step) copy-step
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) read
+          (clear-frozen clear-head clear-reason clear-true-base set-copy
+           set-landing-taken write-given-up write-request-count))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) live
+                    (not purged) past-revision (not purge-step)
+                    (not create-step) copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          read
+          (clear-frozen clear-head clear-reason clear-true-base set-copy
+           set-landing-taken write-given-up write-request-count))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    (not purged) past-revision (not purge-step)
+                    (not create-step) copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed ((not mark-old) mark-new (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) past-revision
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) past-revision
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) past-revision
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) live
+                    (not purged) past-revision (not purge-step)
+                    (not create-step) (not copy-step) (not trash-owed)
+                    (not given-up) (not given-up-copy-step)) read
+          (clear-copy clear-frozen clear-head clear-reason set-landing-taken
+           set-true-base write-given-up write-request-count))
+     (out replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not live) (not purged) past-revision
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) (not live) (not purged) past-revision
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) mark-new (not sent-mark-stale)
+                    (not base-mark-stale) (not live) (not purged) past-revision
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                    (not base-mark-stale) (not live) (not purged) past-revision
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not live) (not purged) past-revision
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    (not purged) past-revision (not purge-step)
+                    (not create-step) (not copy-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed ((not mark-old) mark-new syncing sent-mark-stale
+                    base-mark-stale live (not purged) (not past-revision)
+                    (not purge-step) copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed ((not mark-old) mark-new syncing (not sent-mark-stale)
+                    base-mark-stale live (not purged) (not past-revision)
+                    (not purge-step) create-step copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed ((not mark-old) mark-new (not syncing) sent-mark-stale
+                    base-mark-stale live (not purged) (not past-revision)
+                    (not purge-step) copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed ((not mark-old) mark-new (not syncing) (not sent-mark-stale)
+                    base-mark-stale live (not purged) (not past-revision)
+                    (not purge-step) create-step copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale live (not purged) (not past-revision)
+                    (not purge-step) copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not live) (not purged) (not past-revision)
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) syncing sent-mark-stale
+                    base-mark-stale live (not purged) (not past-revision)
+                    (not purge-step) copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                    base-mark-stale live (not purged) (not past-revision)
+                    (not purge-step) create-step copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale live (not purged) (not past-revision)
+                    (not purge-step) copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          idle
+          (clear-copy clear-frozen clear-head clear-reason clear-settled
+           clear-true-base keep-content-slot set-base write-base-mark
            write-given-up write-request-count))
-     (out replayed (live past-revision (not copy-step)) read
-          (clear-copy clear-frozen clear-head clear-reason set-true-base
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) base-mark-stale live (not purged)
+                    (not past-revision) (not purge-step) create-step copy-step
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          idle
+          (clear-copy clear-frozen clear-head clear-reason clear-settled
+           clear-true-base keep-content-slot set-base write-base-mark
            write-given-up write-request-count))
-     (out replayed (live purged (not past-revision) purge-step) purged
+     (out replayed ((not mark-old) (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not live) (not purged) (not past-revision)
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) live purged
+                    (not past-revision) purge-step (not create-step)
+                    (not copy-step) (not given-up-held) (not trash-owed)
+                    (not given-up) (not given-up-copy-step)) purged
           (clear-frozen clear-reason write-queue))
-     (out replayed (live purged (not past-revision) (not purge-step)) dead
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) live purged
+                    (not past-revision) (not purge-step) (not create-step)
+                    (not copy-step) (not given-up-held) (not trash-owed)
+                    (not given-up) (not given-up-copy-step)) dead
           (clear-frozen clear-reason write-queue))
-     (out replayed (live (not purged) (not past-revision) trash-owed) idle
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    purged (not past-revision) (not purge-step)
+                    (not create-step) (not copy-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed ((not mark-old) mark-new syncing (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) (not past-revision)
+                    (not purge-step) create-step copy-step (not trash-owed)
+                    (not given-up) (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) mark-new syncing (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) (not past-revision)
+                    (not purge-step) (not create-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed ((not mark-old) mark-new syncing (not sent-mark-stale)
+                    (not base-mark-stale) (not live) (not purged)
+                    (not past-revision) (not purge-step) (not create-step)
+                    (not copy-step) (not given-up-held) (not trash-owed)
+                    (not given-up) (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) mark-new (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) (not past-revision)
+                    (not purge-step) create-step copy-step (not trash-owed)
+                    (not given-up) (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) mark-new (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) (not past-revision)
+                    (not purge-step) (not create-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed ((not mark-old) mark-new (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) (not live) (not purged)
+                    (not past-revision) (not purge-step) (not create-step)
+                    (not copy-step) (not given-up-held) (not trash-owed)
+                    (not given-up) (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) (not past-revision)
+                    (not purge-step) create-step copy-step (not trash-owed)
+                    (not given-up) (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) (not past-revision)
+                    (not purge-step) (not create-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) (not past-revision)
+                    (not purge-step) create-step copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) live (not purged) (not past-revision)
+                    (not purge-step) (not create-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) live
+                    (not purged) (not past-revision) (not purge-step)
+                    create-step copy-step (not given-up-held) trash-owed
+                    (not given-up) (not given-up-copy-step)) idle
           (clear-copy clear-frozen clear-head clear-reason clear-settled
            clear-true-base keep-content-slot set-base write-given-up
            write-queue write-request-count))
-     (out replayed (live (not purged) (not past-revision) (not trash-owed))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) live
+                    (not purged) (not past-revision) (not purge-step)
+                    create-step copy-step (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) idle
+          (clear-copy clear-frozen clear-head clear-reason clear-settled
+           clear-true-base keep-content-slot set-base write-given-up
+           write-request-count))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) live
+                    (not purged) (not past-revision) (not purge-step)
+                    (not create-step) copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
           idle
           (clear-copy clear-frozen clear-head clear-reason clear-settled
            clear-true-base keep-content-slot set-base write-given-up
            write-request-count))
-     (out replayed ((not live) given-up-held) out (write-given-up))
-     (out replayed ((not live) (not given-up-held)) out ())
-     (out precondition-failed (live create-step given-up-held) look
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) live
+                    (not purged) (not past-revision) (not purge-step)
+                    (not create-step) (not copy-step) (not trash-owed)
+                    (not given-up) (not given-up-copy-step)) idle
+          (clear-copy clear-frozen clear-head clear-reason clear-settled
+           clear-true-base keep-content-slot set-base write-given-up
+           write-request-count))
+     (out replayed (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) (not live) (not purged)
+                    (not past-revision) (not purge-step) (not create-step)
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                    (not base-mark-stale) (not live) (not purged)
+                    (not past-revision) (not purge-step) (not create-step)
+                    (not copy-step) (not given-up-held) (not trash-owed)
+                    (not given-up) (not given-up-copy-step)) out ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    (not purged) (not past-revision) (not purge-step)
+                    (not create-step) copy-step (not given-up-held)
+                    (not trash-owed) (not given-up) (not given-up-copy-step))
+          out
+          ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    (not purged) (not past-revision) (not purge-step)
+                    (not create-step) (not copy-step) (not given-up-held)
+                    (not given-up) (not given-up-copy-step)) out ())
+     (out precondition-failed ((not mark-old) (not mark-new) syncing live
+                               create-step given-up-held (not purge-queued))
+          out
+          ())
+     (out precondition-failed ((not mark-old) (not mark-new) (not syncing) live
+                               create-step given-up-held (not purge-queued))
+          look
           (clear-frozen clear-reason write-queue write-request-count))
-     (out precondition-failed (live create-step (not given-up-held)) review
+     (out precondition-failed (mark-old (not mark-new) (not syncing) live
+                               create-step (not given-up-held)
+                               (not purge-queued)) out ())
+     (out precondition-failed ((not mark-old) (not mark-new) (not syncing) live
+                               create-step (not given-up-held)
+                               (not purge-queued)) review
           (clear-frozen set-reason write-queue write-request-count))
-     (out precondition-failed (live (not create-step)) read
+     (out precondition-failed (mark-old (not mark-new) (not syncing) (not live)
+                               create-step (not given-up-held)
+                               (not purge-queued)) out ())
+     (out precondition-failed ((not mark-old) (not mark-new) (not live)
+                               create-step given-up-held (not purge-queued))
+          out
+          ())
+     (out precondition-failed ((not mark-old) (not mark-new) (not syncing) live
+                               (not create-step) purge-queued) read
           (clear-frozen clear-head set-true-base write-queue
            write-request-count))
-     (out precondition-failed ((not live)) out ())
+     (out precondition-failed ((not mark-old) mark-new syncing live
+                               (not create-step) (not given-up-held)
+                               (not purge-queued)) out ())
+     (out precondition-failed ((not mark-old) (not mark-new) syncing live
+                               (not create-step) (not purge-queued)) out ())
+     (out precondition-failed (mark-old (not mark-new) (not syncing) live
+                               (not create-step) (not given-up-held)
+                               (not purge-queued)) out ())
+     (out precondition-failed ((not mark-old) mark-new (not syncing) live
+                               (not create-step) (not given-up-held)
+                               (not purge-queued)) out ())
+     (out precondition-failed ((not mark-old) (not mark-new) (not syncing) live
+                               (not create-step) (not purge-queued)) read
+          (clear-frozen clear-head set-true-base write-queue
+           write-request-count))
+     (out precondition-failed (mark-old (not mark-new) (not syncing) (not live)
+                               (not create-step) (not given-up-held)
+                               (not purge-queued)) out ())
+     (out precondition-failed ((not mark-old) (not mark-new) syncing (not live)
+                               (not create-step) (not given-up-held)
+                               (not purge-queued)) out ())
+     (out precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                               (not live) (not create-step) (not purge-queued))
+          out
+          ())
      (out not-found (live purge-step) purged
           (clear-frozen clear-reason write-queue))
      (out not-found (live (not purge-step)) dead
           (clear-frozen clear-reason write-queue))
-     (out not-found ((not live)) out ())
-     (out refused (live) refused
+     (out not-found ((not live) (not purge-step)) out ())
+     (out refused ((not mark-old) syncing live) out ())
+     (out refused (mark-old (not syncing) live) out ())
+     (out refused ((not mark-old) (not syncing) live) refused
           (clear-frozen keep-content-slot set-reason write-given-up write-queue
            write-request-count))
-     (out refused ((not live)) out ())
+     (out refused (mark-old (not syncing) (not live)) out ())
+     (out refused ((not mark-old) (not live)) out ())
      (out has-children () idle
           (clear-frozen keep-content-slot write-given-up write-loops
            write-queue write-request-count))
      (out request-id-reused () stopped (clear-frozen set-reason))
+     (out restored ((not mark-new) sent-mark-stale live) read
+          (clear-copy clear-head set-held set-true-base write-given-up))
+     (out restored ((not mark-new) sent-mark-stale (not live)) out ())
+     (out restored ((not sent-mark-stale)) out ())
      (out recheck-queued () out (write-queue))
      (out carrier-marked () out (set-frozen write-given-up))
+     (out restore-learned ((not took-landing) no-base) read
+          (clear-copy clear-head clear-true-base set-held write-given-up))
+     (out restore-learned ((not took-landing) (not given-up-landed)
+                           (not no-base)) read
+          (clear-copy clear-head set-held set-true-base write-given-up))
      (read save () read (keep-content-slot set-save))
-     (read command (refused-at-command) read ())
-     (read command ((not refused-at-command)) read (write-queue))
-     (read read (purge-queued head-gone) purged
-           (clear-frozen clear-reason set-head write-queue))
-     (read read ((not purge-queued) head-gone) dead
-           (clear-frozen clear-reason set-head write-queue))
-     (read read (rule-9-due (not head-gone)) look (set-head))
-     (read read ((not rule-9-due) copy-due (not head-gone) field-changed-both)
-           review
+     (read command ((not base-mark-stale) refused-at-command
+                    (not waits-on-lost)) read ())
+     (read command ((not refused-at-command) (not waits-on-lost)) read
+           (write-queue))
+     (read read (mark-new base-mark-stale took-landing (not held)
+                 (not purge-queued) (not rule-9-due) copy-due (not head-gone)
+                 (not field-changed-both) (not prose-conflict)) read ())
+     (read read (mark-new base-mark-stale (not took-landing) (not held)
+                 (not purge-queued) (not rule-9-due) (not copy-due)
+                 (not head-gone) (not field-changed-both)) read ())
+     (read read (mark-new (not base-mark-stale) took-landing (not held)
+                 (not purge-queued) (not rule-9-due) (not head-gone)
+                 (not field-changed-both) (not prose-conflict)) read ())
+     (read read (mark-new (not base-mark-stale) (not took-landing) (not held)
+                 (not purge-queued) rule-9-due (not copy-due) (not head-gone)
+                 (not field-changed-both) (not prose-conflict)) read ())
+     (read read (mark-new (not base-mark-stale) (not took-landing) (not held)
+                 (not purge-queued) (not rule-9-due) (not copy-due)
+                 (not head-gone) (not field-changed-both)) read ())
+     (read read ((not mark-new) base-mark-stale took-landing (not held)
+                 (not purge-queued) (not rule-9-due) (not head-gone)
+                 (not field-changed-both) (not prose-conflict)) idle
+           (clear-copy clear-frozen clear-head clear-landing-taken clear-reason
+            clear-settled clear-true-base keep-content-slot set-base set-save
+            write-base-mark write-given-up write-queue write-request-count))
+     (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
+                 (not purge-queued) (not rule-9-due) copy-due (not head-gone)
+                 field-changed-both (not prose-conflict)) review
            (clear-copy clear-settled set-head set-reason set-true-base))
-     (read read ((not rule-9-due) (not copy-due) (not head-gone)
-                 field-changed-both) review
+     (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
+                 (not purge-queued) (not rule-9-due) (not copy-due)
+                 (not head-gone) field-changed-both (not prose-conflict))
+           review
            (clear-settled set-head set-reason))
-     (read read ((not rule-9-due) (not head-gone) (not field-changed-both)
-                 prose-conflict) review (clear-settled set-head set-reason))
-     (read read ((not rule-9-due) (not head-gone) (not field-changed-both)
-                 (not prose-conflict)) idle
+     (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
+                 (not purge-queued) (not rule-9-due) (not copy-due)
+                 (not head-gone) (not field-changed-both) prose-conflict)
+           review
+           (clear-settled set-head set-reason))
+     (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
+                 (not purge-queued) (not rule-9-due) (not head-gone)
+                 (not field-changed-both) (not prose-conflict)) idle
+           (clear-copy clear-frozen clear-head clear-landing-taken clear-reason
+            clear-settled clear-true-base keep-content-slot set-base set-save
+            write-given-up write-queue write-request-count))
+     (read read ((not mark-new) (not base-mark-stale) (not took-landing)
+                 (not held) purge-queued (not rule-9-due) (not copy-due)
+                 head-gone (not field-changed-both) (not prose-conflict))
+           purged
+           (clear-frozen clear-reason set-head write-queue))
+     (read read ((not mark-new) (not base-mark-stale) (not took-landing)
+                 (not held) (not purge-queued) (not rule-9-due) (not copy-due)
+                 head-gone (not field-changed-both) (not prose-conflict)) dead
+           (clear-frozen clear-reason set-head write-queue))
+     (read read ((not mark-new) (not took-landing) (not held)
+                 (not purge-queued) rule-9-due (not copy-due) (not head-gone)
+                 (not field-changed-both) (not prose-conflict)) look
+           (set-head))
+     (read read ((not mark-new) base-mark-stale (not took-landing) held
+                 (not purge-queued) (not rule-9-due) (not copy-due)
+                 (not head-gone) (not field-changed-both) (not prose-conflict))
+           look
+           (set-head))
+     (read read ((not mark-new) base-mark-stale (not took-landing) (not held)
+                 (not purge-queued) (not rule-9-due) (not copy-due)
+                 (not head-gone) (not field-changed-both) prose-conflict)
+           review
+           (clear-settled set-head set-reason))
+     (read read ((not mark-new) base-mark-stale (not took-landing) (not held)
+                 (not purge-queued) (not rule-9-due) (not copy-due)
+                 (not head-gone) (not field-changed-both) (not prose-conflict))
+           idle
            (clear-copy clear-frozen clear-head clear-reason clear-settled
-            clear-true-base keep-content-slot set-base set-save write-given-up
-            write-queue write-request-count))
-     (read applied (given-up-held) read (write-given-up))
-     (read applied ((not given-up-held)) read ())
-     (read replayed (given-up-held) read (write-given-up))
-     (read replayed ((not given-up-held)) read ())
-     (read precondition-failed () read ())
-     (read refused () read ())
-     (read recheck-queued () read (write-queue))
-     (look command () look ())
-     (look look (no-base found) read
-           (clear-head set-copy write-given-up write-queue))
-     (look look ((not no-base) prose-conflict found) review
-           (clear-settled set-reason set-true-base write-given-up write-queue))
-     (look look ((not no-base) (not prose-conflict) found) idle
-           (clear-copy clear-frozen clear-head clear-reason clear-settled
-            clear-true-base keep-content-slot set-base set-save write-given-up
-            write-queue write-request-count))
-     (look look (field-changed-both (not found)) review
-           (clear-settled set-reason write-given-up))
-     (look look ((not field-changed-both) prose-conflict (not found)) review
-           (clear-settled set-reason write-given-up))
-     (look look ((not field-changed-both) (not prose-conflict) (not found))
+            clear-true-base keep-content-slot set-base set-save write-base-mark
+            write-given-up write-queue write-request-count))
+     (read read ((not mark-new) (not base-mark-stale) (not took-landing)
+                 (not held) (not purge-queued) (not rule-9-due) (not copy-due)
+                 (not head-gone) field-changed-both (not prose-conflict))
+           review
+           (clear-settled set-head set-reason))
+     (read read ((not mark-new) (not base-mark-stale) (not took-landing)
+                 (not held) (not purge-queued) (not rule-9-due) (not copy-due)
+                 (not head-gone) (not field-changed-both) prose-conflict)
+           review
+           (clear-settled set-head set-reason))
+     (read read ((not mark-new) (not base-mark-stale) (not took-landing)
+                 (not held) (not purge-queued) (not rule-9-due) (not copy-due)
+                 (not head-gone) (not field-changed-both) (not prose-conflict))
            idle
            (clear-copy clear-frozen clear-head clear-reason clear-settled
             clear-true-base keep-content-slot set-base set-save write-given-up
             write-queue write-request-count))
-     (look applied () look (write-given-up))
-     (look replayed () look (write-given-up))
-     (look precondition-failed () look ())
-     (look refused () look ())
+     (read applied ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    applied-for-us (not moved) (not left) (not purge-step)
+                    given-up-held (not trash-owed) given-up step-own) read
+           (write-given-up))
+     (read applied (mark-old (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not live) applied-for-us (not moved)
+                    (not left) (not purge-step) given-up-held (not trash-owed)
+                    (not step-own)) read ())
+     (read applied (mark-old (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not live) applied-for-us (not moved)
+                    (not left) (not purge-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not step-own)) read ())
+     (read applied (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    (not live) applied-for-us (not moved) (not left)
+                    (not purge-step) (not given-up-held) (not trash-owed)
+                    (not given-up) (not step-own)) read ())
+     (read applied ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                    (not base-mark-stale) (not live) applied-for-us (not moved)
+                    (not left) (not purge-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not step-own)) read ())
+     (read applied ((not mark-old) (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not live) applied-for-us (not moved)
+                    (not left) (not purge-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not step-own)) read ())
+     (read applied ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not live) applied-for-us (not moved)
+                    (not left) (not purge-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not step-own)) read ())
+     (read replayed ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     (not purged) (not purge-step) (not create-step)
+                     (not copy-step) given-up-held (not trash-owed) given-up
+                     (not given-up-copy-step)) read (write-given-up))
+     (read replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                     base-mark-stale (not live) (not purged) past-revision
+                     (not purge-step) (not create-step) (not given-up-held)
+                     (not trash-owed) (not given-up) (not given-up-copy-step))
+           read
+           ())
+     (read replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                     base-mark-stale (not live) (not purged)
+                     (not past-revision) (not purge-step) create-step copy-step
+                     (not trash-owed) (not given-up) (not given-up-copy-step))
+           read
+           ())
+     (read replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                     base-mark-stale (not live) (not purged)
+                     (not past-revision) (not purge-step) (not create-step)
+                     (not given-up-held) (not trash-owed) (not given-up)
+                     (not given-up-copy-step)) read ())
+     (read replayed (mark-old (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not live) (not purged)
+                     (not purge-step) (not create-step) (not copy-step)
+                     (not given-up-held) (not trash-owed) (not given-up)
+                     (not given-up-copy-step)) read ())
+     (read replayed ((not mark-old) mark-new (not sent-mark-stale)
+                     (not base-mark-stale) (not live) (not purged)
+                     (not purge-step) (not create-step) (not copy-step)
+                     (not given-up-held) (not trash-owed) (not given-up)
+                     (not given-up-copy-step)) read ())
+     (read replayed ((not mark-old) (not mark-new) syncing
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     (not purged) (not purge-step) (not create-step)
+                     (not copy-step) (not given-up-held) (not trash-owed)
+                     (not given-up) (not given-up-copy-step)) read ())
+     (read replayed ((not mark-old) (not mark-new) (not syncing)
+                     sent-mark-stale base-mark-stale (not live) (not purged)
+                     past-revision (not purge-step) (not create-step)
+                     (not given-up-held) (not trash-owed) (not given-up)
+                     (not given-up-copy-step)) read ())
+     (read replayed ((not mark-old) (not mark-new) (not syncing)
+                     sent-mark-stale base-mark-stale (not live) (not purged)
+                     (not past-revision) (not purge-step) create-step copy-step
+                     (not trash-owed) (not given-up) (not given-up-copy-step))
+           read
+           ())
+     (read replayed ((not mark-old) (not mark-new) (not syncing)
+                     sent-mark-stale base-mark-stale (not live) (not purged)
+                     (not past-revision) (not purge-step) (not create-step)
+                     (not given-up-held) (not trash-owed) (not given-up)
+                     (not given-up-copy-step)) read ())
+     (read replayed ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not live) (not purged)
+                     (not purge-step) (not create-step) (not copy-step)
+                     (not given-up-held) (not trash-owed) (not given-up)
+                     (not given-up-copy-step)) read ())
+     (read precondition-failed (mark-old (not mark-new) (not syncing)
+                                (not live) (not purge-queued)) read ())
+     (read precondition-failed ((not mark-old) (not mark-new) syncing
+                                (not live) (not create-step)
+                                (not given-up-held) (not purge-queued)) read
+           ())
+     (read precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                (not live) (not create-step) (not purge-queued))
+           read
+           ())
+     (read refused (mark-old (not syncing) (not live)) read ())
+     (read refused ((not mark-old) (not live)) read ())
+     (read restored (mark-new (not sent-mark-stale) (not live)) read ())
+     (read restored ((not mark-new) (not live)) read ())
+     (read recheck-queued () read (write-queue))
+     (read carrier-marked () read (clear-frozen write-given-up))
+     (read restore-learned (took-landing (not given-up-landed) no-base) read
+           (clear-copy clear-head clear-landing-taken clear-true-base
+            set-frozen set-held write-given-up write-request-count))
+     (read restore-learned (took-landing (not given-up-landed) (not no-base))
+           read
+           (clear-copy clear-head clear-landing-taken set-frozen set-held
+            set-true-base write-given-up write-request-count))
+     (read restore-learned ((not took-landing) (not given-up-landed)
+                            (not no-base)) read
+           (clear-copy clear-head set-true-base write-given-up))
+     (look command (base-mark-stale (not refused-at-command)
+                    (not waits-on-lost)) look (write-queue))
+     (look command ((not base-mark-stale) refused-at-command
+                    (not waits-on-lost)) look ())
+     (look look ((not mark-new) base-mark-stale held (not held-given-found)
+                 (not held-given-unknown) (not held-given-landed)
+                 (not unmarked) (not as-it-was) create-step copy-step
+                 (not no-base) (not field-changed-both) (not prose-conflict)
+                 found) read
+           (clear-frozen clear-head clear-held set-copy set-landing-taken
+            write-request-count))
+     (look look ((not mark-new) base-mark-stale held (not held-given-found)
+                 (not held-given-unknown) (not held-given-landed)
+                 (not unmarked) (not as-it-was) (not create-step) copy-step
+                 (not no-base) (not field-changed-both) (not prose-conflict)
+                 found) read
+           (clear-frozen clear-head clear-held clear-reason clear-true-base
+            set-copy set-landing-taken write-given-up write-request-count))
+     (look look ((not mark-new) base-mark-stale held (not held-given-found)
+                 (not held-given-unknown) (not held-given-landed)
+                 (not unmarked) (not as-it-was) (not create-step)
+                 (not copy-step) (not no-base) (not field-changed-both)
+                 (not prose-conflict) found) read
+           (clear-copy clear-frozen clear-head clear-held clear-reason
+            set-landing-taken set-true-base write-given-up write-request-count))
+     (look look ((not mark-new) base-mark-stale held (not held-given-found)
+                 (not held-given-unknown) (not held-given-landed) unmarked
+                 (not as-it-was) (not copy-step) (not no-base)
+                 (not field-changed-both) (not prose-conflict) (not found))
+           review
+           (clear-held set-reason))
+     (look look ((not mark-new) base-mark-stale held (not held-given-found)
+                 (not held-given-unknown) (not held-given-landed)
+                 (not unmarked) as-it-was (not copy-step) (not no-base)
+                 (not field-changed-both) (not prose-conflict) (not found)) out
+           (clear-head clear-held clear-true-base set-frozen write-base-mark
+            write-request-count))
+     (look look ((not mark-new) base-mark-stale held held-given-landed
+                 (not unmarked) (not as-it-was) (not create-step)
+                 (not copy-step) (not no-base) (not field-changed-both)
+                 (not prose-conflict) (not found)) look
+           (clear-frozen clear-held write-queue write-request-count))
+     (look look ((not mark-new) base-mark-stale held (not held-given-found)
+                 (not held-given-unknown) (not held-given-landed)
+                 (not unmarked) (not as-it-was) (not create-step)
+                 (not copy-step) (not no-base) (not field-changed-both)
+                 prose-conflict (not found)) review
+           (clear-frozen clear-held clear-settled set-reason set-true-base
+            write-queue write-request-count))
+     (look look ((not mark-new) base-mark-stale held held-given-found
+                 (not unmarked) (not as-it-was) (not create-step)
+                 (not copy-step) (not no-base) (not field-changed-both)
+                 (not prose-conflict) (not found)) look (write-given-up))
+     (look look ((not mark-new) base-mark-stale held held-given-unknown
+                 (not unmarked) (not as-it-was) (not create-step)
+                 (not copy-step) (not no-base) (not field-changed-both)
+                 (not prose-conflict) (not found)) look (write-given-up))
+     (look look ((not mark-new) base-mark-stale held (not held-given-found)
+                 (not held-given-unknown) (not held-given-landed)
+                 (not unmarked) (not as-it-was) (not create-step)
+                 (not copy-step) (not no-base) (not field-changed-both)
+                 (not prose-conflict) (not found)) idle
+           (clear-copy clear-frozen clear-head clear-held clear-reason
+            clear-settled clear-true-base keep-content-slot set-base set-save
+            write-base-mark write-given-up write-queue write-request-count))
+     (look look (mark-new (not base-mark-stale) (not held)
+                 (not held-given-found) (not held-given-unknown)
+                 (not held-given-landed) (not unmarked) (not as-it-was)
+                 (not create-step) (not copy-step) no-base
+                 (not field-changed-both) (not prose-conflict)) look ())
+     (look look (mark-new (not base-mark-stale) (not held)
+                 (not held-given-found) (not held-given-unknown)
+                 (not held-given-landed) (not unmarked) (not as-it-was)
+                 (not create-step) (not copy-step) (not no-base)
+                 (not field-changed-both) (not prose-conflict) (not found))
+           look
+           ())
+     (look look ((not mark-new) (not held) (not held-given-found)
+                 (not held-given-unknown) (not held-given-landed)
+                 (not unmarked) (not as-it-was) (not create-step)
+                 (not copy-step) no-base (not field-changed-both)
+                 (not prose-conflict) found) read
+           (clear-head set-copy set-landing-taken write-given-up write-queue))
+     (look look ((not mark-new) base-mark-stale (not held)
+                 (not held-given-found) (not held-given-unknown)
+                 (not held-given-landed) (not unmarked) (not as-it-was)
+                 (not create-step) (not copy-step) no-base
+                 (not field-changed-both) (not prose-conflict) (not found))
+           idle
+           (clear-head write-given-up))
+     (look look ((not mark-new) base-mark-stale (not held)
+                 (not held-given-found) (not held-given-unknown)
+                 (not held-given-landed) (not unmarked) (not as-it-was)
+                 (not create-step) (not copy-step) (not no-base)
+                 (not field-changed-both) (not prose-conflict) (not found))
+           idle
+           (clear-copy clear-frozen clear-head clear-reason clear-settled
+            clear-true-base keep-content-slot set-base set-save write-base-mark
+            write-given-up write-queue write-request-count))
+     (look look ((not mark-new) (not base-mark-stale) (not held)
+                 (not held-given-found) (not held-given-unknown)
+                 (not held-given-landed) (not unmarked) (not as-it-was)
+                 (not create-step) (not copy-step) (not no-base)
+                 (not field-changed-both) prose-conflict found) review
+           (clear-settled set-reason set-true-base write-given-up write-queue))
+     (look look ((not mark-new) (not base-mark-stale) (not held)
+                 (not held-given-found) (not held-given-unknown)
+                 (not held-given-landed) (not unmarked) (not as-it-was)
+                 (not create-step) (not copy-step) (not no-base)
+                 (not field-changed-both) prose-conflict (not found)) review
+           (clear-settled set-reason write-given-up))
+     (look look ((not mark-new) (not base-mark-stale) (not held)
+                 (not held-given-found) (not held-given-unknown)
+                 (not held-given-landed) (not unmarked) (not as-it-was)
+                 (not create-step) (not copy-step) (not no-base)
+                 field-changed-both (not prose-conflict) (not found)) review
+           (clear-settled set-reason write-given-up))
+     (look look ((not mark-new) (not base-mark-stale) (not held)
+                 (not held-given-found) (not held-given-unknown)
+                 (not held-given-landed) (not unmarked) (not as-it-was)
+                 (not create-step) (not copy-step) (not no-base)
+                 (not field-changed-both) (not prose-conflict)) idle
+           (clear-copy clear-frozen clear-head clear-reason clear-settled
+            clear-true-base keep-content-slot set-base set-save write-given-up
+            write-queue write-request-count))
+     (look applied (mark-old (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not live) applied-for-us (not moved)
+                    (not left) (not purge-step) given-up-held (not trash-owed)
+                    (not step-own)) look ())
+     (look applied (mark-old (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not live) applied-for-us (not moved)
+                    (not left) (not purge-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not step-own)) look ())
+     (look applied (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    base-mark-stale (not live) applied-for-us (not moved)
+                    (not left) (not purge-step) given-up-held (not trash-owed)
+                    given-up step-own) look ())
+     (look applied ((not mark-old) (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not live) applied-for-us (not moved)
+                    (not left) (not purge-step) (not given-up-held)
+                    (not trash-owed) (not given-up) (not step-own)) look ())
+     (look applied ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                    (not base-mark-stale) (not live) applied-for-us (not moved)
+                    (not left) (not purge-step) given-up-held (not trash-owed)
+                    given-up step-own) look ())
+     (look applied ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    applied-for-us (not moved) (not left) (not purge-step)
+                    given-up-held (not trash-owed) given-up step-own) look
+           (write-given-up))
+     (look replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                     base-mark-stale (not live) (not purged) past-revision
+                     (not purge-step) (not create-step) (not given-up-held)
+                     (not trash-owed) (not given-up) (not given-up-copy-step))
+           look
+           ())
+     (look replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                     base-mark-stale (not live) (not purged)
+                     (not past-revision) (not purge-step) create-step copy-step
+                     (not trash-owed) (not given-up) (not given-up-copy-step))
+           look
+           ())
+     (look replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                     base-mark-stale (not live) (not purged)
+                     (not past-revision) (not purge-step) (not create-step)
+                     (not given-up-held) (not trash-owed) (not given-up)
+                     (not given-up-copy-step)) look ())
+     (look replayed ((not mark-old) (not mark-new) (not syncing)
+                     sent-mark-stale base-mark-stale (not live) (not purged)
+                     past-revision (not purge-step) (not create-step)
+                     (not given-up-held) (not trash-owed) (not given-up)
+                     (not given-up-copy-step)) look ())
+     (look replayed ((not mark-old) (not mark-new) (not syncing)
+                     sent-mark-stale base-mark-stale (not live) (not purged)
+                     (not past-revision) (not purge-step) create-step copy-step
+                     (not trash-owed) (not given-up) (not given-up-copy-step))
+           look
+           ())
+     (look replayed ((not mark-old) (not mark-new) (not syncing)
+                     sent-mark-stale base-mark-stale (not live) (not purged)
+                     (not past-revision) (not purge-step) (not create-step)
+                     (not given-up-held) (not trash-owed) (not given-up)
+                     (not given-up-copy-step)) look ())
+     (look replayed ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     (not purged) (not purge-step) (not create-step)
+                     (not copy-step) given-up-held (not trash-owed) given-up)
+           look
+           (write-given-up))
+     (look precondition-failed (mark-old (not mark-new) (not syncing)
+                                (not live) (not purge-queued)) look ())
+     (look precondition-failed ((not mark-old) (not mark-new) syncing
+                                (not live) (not create-step) given-up-held
+                                (not purge-queued)) look ())
+     (look precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                (not live) (not create-step) (not purge-queued))
+           look
+           ())
+     (look refused (mark-old (not syncing) (not live)) look ())
+     (look refused ((not mark-old) (not live)) look ())
+     (look restored (mark-new (not sent-mark-stale) (not live)) look ())
+     (look restored ((not mark-new) (not live)) look ())
      (look carrier-marked () look (clear-frozen write-given-up))
-     (stalled command () stalled (write-queue))
-     (stalled cancel () stalled (set-cancelled write-queue))
-     (stalled resume () out (write-request-count send-request))
-     (stalled applied (trash-owed) idle
+     (look restore-learned ((not took-landing) no-base) look
+           (clear-copy clear-head clear-true-base write-given-up))
+     (look restore-learned ((not took-landing) (not given-up-landed)
+                            (not no-base)) read
+           (clear-copy clear-head set-true-base write-given-up))
+     (stalled command ((not refused-at-command) (not waits-on-lost)) stalled
+              (write-queue))
+     (stalled cancel ((not took-landing) (not never-sent) (not depended-on)
+                      (not has-base) (not unresolved-review)) stalled
+              (set-cancelled write-queue))
+     (stalled resume (syncing) out (write-request-count))
+     (stalled resume ((not syncing)) out (write-request-count send-request))
+     (stalled applied ((not mark-old) (not mark-new) (not syncing)
+                       (not sent-mark-stale) (not base-mark-stale) live
+                       applied-for-us (not moved) (not left) (not purge-step)
+                       (not given-up-held) trash-owed (not given-up)
+                       (not step-own)) idle
               (clear-copy clear-frozen clear-head clear-reason clear-settled
                clear-true-base keep-content-slot set-base write-given-up
                write-queue write-request-count))
-     (stalled applied ((not trash-owed)) idle
+     (stalled applied ((not mark-old) (not mark-new) (not syncing)
+                       (not sent-mark-stale) (not base-mark-stale) live
+                       applied-for-us (not moved) (not left) (not purge-step)
+                       (not trash-owed) (not given-up) (not step-own)) idle
               (clear-copy clear-frozen clear-head clear-reason clear-settled
                clear-true-base keep-content-slot set-base write-given-up
                write-request-count))
-     (stalled replayed (past-revision copy-step) read
+     (stalled replayed ((not mark-old) mark-new (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) live
+                        (not purged) past-revision (not purge-step)
+                        (not create-step) (not given-up-held) (not trash-owed)
+                        (not given-up) (not given-up-copy-step)) stalled ())
+     (stalled replayed ((not mark-old) mark-new (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) live
+                        (not purged) (not past-revision) (not purge-step)
+                        create-step copy-step (not given-up-held)
+                        (not trash-owed) (not given-up)
+                        (not given-up-copy-step)) stalled ())
+     (stalled replayed ((not mark-old) mark-new (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) live
+                        (not purged) (not past-revision) (not purge-step)
+                        (not create-step) (not given-up-held) (not trash-owed)
+                        (not given-up) (not given-up-copy-step)) stalled ())
+     (stalled replayed ((not mark-old) (not mark-new) (not syncing)
+                        sent-mark-stale base-mark-stale live (not purged)
+                        past-revision (not purge-step) (not create-step)
+                        copy-step (not given-up-held) (not trash-owed)
+                        (not given-up) (not given-up-copy-step)) read
               (clear-frozen clear-head clear-reason clear-true-base set-copy
+               set-landing-taken write-given-up write-request-count))
+     (stalled replayed ((not mark-old) (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) live
+                        (not purged) past-revision (not purge-step) create-step
+                        copy-step (not trash-owed) (not given-up)
+                        (not given-up-copy-step)) read
+              (clear-frozen clear-head clear-reason clear-true-base set-copy
+               set-landing-taken write-given-up write-request-count))
+     (stalled replayed ((not mark-old) (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) live
+                        (not purged) past-revision (not purge-step)
+                        (not create-step) copy-step (not given-up-held)
+                        (not trash-owed) (not given-up)
+                        (not given-up-copy-step)) read
+              (clear-frozen clear-head clear-reason clear-true-base set-copy
+               set-landing-taken write-given-up write-request-count))
+     (stalled replayed ((not mark-old) (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) live
+                        (not purged) past-revision (not purge-step)
+                        (not create-step) (not copy-step) (not given-up-held)
+                        (not trash-owed) (not given-up)
+                        (not given-up-copy-step)) read
+              (clear-copy clear-frozen clear-head clear-reason
+               set-landing-taken set-true-base write-given-up
+               write-request-count))
+     (stalled replayed ((not mark-old) (not mark-new) (not syncing)
+                        sent-mark-stale base-mark-stale live (not purged)
+                        (not past-revision) (not purge-step) copy-step
+                        (not given-up-held) (not trash-owed) (not given-up)
+                        (not given-up-copy-step)) idle
+              (clear-copy clear-frozen clear-head clear-reason clear-settled
+               clear-true-base keep-content-slot set-base write-base-mark
                write-given-up write-request-count))
-     (stalled replayed (past-revision (not copy-step)) read
-              (clear-copy clear-frozen clear-head clear-reason set-true-base
-               write-given-up write-request-count))
-     (stalled replayed (purged (not past-revision)) dead
+     (stalled replayed ((not mark-old) (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) live purged
+                        (not past-revision) (not purge-step) (not create-step)
+                        (not copy-step) (not given-up-held) (not trash-owed)
+                        (not given-up) (not given-up-copy-step)) dead
               (clear-frozen clear-reason write-queue))
-     (stalled replayed ((not purged) (not past-revision) trash-owed) idle
+     (stalled replayed ((not mark-old) (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) live
+                        (not purged) (not past-revision) (not purge-step)
+                        create-step copy-step (not given-up-held) trash-owed
+                        (not given-up) (not given-up-copy-step)) idle
               (clear-copy clear-frozen clear-head clear-reason clear-settled
                clear-true-base keep-content-slot set-base write-given-up
                write-queue write-request-count))
-     (stalled replayed ((not purged) (not past-revision) (not trash-owed)) idle
+     (stalled replayed ((not mark-old) (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) live
+                        (not purged) (not past-revision) (not purge-step)
+                        create-step copy-step (not trash-owed) (not given-up)
+                        (not given-up-copy-step)) idle
               (clear-copy clear-frozen clear-head clear-reason clear-settled
                clear-true-base keep-content-slot set-base write-given-up
                write-request-count))
-     (stalled precondition-failed (create-step) look
+     (stalled replayed ((not mark-old) (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) live
+                        (not purged) (not past-revision) (not purge-step)
+                        (not create-step) (not given-up-held) (not trash-owed)
+                        (not given-up) (not given-up-copy-step)) idle
+              (clear-copy clear-frozen clear-head clear-reason clear-settled
+               clear-true-base keep-content-slot set-base write-given-up
+               write-request-count))
+     (stalled precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   live create-step given-up-held
+                                   (not purge-queued)) look
               (clear-frozen clear-reason write-queue write-request-count))
-     (stalled precondition-failed ((not create-step)) read
+     (stalled precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                   live (not create-step) (not given-up-held)
+                                   (not purge-queued)) read
               (clear-frozen clear-head set-true-base write-queue
                write-request-count))
-     (stalled not-found () dead (clear-frozen clear-reason write-queue))
-     (stalled refused () refused
+     (stalled not-found (live (not purge-step)) dead
+              (clear-frozen clear-reason write-queue))
+     (stalled refused ((not mark-old) (not syncing) live) refused
               (clear-frozen keep-content-slot set-reason write-given-up
                write-queue write-request-count))
+     (stalled restored (mark-new (not sent-mark-stale) live) stalled ())
+     (stalled restored ((not mark-new) sent-mark-stale live) read
+              (clear-copy clear-head set-held set-true-base write-given-up))
      (stalled carrier-marked () stalled (set-frozen write-given-up))
+     (stalled restore-learned ((not took-landing) (not given-up-landed) no-base)
+              read
+              (clear-copy clear-head clear-true-base set-held write-given-up))
+     (stalled restore-learned ((not took-landing) (not given-up-landed)
+                               (not no-base)) read
+              (clear-copy clear-head set-held set-true-base write-given-up))
      (refused save () refused (keep-content-slot set-save))
-     (refused command (refused-at-command) refused ())
-     (refused command ((not refused-at-command)) refused (write-queue))
-     (refused cancel (never-sent) idle
+     (refused command ((not base-mark-stale) refused-at-command
+                       (not waits-on-lost)) refused ())
+     (refused command ((not base-mark-stale) (not refused-at-command)
+                       (not waits-on-lost)) refused (write-queue))
+     (refused cancel ((not took-landing) never-sent (not depended-on) has-base
+                      (not unresolved-review)) idle
               (clear-reason keep-content-slot write-queue))
-     (refused cancel ((not never-sent)) watch
+     (refused cancel ((not took-landing) (not never-sent) (not depended-on)
+                      (not has-base) (not unresolved-review)) watch
               (clear-save set-cancelled write-queue))
      (refused retry () idle (clear-reason))
-     (refused applied (step-own) idle
+     (refused applied (mark-old (not mark-new) (not syncing)
+                       (not sent-mark-stale) base-mark-stale (not live)
+                       applied-for-us (not moved) (not left) (not purge-step)
+                       given-up-held (not trash-owed) given-up step-own)
+              refused
+              ())
+     (refused applied (mark-old (not mark-new) (not syncing)
+                       (not sent-mark-stale) base-mark-stale (not live)
+                       applied-for-us (not moved) (not left) (not purge-step)
+                       given-up-held (not trash-owed) (not given-up)
+                       (not step-own)) refused ())
+     (refused applied (mark-old (not mark-new) (not syncing)
+                       (not sent-mark-stale) (not base-mark-stale) (not live)
+                       applied-for-us (not moved) (not left) (not purge-step)
+                       given-up-held (not trash-owed) given-up step-own)
+              refused
+              ())
+     (refused applied (mark-old (not mark-new) (not syncing)
+                       (not sent-mark-stale) (not base-mark-stale) (not live)
+                       applied-for-us (not moved) (not left) (not purge-step)
+                       given-up-held (not trash-owed) (not given-up)
+                       (not step-own)) refused ())
+     (refused applied ((not mark-old) (not mark-new) (not syncing)
+                       (not sent-mark-stale) base-mark-stale (not live)
+                       applied-for-us (not moved) (not left) (not purge-step)
+                       given-up-held (not trash-owed) given-up step-own) idle
+              (clear-copy clear-frozen clear-head clear-reason clear-settled
+               clear-true-base keep-content-slot set-base write-base-mark
+               write-given-up write-queue write-request-count))
+     (refused applied ((not mark-old) (not mark-new) syncing
+                       (not sent-mark-stale) (not base-mark-stale) (not live)
+                       applied-for-us (not moved) (not left) (not purge-step)
+                       given-up-held (not trash-owed) given-up step-own)
+              refused
+              ())
+     (refused applied ((not mark-old) (not mark-new) (not syncing)
+                       (not sent-mark-stale) (not base-mark-stale) (not live)
+                       applied-for-us (not moved) (not left) (not purge-step)
+                       given-up-held given-up step-own) idle
               (clear-copy clear-frozen clear-head clear-reason clear-settled
                clear-true-base keep-content-slot set-base write-given-up
                write-queue write-request-count))
-     (refused applied (given-up (not step-own)) refused
+     (refused applied ((not mark-old) (not mark-new) (not syncing)
+                       (not sent-mark-stale) (not base-mark-stale) (not live)
+                       applied-for-us (not moved) (not left) (not purge-step)
+                       given-up-held (not trash-owed) given-up (not step-own))
+              refused
               (clear-copy clear-frozen clear-head clear-settled clear-true-base
                keep-content-slot set-base set-reason write-given-up write-queue
                write-request-count))
-     (refused applied ((not given-up) (not step-own)) refused ())
-     (refused replayed (past-revision given-up given-up-copy-step) read
+     (refused applied ((not mark-old) (not mark-new) (not syncing)
+                       (not sent-mark-stale) (not base-mark-stale) (not live)
+                       applied-for-us (not moved) (not left) (not purge-step)
+                       given-up-held (not trash-owed) (not given-up)
+                       (not step-own)) refused ())
+     (refused replayed (mark-old (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) (not live)
+                        (not purged) past-revision (not purge-step)
+                        (not create-step) (not copy-step) given-up-held
+                        (not trash-owed) (not given-up-copy-step)) refused ())
+     (refused replayed (mark-old (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) (not live)
+                        (not purged) (not past-revision) (not purge-step)
+                        (not create-step) (not copy-step) given-up-held
+                        (not trash-owed) given-up) refused ())
+     (refused replayed (mark-old (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) (not live)
+                        (not purged) (not past-revision) (not purge-step)
+                        (not create-step) (not copy-step) given-up-held
+                        (not trash-owed) (not given-up)
+                        (not given-up-copy-step)) refused ())
+     (refused replayed ((not mark-old) (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) (not live)
+                        (not purged) past-revision (not purge-step)
+                        (not create-step) (not copy-step) given-up-held
+                        (not trash-owed) given-up given-up-copy-step) read
               (clear-frozen clear-head clear-reason clear-true-base set-copy
-               write-given-up write-queue write-request-count))
-     (refused replayed (past-revision given-up (not given-up-copy-step)) read
-              (clear-copy clear-frozen clear-head clear-reason set-true-base
-               write-given-up write-queue write-request-count))
-     (refused replayed ((not past-revision) given-up) idle
+               set-landing-taken write-given-up write-queue write-request-count))
+     (refused replayed ((not mark-old) (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) (not live)
+                        (not purged) past-revision (not purge-step)
+                        (not create-step) (not copy-step) given-up-held
+                        (not trash-owed) given-up (not given-up-copy-step))
+              read
+              (clear-copy clear-frozen clear-head clear-reason
+               set-landing-taken set-true-base write-given-up write-queue
+               write-request-count))
+     (refused replayed ((not mark-old) (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) (not live)
+                        (not purged) (not past-revision) (not purge-step)
+                        (not create-step) (not copy-step) given-up-held
+                        trash-owed given-up given-up-copy-step) idle
               (clear-copy clear-frozen clear-head clear-reason clear-settled
                clear-true-base keep-content-slot set-base write-given-up
                write-queue write-request-count))
-     (refused replayed ((not given-up)) refused ())
-     (refused precondition-failed () refused ())
-     (refused refused () refused ())
+     (refused replayed ((not mark-old) (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) (not live)
+                        (not purged) (not past-revision) (not purge-step)
+                        (not create-step) (not copy-step) given-up-held
+                        (not trash-owed) given-up) idle
+              (clear-copy clear-frozen clear-head clear-reason clear-settled
+               clear-true-base keep-content-slot set-base write-given-up
+               write-queue write-request-count))
+     (refused replayed ((not mark-old) (not mark-new) (not syncing)
+                        (not sent-mark-stale) (not base-mark-stale) (not live)
+                        (not purged) (not purge-step) (not create-step)
+                        (not copy-step) given-up-held (not trash-owed)
+                        (not given-up) (not given-up-copy-step)) refused ())
+     (refused precondition-failed (mark-old (not mark-new) (not syncing)
+                                   (not live) (not create-step) given-up-held
+                                   (not purge-queued)) refused ())
+     (refused precondition-failed ((not mark-old) (not mark-new) (not live)
+                                   (not create-step) given-up-held
+                                   (not purge-queued)) refused ())
+     (refused refused (mark-old (not syncing) (not live)) refused ())
+     (refused refused ((not mark-old) (not live)) refused ())
+     (refused restored ((not sent-mark-stale) (not live)) refused ())
      (refused carrier-marked () refused (clear-frozen write-given-up))
-     (review command () review ())
-     (review cancel (unresolved-review) watch
-             (clear-frozen clear-save set-cancelled write-given-up write-queue))
-     (review cancel (has-base (not unresolved-review)) idle
-             (clear-reason keep-content-slot write-queue))
-     (review cancel (never-sent (not has-base) (not unresolved-review)) none
-             (drop-record))
-     (review cancel ((not never-sent) (not has-base) identity-review
-                     (not unresolved-review)) none (drop-record))
-     (review cancel ((not never-sent) (not has-base) (not identity-review)
+     (refused restore-learned ((not took-landing) given-up-landed) refused
+              (write-given-up))
+     (refused restore-learned ((not took-landing) (not given-up-landed))
+              refused
+              ())
+     (review command ((not base-mark-stale) refused-at-command
+                      (not waits-on-lost)) review ())
+     (review command ((not refused-at-command) (not waits-on-lost)) review
+             (write-queue))
+     (review cancel (took-landing (not never-sent) (not has-base)
                      (not unresolved-review)) review
              (set-cancelled write-queue))
-     (review resolve (has-children-review) idle (clear-reason))
-     (review resolve ((not has-children-review)) idle
+     (review cancel ((not took-landing) (not never-sent) (not has-base)
+                     unresolved-review) watch
+             (clear-frozen clear-save set-cancelled write-given-up write-queue))
+     (review cancel ((not took-landing) never-sent (not depended-on) has-base
+                     (not unresolved-review)) idle
+             (clear-reason keep-content-slot write-queue))
+     (review cancel ((not took-landing) (not depended-on) (not has-base)
+                     (not unresolved-review)) none (drop-record))
+     (review resolve (took-landing (not has-children-review)) idle
+             (clear-copy clear-frozen clear-head clear-landing-taken
+              clear-reason clear-settled clear-true-base keep-content-slot
+              set-base set-save write-given-up write-queue write-request-count))
+     (review resolve ((not took-landing) has-children-review) idle
+             (clear-reason))
+     (review resolve ((not took-landing) (not has-children-review)) idle
              (clear-copy clear-frozen clear-head clear-reason clear-settled
               clear-true-base keep-content-slot set-base set-save
               write-given-up write-queue write-request-count))
      (review recheck () read (clear-head clear-reason))
-     (review applied (copy-step) review
-             (clear-copy clear-frozen set-settled set-true-base write-queue))
-     (review applied ((not copy-step)) review ())
-     (review replayed () review ())
-     (review precondition-failed () review ())
-     (review refused () review ())
+     (review applied (mark-old (not mark-new) (not syncing) sent-mark-stale
+                      base-mark-stale (not live) applied-for-us (not moved)
+                      (not left) (not purge-step) (not given-up-held)
+                      (not trash-owed) (not given-up) (not step-own)) review
+             ())
+     (review applied ((not mark-old) (not mark-new) (not syncing)
+                      sent-mark-stale (not live) applied-for-us (not moved)
+                      (not left) (not purge-step) (not given-up-held)
+                      (not trash-owed) (not given-up) (not step-own)) review
+             (clear-copy clear-frozen set-landing-taken set-settled
+              set-true-base write-queue))
+     (review applied (mark-old (not mark-new) (not syncing)
+                      (not sent-mark-stale) (not live) applied-for-us
+                      (not moved) (not left) (not purge-step)
+                      (not given-up-held) (not trash-owed) (not given-up)
+                      (not step-own)) review ())
+     (review applied ((not mark-old) (not mark-new) (not syncing)
+                      (not sent-mark-stale) (not base-mark-stale) (not live)
+                      applied-for-us (not moved) (not left) (not purge-step)
+                      (not given-up-held) (not trash-owed) (not given-up)
+                      (not step-own)) review ())
+     (review replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                       base-mark-stale (not live) (not purged) past-revision
+                       (not purge-step) (not create-step) copy-step
+                       (not given-up-held) (not trash-owed) (not given-up)
+                       (not given-up-copy-step)) review ())
+     (review replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                       base-mark-stale (not live) (not purged)
+                       (not past-revision) (not purge-step) copy-step
+                       (not given-up-held) (not trash-owed) (not given-up)
+                       (not given-up-copy-step)) review ())
+     (review replayed (mark-old (not mark-new) (not syncing)
+                       (not sent-mark-stale) (not live) (not purged)
+                       (not past-revision) (not purge-step) (not create-step)
+                       (not copy-step) (not given-up-held) (not trash-owed)
+                       (not given-up) (not given-up-copy-step)) review ())
+     (review replayed ((not mark-old) (not mark-new) (not syncing)
+                       (not sent-mark-stale) (not base-mark-stale) (not live)
+                       (not purged) (not purge-step) (not create-step)
+                       (not copy-step) (not given-up-held) (not trash-owed)
+                       (not given-up) (not given-up-copy-step)) review ())
+     (review precondition-failed (mark-old (not mark-new) (not syncing)
+                                  (not live) (not create-step)
+                                  (not given-up-held) (not purge-queued))
+             review
+             ())
+     (review precondition-failed ((not mark-old) (not mark-new) (not live)
+                                  (not create-step) (not given-up-held)
+                                  (not purge-queued)) review ())
+     (review refused ((not mark-old) (not syncing) (not live)) review ())
+     (review restored ((not sent-mark-stale) (not live)) review ())
+     (review restore-learned ((not took-landing) (not given-up-landed)
+                              (not no-base)) review ())
      (watch ask () idle
             (clear-copy clear-frozen clear-head clear-reason clear-settled
              clear-true-base keep-content-slot set-base write-given-up
              write-queue write-request-count))
-     (watch applied () idle
+     (watch applied ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     applied-for-us (not moved) (not left) (not purge-step)
+                     given-up-held trash-owed given-up (not step-own)) idle
             (clear-copy clear-frozen clear-head clear-reason clear-settled
              clear-true-base keep-content-slot set-base write-given-up
              write-queue write-request-count))
-     (watch replayed () idle
+     (watch replayed ((not mark-old) (not mark-new) (not syncing)
+                      (not sent-mark-stale) (not base-mark-stale) (not live)
+                      (not purged) (not past-revision) (not purge-step)
+                      (not create-step) (not copy-step) given-up-held
+                      trash-owed given-up given-up-copy-step) idle
             (clear-copy clear-frozen clear-head clear-reason clear-settled
              clear-true-base keep-content-slot set-base write-given-up
              write-queue write-request-count))
-     (watch refused () watch ())
-     (dead command () dead ())
-     (dead applied () dead ())
-     (dead replayed () dead ())
-     (dead precondition-failed () dead ())
-     (dead not-found () dead ())
-     (purged command () purged ())))
+     (watch refused ((not mark-old) (not syncing) (not live)) watch ())
+     (dead command ((not base-mark-stale) refused-at-command
+                    (not waits-on-lost)) dead ())
+     (dead applied ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale) (not live)
+                    applied-for-us (not moved) (not left) (not purge-step)
+                    (not given-up-held) (not trash-owed) (not given-up)
+                    (not step-own)) dead ())
+     (dead replayed ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     purged (not past-revision) (not purge-step)
+                     (not create-step) (not copy-step) (not given-up-held)
+                     (not trash-owed) (not given-up) (not given-up-copy-step))
+           dead
+           ())
+     (dead replayed ((not mark-old) (not mark-new) (not syncing)
+                     (not sent-mark-stale) (not base-mark-stale) (not live)
+                     (not purged) (not purge-step) (not create-step)
+                     (not copy-step) (not given-up-held) (not trash-owed)
+                     (not given-up) (not given-up-copy-step)) dead ())
+     (dead precondition-failed ((not mark-old) (not mark-new) (not syncing)
+                                (not live) (not create-step)
+                                (not given-up-held) (not purge-queued)) dead
+           ())
+     (dead not-found ((not live) (not purge-step)) dead ())
+     (purged command ((not base-mark-stale) refused-at-command
+                      (not waits-on-lost)) purged ())))
   "The operation queue: one node's record and the step it has out.
 The design is `.plans/operations.md'; the model is
 `.plans/check-operations.py'.  The state is the model's `ph' for the
@@ -1491,13 +4624,87 @@ are worked out at dispatch, so they are no state here.  An event
 another node's event causes is the node's own, named for the model
 function that made the change: `orphaned' when a node it waits on is
 lost, `recheck-queued' when its folder's move-children answered,
-`carrier-marked' when a tag command's loop finished.  Edge
-records and the tag command have machines of their own, not here.")
+`carrier-marked' when a tag command's loop finished, and
+`restore-learned', taken by every node when `techo-machine-sync'
+learns a restore.  Edge records and the tag command have machines of
+their own, not here.")
+
+(defconst techo-machine-sync
+  '(:name sync
+    :initial synced
+    :states (synced due stalled)
+    :events (answer dispatch mark-read resume)
+    :facts (unauthorized mark-none other-round mark-first mark-same mark-new
+            unmarked-restored budget-spent)
+    :exclusive ((unauthorized mark-none other-round mark-first mark-same)
+                (mark-new unmarked-restored))
+    :effects (clear-sync-due clear-sync-stalled restore-learned set-sync-due
+              set-sync-stalled write-marks-left write-sync-count
+              write-sync-round write-synced-mark send-sync)
+    :rows
+    ((synced answer (mark-new) due (set-sync-due write-sync-round))
+     (synced answer (unmarked-restored) due (set-sync-due write-sync-round))
+     (synced answer ((not mark-new) (not unmarked-restored)) synced ())
+     (synced mark-read () synced ())
+     (due answer () due ())
+     (due dispatch (budget-spent) stalled (set-sync-stalled))
+     (due dispatch ((not budget-spent)) due (write-sync-count send-sync))
+     (due mark-read (unauthorized) stalled (set-sync-stalled))
+     (due mark-read (mark-none) due ())
+     (due mark-read (other-round) due ())
+     (due mark-read (mark-first) synced
+          (clear-sync-due clear-sync-stalled write-marks-left write-sync-count
+           write-synced-mark))
+     (due mark-read (mark-same) synced
+          (clear-sync-due clear-sync-stalled write-marks-left write-sync-count
+           write-synced-mark))
+     (due mark-read ((not unauthorized) (not mark-none) (not other-round)
+                     (not mark-first) (not mark-same)) synced
+          (clear-sync-due clear-sync-stalled restore-learned write-marks-left
+           write-sync-count write-synced-mark))
+     (stalled answer () stalled ())
+     (stalled mark-read (unauthorized) stalled (set-sync-stalled))
+     (stalled mark-read (mark-none) stalled ())
+     (stalled mark-read (other-round) stalled ())
+     (stalled mark-read (mark-first) synced
+              (clear-sync-due clear-sync-stalled write-marks-left
+               write-sync-count write-synced-mark))
+     (stalled mark-read (mark-same) synced
+              (clear-sync-due clear-sync-stalled write-marks-left
+               write-sync-count write-synced-mark))
+     (stalled mark-read ((not unauthorized) (not mark-none) (not other-round)
+                         (not mark-first) (not mark-same)) synced
+              (clear-sync-due clear-sync-stalled restore-learned
+               write-marks-left write-sync-count write-synced-mark))
+     (stalled resume () due (clear-sync-stalled write-sync-count))))
+  "The restore mark's sync: one for the client, every node's.
+The design is `.plans/restore-mark.md'; the models are the create,
+upload and operation-queue models, whose keys this table holds
+together.  `answer' is any answer a node machine takes, taken here
+first: `mark-new' when it shows a mark that is neither the one synced
+to nor in `left', or any mark while none is held; `unmarked-restored'
+a 412 `restored' showing none that the node judges a sign of a
+restore: upload's to a copy of a base read under the mark synced to,
+the queue's to a copy that is not a stale base's, create's always (it
+keeps no mark per copy).  Any other answer changes nothing here.
+`dispatch' sends the sync's own read, again on its timer, one still
+out or not, within its budget; each read carries the sync's round
+\(`write-sync-round' when a sync falls due).  `mark-read' is a read's
+answer: `other-round' a read of an earlier sync, `unauthorized' a 401
+\(the sync stalls as for any 401), `mark-none' a fault or an answer
+showing no mark; a read answered after the stall decides as any.
+`resume' is the person's, after the sync stalled.  While the sync is
+`due' or `stalled' a node sends nothing and takes no read, look or ask:
+its send events and its answers have the fact `syncing', and those
+rows send nothing; an answer's change nothing, a person's resume or
+retry leaves the stall or the refusal for its request to wait.  The
+effect `restore-learned' is that event for every node machine.")
 ;; Generated by .plans/machine_tables.py: end.
 
 (defconst techo-machine-machines (list techo-machine-create
                                        techo-machine-upload
-                                       techo-machine-queue)
+                                       techo-machine-queue
+                                       techo-machine-sync)
   "Every machine, in the order `.plans/machines.md' gives them.")
 
 (defun techo-machine--event-name (event)

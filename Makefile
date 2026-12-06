@@ -95,13 +95,13 @@ checkdoc: ## Fail on any checkdoc complaint in the package's Elisp, then byte-co
 # traces (seconds) and the explored keys (minutes, the three machines side by
 # side). Run it when a model changes, then `make machine-tables`, until
 # `make test` passes.
-machine-traces: ## Export the create, upload and queue models' named traces and explored keys to test/traces/
+machine-traces: ## Export the create, upload and queue models' named traces and explored keys, and their sync's, to test/traces/
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
 	$(PYTHON) -B $(PLANS)/machine_traces.py test/traces
 
 # Rewrites the tables in techo-machine.el, between its generated-section
 # lines, from the files machine-traces writes (in under a second).
-machine-tables: ## Generate techo-machine.el's three tables from test/traces/
+machine-tables: ## Generate techo-machine.el's four tables from test/traces/
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
 	$(PYTHON) -B $(PLANS)/machine_tables.py
 

@@ -83,7 +83,10 @@
 
 (defcustom techo-sync-create-resends 6
   "Resends of one create that got no answer before the Note stops.
-The shell's own rule: the create table has no budget for these."
+The shell's own rule.  Since M1r2 the create table stalls a create whose
+budget is spent: the shell counts that budget, for a create being sent,
+in these resends (`techo-sync--create-budget-spent-p'), so the table
+stalls the Note where this cap would stop it; the cap is a backstop."
   :type 'natnum
   :group 'techo)
 
@@ -384,17 +387,38 @@ send has no event."
             flag-set covered may-have-landed may-have-applied echo
             given-up-open holds-frozen other-open budget-left at-rest
             uncertain-review refused-differs frozen stage-creating
-            stage-probing stage-checking stage-fetching)
+            stage-probing stage-checking stage-fetching
+            mark-new mark-old mark-none mark-unheld syncing held bare)
     (upload live purged own given-up maker no-news at-revision
             refusal-cleared refusal-stands tags-acknowledged own-write
             given-up-covered landed-covered echo holds-attempt
             given-up-landed budget-spent budget-left fresh flag-set covered
             may-have-landed may-have-applied refused-differs ack-kept pending
             frozen at-rest unresolved-review stage-checking stage-fetching
-            stage-looking))
+            stage-looking mark-new mark-old mark-none syncing
+            base-mark-stale base-unmarked reading held))
   "The facts the shell computes, by machine, named as the tables name them.
 The facts of a head, a copy, a merge and rule 9's settle are not here:
-this slice reads no head.")
+this slice reads no head.  The restore mark's facts (`mark-new',
+`mark-old', `mark-none', `mark-unheld', `syncing', `bare',
+`base-mark-stale', `base-unmarked', `reading', `held') are computed and
+never hold: the shell sends no mark and reads none until M1r3, so every
+answer is one that shows none, judged as before, and no record holds a
+mark, a read before its first write or a request held back, and no
+sync is due.  The sync's own table, `techo-machine-sync', is M1r3's,
+as `.plans/restore-mark.md' says.")
+
+(defconst techo-sync-absent-facts
+  '((create asked-held no-node)
+    (upload as-it-was asked-held given-up-unknown life-changed marked
+            merge-conflict merge-kept true-base-known))
+  "The facts no Note holds in this slice, by machine.
+A row the shell can take names each only as (not FACT), which holds.
+The facts of a head and a merge need a read of the head; the restore
+mark's (`asked-held', `no-node', `as-it-was', `given-up-unknown',
+`marked', `true-base-known') need a sync, and none is ever due here.
+The generator writes these negations where no model saw the fact at
+the row's state, as `.plans/machines.md' says.")
 
 (defun techo-sync--echo-p (answer rid)
   "Return non-nil when ANSWER carries RID back as `Techo-Request-Id'."
@@ -406,6 +430,16 @@ The token is the one the latest send took (`:live'), as the models'
 `live' is: a save between the send and the answer leaves it."
   (and (plist-get context :token)
        (eql (plist-get context :token) (plist-get record :live))))
+
+(defun techo-sync--create-budget-spent-p (record sends)
+  "Return non-nil when the create RECORD has spent its budget at SENDS requests.
+A create being sent counts its own sends against the shell's cap,
+`techo-sync-create-resends', as before M1r2, so the table's stall comes
+where that cap stopped the Note; its reads count every request against
+`techo-sync-attempt-budget', as the models do."
+  (if (eq (plist-get record :state) 'creating)
+      (> (or (plist-get record :create-sends) 0) techo-sync-create-resends)
+    (>= sends techo-sync-attempt-budget)))
 
 (defun techo-sync--create-facts (record server event context)
   "Return the facts for EVENT on the create RECORD.
@@ -431,7 +465,8 @@ fields; CONTEXT the event's data."
         ((or 'dispatch 'restart)
          (when frozen
            (add 'frozen)
-           (when (>= sends techo-sync-attempt-budget) (add 'budget-spent)))
+           (when (techo-sync--create-budget-spent-p record sends)
+             (add 'budget-spent)))
          (when (plist-get server :fresh) (add 'fresh))
          (when (plist-get server :keeps) (add 'flag-set))
          (when (plist-get record :covered) (add 'covered))
@@ -652,12 +687,16 @@ whether a row reads it or not, as the models' export does."
                set-tag-ack clear-tag-ack write-given-up write-given-up-requests
                write-maker-parent set-refused clear-refused set-refusal-code
                clear-refusal-code set-result clear-result set-stage set-head
-               clear-head)
+               clear-head write-base-mark set-held clear-held set-reading
+               clear-reading set-sent-unmarked)
   "Every effect `techo-sync-apply-effects' writes.
 Some write a value only in the cases this slice knows, and signal
 `techo-sync-outside-slice' in any other: `set-base', `write-base',
 `set-outcome', `set-tag-ack', `write-given-up',
-`write-given-up-requests' and `set-refused' (see their branches).")
+`write-given-up-requests' and `set-refused' (see their branches).  The
+restore mark's (`write-base-mark', `set-held', `clear-held',
+`set-reading', `clear-reading', `set-sent-unmarked') always signal it:
+only rows a mark fact guards write them, and none holds until M1r3.")
 
 (defun techo-sync--need (context key)
   "Return KEY of CONTEXT, or signal that the slice cannot give it."
@@ -781,6 +820,10 @@ cannot work out signals `techo-sync-outside-slice'."
            ;; What the file held when it was sent is now agreed.
            (put :agreed (techo-sync--sent old))
            (put :agreed-hash (techo-sync--sent-hash old)))
+          ((or 'write-base-mark 'set-held 'clear-held 'set-reading 'clear-reading
+               'set-sent-unmarked)
+           ;; The restore mark is M1r3's: no answer shows one to this shell.
+           (signal 'techo-sync-outside-slice (list effect)))
           ('set-outcome (put :outcome (techo-sync--outcome context json)))
           ('clear-outcome (put :outcome nil))
           ('set-tag-ack
@@ -910,10 +953,14 @@ change nothing."
        (format "%s %s: the server holds a version this Note has not seen.  \
 Merging is not in this slice: nothing was written, and the server's version \
 was not read" status code))
-      ('stalled (if (eq (plist-get record :result) 'unauthorized)
-                    "the server refused the key (401): log in again"
-                  (format "no answer after %d requests"
-                          techo-sync-attempt-budget)))
+      ('stalled (cond ((eq (plist-get record :result) 'unauthorized)
+                       "the server refused the key (401): log in again")
+                      ((and (eq (plist-get record :machine) 'create)
+                            (eq (plist-get record :stage) 'creating))
+                       (format "the create got no answer after %d sends; \
+resume to try again" (or (plist-get record :create-sends) 0)))
+                      (t (format "no answer after %d requests"
+                                 techo-sync-attempt-budget))))
       ('dead (format "%s %s: the node is gone on the server; re-keying is \
 not in this slice" status code))
       ('stopped (format "%s %s: a request ID was used for another request, \
@@ -951,7 +998,8 @@ the Note and save again"
           ((eq state 'established) (techo-sync--hand-off id))
           ((and (eq state 'creating) (plist-get record :may-have-landed))
            ;; A create with no answer is sent again, later: the shell's
-           ;; backoff, since the create table has no budget for it.
+           ;; backoff.  Its budget is counted in these sends
+           ;; (`techo-sync--create-budget-spent-p').
            (let ((delay (techo-sync--backoff-delay
                          (or (plist-get record :create-sends) 1))))
              (techo-store-put-record techo-sync--store id

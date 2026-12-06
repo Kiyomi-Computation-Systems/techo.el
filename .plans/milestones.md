@@ -85,11 +85,23 @@ mark since `6c2d7a1` ("The restore mark").
   and read after it.
   **Done when:** the restore explorations end with no write of ours
   landed on a version it never saw, where the mark was sent; the count
-  that 0h recorded is gone or explained.
+  that 0h recorded is gone or explained. **Met, 2026-12-05:** the three
+  `techo restore` runs of the incoming core count none (6, 170 and 0
+  before); the 170 stays only on a server that shows no mark and the 8
+  only after a file swapped in by hand, both the guide's "not covered".
+  The bound "no lookup answered before a restore and read after it"
+  was dropped: the models explore it. One end is not yet right and is
+  M1r3's first target
+  ([restore-mark.md](restore-mark.md#what-the-mark-closes-and-what-it-does-not));
+  [progress.md](progress.md#m1-slice-m1r2-the-restore-mark-in-the-models-2026-12-05).
 - **M1r3, the mark in the shell.** The in-memory store keeps the mark
   with each revision and the node as it was with each waiting write; the
   shell sends `Techo-Mark`, takes a `412` `restored`, and settles as the
-  tables say.
+  tables say, the shared sync table included (`techo-machine-sync`: the
+  sync's own read, sent after the answer that showed another mark, gives
+  the mark; nothing settles and nothing else is sent while it is due).
+  Its end-to-end check takes the targets M1r2's reviews listed
+  ([restore-mark.md](restore-mark.md#what-m1r3s-end-to-end-check-must-target)).
   **Done when:** `make check-e2e` restores the server with `techo restore`
   mid-run and the Note ends right on both sides.
 - Items 44, 45 (the mark and the pin). Closes I4's window.
@@ -179,7 +191,7 @@ person can leave, never lost; the feed runs by itself.
   the whole feed. The tag-aware apply and acknowledgment rules, held today
   only by the historical models `check-incoming.py` and
   `check-bootstrap.py`, become named specs of the current core.
-- **Done when:** the 111 named incoming specifications run against the
+- **Done when:** the 128 named incoming specifications run against the
   production core, and a 410 settles every node in `make check-e2e`.
 - Items 34, 35, 36 (one stop halts the feed).
 - **Moved from M1:** the owner decided on 2026-12-03 that M1 ports the
@@ -244,7 +256,7 @@ kind.
   in the models before any kind with props ships: a Note's `at` and a
   content type change in the upload model; a Task's dates, a Contact's
   props and the depth cap in the operations model.
-- **Done when:** the 109 named operations specifications replay through
+- **Done when:** the 144 named operations specifications replay through
   the production queue, as 0j's traces do, and each pre-check refuses
   locally what the server would refuse.
 - Items 9, 29, 30.
@@ -411,7 +423,7 @@ them stay below as the record of what was asked.
 | A restore mark on answers and in `If-Match` (the server's slice 11; [incoming.md](incoming.md#questions-for-the-guide) Q3) | sends the mark; a write over a reused revision is a `412` | I4's window |
 | The pin moved to a commit with the 0g and 0h guide sentences, `0af1484` or later | re-check citations; rerun both server probes and `make check-e2e` at the new pin | — |
 | A `closed` argument on `done` and `wontdo` (issue 31) | sends the offline time (decision 6) | — |
-| A pure normalise route for tags (issue 33) | M4a's preview asks the server | — |
+| A pure normalise route for tags (issue 33). **In the guide on Techo `main` at `9066a81`, 2026-12-05** ("Ask what a tag would be stored as", `POST /v1/tags/normalise`); our pin, `6c2d7a1`, is before it | M4a's preview asks the server, after a pin move | — |
 | The six guide items of Techo PR #35 (the questions of 0e, 0f and 0k) | relies on each once it is contract | — |
 
 Items 44, 45.

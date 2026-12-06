@@ -212,17 +212,33 @@ of ours can land on a revision number a restore reused, over another
 device's version, when it was sent before the client learned of the
 restore (after it, or before it and still out when it happened). Its
 answer shows only the revision it made; nothing the client can read tells
-it what it overwrote, and the base it settles is our write, which this
-lineage holds. The model counts these writes in every restore run, the
-`techo restore` ones included, and asserts that none was sent while the
-client knew of every restore with none happening while it was out (Q3,
-and the candidate question on `created`). The guide at the pin now offers
-the restore mark ("The restore mark"), which closes this window for a
-client that sends it; M1r2 and M1r3 adopt it. Until then the client sends
-none, and the guide says of that: "Its write can still land on another
-device's edit after a restore, unseen." A read made after a
-hand-swap's last cursor can stay wrong for good, the guide's own limit;
-the model holds that to an exact ghost predicate.
+it what it overwrote.
+
+**The restore mark closes it** (slice M1r2, [restore-mark.md](restore-mark.md)):
+every write carries the mark its base was read in, and the server refuses
+one whose mark is not the database's (`412` `restored`), so an old copy
+never lands on the restored data. The mark also reveals the restore: an
+answer showing another mark, or a first one, is set aside and a sync falls
+due; its own read, sent after that answer, decides (round 2 of the M1r2
+review): the mark synced to (the answer was late, its mark is left), the
+first (the client starts again under it, so its base from before the mark
+is read again), or another, a restore, which starts the client again as a
+`410` does. While a sync is due every answer is set aside, whatever mark it
+shows: one showing the mark synced to can be a late answer of the replaced
+database (the M1r2 review, round 3). A `412` `restored` with its mark
+stripped, to a write that carried the mark synced to, brings a sync too; a
+sync's read that shows no mark goes again, four times at most, then the
+sync stalls for the person (`sync_sent`, `sync_resumed`). On a server that
+shows the mark it comes first,
+before any proof here. In
+the three `techo restore` runs the model counts no write of ours landed
+over another's version (0h counted 6, 170 and 0) and asserts it of every
+write that carried the mark. The proofs stay, for what the mark does not
+cover: a server or proxy that shows no mark (a run on such a server keeps
+0h's 170), and a file put back by hand, which keeps its mark (that run keeps
+its 8, the guide's limit). A read made after a hand-swap's last cursor can
+stay wrong for good, the guide's own limit; the model holds that to an
+exact ghost predicate.
 
 ## After a 410: starting again
 
@@ -239,7 +255,7 @@ client starts again from "the first time" ([bootstrap.md](bootstrap.md)).
 
 ### Settling after a rebuild
 
-Status: **proposed**, slice 0h (I1). Settle runs once the new epoch holds
+Status: **proposed**, slice 0h (I1); the mark's hold, M1r2. Settle runs once the new epoch holds
 the node's head and fresh body (or the feed shows it purged, or the client
 caught up with no sign of it). It reads, in this order, what it needs and
 no more: the lookup for every request ID the node keeps (the frozen one,
@@ -248,11 +264,15 @@ node), each after the head was read (the guide, "Giving a request up");
 then the copy of the base's content revision (`/revisions/{snapshot}`).
 The settle record keeps, per lookup, the head revision read before it. A
 lookup that found nothing counts only for that head: once the head has
-moved, it is asked again. At the pin the guide adds, after a restore,
-that "the read and the lookup must show one mark"; settle reads no mark
-until M1r2, so a lookup answered by the database a restore replaced is
-part of the window above. It decides (`settle` in
-[feed_model.py](feed_model.py)):
+moved, it is asked again. After a restore the read and the lookup show one
+mark, the epoch's (M1r2): an answer showing the mark synced away from is
+dropped before settle sees it. A request every copy of which carried a
+mark the database now serving refuses is **held** (`held_back`, the guide's
+rule 5): its lookup comes first, even with the fingerprint matching; its
+`unknown_request` is final; then on the node as it was it is sent again
+unchanged ("confirmed", its ID, the new mark), and otherwise it is lost to
+the restore and settled as below with no frozen request. It decides
+(`settle` in [feed_model.py](feed_model.py)):
 
 | Found | Decision |
 |---|---|
@@ -378,13 +398,16 @@ record keeps the request IDs it held.
 
 ## Verification
 
-[check-feed-contract.py](check-feed-contract.py) holds 111 named incoming
-specifications, the review's five traces among them (T1 to T5, each
+[check-feed-contract.py](check-feed-contract.py) holds 128 named incoming
+specifications, the review's five traces and M1r2's seventeen of the restore mark
+among them (T1 to T5, each
 watched failing on its old behaviour through the mutants `-T1` to `-T5`);
 [check-feed.py](check-feed.py) explores the core inside a model of the
 server, the wire and the per-node machine. Every mutant ran against both,
-in the [mutation record](feed-contract-mutations.md): 168 mutants: 168
-killed, 0 survived. They include the review's twenty feed mutants (the
+in the [mutation record](feed-contract-mutations.md): 194 mutants: 194
+killed, 0 survived. A `412` `restored` never meets the live epoch (the sync
+that brings it starts a new one): the model asserts it, so the mutant that
+took one as a final 412 there, unreachable, is gone. They include the review's twenty feed mutants (the
 18 the first record listed as survivors among them) and the fifteen blind
 mutants of the slice's own review, each moved to where the corrected core
 decides; one of the first twenty is turned round, since the core now
@@ -463,32 +486,40 @@ side: one edit, sent as a PUT with a request ID; a 412 reads the head and
 merges three fields (body, tags, place) by 0c's Decide; a conflict is a
 review. Faults: a lost message, a reordered one (the wire is a set), a
 crash (settle's reads survive it), a proxy's 404 to a read. Restores: a
-backup then `techo restore`, a hand-swapped file, a new cursor format.
+backup then `techo restore`, on a server that shows the restore mark and on
+one that shows none; a hand-swapped file, which keeps its mark; a new
+cursor format. A write carries the mark its base was read in (M1r2).
 Each run explores to the depth given, then drains every state within 160
 steps:
 
 | Run | Depth | Explored | Distinct drained ends |
 |---|---|---|---|
 | One lineage: two peer acts, our edit, a loss, a crash | 12 | 212,116 states, 608,461 transitions | 324 clean, 54 review prose |
-| A purge: a peer act, a purge, a proxy's 404, a loss | 14 | 1,434 states, 3,246 transitions | 14 clean, 10 dead |
+| A purge: a peer act, a purge, a proxy's 404, a loss | 14 | 1,448 states, 3,268 transitions | 14 clean, 10 dead |
 | A 412, then a proxy's 404 on the head read: a peer act, our edit | 14 | 2,037 states, 4,593 transitions | 20 clean, 2 review prose; never dead |
 | Bootstrap by replay: a peer act, a purge, a loss, a crash | 12 | 141,807 states, 435,229 transitions | 42 clean, 26 dead |
-| Restore from a backup, a 410: a backup, two peer acts, our edit, a loss | 12 | 207,734 states, 496,819 transitions | 2,479 clean, 270 review prose, 777 review restored; 6 keep a write of ours landed over another's version, never learned |
-| Restore with archives and moves, a 410: a backup, two archives or moves, a peer act, our edit | 12 | 345,462 states, 721,881 transitions | 11,622 clean, 1,033 review prose, 3,049 review restored; 170 keep a write of ours landed over another's version, never learned |
-| Restore and purge: a backup, a peer act, a purge, our edit | 12 | 53,504 states, 108,538 transitions | 724 clean, 637 dead, 69 review prose, 278 review restored |
-| A file swapped in by hand: a backup, two peer acts, our edit | 12 | 100,803 states, 208,054 transitions | 1,809 clean, 223 review prose, 744 review restored; 347 unnoticed with the cache still the server's, 79 the guide's limit (a node read served before the swap, never noticed); 8 keep a write of ours landed over another's version, never learned |
+| Restore from a backup, the mark: a backup, two peer acts, our edit, a loss | 12 | 204,121 states, 491,113 transitions | 1,845 clean, 257 review prose, 508 review restored; none keeps a write of ours landed over another's version |
+| Restore with archives and moves, the mark: a backup, two archives or moves, a peer act, our edit | 12 | 353,349 states, 733,291 transitions | 10,337 clean, 1,063 review prose, 2,048 review restored; none keeps a write of ours landed over another's version |
+| Restore and purge, the mark: a backup, a peer act, a purge, our edit | 12 | 52,393 states, 106,779 transitions | 710 clean, 552 dead, 72 review prose, 186 review restored |
+| Restore with no mark held, the mark: an install from before it, a backup, two peer acts, our edit, a loss | 12 | 114,971 states, 284,928 transitions | 3,273 clean, 375 review prose, 17 review restored; none keeps a write of ours landed over another's version |
+| A proxy strips the mark from the sync's read, a restore: a backup, a peer act, our edit, a loss | 11 | 14,136 states, 32,301 transitions | 70 clean, 6 review prose; 426 end at the sync stalled, no mark to read (the person resumes) |
+| A proxy strips every mark after one was learnt, a restore: a backup, a peer act, our edit, a loss | 11 | 14,203 states, 32,504 transitions | 155 clean, 13 review prose, 82 review restored; 176 end at the sync stalled, no mark to read |
+| Restore with archives and moves on a server that shows no mark, a 410: a backup, two archives or moves, a peer act, our edit | 12 | 345,462 states, 721,881 transitions | 11,622 clean, 1,033 review prose, 3,049 review restored; 170 keep a write of ours landed over another's version, never learned |
+| A file swapped in by hand, its mark kept: a backup, two peer acts, our edit | 12 | 100,803 states, 208,054 transitions | 1,809 clean, 223 review prose, 744 review restored; 347 unnoticed with the cache still the server's, 79 the guide's limit (a node read served before the swap, never noticed); 8 keep a write of ours landed over another's version, never learned |
 | A new cursor format, a 410: two peer acts, our edit, a loss, a crash | 11 | 212,354 states, 628,159 transitions | 647 clean, 99 review prose |
 
-Every check passed in every run. Rollbacks were proved without a 410 in
-the four restore runs. A write of ours landed over another's version,
-never learned, can happen in every restore run, the `techo restore` ones
-included: each such write was sent before the client learned of the
-restore, or was out across it, and nothing the client can read shows it
-(Q3; the candidate question on `created` would catch it; the guide's
-restore mark at the pin closes it, adopted in M1r2). After the
-client has started again it never happens. In the hand-swap run it is the
-guide's own limit, counted with the node reads the swap leaves wrong. The
-runs take about three minutes in the container.
+Every check passed in every run. On a server that shows the restore mark
+(M1r2, [restore-mark.md](restore-mark.md)), the four `techo restore`
+runs learn every restore from the mark, before any proof, and end with no
+write of ours landed over another's version (0h counted 6, 170 and 0 for
+the first three; the fourth, an install that holds no mark yet, is new):
+each write that carried the mark is asserted to land only on the version
+it was sent from. The run on a server that shows no mark, and the
+hand-swap run (the file keeps its mark), prove rollbacks without a 410 and
+keep 0h's 170 and 8, the guide's "What it does not cover": each such write
+was sent before the client learned of the restore, or was out across it.
+After the client has started again it never happens. The runs take about
+three and a half minutes in the container.
 
 Not modelled: the scan (named specs hold it), more than one write of ours,
 given-up IDs and rule 9 beyond settle's (0c's models), the prose merge
@@ -520,10 +551,10 @@ since `0af1484`: "`updated` changes only when `revision` does." The
 cursor's bound, too: "It is at most 255 characters." Q3, as the server's
 slice 11, in another shape than asked: the mark is its own header, not
 part of `If-Match`. "A mark that is not the database's is a `412` with the
-code `restored`. Nothing is written." ("The restore mark".) The client
-sends no mark until M1r3, and a write without one "behaves as it always
-did", so the window stays until then; M1r2 and M1r3 adopt the mark. The
-`created` candidate was left out. The questions stay below as they were
+code `restored`. Nothing is written." ("The restore mark".) The
+models send it since M1r2 ([restore-mark.md](restore-mark.md)) and the
+shell in M1r3; until then the shell's write "behaves as it always did".
+The `created` candidate was left out. The questions stay below as they were
 asked.
 
 1. **Q1. "A node's `updated` changes only when its `revision` does."** The

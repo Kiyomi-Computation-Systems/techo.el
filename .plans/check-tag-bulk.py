@@ -56,6 +56,8 @@ class Msg(NamedTuple):
     status: int = 0     # an answer's
     left: int = -1      # an answer's: how many nodes still carry the name. What it changed is
                         # shown to the person and never summed (tags.md), so the model drops it.
+    mark: int | None = None  # the restore mark (M1r2): a call's, the mark of the last sync; an answer's,
+                             # the database's; None: none
 
 
 @dataclass(frozen=True)
@@ -96,6 +98,7 @@ class Bulk:
     owed: bool = False  # the final sweep (operations.md H); need not be durable (tags.md)
     why: str = ""       # stalled: budget, 401 or 404; refused: 400
     rewritten: bool = False  # the saves rewritten, with the first live 200
+    synced: int | None = 0   # the mark of the last sync (M1r2): a call names no revision, so it carries it
 
 
 @dataclass(frozen=True)
@@ -114,6 +117,7 @@ class World:
     refusals: int = 0
     retries: int = 0
     races: int = 0
+    mark: int | None = 0    # the database's restore mark (M1r2); None: a server that shows none and checks none
 
 
 class Bounds(NamedTuple):
@@ -191,7 +195,7 @@ def call(w):
         return replace(w, bulk=replace(b, phase="stalled", why="budget"))
     t = b.tokens + 1   # a call sent now runs after every landing the client knows of: no sweep is owed
     return replace(w, bulk=replace(b, phase="calling", token=t, tokens=t, sends=b.sends + 1, owed=False),
-                   wire=w.wire + (Msg("call", t, b.names),))
+                   wire=w.wire + (Msg("call", t, b.names, mark=b.synced),))
 
 
 def dispatch(w):
@@ -213,6 +217,10 @@ def on_answer(w, m):
     w = replace(w, wire=remove(w.wire, m))
     if b.phase != "calling" or m.token != b.token:
         return w                                   # a retired call's answer: nothing
+    if m.mark is not None and b.synced is not None and (m.mark != b.synced or m.status == 412):
+        # The restore mark (M1r2): another mark, or a 412 restored, means the database was restored. The
+        # answer settles nothing: the call goes again with the new mark, as a call always may.
+        return replace(w, bulk=replace(b, phase="ready", synced=m.mark))
     if m.status == 200:
         if not b.rewritten:
             w = rewrite(w)
@@ -263,8 +271,13 @@ def serve_call(w, m, status=200):
     w = replace(w, wire=remove(w.wire, m))
     if w.refuses:
         return replace(w, wire=w.wire + (Msg("answer", m.token, status=400),))
-    if status in (401, 404, 503):
+    if status in (401, 503):
         return replace(w, wire=w.wire + (Msg("answer", m.token, status=status),))
+    if w.mark is not None and m.mark is not None and m.mark != w.mark:
+        # A mark not the database's: a 412 restored, nothing changed; it shows the database's mark.
+        return replace(w, wire=w.wire + (Msg("answer", m.token, status=412, mark=w.mark),))
+    if status == 404:
+        return replace(w, wire=w.wire + (Msg("answer", m.token, status=status, mark=w.mark),))
     old, new = m.names[0], (FOLD.get(m.names[1], m.names[1]) if len(m.names) == 2 else None)
     carriers = [i for i, n in enumerate(w.nodes) if old in n.tags]
     nodes = w.nodes
@@ -272,7 +285,8 @@ def serve_call(w, m, status=200):
         tags = nodes[i].tags - {old} | ({new} if new else set())
         nodes = put(nodes, i, Node(frozenset(tags)))
     left = len(carriers) - min(CAP, len(carriers))
-    return replace(w, nodes=nodes, wire=w.wire + (Msg("answer", m.token, status=status, left=left),))
+    shown = w.mark if status == 200 else None    # a 500 shows no mark
+    return replace(w, nodes=nodes, wire=w.wire + (Msg("answer", m.token, status=status, left=left, mark=shown),))
 
 
 def serve_write(w, m):

@@ -491,17 +491,28 @@ Each run retries a refused step once, at any time. The five take about
 thirteen minutes and 3 GB.
 
 [check-tag-bulk-specs.py](check-tag-bulk-specs.py) names the traces:
-29 named bulk specifications, among them operations.md's finding 1 (a
+33 named bulk specifications, among them operations.md's finding 1 (a
 carrier's answer while a call is out), a carrier learnt after the loop
 finished, a `left` that grows from 1 to 2, a retry while the old copy is out
 (the old lands, the new meets a 412, rule 9 learns which), a retry before
 the first 200 carrying `from` and one after the loop carrying the rewritten
 save, a refused command that rewrites nothing, only the first call waiting
 at the barrier, a 503 keeping the count, and a restart keeping a stall. Each was watched
-failing. [tag-bulk-mutations.md](tag-bulk-mutations.md) records 36 mutants:
-36 killed, 0 survived. Applying every copy of a write, a mistake of the
+failing. [tag-bulk-mutations.md](tag-bulk-mutations.md) records 41 mutants:
+41 killed, 0 survived, M1r2's five of the mark among them. Applying every copy of a write, a mistake of the
 model's first version, is caught by a named spec now, not by the
 exploration alone.
+
+**The restore mark** (slice M1r2, [restore-mark.md](restore-mark.md)). A
+call names no revision, so it carries the mark of the last sync. A call
+whose mark is not the database's is a `412` `restored`, and nothing
+changes; that answer, or any showing another mark, settles nothing: the
+command takes the new mark and calls again, as a call always may, until
+`left` is 0 in the database now serving. Four named bulk specifications
+hold it (the call's mark, the refusal, the call again, an answer with no
+mark judged as before). The five explorations have no restore: a server
+restored mid-loop is a bound here, and the operation queue's restore run
+holds a tag command's call again with the new mark only by its named spec.
 
 Bounds, not modelled: saves after the rewrite (the "rewrite owed" mark);
 a server refusing `to` in a node write; a server that takes the names on

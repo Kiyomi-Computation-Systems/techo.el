@@ -87,6 +87,8 @@ class Server(NamedTuple):
     fmt: int              # the cursor format
     clock: int
     breaks: int           # ghost: restores and swaps that changed what the server held
+    shows: bool = True    # it shows the mark on its answers and checks a write's (M1r2); False: a server
+    #                       before the mark, or a proxy that strips it: the guide's "not covered"
 
 
 def node_of(s, n):
@@ -168,6 +170,8 @@ def purge(s, n):
 
 def serve(s, m):
     """The server after request M, and its answer."""
+    if m.kind == "mark":
+        return s, ("ok",)           # the sync's own read: its answer shows the database's mark now
     if m.kind == "page":
         return s, serve_page(s, m.key[0])
     if m.kind == "get":
@@ -184,10 +188,12 @@ def serve(s, m):
         hit = next((c for c in s.copies if c[:2] == m.key), None)
         return s, (("ok", hit[2]) if hit else ("404",))
     if m.kind == "put":
-        request, expected, content, tags = m.key
+        request, expected, content, tags, mark = m.key
         hit = next((r for r in s.ids if r[0] == request), None)
         if hit:
             return s, ("replay", hit[2], head(s, "a") if node_of(s, "a") else None)
+        if s.shows and mark is not None and mark != s.mark:
+            return s, ("restored",)     # judged after the request ID, before the node: nothing written
         x = node_of(s, "a")
         if x is None:
             return s, ("404",)
@@ -211,7 +217,7 @@ class Local(NamedTuple):
     save: tuple
     frozen: object = None
     expected: int = 0
-    sent: tuple = ()      # (body, tags, the base's place it was sent from)
+    sent: tuple = ()      # (body, tags, the base's place it was sent from, the mark its copies carry)
     kept: tuple = ()      # ((request, sent, expected),) kept on a Dead node
     stale: bool = False
     end: str = ""
@@ -240,6 +246,8 @@ class Ghost(NamedTuple):
     blind: int = 0        # writes of ours that landed on a version the client never saw
     harm: int = 0         # of those, ones over a version unlike the base it was sent from
     proved: int = 0       # rollbacks the client proved without a 410
+    marked: int = 0       # restores an answer's mark showed the client (M1r2)
+    swapped: bool = False # the file was swapped in by hand: it kept its mark (the guide's "not covered")
 
 
 class World(NamedTuple):
@@ -252,6 +260,7 @@ class World(NamedTuple):
     wire: tuple
     left: Left
     ghost: Ghost
+    strips: str | None = None   # a proxy strips Techo-Mark: from the sync's read ("sync"), or from all ("all")
 
 
 class Msg(NamedTuple):
@@ -260,6 +269,7 @@ class Msg(NamedTuple):
     epoch: int
     key: tuple
     body: tuple = ()      # an answer; on a PUT, the ghost of the base it was sent from
+    mark: object = None   # on an answer, the database's restore mark it shows; None: none shown
 
 
 def ordered(messages):
@@ -283,11 +293,12 @@ def send(w, kind, key, body=()):
 # ---- the client
 
 
-def start_again(w):
-    """A 410, or a rollback the client proved: the core's rebuild. A live or
-    dead node a is settled; a review is a record that re-checks itself."""
+def start_again(w, mark=None):
+    """A 410, a rollback the client proved, or an answer showing another
+    restore MARK: the core's rebuild. A live or dead node a is settled; a
+    review is a record that re-checks itself."""
     bases = {"a"} if w.local.end in ("", "dead") else set()
-    return w._replace(client=F["rebuild"](w.client, bases),
+    return w._replace(client=F["rebuild"](w.client, bases, mark),
                       local=w.local._replace(found=(), copy=None, stale=False),
                       ghost=w.ghost._replace(known=w.server.breaks))
 
@@ -318,17 +329,18 @@ def sent_of(l, request):
     return next(k[1] for k in l.kept if k[0] == request)
 
 
-def ours(l, request, revision, node):
+def ours(l, request, revision, node, mark):
     """A request of ours landed at REVISION: it is the base, its body as
     sent. Its `updated`, stored tags and place (a write keeps the node's
     place) come from the node shown when that is at REVISION; else (0c reads
-    the copy) the tags and place it was sent with, `updated` unknown."""
+    the copy) the tags and place it was sent with, `updated` unknown. MARK:
+    the mark of the answer that showed it."""
     sent = sent_of(l, request)
     if node is not None and node.revision == revision:
         updated, tags, place = node.updated, node.meta[0], node.meta[1]
     else:
         updated, tags, place = 0, sent[1], sent[2]
-    base = Base(revision, updated, revision, sent[0], tags, place, request)
+    base = Base(revision, updated, revision, sent[0], tags, place, request, mark)
     kept = tuple(k for k in l.kept if k[0] != request)
     if l.frozen and l.frozen != request:
         kept += ((l.frozen, l.sent, l.expected),)      # given up: the base moved on
@@ -345,7 +357,7 @@ def landed(w, request, revision, node):
         return w
     if node is None:
         return w._replace(local=dead(l))
-    return w._replace(local=ours(l, request, revision, node))
+    return w._replace(local=ours(l, request, revision, node, w.client.mark))
 
 
 def visible(before, after, observed):
@@ -364,11 +376,28 @@ def visible(before, after, observed):
 
 
 def deliver(w, m):
-    """The client takes answer M."""
-    c, l = w.client, w.local
+    """The client takes answer M. Its restore mark first (rules 3 and 4): one
+    synced away from settles nothing; another, or the first, settles nothing
+    either: a sync is due, and its own read (kind "mark") decides: the mark
+    synced to, the other was late; another, a restore: the client starts
+    again under it."""
     kind = m.kind[:-1]
     if m.session == w.session:
         w = w._replace(waiting=w.waiting - {wkey(kind, m.key)})
+    if kind == "mark":
+        if m.session != w.session:
+            return w
+        c2, verdict = F["synced_read"](w.client, m.mark)
+        if verdict in ("first", "restored"):
+            w = start_again(w._replace(client=c2), m.mark)
+            marked = w.ghost.marked + (verdict == "restored")
+            return w._replace(ghost=w.ghost._replace(marked=marked))
+        return w._replace(client=c2)
+    c2, verdict = F["seen_mark"](w.client, m.mark)
+    if verdict in ("drop", "sync"):
+        return w._replace(client=c2)
+    w = w._replace(client=c2)
+    c, l = w.client, w.local
     if kind == "put":
         return put_answer(w, m)
     if m.session != w.session or m.epoch != c.epoch:
@@ -423,14 +452,22 @@ def put_answer(w, m):
         c2, more = F["accept_node"](c2, m.epoch, node, m.body[2][0])
         if m.epoch == c.epoch and ("rollback",) not in events + more:
             visible(c, c2, [node])
-        return take_events(w._replace(client=c2, local=ours(l, request, node.revision, node)), events + more)
+        return take_events(w._replace(client=c2, local=ours(l, request, node.revision, node, m.mark)),
+                           events + more)
     if status == "replay":
         revision, node = m.body[1], m.body[2]
         if node is None:
             return w._replace(local=dead(l))
         c, events = F["answered"](c, m.epoch, request, revision,
                                   node.updated if node.revision == revision else 0)
-        return take_events(w._replace(client=c, local=ours(l, request, revision, node)), events)
+        return take_events(w._replace(client=c, local=ours(l, request, revision, node, m.mark)), events)
+    if status == "restored":
+        if m.epoch == c.epoch and m.session == w.session and m.mark is None:
+            # Its mark stripped by a proxy: to a write that carried the mark synced to, a sign of a restore
+            # with no mark to read: a sync is due, and its read decides (round 3, S3-3).
+            c2, _ = F["stripped_restored"](c, m.key[4])
+            return w._replace(client=c2)
+        return w    # a copy sent with the mark synced away from: settled by the restore's own settle
     if m.epoch != c.epoch or m.session != w.session:
         return w
     if status == "412":
@@ -455,15 +492,17 @@ def settle_decision(w):
         return None
     else:
         node, current = h, (b.text, h.meta[0], h.meta[1])
+    marks = ((l.frozen, l.sent[3]),) if l.frozen else ()
+    held = F["held_back"](c, marks + tuple((k[0], k[1][3]) for k in l.kept))
     return F["settle"](l.base, node, current, dict(l.found), l.copy, l.save, l.frozen,
-                       tuple(k[0] for k in l.kept))
+                       tuple(k[0] for k in l.kept), held)
 
 
-def decide(l, h, b):
+def decide(l, h, b, mark):
     """0c's Decide, cut down to three fields: a three-way merge of the base,
     the latest save and the head; a field changed on both sides, unequal,
-    reviews (body-contract.md's prose merge is not modelled). The head
-    becomes the base."""
+    reviews (body-contract.md's prose merge is not modelled). The head, read
+    under MARK, becomes the base."""
     merged = []
     for mine, base, theirs in zip(l.save, content(l.base), (b.text, h.meta[0], h.meta[1])):
         if mine == base or mine == theirs:
@@ -472,7 +511,7 @@ def decide(l, h, b):
             merged.append(mine)
         else:
             return l._replace(end="review", reason="prose", stale=False)
-    return l._replace(base=Base(h.revision, h.updated, h.snapshot, b.text, h.meta[0], h.meta[1]),
+    return l._replace(base=Base(h.revision, h.updated, h.snapshot, b.text, h.meta[0], h.meta[1], mark=mark),
                       save=tuple(merged), stale=False)
 
 
@@ -483,14 +522,16 @@ def apply_settle(w, decision):
     if decision == "dead":
         return w._replace(client=c, local=dead(l))
     if decision == "confirmed":
-        return w._replace(client=c, local=l)
+        # The base stands, read again in this epoch: under its mark from now on (rule 1). A frozen
+        # request held back goes again unchanged, its ID, with that mark (rule 5).
+        return w._replace(client=c, local=l._replace(base=replace(l.base, mark=c.mark)))
     if decision == "review":
         return w._replace(client=c, local=l._replace(end="review", reason="restored"))
     h, b = F["head_of"](c, "a"), F["body_of"](c, "a")
     if decision[0] == "landed":
         _, request, revision = decision
         c, _ = F["answered"](c, c.epoch, request, revision, h.updated if h.revision == revision else 0)
-        return w._replace(client=c, local=ours(l, request, revision, h))
+        return w._replace(client=c, local=ours(l, request, revision, h, c.mark))
     if l.frozen:
         # It never lands in this lineage (settle's rule 9): retired.
         c = F["forget"](c, l.frozen)
@@ -498,12 +539,15 @@ def apply_settle(w, decision):
     for request, _, expected in l.kept:
         if h.revision > expected:      # asked after a read past its If-Match: never lands here
             c = F["forget"](c, request)
-    l = l._replace(kept=tuple(k for k in l.kept if h.revision <= k[2]))
+    held = F["held_back"](c, tuple((k[0], k[1][3]) for k in l.kept))
+    for request in held:
+        c = F["forget"](c, request)    # its lookup said unknown_request, final: every copy carried a mark
+    l = l._replace(kept=tuple(k for k in l.kept if h.revision <= k[2] and k[0] not in held))
     if decision == "adopt":
-        base = Base(h.revision, h.updated, h.snapshot, b.text, h.meta[0], h.meta[1])
+        base = Base(h.revision, h.updated, h.snapshot, b.text, h.meta[0], h.meta[1], mark=c.mark)
         return w._replace(client=c, local=l._replace(base=base, save=(b.text, h.meta[0], h.meta[1])))
     assert decision == "merge", decision
-    return w._replace(client=c, local=decide(l, h, b))
+    return w._replace(client=c, local=decide(l, h, b, c.mark))
 
 
 def apply_ready(w):
@@ -514,7 +558,7 @@ def apply_ready(w):
     h, b = F["head_of"](c, "a"), F["body_of"](c, "a")
     if h.revision <= l.base.revision:
         return None
-    return decide(l, h, b)
+    return decide(l, h, b, c.mark)
 
 
 def put_ghost(w):
@@ -540,18 +584,28 @@ def client_moves(w, quiet=False):
     applied = apply_ready(w)
     if applied is not None:
         yield "apply", w._replace(local=applied)
+    if c.suspect is not None:
+        # A sync is due: its own read first. Anything else would be set aside until its read decides. Its
+        # reads go within a budget; then the sync stalls, for the person to see and resume (round 3, S2-C).
+        if c.sync_stalled:
+            yield "resume sync", w._replace(client=F["sync_resumed"](c))
+        elif room and wkey("mark", ("mark",)) not in w.waiting:
+            c2, go = F["sync_sent"](c)
+            yield "sync", send(w._replace(client=c2), "mark", ("mark",)) if go else w._replace(client=c2)
+        return
     if not room or "a" in c.settle:
         live = False
     else:
         live = not l.end and not l.stale and ("put",) not in w.waiting and not F["tomb_of"](c, "a")
     if live and l.frozen:
-        yield "resend", send(w, "put", (l.frozen, l.expected) + l.sent[:2], put_ghost(w))
+        # Rule 2: a revision goes with the mark of the answer it was read in.
+        yield "resend", send(w, "put", (l.frozen, l.expected) + l.sent[:2] + (l.base.mark,), put_ghost(w))
     elif live and l.save != content(l.base):
         request = f"r{l.made + 1}"
-        sent = (l.save[0], l.save[1], l.base.place)
+        sent = (l.save[0], l.save[1], l.base.place, l.base.mark)
         w2 = w._replace(client=F["freeze"](c, request, "a"),
                         local=l._replace(frozen=request, expected=l.base.revision, sent=sent, made=l.made + 1))
-        yield "put", send(w2, "put", (request, l.base.revision) + sent[:2], put_ghost(w))
+        yield "put", send(w2, "put", (request, l.base.revision) + sent[:2] + (l.base.mark,), put_ghost(w))
     if room:
         needed = F["body_needed"](c) | ({"a"} if l.stale and not F["tomb_of"](c, "a") else set())
         for n in sorted(needed):
@@ -593,8 +647,11 @@ def serves(w):
         w2 = blind_check(w, m, s) if m.kind == "put" and s is not w.server else w._replace(server=s)
         wire = list(w2.wire)
         wire.remove(m)
+        shown = s.mark if s.shows else None   # every answer about the nodes shows it (the guide, "On answers")
+        if w.strips == "all" or w.strips == "sync" and m.kind == "mark":
+            shown = None                      # a proxy strips it (not covered: round 3, S2-C and S3-3)
         yield f"serve {m.kind}", w2._replace(wire=ordered(wire + [Msg(m.kind + "!", m.session, m.epoch,
-                                                                      m.key, answer)]))
+                                                                      m.key, answer, shown)]))
         if m.kind == "get" and w.left.glitches and answer[0] == "ok":
             wire = list(w.wire)
             wire.remove(m)
@@ -615,6 +672,10 @@ def blind_check(w, m, s):
         return w._replace(server=s)
     assert not (known == breaks == w.server.breaks), \
         "a write sent with every restore known, none in flight, landed on a version it never saw"
+    # M1r2: a write that carried the mark, to a server that checks it, never lands blind; but a file
+    # swapped in by hand keeps its mark (the guide, "What it does not cover").
+    assert m.key[4] is None or not w.server.shows or w.ghost.swapped, \
+        "a write of ours that carried the mark landed on a version it never saw"
     harm = there[3:6] != base_content
     return w._replace(server=s, ghost=w.ghost._replace(blind=w.ghost.blind + 1, harm=w.ghost.harm + harm))
 
@@ -660,7 +721,10 @@ def peer_moves(w):
             yield "restore", w._replace(server=back._replace(mark=s.mark + 1),
                                         left=left._replace(restores=left.restores - 1))
         if left.swaps:
-            yield "swap", w._replace(server=back._replace(mark=s.mark), left=left._replace(swaps=left.swaps - 1))
+            # The ghost notes only a swap that changed what the server held: one that changed nothing
+            # can make no write land blind, and `breaks` already tells those apart.
+            yield "swap", w._replace(server=back._replace(mark=s.mark), left=left._replace(swaps=left.swaps - 1),
+                                     ghost=w.ghost._replace(swapped=w.ghost.swapped or changed))
     if left.upgrades:
         yield "upgrade", w._replace(server=s._replace(fmt=s.fmt + 1), left=left._replace(upgrades=left.upgrades - 1))
 
@@ -699,6 +763,17 @@ def strict(w):
 
 def check(before, label, w):
     c, l, s = w.client, w.local, w.server
+    if label.startswith("deliver ") and label != "deliver mark!" and before.client.suspect is not None:
+        # Rule 3: while a sync is due the client does not know which database is serving: no answer but the
+        # sync's own read settles anything, whatever mark it shows.
+        assert (c, l) == (before.client, before.local), f"{label}: an answer settled something while a sync was due"
+    if label == "deliver put!" and l.base != before.local.base and s.shows \
+            and not w.ghost.swapped and s.mark != 0 \
+            and (before.client.suspect is not None or before.client.mark == s.mark):
+        # S1-A (the M1r2 review, round 3): once the client has a sign of the restore, a write of ours called
+        # landed is one the database now serving holds.
+        assert any(v[:3] == ("a", l.base.revision, l.base.updated) and v[6] is not None for v in s.history), \
+            f"{label}: after a sign of the restore, a write of ours called landed the database now serving lacks"
     feed = {n for n, how in c.tombs if how == "feed"}
     assert not feed & {h.id for h in c.heads}, f"{label}: a purged node's head is held"
     assert not feed & {b.id for b in c.bodies}, f"{label}: a purged node's body is held"
@@ -777,6 +852,12 @@ def ours_landed(s):
 def check_end(w, counts, swapped=True):
     c, l, s = w.client, w.local, w.server
     assert not w.wire and not w.waiting, "drain: messages left"
+    if c.sync_stalled:
+        # The sync stalled where no read shows a mark (a proxy strips it): the end the person sees, nothing
+        # settled meanwhile (round 3, S2-C and S3-3).
+        assert w.strips, "drain: the sync stalled with a mark to read"
+        counts["the sync stalled: no mark to read through the proxy"] += 1
+        return
     assert F["drained"](c), f"drain: an obligation is left: {c}"
     if strict(w):
         assert agrees(w), "drain: the cache is not the server's"
@@ -821,8 +902,10 @@ def quiet_step(w):
             return label, v
     for step in deliveries(w):
         return step
-    for step in client_moves(w, quiet=True):
-        return step
+    # The mark cannot be read through this proxy: the sync stalls, for the person to see (S2-C).
+    if not (w.client.sync_stalled and w.strips):
+        for step in client_moves(w, quiet=True):
+            return step
     for step in timeouts(w):
         return step
     return None
@@ -863,34 +946,42 @@ def explore(start, depth, swapped=True):
                     nxt.append(v)
         frontier = nxt
     memo, ends, counts = {}, set(), Counter()
-    blind = proved = 0
+    blind = proved = marked = 0
     for w in seen:
         end = drain(w, memo)
         blind, proved = max(blind, end.ghost.blind), max(proved, end.ghost.proved)
+        marked = max(marked, end.ghost.marked)
         if end not in ends:
             ends.add(end)
             check_end(end, counts, swapped)
-    return len(seen), transitions, counts, (blind, proved)
+    return len(seen), transitions, counts, (blind, proved, marked)
 
 
-def world(left, synced=True):
+def world(left, synced=True, shows=True, held=True):
     """Two nodes at revision 1 and the edge a -> b, made before the feed.
     SYNCED: the client holds them, caught up, with a's base; else it starts
-    empty and replays from the beginning."""
+    empty and replays from the beginning. SHOWS: the server shows the restore
+    mark and checks a write's (M1r2); the client then holds the mark its
+    base was read with, unless not HELD: an install from before the mark,
+    whose base has none and is read again before it is written (rule 1);
+    else neither has one."""
     a, b = SNode(1, 1, 1, "A", "t", HOME), SNode(1, 2, 1, "B", "t", HOME)
     rows = (Row("create", "a", 1, None, NO_LINK, 1), Row("create", "b", 1, None, NO_LINK, 2),
             Row("link", "a", 1, None, None, 3))
     versions = frozenset({("a", 1, 1, "A", "t", HOME, None), ("b", 1, 2, "B", "t", HOME, None)})
     s = Server((("a", a), ("b", b)), frozenset(), frozenset({EDGE}), rows,
-               frozenset({("a", 1, ("A", "t")), ("b", 1, ("B", "t"))}), (), versions, versions, 0, 0, 3, 0)
+               frozenset({("a", 1, ("A", "t")), ("b", 1, ("B", "t"))}), (), versions, versions, 0, 0, 3, 0, shows)
+    mark = 0 if shows and held else None
     if synced:
         c = Client(cursor=cursor(s, 3), seq=3, caught_up=True,
                    heads=(Head("a", 1, 1, 1, ("t", HOME)), Head("b", 1, 2, 1, ("t", HOME))),
-                   bodies=(Body("a", 1, "A"), Body("b", 1, "B")), edges=frozenset({EDGE}))
+                   bodies=(Body("a", 1, "A"), Body("b", 1, "B")), edges=frozenset({EDGE}), mark=mark)
     else:
-        c = Client()
-    return World(s, None, c, Local(Base(1, 1, 1, "A", "t", HOME), ("A", "t", HOME)), 0, frozenset(), (), left,
-                 Ghost())
+        c = Client(mark=mark)   # empty, the mark held from an earlier session; none if not HELD
+    if synced and not held:
+        c = replace(c, settle=frozenset({"a"}))   # rule 1: a base held from before the mark is read again
+    return World(s, None, c, Local(Base(1, 1, 1, "A", "t", HOME, mark=mark), ("A", "t", HOME)), 0, frozenset(), (),
+                 left, Ghost())
 
 
 class Expect(NamedTuple):
@@ -898,6 +989,8 @@ class Expect(NamedTuple):
     proof: bool = False       # its history must make the client prove a rollback
     never_dead: bool = False  # node a never ends dead
     swapped: bool = False     # a hand swap may leave an end the client never noticed
+    marked: bool = False      # `techo restore` on a server that shows the mark: the mark must reveal it,
+    #                           and no write of ours lands over another's version (M1r2)
 
 
 # name, start, depth, what its ends must show
@@ -910,13 +1003,22 @@ SEEDS = (
      world(Left(peers=1, edits=1, glitches=1)), 14, Expect(never_dead=True)),
     ("Bootstrap by replay: a peer act, a purge, a loss, a crash",
      world(Left(peers=1, purges=1, drops=1, crashes=1), synced=False), 12, Expect()),
-    ("Restore from a backup, a 410: a backup, two peer acts, our edit, a loss",
-     world(Left(peers=2, edits=1, drops=1, backups=1, restores=1)), 12, Expect(True, True)),
-    ("Restore with archives and moves, a 410: a backup, two archives or moves, a peer act, our edit",
-     world(Left(peers=1, places=2, edits=1, backups=1, restores=1)), 12, Expect(True, True)),
-    ("Restore and purge: a backup, a peer act, a purge, our edit",
-     world(Left(peers=1, purges=1, edits=1, backups=1, restores=1)), 12, Expect(True, True)),
-    ("A file swapped in by hand: a backup, two peer acts, our edit",
+    ("Restore from a backup, the mark: a backup, two peer acts, our edit, a loss",
+     world(Left(peers=2, edits=1, drops=1, backups=1, restores=1)), 12, Expect(True, marked=True)),
+    ("Restore with archives and moves, the mark: a backup, two archives or moves, a peer act, our edit",
+     world(Left(peers=1, places=2, edits=1, backups=1, restores=1)), 12, Expect(True, marked=True)),
+    ("Restore and purge, the mark: a backup, a peer act, a purge, our edit",
+     world(Left(peers=1, purges=1, edits=1, backups=1, restores=1)), 12, Expect(True, marked=True)),
+    ("Restore with no mark held, the mark: an install from before it, a backup, two peer acts, our edit, a loss",
+     world(Left(peers=2, edits=1, drops=1, backups=1, restores=1), held=False), 12, Expect(True, marked=True)),
+    ("A proxy strips the mark from the sync's read, a restore: a backup, a peer act, our edit, a loss",
+     world(Left(peers=1, edits=1, drops=1, backups=1, restores=1))._replace(strips="sync"), 11, Expect(True)),
+    ("A proxy strips every mark after one was learnt, a restore: a backup, a peer act, our edit, a loss",
+     world(Left(peers=1, edits=1, drops=1, backups=1, restores=1))._replace(strips="all"), 11, Expect(True)),
+    ("Restore with archives and moves on a server that shows no mark, a 410: a backup, two archives or moves, "
+     "a peer act, our edit",
+     world(Left(peers=1, places=2, edits=1, backups=1, restores=1), shows=False), 12, Expect(True, True)),
+    ("A file swapped in by hand, its mark kept: a backup, two peer acts, our edit",
      world(Left(peers=2, edits=1, backups=1, swaps=1)), 12, Expect(True, True, swapped=True)),
     ("A new cursor format, a 410: two peer acts, our edit, a loss, a crash",
      world(Left(peers=2, edits=1, drops=1, crashes=1, upgrades=1)), 11, Expect()),
@@ -927,7 +1029,7 @@ def main():
     if not __debug__:
         raise SystemExit("Run without -O so model assertions are enabled.")
     for name, start, depth, expect in SEEDS:
-        states, transitions, counts, (blind, proved) = explore(start, depth, expect.swapped)
+        states, transitions, counts, (blind, proved, marked) = explore(start, depth, expect.swapped)
         assert not any("NEEDLESS" in k for k in counts), f"{name}: a needless review: {counts}"
         if not expect.restored:
             assert not any("restored" in k for k in counts), f"{name}: a review with nothing restored"
@@ -935,10 +1037,15 @@ def main():
             assert proved, f"{name}: its history must make the client prove a rollback, and none was"
         if expect.never_dead:
             assert not counts["dead"], f"{name}: node a ended dead"
+        if expect.marked:
+            assert marked, f"{name}: the restore mark must show the client the restore, and it never did"
+            assert not counts["a write of ours landed over another's version, never learned"], \
+                f"{name}: a write of ours landed over another's version where the mark was sent"
         shown = ", ".join(f"{n:,} {what}" for what, n in sorted(counts.items()))
         print(f"{name}: depth {depth}, {states:,} states, {transitions:,} transitions; "
               f"distinct drained ends: {shown}; rollbacks proved without a 410: "
-              f"{'yes' if proved else 'none'}; writes of ours on a version never seen: "
+              f"{'yes' if proved else 'none'}; restores the mark showed: {'yes' if marked else 'none'}; "
+              f"writes of ours on a version never seen: "
               f"{'yes, sent before the client learned of a restore or out across one' if blind else 'none'}; "
               "all checks passed.")
     print(f"Bounds: 2 nodes, 1 edge, {LIMIT} items a page, at most {WIRE} messages on the wire, one page "

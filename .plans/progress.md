@@ -32,8 +32,15 @@ close-out under **Close-outs**, newest first.
 - **The server pin is `6c2d7a1`** ([server_pin.py](server_pin.py)), Techo
   `main` after its slice 11, the restore mark (moved from `453cf48` in
   M1r1). Both server probes (`make check-server`), `make check-e2e` and
-  its breakages pass there, on the host, 2026-12-04. The client sends no
+  its breakages pass there, on the host, 2026-12-05. The shell sends no
   mark yet: a write without one "behaves as it always did".
+- **The models and the tables hold the restore mark** (M1r2,
+  [restore-mark.md](restore-mark.md)): a mark kept with every base, a
+  sync whose own read gives the mark, nothing settled or sent while it
+  is due, the hold, the lookup and the re-send on the node as it was. A
+  fourth generated table, `techo-machine-sync`, is shared by the three
+  machines. A row takes only combinations of facts a model met; any
+  other stops the Note with `techo-machine-no-transition`.
 - **The mutation runs are measured, not paired** (0b): every mutant
   against its whole suite. Blind sets still found survivors when written,
   so the suites are stronger, not finished.
@@ -49,13 +56,18 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1r2, the mark in the models, is next.** M1r, the restore mark, was
-  placed first in M1 by the owner on 2026-12-04: the pin moved to Techo
-  `6c2d7a1` (M1r1, done), the models take the mark (M1r2), then the shell
-  (M1r3). M1r2 replays the server's six restore traces whole and empties
-  `MARKED` in [check-request-traces.py](check-request-traces.py). M1r
-  closes the window found in 0h: after a server restore, a write of ours
-  could land over another device's version and nobody learned.
+- **M1r3, the mark in the shell, is next.** The in-memory store keeps the
+  mark with each base and the node as it was with each waiting write;
+  the shell reads and sends `Techo-Mark`, runs the shared sync table,
+  and takes a `412` `restored`. What it implements is listed at the end
+  of [restore-mark.md](restore-mark.md#what-m1r3-implements); what its
+  end-to-end check must target, with a real `techo restore`, is listed
+  [there too](restore-mark.md#what-m1r3s-end-to-end-check-must-target).
+  First among them: a create the replaced database established ends
+  dead in upload, where it should be reviewed.
+- **Eight questions for the guide** from M1r2 are with the owner
+  ([restore-mark.md](restore-mark.md#questions-for-the-guide)); the
+  client is right either way on each.
 - **M1a, the store,** follows: SQLite behind `techo-store.el`, a
   transaction per step, and the 0k round trip surviving a kill at every
   step.
@@ -78,6 +90,80 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1r2: the restore mark in the models (2026-12-05)
+
+- **Delivers:** [restore-mark.md](restore-mark.md), and the mark in the
+  create, upload, queue, incoming and bulk tag models by the guide's five
+  rules:
+  - **A mark with every base;** a write that names a revision carries the
+    mark its base was read in, any other the mark synced to. An install
+    from before the mark reads a base again before writing it (rule 1).
+  - **The sync's own read gives the mark.** An answer that shows another
+    mark, or a first one, is set aside and a sync falls due; the mark
+    synced to is the one shown by a read sent after it. While the sync is
+    due no answer settles anything and nothing else is sent; a resume
+    asked meanwhile is kept. A read that shows no mark stalls the sync,
+    visibly, after its budget.
+  - **After a restore:** every request sent with the old mark is held, its
+    node read again and its ID looked up; it goes again unchanged only on
+    the node as it was, else it is decided as after a `412`.
+  - **The tables regenerated,** with a fourth, `techo-machine-sync`, shared
+    by the three machines. A restore reaches a node as one event,
+    `restore-learned`. A row now takes only combinations of facts a model
+    met: the generator closes each row over the explored keys, and any
+    other combination has no row.
+  - **The server's six restore trace files replay whole,** every mark
+    compared; `MARKED` in
+    [check-request-traces.py](check-request-traces.py) is empty and the
+    check keeps it so.
+  - **The shell is not taught the mark** (M1r3): no mark fact holds in it
+    and a mark effect stops the Note. One row not about the mark is new to
+    it: a create whose budget is spent stalls, at the same 7 sends as
+    before.
+- **Evidence:** `make check-all` in the container; on the host
+  `make check-e2e` and `make check-e2e-breakages` against the stricter
+  tables. The incoming core's three `techo restore` runs end with no write
+  of ours landed over another device's version (6, 170 and 0 in 0h); the
+  170 remains only on a server that shows no mark, the 8 only after a
+  file swapped in by hand. The mutation records:
+  [tag](tag-model-mutations.md), [operations](operations-mutations.md),
+  [feed](feed-contract-mutations.md), [bulk](tag-bulk-mutations.md),
+  [machine](machine-mutations.md), [shell](shell-mutations.md).
+- **Five review rounds.** A read-only review after the build and after
+  each of four fix rounds. The first four each found a wrong result,
+  fewer and narrower each time: a merge and a queue lookup keeping a head
+  of the replaced database; a mark handed to the client by the model, that
+  no client could know; a late answer settling a write while a sync was
+  due; a queue create under recovery ending dead. The fifth found none.
+  From round four the queue's restore runs were widened until the model's
+  own checks found the fault first, and the queue model prints which
+  phases and kinds of step a restore's sync met and fails if a required
+  one is missing.
+- **Not done, and where it goes:**
+  - **One end is not yet right:** a create established by the replaced
+    database before any sign of the restore ends dead in upload, not
+    reviewed. No single-machine model can show it; it is M1r3's first
+    end-to-end target.
+  - The shell (M1r3). A second restore, and a mark that comes back. The
+    kinds no restore run has: purge, move-children, trash, untrash,
+    unarchive, wontdo, reopen, link and unlink edges, the tag command, and
+    the review and watch phases
+    ([restore-mark.md](restore-mark.md#bounds)).
+  - A reached coverage cell shows a sync met such a record under every
+    check, not that each line of its handling there is needed.
+- **Decisions waiting on the owner**
+  ([restore-mark.md](restore-mark.md#open-for-the-owner)): a merge from a
+  base the restore may have lost (proposed: settle decides first, M2a);
+  whether a create should stall sooner than 7 sends; a fresh client's
+  first mark; the sync's stall and its words.
+- **Questions for the guide:** eight, one list
+  ([restore-mark.md](restore-mark.md#questions-for-the-guide)).
+- **Traps:** five, each reproduced ([traps.md](traps.md)): the mark synced
+  to joining the marks left; an outcome of the replaced database surviving
+  the sync; a `restored` refusal showing the synced mark dropped as late;
+  a restore spec whose backup comes after the write; a first mark taken
+  from whichever answer came first.
 
 ### M1 slice M1r1: the pin moves to 6c2d7a1, PR #18 (2026-12-04)
 
@@ -298,7 +384,8 @@ close-out under **Close-outs**, newest first.
     (I5, O3; the owner's choice, H1 and H3).
   - **Heads, epoch, links fence, scan** (I6 to I9) and the durable
     records for slice 0i (I10).
-- **Evidence:** 111 named incoming specifications; nine explorations,
+- **Evidence:** named incoming specifications, 111 at the time (128
+  since M1r2); nine explorations,
   every state drained; the [mutation record](feed-contract-mutations.md).
   The review's five traces are named regression cases, and every mutant
   the review wrote is killed.
@@ -323,10 +410,12 @@ close-out under **Close-outs**, newest first.
     offline with the remote's tags unchanged syncs without review (T1).
   - **The bulk command.** Names frozen as typed, the rewrite at the first
     accepted answer, a step budget only the person resets, and a model:
-    29 named bulk specifications and five explorations run to a fixpoint.
+    named bulk specifications, 29 at the time (33 since M1r2), and five
+    explorations run to a fixpoint.
 - **The server pin moved** from `eec26de` to `453cf48`: 69 citations
   re-checked, both server probes rerun on the host.
-- **Evidence:** 244 named tag specifications; org-tag ERT specifications, 70 at the time (71 since slice 0i);
+- **Evidence:** named tag specifications, 244 at the time (310 since
+  M1r2); org-tag ERT specifications, 70 at the time (71 since slice 0i);
   mutation records for [the tag models](tag-model-mutations.md),
   [the Org boundary](org-tag-mutations.md) and
   [the bulk command](tag-bulk-mutations.md).
@@ -416,10 +505,10 @@ close-out under **Close-outs**, newest first.
 ### M0 slice 0d: one operation queue, PR #7 (2026-12-01)
 
 - **Delivers:** [operations.md](operations.md); the model
-  `check-operations.py`, fifteen explorations each run to a fixpoint; 109
-  named operations specifications; its own mutation runner
-  ([record](operations-mutations.md): 100 mutants: 100 killed, 0
-  survived); the server-trace check extended to moves, links and two
+  `check-operations.py`, fifteen explorations each run to a fixpoint; named
+  operations specifications, 109 at the time (144 since M1r2); its own
+  mutation runner ([record](operations-mutations.md): every mutant
+  killed at the time; 141 mutants: 141 killed, 0 survived since M1r2); the server-trace check extended to moves, links and two
   nodes (2,706 traces replayed in all).
 - **Closes:** B1, D9, T3, the outgoing half of D6 and the dispatch half of
   T4, in design and model.
@@ -453,8 +542,9 @@ close-out under **Close-outs**, newest first.
 - **Delivers:** the create and upload designs and models rewritten; 167
   more named specs in `check-tag-nodes.py` (64 to 231); the
   two survivors listed for this slice killed and new mutants of both
-  models added ([record](tag-model-mutations.md): 311 mutants: 310
-  killed, 1 survived, the equivalent one); two traps.
+  models added ([record](tag-model-mutations.md): 310 of 311
+  killed at the time, the survivor equivalent; 371 mutants: 370 killed,
+  1 survived since M1r2); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
   refusal and oracle scripts were rerun against the old models first and

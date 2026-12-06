@@ -994,6 +994,154 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py OutgoingTests.test_create_an_uncovered_create_with_no_answer_stalls_its_budget_spent",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "fresh"
+     ],
+     "next": "probing",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "clear-flag"
+     ],
+     "event": "not-found",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "creating",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-result",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-result",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-result",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "budget-spent",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "budget-spent",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "stalled",
+     "state": "creating"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py OutgoingTests.test_create_answers_read_out_as_the_wire_carries_them",
    "steps": [
     {
@@ -1645,7 +1793,7 @@
    ]
   },
   {
-   "name": "check-tag-nodes.py OutgoingTests.test_create_crash_that_loses_a_refusal_sends_the_same_create_again",
+   "name": "check-tag-nodes.py OutgoingTests.test_create_crash_that_loses_a_refusal_sends_the_same_create_again #1",
    "steps": [
     {
      "effects": [
@@ -1730,10 +1878,74 @@
      ],
      "next": "refused",
      "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_create_crash_that_loses_a_refusal_sends_the_same_create_again #2",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
     },
     {
-     "restore": "creating",
-     "why": "crash"
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
     },
     {
      "effects": [
@@ -9879,6 +10091,1470 @@
      ],
      "next": "review",
      "state": "checking"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_401_to_the_syncs_read_stalls_it_and_a_late_read_decides",
+   "steps": [
+    {
+     "effects": [],
+     "event": "restore-learned",
+     "facts": [],
+     "next": "empty",
+     "state": "empty"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_crash_never_undoes_an_establishment #1",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_crash_never_undoes_an_establishment #2",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "clear-tag-ack",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "may-have-landed",
+      "own",
+      "parent-intended"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_answer_of_the_replaced_database_settles_nothing",
+   "steps": [
+    {
+     "effects": [],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "echo",
+      "held",
+      "holds-frozen",
+      "mark-old",
+      "own",
+      "parent-intended"
+     ],
+     "next": "checking",
+     "state": "checking"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_carries_the_mark_of_the_last_sync",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_dispatch_waits_while_a_sync_is_due",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "mark-new"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "set-held",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_first_mark_either_order_ends_on_the_mark_the_syncs_read_shows",
+   "steps": [
+    {
+     "effects": [],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "mark-new",
+      "own",
+      "parent-intended"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "mark-new",
+      "own",
+      "parent-intended"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "mark-new",
+      "own",
+      "parent-intended"
+     ],
+     "next": "creating",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_given_up_sent_with_no_mark_is_not_final_after_a_sync",
+   "steps": [
+    {
+     "effects": [
+      "set-flag",
+      "set-result",
+      "write-given-up"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "bare",
+      "budget-left",
+      "covered",
+      "given-up-open",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "review",
+     "state": "looking"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_held_create_found_is_ours",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [],
+     "event": "replayed",
+     "facts": [
+      "at-revision",
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "mark-new",
+      "may-have-landed",
+      "own"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "set-held",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "held",
+      "may-have-landed"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "head",
+     "facts": [
+      "adoptable",
+      "covered",
+      "held",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "held",
+      "may-have-landed"
+     ],
+     "next": "looking",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-held",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-maker-parent"
+     ],
+     "event": "found",
+     "facts": [
+      "asked-held",
+      "covered",
+      "held",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "fetching",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "stalled",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count"
+     ],
+     "event": "resume",
+     "facts": [
+      "stage-fetching"
+     ],
+     "next": "fetching",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-getrev"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "fetching",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-tag-ack",
+      "set-base"
+     ],
+     "event": "revision",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live",
+      "may-have-landed",
+      "own-write"
+     ],
+     "next": "checking",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "write-request-count"
+     ],
+     "event": "head",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live",
+      "may-have-landed",
+      "merge-kept",
+      "outcome-known",
+      "own-write"
+     ],
+     "next": "established",
+     "state": "checking"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_held_create_meeting_a_node_none_of_ours_made_reviews",
+   "steps": [
+    {
+     "effects": [
+      "clear-held",
+      "set-flag",
+      "set-outcome",
+      "set-result"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "asked-held",
+      "budget-left",
+      "covered",
+      "held",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "review",
+     "state": "looking"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_held_create_uncovered_reviews_on_unknown",
+   "steps": [
+    {
+     "effects": [
+      "clear-held",
+      "set-flag",
+      "set-result"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "asked-held",
+      "budget-left",
+      "held",
+      "holds-frozen",
+      "live",
+      "no-node"
+     ],
+     "next": "review",
+     "state": "looking"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_late_answer_of_the_replaced_database_is_set_aside_while_a_sync_is_due",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "mark-new",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "may-have-landed",
+      "own",
+      "parent-intended",
+      "syncing"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "set-held",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "held",
+      "may-have-landed"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "not-found",
+     "facts": [
+      "covered",
+      "held",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "held",
+      "may-have-landed"
+     ],
+     "next": "looking",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-may-have-landed",
+      "set-flag"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "asked-held",
+      "covered",
+      "held",
+      "holds-frozen",
+      "live",
+      "may-have-landed",
+      "no-node"
+     ],
+     "next": "creating",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "stalled",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count"
+     ],
+     "event": "resume",
+     "facts": [
+      "stage-creating"
+     ],
+     "next": "creating",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "clear-tag-ack",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_restored_create_is_sent_again_on_no_node #1",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "mark-new"
+     ],
+     "next": "creating",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_restored_create_is_sent_again_on_no_node #2",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "mark-new"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "set-held",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_restored_create_is_sent_again_on_no_node #3",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "mark-new"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "set-held",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "held"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "set-head"
+     ],
+     "event": "not-found",
+     "facts": [
+      "budget-left",
+      "covered",
+      "held",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "held"
+     ],
+     "next": "looking",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-may-have-landed",
+      "set-flag"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "asked-held",
+      "covered",
+      "held",
+      "holds-frozen",
+      "live",
+      "no-node"
+     ],
+     "next": "creating",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_restored_showing_no_mark_brings_a_sync",
+   "steps": [
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "mark-none"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "set-held",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_sent_with_no_mark_is_not_final_after_a_sync",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "set-sent-unmarked",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "mark-unheld"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "restore": "looking",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "clear-held",
+      "set-flag",
+      "set-result"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "asked-held",
+      "bare",
+      "budget-left",
+      "covered",
+      "held",
+      "holds-frozen",
+      "live",
+      "no-node"
+     ],
+     "next": "review",
+     "state": "looking"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_sync_whose_read_shows_no_mark_stalls_after_its_budget",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "mark-new"
+     ],
+     "next": "creating",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_fresh_create_sends_no_mark_before_its_first_answer_and_the_first_answer_gives_one",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "fresh",
+      "mark-unheld"
+     ],
+     "next": "probing",
+     "state": "queued"
+    },
+    {
+     "effects": [],
+     "event": "not-so-far",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live",
+      "mark-new"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-flag"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
     }
    ]
   },

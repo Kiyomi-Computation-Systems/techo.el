@@ -111,11 +111,11 @@ carries it on):
 | No row for the state and event | `techo-machine-no-transition`; the message names machine, state, event and facts |
 | A row whose value the slice cannot work out | a base, an outcome, a tag acknowledgment, given-up IDs or a refusal from any answer but our latest request's own |
 | A row asking for a read this slice does not send | a final `412` → `checking` and `send-get`: the step is taken, the read is not sent |
-| A state the slice does not carry on from | `stalled` (a `401`, or the upload's budget of 4 requests spent), `dead`, `stopped`, `review`, `handoff`, `merging`, `fetching`, `looking` |
+| A state the slice does not carry on from | `stalled` (a `401`, or a budget of 4 requests spent), `dead`, `stopped`, `review`, `handoff`, `merging`, `fetching`, `looking` |
 | An answer no event names | e.g. `415`, `428`, `502` |
 | A `201` or `200` with no revision | not taken |
 | A request the transport refuses | a URL or header that is not ASCII, a body that is not UTF-8 bytes; url.el while `url-debug` is on |
-| A create with no answer, sent 7 times | **the shell's rule:** the create table has no budget for resends after `restart`; each waits twice as long as the last (1 s, then 2, 4… at most 60) |
+| A create with no answer, 7 sends | the shell's own cap, as before M1r2. Resends wait twice as long each time (1 s, then 2, 4… at most 60). The create stalls there by the create table's budget row (since M1r2): the shell counts that budget, for a create being sent, in its own sends; the cap is a backstop |
 | An error in the shell while taking an answer | the request is cleared |
 | A change of `TECHO_AT` or the content type after the create | the upload machine sends no props |
 
@@ -299,6 +299,7 @@ the slice named ([milestones.md](milestones.md)).
 | I9, plain `http:` refused off loopback | Not checked | M1b |
 | Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | `techo-note-write` refuses a hard link only; an unwritable file or directory is an error that stops the feed, and a file another user owns is replaced as this user's | M1c |
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Agreed at once when the sync fails (decided 2026-12-03, while the store is in memory) | M1c |
+| The restore mark ([restore-mark.md](restore-mark.md)): kept with every revision, sent on every write, a new one a restore | The shell sends no `Techo-Mark` and reads none: every answer is judged as one that shows none, so the tables' mark facts never hold, and a row that writes a mark effect stops the Note "outside this slice" | M1r3 |
 
 ## What later slices replace
 
@@ -309,8 +310,8 @@ the slice named ([milestones.md](milestones.md)).
   links, purges, `410` and settle (M2a). This slice has one path.
 - **The rest of the tables:** the head read and Decide after a `412`, and
   recovery reads (M2b); re-keying (M3e); the queue's order among Notes and
-  its other steps (M3a); a budget for create resends in the model, to
-  replace the shell's (M1d).
+  its other steps (M3a); the shell's create resend cap, which since M1r2
+  also sets where the table's budget row stalls a create (M1d).
 - **The rest of the Org contract:** local-only text and its anchors, a
   title after body text, parents, links, `TECHO_ID`, bodies that are not
   Org, props in an upload (M3a to M3d, M4b), the tag preview (M4a).
@@ -323,8 +324,11 @@ the slice named ([milestones.md](milestones.md)).
 - **Enrol sends nothing**; the next save does.
 - **One stop halts the whole feed**, not just that Note's items.
 - **An open buffer stops the feed** even when it is unmodified.
-- **The upload's attempt budget is the model's, 4;** the create's resend
-  cap (6 resends, 1 s doubling to 60 s) is the shell's.
+- **The attempt budget is the model's, 4,** for the upload and a create's
+  reads. A create being sent counts its budget in the shell's resend cap (6
+  resends, 1 s doubling to 60 s), as before M1r2: the create table's budget
+  row (new in M1r2) stalls a create there, covered or not; the cap is a
+  backstop. Whether a create should stall at the model's 4 is open.
 - **The person's next edit sends Org's form** (trimmed title, final
   newline) over another device's, as body-contract.md says.
 - **Login waits in its command** for the server's answers, so the
@@ -338,8 +342,15 @@ the slice named ([milestones.md](milestones.md)).
 - `make test` runs 84 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype.
-- [The mutation record](shell-mutations.md): 99 mutants: 98 killed, 1
-  survived (it is equivalent). Every spec is failed by some mutant.
+- [The mutation record](shell-mutations.md): 103 mutants: 101 killed, 2
+  survived (each equivalent: one orders Notes no rule orders; the other
+  drops the shell's create cap, which the table's budget row now reaches
+  first). Every spec is failed by some mutant. M1r2 added three: a mark
+  fact the shell leaves out of its computed facts, and a create's budget
+  counted against the attempt budget, and in requests in its stall's
+  words, rather than in its own sends. Round 5 of its review added one: a
+  fact no Note holds in this slice, which a row the shell takes negates
+  (`techo-sync-absent-facts`), left off that list.
 - `make check-e2e` (host): the round trip with url.el and with curl, 218
   checks each.
 - `make check-e2e-breakages` (host): fourteen deliberate breakages, each

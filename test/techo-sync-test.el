@@ -259,7 +259,18 @@ LATEST is its latest seq; FIELDS, an alist, change the item's node."
   (should (equal (techo-sync-facts '(:machine create :state queued) '(:fresh t)
                                    'dispatch)
                  '(fresh)))
+  ;; A create being sent counts its budget in its own sends, the shell's cap;
+  ;; its reads, every request, against the attempt budget.
   (should (equal (techo-sync-facts '(:machine create :state creating
+                                              :frozen (:body "b") :sends 4 :covered t)
+                                   '(:keeps t) 'dispatch)
+                 '(frozen flag-set covered)))
+  (should (equal (techo-sync-facts (list :machine 'create :state 'creating
+                                         :frozen '(:body "b") :sends 4 :covered t
+                                         :create-sends (1+ techo-sync-create-resends))
+                                   '(:keeps t) 'dispatch)
+                 '(frozen budget-spent flag-set covered)))
+  (should (equal (techo-sync-facts '(:machine create :state checking
                                               :frozen (:body "b") :sends 4 :covered t)
                                    '(:keeps t) 'dispatch)
                  '(frozen budget-spent flag-set covered)))
@@ -449,24 +460,34 @@ Tags compare as sets; what the server keeps unnormalised is no edit."
 (ert-deftest techo-sync-test-every-reachable-row-is-handled ()
   "Every row the shell can take is one it can work out.
 In a state it carries on from, for an event it feeds, a row reads facts
-the shell computes and writes effects it handles."
+the shell computes, or the negation of one no Note holds here, and
+writes effects it handles.  Every fact no Note holds is one such a row
+negates, so the list of them names nothing else."
   (dolist (machine (list techo-machine-create techo-machine-upload))
     (let* ((name (plist-get machine :name))
            (states (alist-get name techo-sync--continues))
            (events (alist-get name techo-sync-test-shell-events))
-           (facts (alist-get name techo-sync-computed-facts)))
+           (facts (alist-get name techo-sync-computed-facts))
+           (absent (alist-get name techo-sync-absent-facts))
+           (negated nil))
       (dolist (row (plist-get machine :rows))
         (when (and (memq (nth 0 row) states) (memq (nth 1 row) events))
           (dolist (literal (nth 2 row))
-            (let ((fact (if (consp literal) (cadr literal) literal)))
+            (let* ((fact (if (consp literal) (cadr literal) literal))
+                   (known (or (memq fact facts)
+                              (and (consp literal) (memq fact absent)))))
+              (when (and (consp literal) (memq fact absent))
+                (cl-pushnew fact negated))
               (should (equal (list name (nth 0 row) (nth 1 row) fact)
                              (list name (nth 0 row) (nth 1 row)
-                                   (car (memq fact facts)))))))
+                                   (car known))))))
           (dolist (effect (nth 4 row))
             (should (equal (list name (nth 0 row) (nth 1 row) effect)
                            (list name (nth 0 row) (nth 1 row)
                                  (car (memq effect
-                                            techo-sync-handled-effects)))))))))))
+                                            techo-sync-handled-effects))))))))
+      (should (equal (list name (sort (copy-sequence absent) #'string<))
+                     (list name (sort negated #'string<)))))))
 
 ;;;; The shell, through the fake wire
 
@@ -674,21 +695,38 @@ It keeps its ID."
 
 (ert-deftest techo-sync-test-a-create-with-no-answer-stops-after-the-cap ()
   "Resends of a create wait longer each time, and stop after the shell's cap;
-the person can resume."
+the person can resume.  At the default settings a create, covered (the
+probe set the flag) or not, is sent 7 times, as before M1r2, and then
+the table stalls it, its budget spent: the shell's cap is a backstop."
   (should (equal (let ((techo-sync-backoff 1.0))
                    (mapcar #'techo-sync--backoff-delay '(1 2 3 4 7 8 9)))
                  '(1.0 2.0 4.0 8.0 60 60 60)))
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text))
     (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
-    (dotimes (_ (1+ techo-sync-create-resends))
-      (techo-sync-test-reply '(:error timeout)))
+    (should (plist-get (techo-sync-test-record) :covered))
+    (let ((creates 0))
+      (while techo-sync-test-wire
+        (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
+        (setq creates (1+ creates))
+        (techo-sync-test-reply '(:error timeout)))
+      (should (= creates (1+ techo-sync-create-resends))))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'stalled))
     (should (techo-sync-test-said "no answer after 7 sends"
                                   (plist-get (techo-sync-test-record) :stopped)))
-    (should-not techo-sync-test-wire)
     (should-not (techo-sync-busy-p))
     (techo-sync-resume "n.org")
     (should (equal (plist-get (techo-sync-test-request) :method) "PUT")))
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+    (should-not (plist-get (techo-sync-test-record) :covered))
+    (dotimes (_ (1+ techo-sync-create-resends))
+      (techo-sync-test-reply '(:error timeout)))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'stalled))
+    (should (techo-sync-test-said "no answer after 7 sends"
+                                  (plist-get (techo-sync-test-record) :stopped)))
+    (should-not techo-sync-test-wire))
   (techo-sync-test-session
     (let ((techo-sync-backoff 30))
       (techo-sync-test-save (techo-sync-test-text))

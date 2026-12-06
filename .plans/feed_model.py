@@ -24,7 +24,10 @@ What the record holds, per scope (identity.md):
 - our requests that may land or whose landing no page has carried yet,
   each with the revision and `updated` its applied answer gave; a purge
   retires none of them (a restore can bring the node back);
-- the nodes a rebuild left to settle.
+- the nodes a rebuild left to settle;
+- the restore mark synced to (M1r2, restore-mark.md): the mark this epoch's
+  answers show, and the marks synced away from, whose late answers settle
+  nothing.
 """
 
 from dataclasses import dataclass, replace
@@ -102,6 +105,12 @@ class Client:
     tombs: tuple = ()               # (id, "feed" or "read")
     own: tuple = ()
     settle: frozenset = frozenset()
+    mark: object = None             # the mark synced to: this epoch's answers'; None while none showed one
+    left: frozenset = frozenset()   # marks synced away from: a late answer showing one settles nothing
+    suspect: object = None          # an answer showed this mark, not the one synced to: a sync is due, and
+                                    # its own read decides (rule 3); None: none due; UNSHOWN: none shown
+    sync_sends: int = 0             # the sync's reads sent since it fell due or was resumed
+    sync_stalled: bool = False      # the sync's reads read no mark, the budget spent: the person resumes
 
 
 def _sorted(mapping):
@@ -404,15 +413,102 @@ def forget(client, request):
     return replace(client, own=tuple(o for o in client.own if o.request != request))
 
 
-def rebuild(client, bases):
-    """Start again in a new epoch, on a 410 or a proven rollback: the remote
-    cache goes, every old answer is fenced off by the epoch, our requests are
-    kept with what their answers said forgotten (that lineage is gone), and
-    every node in BASES (a base the per-node machines hold) must be settled
-    before its next write. Local files and saves are not here: nothing local
-    changes."""
+SYNC_BUDGET = 4     # sync reads sent with no mark read before the sync stalls, for the person to resume
+UNSHOWN = -1        # a sync due with no mark shown: a 412 restored a proxy stripped, to a write with the mark
+
+
+def seen_mark(client, mark):
+    """The restore mark's rules 3 and 4 (restore-mark.md), for any answer the
+    client takes, before anything else, from the answer's MARK alone. Returns
+    (client, verdict): "take", the answer goes the way it always did (it shows
+    the mark synced to, or none at all, which is not covered, so judged as
+    before); "drop", it shows a mark synced away from, late from the database a
+    restore replaced: it settles nothing; or "sync", it shows another mark, or
+    the first: it may be late, so its mark is not taken and it settles
+    nothing; a sync is due, and its own read decides (`synced_read`). While
+    a sync is due every answer is "drop": the client does not know which
+    database is serving, so none settles anything, whatever mark it shows."""
+    if client.suspect is not None:
+        return client, "drop"
+    if mark is None:
+        return client, "take"
+    if mark in client.left:
+        return client, "drop"
+    if mark != client.mark:
+        return replace(client, suspect=mark), "sync"
+    return client, "take"
+
+
+def stripped_restored(client, sent):
+    """A 412 restored whose mark a proxy stripped, to our write whose copies
+    carried SENT: with the mark synced to, the database's is another, a sign
+    of a restore with no mark to read: a sync is due ("sync"). With an older
+    mark, any database refuses it: settled by the restore's own settle
+    ("drop")."""
+    if client.suspect is None and sent == client.mark:
+        return replace(client, suspect=UNSHOWN), "sync"
+    return client, "drop"
+
+
+def sync_sent(client):
+    """The sync's read goes, counted: True. Past its budget the sync stalls
+    instead, for the person to see and resume: False."""
+    if client.sync_sends >= SYNC_BUDGET:
+        return replace(client, sync_stalled=True), False
+    return replace(client, sync_sends=client.sync_sends + 1), True
+
+
+def sync_resumed(client):
+    """The person resumes a stalled sync: its reads go again, a new budget."""
+    return replace(client, sync_stalled=False, sync_sends=0)
+
+
+def leave(left, shown, synced, mark):
+    """The marks left once the sync's read showed MARK: the one the answer that
+    brought the sync SHOWED and the one SYNCED to before, unless either is
+    MARK, the database's now. One rule for the first mark, the same mark and
+    a restore (restore-mark.md, `write-marks-left`)."""
+    return frozenset((left | {shown, synced}) - {mark, None, UNSHOWN})
+
+
+def synced_read(client, mark):
+    """The sync's own read, sent after the answer that showed another mark was
+    received, so served after it: MARK, the database's since. Returns (client,
+    verdict): "late", it is the mark synced to: that answer came from a
+    database a restore replaced, its mark is left; "first", none was held:
+    the client starts again under it (`rebuild`), so what it held from before
+    the mark is read again (rule 1); "restored", another: start again under it.
+    "none" when no sync is due or the read shows no mark: nothing decided;
+    the read goes again within its budget (`sync_sent`)."""
+    if client.suspect is None or mark is None:
+        return client, "none"
+    c = replace(client, suspect=None, left=leave(client.left, client.suspect, client.mark, mark), sync_sends=0,
+                sync_stalled=False)
+    if mark == client.mark:
+        return c, "late"
+    return c, "first" if client.mark is None else "restored"
+
+
+def held_back(client, marks):
+    """Rule 5: the requests of ours held back after a sync, from MARKS, each
+    request's (ID, the mark its copies carried): every copy carried a mark this
+    database refuses. Their unknown_request is final; a copy with no mark
+    could still land, so it is never held."""
+    return frozenset(request for request, mark in marks if mark is not None and mark in client.left)
+
+
+def rebuild(client, bases, mark=None):
+    """Start again in a new epoch, on a 410, a proven rollback or an answer
+    showing another restore MARK: the remote cache goes, every old answer is
+    fenced off by the epoch, our requests are kept with what their answers
+    said forgotten (that lineage is gone), and every node in BASES (a base the
+    per-node machines hold) must be settled before its next write. A new mark
+    is the one synced to, and the old one is left. Local files and saves are
+    not here: nothing local changes."""
     own = tuple(Own(o.request, o.id) for o in client.own)
-    return Client(epoch=client.epoch + 1, own=own, settle=frozenset(bases))
+    left = client.left | ({client.mark} if mark is not None and client.mark not in (None, mark) else set())
+    return Client(epoch=client.epoch + 1, own=own, settle=frozenset(bases),
+                  mark=client.mark if mark is None else mark, left=left)
 
 
 def begin_scan(client, epoch, cursor, seq):
@@ -460,9 +556,10 @@ class Base:
     tags: object          # copies keep them too
     place: object         # what no copy keeps: kind, state, parent
     request: str | None = None   # our write that made it, when it was ours
+    mark: object = None   # the mark of the answer it was read in (M1r2, rule 1); None: none shown
 
 
-def settle(base, head, current, found, copy, latest, frozen, kept=()):
+def settle(base, head, current, found, copy, latest, frozen, kept=(), held=frozenset()):
     """Decide a node a rebuild left to settle (incoming.md, "Settling after
     a rebuild").
 
@@ -473,7 +570,9 @@ def settle(base, head, current, found, copy, latest, frozen, kept=()):
     request's ID or None; KEPT every other ID of ours the node keeps (given
     up, or kept on a Dead node). COPY is `/revisions/{base.snapshot}`'s
     (body, tags), "404", or None if not read. LATEST is the latest local
-    save, (body, tags, place).
+    save, (body, tags, place). HELD: the IDs held back after the restore
+    mark changed (`held_back`, rule 5): their lookup comes before anything
+    is sent again, and its unknown_request is final.
 
     Returns one of:
       "dead"       the node is not in this lineage;
@@ -495,7 +594,7 @@ def settle(base, head, current, found, copy, latest, frozen, kept=()):
     if head is None:
         return "dead"
     whole = (base.body, base.tags, base.place)
-    if head.revision == base.revision and base.updated and head.updated == base.updated:
+    if head.revision == base.revision and base.updated and head.updated == base.updated and frozen not in held:
         return "confirmed"
     asks = tuple(dict.fromkeys(r for r in (frozen, base.request, *kept) if r is not None))
     for request in asks:
@@ -509,6 +608,11 @@ def settle(base, head, current, found, copy, latest, frozen, kept=()):
             return "confirmed"
         if request != base.request:
             return ("landed", request, revision)
+    if frozen is not None and frozen in held:
+        # Rule 5: not found, and every copy carried a mark this database refuses: it never lands.
+        if head.revision == base.revision and current == whole:
+            return "confirmed"   # the node as it was: the same request again, its ID, the new mark
+        frozen = None            # lost to the restore: merged as after a 412
     if head.revision == base.revision and current == whole:
         return "confirmed"
     if frozen is not None and head.revision > base.revision:

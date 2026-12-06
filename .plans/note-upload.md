@@ -332,13 +332,32 @@ in the job come 404, 412, the state, the kind, then the props
 (`node-routes.sls:79-121`). A refusal in the job rolls it back
 (`node-routes.sls:132-135`). Slice 10 puts the request ID's lookup before
 404 (the plan, "What the server does with it"). Slice 11, at the pin, puts
-the restore mark after the lookup and before 404 (`node-routes.sls:111-115`);
-ours sends no mark until M1r3, so "A write without one behaves as it always
-did." (the guide, "The restore mark"), and no `412` `restored` comes. A
-final `412` below holds within one history of the database. Across a
-restore, rule 3 at the pin asks for the mark; of a client that sends none
-the guide says "Its write can still land on another device's edit after a
-restore, unseen.": the window [incoming.md](incoming.md#rollback) counts.
+the restore mark after the lookup and before 404 (`node-routes.sls:111-115`).
+A final `412` below holds within one history of the database. Since M1r2
+the model's PUT carries the mark its base was read in, and an answer
+showing another mark, or a `412` `restored` to a write from a base read
+before the sync, holds the frozen request: the head is read again, the
+lookup asked, every given-up ID's first; on the node as it was
+(`Attempt.was`: the same revision, text, title, tags, state and parent) it
+goes again unchanged, else it is decided as after a final `412` from that
+node ([restore-mark.md](restore-mark.md)). A record (merging, review,
+handoff) the sync meets keeps nothing read under the old mark: it is held
+and reads its head again. An answer of the database the restore replaced
+settles nothing; no mark is taken from an answer either: one showing
+another mark, or the first, settles nothing and a sync falls due, whose own
+read, sent after it, decides: the mark synced to (that answer was late),
+the first, or a restore (the sync is the client's, `techo-machine-sync`;
+the Note takes `restore-learned`). While a sync is due no answer settles
+anything, whatever mark it shows (the M1r2 review, round 3): each is set
+aside, its request still out. A `412` `restored` that shows no mark brings
+a sync when the copy carried the mark synced to, and holds the request
+when its base was read before the sync. The sync's read that shows no mark
+goes again within the attempt budget, then the sync stalls for the person.
+A base held from before the client kept marks has none: the
+request is frozen, the head read first (`reading`), and it goes with the
+head's mark on the node as it was, else it is decided as after a final
+`412`. The shell sends no mark until M1r3: "A write without one behaves as
+it always did."
 
 | Answer | Codes | What it proves | Client | Server |
 |---|---|---|---|---|
@@ -350,6 +369,7 @@ restore, unseen.": the window [incoming.md](incoming.md#rollback) counts.
 | 409 | `wrong_state`, `kind_fixed`, `status_fixed` | Not applied; the revision matched | Refused | `nodes.sls:640`, `node-routes.sls:116-118`, `api.md:303-306`, `api.md:638-641` |
 | 409 | `request_id_reused` | The ID is on another change (slice 10) | Stop, recording the error: the client's fault, never met | the plan, "What the server does with it" |
 | 412 | `precondition_failed` | With the echo, for a covered request: did not land and never will. Otherwise: this send only | Read the head | `nodes.sls:432`, `api.md:182-185`; the plan, rule 4 |
+| 412 | `restored` | The mark sent is not the database's: nothing written, no ID kept; not final (slice 11) | Hold the request: read the head, then the lookup ([restore-mark.md](restore-mark.md)) | the guide, "The restore mark" |
 | 401 | `unauthorized` | Not applied: the key is judged first | Stall; resume sends the same request | `node-routes.sls:81`, `node-routes.sls:111-112`, `api.md:1423-1424` |
 | 503 | `unavailable` | Not applied: the database refused before the job ran, or the worker's queue was full or it stopped before the job ran | Send the same request again | `transaction.sls:137-145`, `doorway.sls:594-629`, `app.sls:70-72`; circuit `src/circuit/worker/machine.sls:271-288`, `414-431`, `src/circuit/worker/shell.sls:655-677` |
 | 500 | `internal` | Maybe applied: the answer is built after the commit | Send the same request again | `app.sls:72`, `auth.sls:203-204`, `auth.sls:309`, `node-routes.sls:69-70`, `transaction.sls:159` |
@@ -560,7 +580,7 @@ request went out. It prints:
 
 | Run | Depth | Explored |
 |---|---|---|
-| With the ID, every peer action, refusal and fault | 5 | 135,399 states, 373,939 transitions |
+| With the ID, every peer action, refusal and fault | 5 | 135,494 states, 373,939 transitions |
 | Without the ID, every peer action, refusal and fault | 4 | 23,187 states, 67,097 transitions |
 | With the ID, two peer actions | 4 | 21,437 states, 60,156 transitions |
 | Without the ID, two peer actions | 4 | 27,125 states, 77,125 transitions |
@@ -568,13 +588,41 @@ request went out. It prints:
 | Without the ID, three peer actions | 3 | 10,499 states, 18,821 transitions |
 | Mid-flight, two peer actions and every fault | 4 | 136,599 states, 401,366 transitions |
 | Given-up IDs mid-flight, two peer actions and every fault | 3 | 74,122 states, 179,125 transitions |
+| A backup and a restore, one peer action, refusal and every fault | 4 | 62,758 states, 214,417 transitions |
+| Records across a restore, a peer action each side and every fault | 5 | 94,204 states, 400,095 transitions |
+| A late refusal of an old copy after the hold released its request, every fault | 5 | 650 states, 1,265 transitions |
+| An install from before the mark, every peer action, refusal and fault | 5 | 134,127 states, 376,296 transitions |
+| An install from before the mark, a backup and a restore, both sides of it in either order, one peer action and every fault | 5 | 111,017 states, 367,071 transitions |
+| A proxy that strips the mark from the sync's read, or from every answer, across a restore, every fault | 7 | 229,492 states, 944,276 transitions |
+
+The restore run (M1r2, [restore-mark.md](restore-mark.md)) starts from five
+seeds before a `techo restore`: the backup at the start; the server
+review's case, a backup holding our write whose answer was lost (never
+called lost, never applied twice: a replay showing the new mark); our write
+answered after the backup, so the restore loses the base; a 412's head
+read out; a given-up ID with its successor out; refused saves are explored
+too (a retry after a refusal meets the old mark). After the restore each
+transition is held to the mark's checks (restore-mark.md, "Verification"),
+not the one lineage's oracle, and the restore paths are counted: sent again
+as it was, a replay or a lookup finding the backup held it, lost to the
+restore and decided. Every run before it ends as before the mark. The
+M1r2 review's case gets a run of its own: three records (merging, review,
+handoff) decided on a head the restore undoes, a copy of their request
+still out, a peer action before the backup is restored and one after; and
+two runs start from an install from before the mark (its base holds none;
+no mark met yet, or one met on another Note, and one refused with its base
+still unmarked, whose retry reads the node first), with and without a restore,
+and both sides of a restore in either order: the first mark is the one the
+sync's own read shows, and the node is read again before its base is
+written. A last run starts from a late refusal of an old copy after the
+hold released its request: the one that reaches rule 5's finality check.
 
 All checks passed in every run, and recovery reached clean, unsettled,
 refused, review, handoff, dead or stopped from every explored state within
 32 steps, each step checked. Attempt budget 4 requests between resumes; a
 request is sent only while fewer than 2 messages, requests and answers
-together, are on the wire. The run takes about four and a half minutes
-in the container. **Reviews by reason**, as printed ("with the ID" counts a
+together, are on the wire. The run takes about four minutes in the
+container. **Reviews by reason**, as printed ("with the ID" counts a
 server that keeps the contract, upgraded included):
 
 | Run | With the ID | Without it |
@@ -760,7 +808,7 @@ The traces that broke earlier rounds are named regression cases in
 a server without the ID; so are the fifth review's scripts. They assert what
 the server and the file end with and what was sent. Mutants of this model
 run against the whole suite: [mutation record](tag-model-mutations.md),
-311 mutants: 310 killed, 1 survived.
+371 mutants: 370 killed, 1 survived.
 
 ## Open
 
@@ -768,7 +816,10 @@ run against the whole suite: [mutation record](tag-model-mutations.md),
   moved again in M1r1). Against an older server, one without it, the
   fallback is what runs.
 - **The restore mark is at our pin** (the server's slice 11); this model
-  sends none. M1r2 adopts it.
+  takes it since M1r2 ([restore-mark.md](restore-mark.md)): one backup and
+  one `techo restore` a run, a server that shows the mark from the start or
+  never, a client holding it or an install from before it; the shell takes
+  it in M1r3.
 - **One upgrade, no downgrade.** The models upgrade once and never go back;
   a set flag never meets an older server, so clearing it is held by specs
   that build that state. Validation only loosens across the model's
@@ -788,7 +839,9 @@ run against the whole suite: [mutation record](tag-model-mutations.md),
   past the size limit; nothing is read from one on a 401. The models give
   these none, and the flag ignores them.
 - **A restore from a backup** undoes a "final" answer (the plan, rule 7). The
-  feed's `410` tells the client; what it then does is slice 0h's settle ([incoming.md](incoming.md#settling-after-a-rebuild)).
+  mark tells the client at its next answer, and the feed's `410` at its next
+  page; the per-node machine settles its held request (restore-mark.md), and
+  incoming settles the base ([incoming.md](incoming.md#settling-after-a-rebuild)).
 - **O3, re-keying:** a 404 retires the request and records the dead ID. What
   happens to the Note and its links is slice 0h's ([incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)).
 - **Handoff**, for state and parent, is the operation queue's

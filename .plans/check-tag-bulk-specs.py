@@ -72,7 +72,7 @@ class BulkTests(unittest.TestCase):
         w = M["seed"]("rename")
         self.assertNotIn("dispatch", enabled(w))
         self.assertNotIn("dispatch", enabled(go(w, "serve X1")))
-        self.assertEqual(calls(go(w, *SETTLE_X, "dispatch")), [M["Msg"]("call", 1, (OLD, TO))])
+        self.assertEqual(calls(go(w, *SETTLE_X, "dispatch")), [M["Msg"]("call", 1, (OLD, TO), mark=0)])
 
     def test_only_the_first_call_waits(self):
         # Y, retried once the loop started, is out; the next call does not wait for it.
@@ -251,6 +251,40 @@ class BulkTests(unittest.TestCase):
             w = M["drain"](M["seed"](kind, copies, refuses))
             with self.subTest(kind=kind, copies=copies, refuses=refuses):
                 self.assertEqual((w.bulk.phase, M["sound"](w) or refuses), (end, True))
+
+
+class RestoreMarkTests(unittest.TestCase):
+    # M1r2 (restore-mark.md): a call names no revision, so it carries the mark of the last sync (rule 2).
+    def test_a_call_carries_the_mark_of_the_last_sync(self):
+        w = go(M["seed"]("rename"), *SETTLE_X, "dispatch")
+        self.assertEqual([m.mark for m in calls(w)], [0])
+
+    # The server judges the mark before the work: another is a 412 restored, nothing changed.
+    def test_a_call_with_another_mark_is_refused_restored_and_changes_nothing(self):
+        w = go(M["seed"]("rename"), *SETTLE_X, "dispatch")
+        moved = M["replace"](w, mark=1)
+        after = M["serve_call"](moved, calls(moved)[0])
+        answer = next(m for m in after.wire if m.kind == "answer")
+        self.assertEqual((answer.status, answer.mark, after.nodes), (412, 1, moved.nodes))
+
+    # Rule 3: a restored answer, or one showing another mark, settles nothing: the call goes again, with
+    # the new mark; the loop goes on until left is 0 in the database now serving.
+    def test_a_restored_answer_calls_again_with_the_new_mark(self):
+        w = go(M["seed"]("rename"), *SETTLE_X, "dispatch")
+        w = M["replace"](w, mark=1)
+        w = go(w, "serve 1", "deliver 1")
+        self.assertEqual((w.bulk.phase, w.bulk.synced, w.bulk.rewritten), ("ready", 1, False))
+        w = go(w, "dispatch")
+        self.assertEqual([m.mark for m in calls(w)], [1])
+        w = M["drain"](w)
+        self.assertEqual((w.bulk.phase, olds(w)), ("finished", []))
+
+    # A server that shows no mark: the answers are judged as before.
+    def test_an_answer_with_no_mark_is_judged_as_before(self):
+        w = go(M["seed"]("rename"), *SETTLE_X, "dispatch")
+        w = M["replace"](w, mark=None)
+        w = go(w, "serve 1", "deliver 1")
+        self.assertEqual((w.bulk.phase, w.bulk.synced, w.bulk.rewritten), ("ready", 0, True))
 
 
 if __name__ == "__main__":

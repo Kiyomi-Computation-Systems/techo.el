@@ -43,10 +43,8 @@ REVIEW = (
     ("refresh-revives-purged-source", F, "    if source in dict(client.tombs):\n        return client\n",
      "    if False:\n        return client\n"),
     ("refresh-wrong-source-accepted", F, "if any(edge[0] != source for edge in edges):", "if False:"),
-    ("rebuild-keeps-purged", F, "return Client(epoch=client.epoch + 1, own=own, settle=frozenset(bases))",
-     "return Client(epoch=client.epoch + 1, own=own, settle=frozenset(bases), tombs=client.tombs)"),
-    ("rebuild-keeps-obligations", F, "return Client(epoch=client.epoch + 1, own=own, settle=frozenset(bases))",
-     "return Client(epoch=client.epoch + 1, own=own, settle=frozenset(bases), links=client.links)"),
+    ("rebuild-keeps-purged", F, "settle=frozenset(bases),\n", "settle=frozenset(bases), tombs=client.tombs,\n"),
+    ("rebuild-keeps-obligations", F, "settle=frozenset(bases),\n", "settle=frozenset(bases), links=client.links,\n"),
     ("caught-up-off-by-two", F, "caught_up = last >= page.latest", "caught_up = last + 2 >= page.latest"),
     ("stale-need-not-cleared", F, "        bodies[node.id] = Body(node.id, node.revision, text)", "        pass"),
     ("snapshot-identity-unchecked", F,
@@ -228,11 +226,11 @@ OWN = (
 # The rebuild, the scan and drained.
 REBUILD = (
     ("rebuild-keeps-epoch", F, "return Client(epoch=client.epoch + 1,", "return Client(epoch=client.epoch,"),
-    ("rebuild-keeps-cursor", F, "return Client(epoch=client.epoch + 1, own=own, settle=frozenset(bases))",
-     "return Client(epoch=client.epoch + 1, own=own, settle=frozenset(bases), cursor=client.cursor, seq=client.seq)"),
+    ("rebuild-keeps-cursor", F, "settle=frozenset(bases),\n",
+     "settle=frozenset(bases), cursor=client.cursor, seq=client.seq,\n"),
     ("rebuild-keeps-answers", F, "own = tuple(Own(o.request, o.id) for o in client.own)", "own = client.own"),
     ("rebuild-forgets-requests", F, "own = tuple(Own(o.request, o.id) for o in client.own)", "own = ()"),
-    ("rebuild-settles-nothing", F, "settle=frozenset(bases))", "settle=frozenset())"),
+    ("rebuild-settles-nothing", F, "settle=frozenset(bases),\n", "settle=frozenset(),\n"),
     ("settled-keeps", F, "return replace(client, settle=client.settle - {node})", "return client"),
     ("scan-restarts-midway", F, "if epoch != client.epoch or client.cursor is not None or client.seq:",
      "if epoch != client.epoch:"),
@@ -259,13 +257,14 @@ REBUILD = (
 # Settle (I1).
 SETTLE = (
     ("settle-fingerprint-ignored", F,
-     "if head.revision == base.revision and base.updated and head.updated == base.updated:", "if False:"),
+     "if head.revision == base.revision and base.updated and head.updated == base.updated and frozen not in held:",
+     "if False:"),
     ("settle-head-holding-the-save-merged", F, '    if frozen is None and latest == current:\n        return "adopt"',
      '    if False:\n        return "adopt"'),
     ("settle-no-dead", F, '    if head is None:\n        return "dead"', '    if head is None:\n        return "review"'),
     ("settle-fingerprint-ignores-updated", F,
-     "if head.revision == base.revision and base.updated and head.updated == base.updated:",
-     "if head.revision == base.revision:"),
+     "if head.revision == base.revision and base.updated and head.updated == base.updated and frozen not in held:",
+     "if head.revision == base.revision and frozen not in held:"),
     ("settle-assumes-unknown", F, '            return ("lookup", request)',
      "            found = {**found, request: (None, head.revision)}"),
     ("settle-asks-once", F, "        if answer is None or (answer[0] is None and answer[1] != head.revision):",
@@ -276,8 +275,8 @@ SETTLE = (
     ("settle-own-base-found-ignored", F,
      '        if request == base.request and revision == base.revision:\n            return "confirmed"',
      '        if False:\n            return "confirmed"'),
-    ("settle-place-ignored", F, "    if head.revision == base.revision and current == whole:",
-     "    if head.revision == base.revision and current[:2] == whole[:2]:"),
+    ("settle-place-ignored", F, "    if head.revision == base.revision and current == whole:\n        return \"confirmed\"\n    if frozen is not None and head",
+     "    if head.revision == base.revision and current[:2] == whole[:2]:\n        return \"confirmed\"\n    if frozen is not None and head"),
     ("settle-place-needs-no-proof", F, "    place = latest[2] == base.place or current[2] == base.place",
      "    place = True"),
     ("settle-same-revision-content-ignored", F,
@@ -394,6 +393,67 @@ EXPLORATION = (
      "        if False:\n            return True", (), ALONE),
 )
 
+# Slice M1r2: the restore mark (restore-mark.md), one mutant a rule.
+MARK = (
+    ("m1r2-mark-ignored", F, '    if mark != client.mark:\n        return replace(client, suspect=mark), "sync"',
+     '    if False:\n        return replace(client, suspect=mark), "sync"'),
+    ("m1r2-wrong-mark-answer-settles", F, '    if mark in client.left:\n        return client, "drop"',
+     '    if mark in client.left:\n        return client, "take"'),
+    ("m1r2-rebuild-keeps-no-old-mark", F,
+     "left = client.left | ({client.mark} if mark is not None and client.mark not in (None, mark) else set())",
+     "left = client.left"),
+    ("m1r2-no-mark-held-as-covered", F,
+     "return frozenset(request for request, mark in marks if mark is not None and mark in client.left)",
+     "return frozenset(request for request, mark in marks if mark is None or mark in client.left)"),
+    ("m1r2-hold-skipped-lookup-skipped", F,
+     "head.updated == base.updated and frozen not in held:", "head.updated == base.updated:"),
+    ("m1r2-held-unknown-not-final", F, "    if frozen is not None and frozen in held:\n", "    if False:\n"),
+    ("m1r2-resend-without-comparing", F,
+     '        if head.revision == base.revision and current == whole:\n            return "confirmed"   # the node',
+     '        if True:\n            return "confirmed"   # the node'),
+    ("m1r2-resend-on-revision-only", F,
+     '        if head.revision == base.revision and current == whole:\n            return "confirmed"   # the node',
+     '        if head.revision == base.revision:\n            return "confirmed"   # the node'),
+    ("m1r2-server-ignores-the-mark", X, "        if s.shows and mark is not None and mark != s.mark:",
+     "        if False:"),
+    ("m1r2-no-mark-is-a-restore", F, '    if mark is None:\n        return client, "take"',
+     '    if mark is None:\n        return client, "restored"'),
+    ("m1r2-first-mark-kept-from-the-answer", F, '    if mark != client.mark:\n        return replace(client, suspect=mark), "sync"',
+     '    if client.mark is None:\n        return replace(client, mark=mark), "take"\n'
+     '    if mark != client.mark:\n        return replace(client, suspect=mark), "sync"'),
+    ("m1r2-late-mark-taken-as-a-restore", F, '    if mark == client.mark:\n        return c, "late"',
+     '    if False:\n        return c, "late"'),
+    ("m1r2-sync-read-never-sent", X, '        elif room and wkey("mark", ("mark",)) not in w.waiting:', '        elif False:'),
+    # Round 3 (the M1r2 review's third round).
+    ("m1r3-seen-mark-takes-while-syncing", F, '    if client.suspect is not None:\n        return client, "drop"\n', ''),
+    ("m1r3-stripped-restored-ignored", F, '    if client.suspect is None and sent == client.mark:', '    if False:'),
+    ("m1r3-stripped-restored-of-an-older-mark-syncs", F, '    if client.suspect is None and sent == client.mark:',
+     '    if client.suspect is None:'),
+    ("m1r3-sync-never-stalls", F, '    if client.sync_sends >= SYNC_BUDGET:\n        return replace(client, sync_stalled=True), False',
+     '    if False:\n        return replace(client, sync_stalled=True), False'),
+    ("m1r3-resume-keeps-the-count", F, '    return replace(client, sync_stalled=False, sync_sends=0)',
+     '    return replace(client, sync_stalled=False)'),
+    ("m1r3-leave-keeps-the-mark-now", F, '    return frozenset((left | {shown, synced}) - {mark, None, UNSHOWN})',
+     '    return frozenset((left | {shown, synced}) - {None, UNSHOWN})'),
+    ("m1r3-strip-stall-never-ends-the-drain", X, '    if not (w.client.sync_stalled and w.strips):', '    if True:'),
+    ("m1r2-seen-mark-takes-now", F, "def seen_mark(client, mark):", "def seen_mark(client, mark, now=None):"),
+    ("m1r2-stripped-restored-ignored", X, '        if m.epoch == c.epoch and m.session == w.session and m.mark is None:',
+     '        if False:'),
+    ("m1r2-held-found-called-lost", F, "    if landings:\n", "    if landings and frozen not in held:\n"),
+    ("m1r2-held-request-never-resent", F, '            return "confirmed"   # the node as it was',
+     '            return "review"   # the node as it was'),
+    ("m1r2-confirmed-keeps-the-old-mark", X,
+     "local=l._replace(base=replace(l.base, mark=c.mark)))", "local=l)"),
+    # The M1r2 review's round. A restored refusal never meets the live epoch (the reviewer's probe counted
+    # 6,086 reaching put_answer, none live): `put_answer` now asserts it, and the mutant that took one as a
+    # plain 412 there, unreachable, is gone. Settle forgets a held kept request, which never lands.
+    ("m1r2-settle-keeps-held-kept-requests", X,
+     '        c = F["forget"](c, request)    # its lookup said unknown_request, final: every copy carried a mark',
+     '        pass    # its lookup said unknown_request, final: every copy carried a mark'),
+)
+
+SURVIVORS = {}
+
 SUITE = Suite(
     title="Incoming core mutation evidence",
     intro=("Mutants of the incoming core, [feed_model.py](feed_model.py), and of the shell rules in its\n"
@@ -411,7 +471,8 @@ SUITE = Suite(
                   prefix="test_"),
             Check("check-feed.py", "script", (sys.executable, "-B", "{dir}/check-feed.py"), timeout=3600)),
     mutants=tuple(Mutant(*row) for row in REVIEW + TRACES + PAGES + HEADS + LINKS + PURGES + LINEAGE + OWN
-                  + REBUILD + SETTLE + SHELL + REVIEW_0H + EXPLORATION),
+                  + REBUILD + SETTLE + SHELL + REVIEW_0H + EXPLORATION + MARK),
+    expected_survivors=SURVIVORS,
 )
 
 if __name__ == "__main__":
