@@ -960,3 +960,40 @@ rule that avoids it.
   `test_upload_a_held_requests_own_answer_showing_the_mark_synced_to_settles_it`
   fails. Reproduced 2026-12-06.
 - **Rule:** every path that settles a held request clears the hold.
+
+## `format "%s"` of an integer obeys `print-integers-as-characters`
+
+- **Expected:** `(format "%s" 100)` is `"100"` wherever it runs.
+- **Happened:** under a binding of `print-integers-as-characters` it is
+  `"?d"`, so a pragma built with it would read `busy_timeout=?d`.
+- **See it again:** `scripts/guix-env emacs -Q --batch --eval '(message
+  "[%s]" (let ((print-integers-as-characters t)) (format "%s" 100)))'`
+  prints `[?d]`. Reproduced 2026-12-07.
+- **Rule:** format a number for SQL with `%d`, and bind the print
+  variables only around the `prin1` that needs them.
+
+## `file-in-directory-p` is nil when the directory does not exist
+
+- **Expected:** a name under a directory's name is in it.
+- **Happened:** it answers nil until the directory exists, so a guard
+  that keeps test files out of a place passes before the place is made.
+- **See it again:** `scripts/guix-env emacs -Q --batch --eval '(message
+  "%S" (file-in-directory-p "/no/such/dir/f" "/no/such/dir/"))'` prints
+  `nil`. Reproduced 2026-12-07.
+- **Rule:** compare expanded names when the directory may not exist yet.
+
+## A record that outlives the session keeps a stop the session forgot
+
+- **Expected:** making the records durable changes nothing a person sees
+  but what a crash loses.
+- **Happened:** a new Note whose first request met four lost answers
+  stopped in `probing` with no row for `restart`, and none for the
+  resume's `dispatch`. In memory a restart cleared it; in SQLite it
+  stays, and only forget and enrol recovers the Note.
+- **See it again:** `scripts/guix-env sh -c 'cd
+  .plans/reviews/2026-11-29/work/m1a-review && P_TIMEOUT=1 emacs -Q
+  --batch -l p-kills.el -l p-notsent.el -f p-notsent'` prints `after a
+  restart and a save: nodes 0 state probing stopped`. Reproduced
+  2026-12-07.
+- **Rule:** before a state becomes durable, check that every stop it can
+  hold has a way out that the person is told.

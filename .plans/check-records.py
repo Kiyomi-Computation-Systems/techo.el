@@ -188,7 +188,8 @@ MUTATION_RECORDS = {'tag-model-mutations.md': 'check-tag-mutations.py',
                     'identity-mutations.md': 'check-identity-mutations.py',
                     'local-boundary-mutations.md': 'check-local-boundary-mutations.py',
                     'machine-mutations.md': 'check-machine-mutations.py',
-                    'shell-mutations.md': 'check-shell-mutations.py'}
+                    'shell-mutations.md': 'check-shell-mutations.py',
+                    'store-mutations.md': 'check-store-mutations.py'}
 # The shell's ERT suites (slice 0k), counted together as "shell".
 SHELL_TESTS = ('techo-note-test.el', 'techo-http-test.el', 'techo-sync-test.el')
 SUMMARY = re.compile(r'\d+ mutants: \d+ killed, \d+ survived')
@@ -210,7 +211,9 @@ def rule_mutation_counts():
              'identity': len(re.findall(r'^\(ert-deftest ', (HERE / 'check-identity.el').read_text(), re.M)),
              'local': len(re.findall(r'^\(ert-deftest ', (HERE / 'check-local-boundary.el').read_text(), re.M)),
              'shell': sum(len(re.findall(r'^\(ert-deftest ', (HERE.parent / 'test' / name).read_text(), re.M))
-                          for name in SHELL_TESTS)}
+                          for name in SHELL_TESTS),
+             'store': len(re.findall(r'^\(ert-deftest ', (HERE.parent / 'test' / 'techo-store-test.el').read_text(),
+                                     re.M))}
     tags = len(re.findall(r'^    def test_', (HERE / 'check-tag-nodes.py').read_text(), re.M))
     operations = len(re.findall(r'^    def test_', (HERE / 'check-operations-specs.py').read_text(), re.M))
     bulk = len(re.findall(r'^    def test_', (HERE / 'check-tag-bulk-specs.py').read_text(), re.M))
@@ -232,12 +235,13 @@ def rule_mutation_counts():
             for count, word in re.findall(r'(\d+) (?:([\w-]+) )?ERT specifications', text):
                 # The word before "ERT" names the suite when it can; else the text around it does.
                 named = word.lower() in ('body-contract', 'incoming', 'org-tag', 'identity', 'local-boundary',
-                                         'shell')
+                                         'shell', 'store')
                 context = word.lower() if named else (text + ' ' + path.name).lower()
                 suite = ('body' if 'body-contract' in context else 'incoming' if 'incoming' in context
                          else 'org' if 'org-tag' in context else 'identity' if 'identity' in context
                          else 'local' if 'local-boundary' in context
                          else 'shell' if 'shell' in context
+                         else 'store' if 'store' in context
                          else None)
                 if suite is None:
                     bad('mutation-counts', where, 'name the suite an ERT count belongs to')

@@ -2,8 +2,8 @@
 
 Start here when picking up Techo.el in a new session. This directory contains
 designs, executable models and prototypes. Production code so far runs one
-Note round trip with its records in memory (M0 slices 0j and 0k); the
-package and its sync worker are M1 to M5's. Follow [AGENTS.md](../AGENTS.md)
+Note round trip (M0 slices 0j and 0k), its records in SQLite since M1a
+([store.md](store.md)); the package and its sync worker are M1 to M5's. Follow [AGENTS.md](../AGENTS.md)
 for project rules; each design and verification record states its own scope
 and status.
 
@@ -16,7 +16,8 @@ accepted the re-cut on 2026-12-03. Its coverage table says where each gap
 closed and which slice owns what is left. M1r, the restore mark, is under
 way: M1r1 moved the pin; M1r2 put the mark in the models
 ([restore-mark.md](restore-mark.md)); M1r3 put it in the shell; M1r4 made an
-interrupted hold stay held. M1a, the store, is next.
+interrupted hold stay held. M1a, the store, puts the records in SQLite
+([store.md](store.md)).
 
 1. Read the contract for what you will change: the
    [Org contract](body-contract.md), [the operation queue](operations.md),
@@ -60,6 +61,7 @@ This index describes existing files; update it when adding new ones.
 | [incoming.md](incoming.md) | The incoming machine (slice 0h, proposed): cursor, pages, heads, links fences, the 410 rebuild and settle, rollback proofs, 404 and purge, re-key, applying a node by state, and the durable records |
 | [one-note.md](one-note.md) | One Note end to end (slice 0k, proposed): the shell around the tables, the round trip, the stops, the transports measured, what a crash loses, where production differs from a decision, which later slices replace what |
 | [restore-mark.md](restore-mark.md) | The restore mark (slice M1r2, proposed): the guide's five rules as each machine applies them, the node as it was, how a restore is learned and which 0h proofs stay, a server that shows no mark, bounds, the questions for the guide, and what M1r3 implements |
+| [store.md](store.md) | The store (slice M1a, proposed): what is kept and where, the floors, the rules, one transaction per event, the feed's commits, restart, what is claimed about power loss, bounds |
 | [machines.md](machines.md) | Machines as data (slice 0j, proposed): the create, upload and queue transition tables in `../techo-machine.el`, the first production module; the facts and effects they abstract; trace export and replay; what is not covered; incoming, not tabled (decided 2026-12-03; ported in M2a) |
 | [local-boundary.md](local-boundary.md) | The local boundary (slice 0i, proposed): one transaction wrapper, durable worker writes with no hook, live buffers by truename, the scan and its budget, changes made outside Emacs, two clients on one synced tree, product choices J1 to J12 |
 | [bootstrap.md](bootstrap.md) | Replay or a scan of all three states plus replay, catch-up and live-feed handoff |
@@ -98,6 +100,7 @@ modules. All commands in this index run from the **repository root**.
 | [probe-tag-format.el](probe-tag-format.el) | Exploratory printout of native Org tags versus direct JSON tag properties |
 | [check-tag-normalization.py](check-tag-normalization.py), [tag-oracle.sps](tag-oracle.sps) | Compare Emacs normalization and the refused lists with Techo's actual Chez tag library (`make check-tag-normalization`, host) |
 | [probe-save-recovery.el](probe-save-recovery.el) | SIGKILL after local saves/around SQLite commits, followed by reopened-database rescans |
+| [probe-store-kill.el](probe-store-kill.el) | SIGKILL of a child Emacs just before and just after a commit of the production store; the reopened file holds all of the transaction or none; part of `make check-probes` |
 | [probe-owner-lock.el](probe-owner-lock.el) | Two-process owner lock: a second owner refused, the lock free after SIGKILL, a busy store never failing a save, one winner of a bind race; part of `make check-probes` |
 | [probe-task-promotion.el](probe-task-promotion.el), [probe-promotion-hooks.el](probe-promotion-hooks.el) | Two-file promotion recovery, sibling edits and save-hook reservation checks |
 | [incoming-write.el](incoming-write.el), [check-incoming-writes.el](check-incoming-writes.el) | Incoming apply/ack/recovery prototype and ERT, including actual child-process crashes |
@@ -109,8 +112,9 @@ modules. All commands in this index run from the **repository root**.
 | [server_pin.py](server_pin.py) | The Techo commit the plans and both server probes are checked against |
 | [run_together.py](run_together.py), [model_output.py](model_output.py), [check-run-together.py](check-run-together.py), [check-model-output.py](check-model-output.py) | Run checks side by side; keep each exploration's output so the records check reuses it while no Python source has changed; their specifications |
 | [check-shell-mutations.py](check-shell-mutations.py) | Mutates the shell's production Elisp in scratch copies, against its ERT suites |
+| [check-store-mutations.py](check-store-mutations.py) | Mutates the store and the shell's rules on it in scratch copies, against the store's ERT suite |
 | [check-e2e-breakages.py](check-e2e-breakages.py) | Breaks the shell on purpose; `make check-e2e` must fail each (`make check-e2e-breakages`, host) |
-| [../test/check-e2e.py](../test/check-e2e.py), [../test/techo-e2e.el](../test/techo-e2e.el) | The round trip against a disposable server at the pin (`make check-e2e`, host) |
+| [../test/check-e2e.py](../test/check-e2e.py), [../test/techo-e2e.el](../test/techo-e2e.el) | The round trip against a disposable server at the pin (`make check-e2e`, host); the round trip killed after each commit (`make check-e2e-kills`, host) |
 | [machine_tables.py](machine_tables.py) | Generates the four tables in `../techo-machine.el` from `../test/traces/` (`make machine-tables`); `make test` checks the committed tables are its output |
 | [machine_traces.py](machine_traces.py), [check-machine-mutations.py](check-machine-mutations.py) | Exports the create, upload and queue models' named traces and explored transitions to `../test/traces/` (`make machine-traces`). `make test` checks the named traces are current and `make check-models` the explored ones. The second mutates the tables, the export and the models |
 | [mutation_runner.py](mutation_runner.py), [check-mutation-runner.py](check-mutation-runner.py), [check-runner-mutations.py](check-runner-mutations.py) | The one mutation runner, its toy-suite tests and its own mutants |
@@ -152,7 +156,8 @@ Read their bounds before extending a claim.
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
 | [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 157 mutants: 151 killed, 6 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 130 shell ERT specifications; 161 mutants: 159 killed, 2 survived (each equivalent); twenty-one breakages the round trip fails |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 130 shell ERT specifications; 161 mutants: 159 killed, 2 survived (each equivalent); twenty-four breakages the round trip fails |
+| [store.md](store.md), [store-mutations.md](store-mutations.md) | 20 store ERT specifications, the round trip killed at each of its 19 commits (in ERT, and against a real server with both transports), a two-case SIGKILL probe; 32 mutants: 32 killed, 0 survived |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
 | [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 128 named incoming specifications and thirteen explorations, each state drained; 194 mutants: 194 killed, 0 survived |
@@ -198,6 +203,7 @@ scripts/guix-env make check-records    # the records against pin, versions and c
 scripts/guix-env make check-all        # all of the above
 make check-server                      # (host) both probes against a real Techo server
 make check-e2e                         # (host) one Note round trip against a real Techo server
+make check-e2e-kills                   # (host) the round trip killed after each commit, then finished
 make check-e2e-breakages               # (host) each deliberate breakage must fail check-e2e
 make check-tag-normalization          # (host) the refused lists and the fold against the server's tag library
 ```
@@ -238,6 +244,7 @@ emacs -Q --batch -l .plans/probe-task-promotion.el -f techo-probe-task-promotion
 emacs -Q --batch -l .plans/probe-owner-lock.el -f techo-probe-owner-lock
 emacs -Q --batch -l .plans/probe-promotion-hooks.el -f techo-probe-promotion-hooks
 emacs -Q --batch -l .plans/probe-scan-budget.el -f techo-probe-scan-budget
+emacs -Q --batch -l .plans/probe-store-kill.el -f techo-probe-store-kill
 ```
 
 Run the mutants for the guards changed. Every mutant runs against its whole
@@ -252,6 +259,7 @@ python3 -B .plans/check-org-tag-mutations.py
 python3 -B .plans/check-incoming-write-mutations.py
 python3 -B .plans/check-local-boundary-mutations.py
 python3 -B .plans/check-feed-mutations.py
+python3 -B .plans/check-store-mutations.py
 ```
 
 Server-dependent probes require a sibling `../techo` checkout (or pass

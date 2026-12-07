@@ -1,0 +1,201 @@
+# The store
+
+Status: **proposed**. Slice M1a of [M1](milestones.md#m1a-the-store): SQLite
+behind [techo-store.el](../techo-store.el)'s functions, so a restart, or a
+crash, loses nothing the shell must remember. The rules are the local
+boundary's ([local-boundary.md](local-boundary.md#l1-one-transaction-wrapper),
+L1 and L2) and the floor's ([identity.md](identity.md#the-floor)).
+
+## What is kept, and where
+
+One SQLite file, `techo-sync-store-file`: by default `techo/store.sqlite` under
+`user-emacs-directory`; nil keeps the store in memory, as the unit specs do.
+Until M1b gives the store a scope, one file holds whichever account logs in.
+
+| Table | Rows |
+|---|---|
+| `meta` | `schema`, the schema's version (1); `sync`, the client's one sync record of the restore mark |
+| `fields` | the server's fields, by name: the flag (`:fresh`, `:keeps`), the cursor and `:seq`, `:account`, `:key-id`, the enrolled files |
+| `records` | each Note's record, by node ID: base, agreement, frozen request, request ID and covered mark, given-up IDs, tag acknowledgment, the hold, what is owed |
+
+A value is Lisp: printed with every print variable bound (no cut, floats in
+full, newlines and control characters escaped) and read back with `read`,
+never evaluated. A value with no read syntax (a buffer, a marker) is refused,
+and so is a loop (a list or vector holding itself). Structure shared without
+a loop reads back as equal copies.
+
+**Not kept:** the key (it is in `auth-source`, and no byte of it is in the
+file: a spec and `make check-e2e` read the file's bytes), the request on the
+wire, the feed's page, the counter that hands out callback tokens, the logs.
+A record does keep the tokens it last took (`:live`, `:in-flight`); a restart
+clears `:in-flight`, and a new session's token is never taken for an old one,
+since every send sets `:live` anew.
+
+**Another schema is refused, by name.** A file of a newer or unknown version,
+or one holding a table the store did not make, beside ours or not, is refused
+with its version and this one's. The check runs before WAL is set, so a
+refused file is left as it was: its journal mode, and no log beside it.
+SQLite's own tables (`sqlite_stat1`, which `ANALYZE` makes) are not judged.
+Nothing is migrated.
+
+## The floors
+
+Before any database opens: Emacs 30.1, Emacs built with SQLite, and SQLite
+3.39.3 (`sqlite-version`). Versions compare as versions: 3.4.0 is older than
+3.39.3, and 3.100.0 newer. A refusal names the version found and the one
+needed: "Techo needs SQLite 3.39.3 or newer; this Emacs has SQLite 3.31.0".
+Below Emacs 29 there is no `sqlite.el`: `(require 'sqlite)` fails first, with
+Emacs's own error, before this message.
+
+## The rules
+
+- **One wrapper**, `techo-store-transaction`. A transaction inside another
+  signals and runs nothing. BEGIN's and COMMIT's results are checked: a failed
+  BEGIN runs nothing, a failed COMMIT rolls back and signals.
+- **One write path**, `techo-store--exec`. A read or a transaction statement
+  through it signals.
+- **Reads through a cursor**, `techo-store--rows`: a step that fails partway
+  signals, where a list read returns the rows before it.
+- **Settings read back:** WAL, `synchronous=FULL`, a 100 ms busy wait. A store
+  in memory has no WAL (SQLite keeps its journal in memory) and takes the
+  other two.
+- **SQLite only in those helpers.** A spec reads the package's Elisp form by
+  form: `sqlite-select`, `sqlite-execute`, `sqlite-execute-batch`,
+  `sqlite-transaction`, `sqlite-commit`, `sqlite-rollback`, `sqlite-pragma`
+  and `with-sqlite-transaction` appear nowhere else, in any position.
+
+## One transaction per event
+
+Each event of the shell is one transaction (`techo-sync--event`): a save with
+all its events, an answer with its step, a dispatch, a resume, a forget.
+Everything it changes commits together, or none of it: the Note's record, the
+server's fields, the sync record.
+
+- **A request goes on the wire after the commit** that records it as out
+  (its request ID, `:in-flight`). An event that does not commit sends nothing,
+  and leaves the wire free for the next.
+- **No transaction is open across a send, a file write or a wait.** The
+  worker's file write checks that none is open; so does login's wait.
+- **A restore learned:** the sync's read that shows it, the sync record's
+  change and every Note's hold commit together.
+- **Outside an event**, a single write commits alone: the feed's, enrol's
+  `:enrolled`, and the clearing of an ID conflict.
+
+## The feed's commits
+
+A kill anywhere in a page leaves, after a restart, every item applied once
+in effect, and the stored cursor never ahead of an item not applied:
+
+1. The page's answer: the sync record, judged by its mark, commits alone.
+2. Each item to apply: the node read, then the worker's write of the file,
+   then the record (base, agreement, hashes) in a commit of its own, the
+   write's acknowledgement.
+3. After the last item: the cursor and the seq, together.
+
+A kill before 3 leaves the old cursor: the next poll reads the page again,
+and an item applied already is skipped, its base at the item's revision.
+
+**Differs from the milestone's words**, "a page's decisions and its cursor in
+one commit": one transaction across a page would be held across node reads
+and file writes. Each item commits as it lands instead, and the cursor last.
+
+**Not covered:** a kill between the file write and its acknowledgement. The
+file then differs from the agreement, and the next poll stops the feed on it
+("changed on disk"). Write intents are M1c's.
+
+## Restart
+
+A session opens the store at the first command, or the first read of a
+record or a field, that needs it: the login, an enrol, a save of an enrolled
+file. A store an earlier session left takes the restart first:
+
+- No fields yet: the flag is fresh.
+- Nothing is on the wire. Each Note whose request was out takes the event a
+  lost answer gives it, through its table: `restart` (create) or `recover`
+  (upload). That clears `:in-flight`; the request goes again, or is looked up.
+  It counts against the Note's budget of 4 requests, as a timeout does: a
+  Note in the middle of a restore's reads can stop saying its budget is spent,
+  for the person to resume.
+- A wait for a backoff, a Note's or the sync's, is over: no timer of the
+  earlier session runs.
+- Saves of the enrolled files are taken again (the save hook).
+- **A save cut by the kill** (the file written, its event not committed) is
+  named: an enrolled file whose bytes are not those its record last took gets
+  one line, "n.org changed since Techo last took it: a save may have been cut
+  short when the last session ended.  Save it again to send it". It is not
+  sent by itself: a worker's write cut before its acknowledgement looks the
+  same, and M1c's start-up recovery decides both. A file that is gone is left
+  to the messages that already name it.
+- Nothing is sent before the login. The login keeps a stored cursor: it does
+  not read the feed's end again.
+- **A stalled sync** of the restore mark is shown again at each sign-in, in
+  the words `techo-sync-sync-stop` gives.
+- The sync's own read, if it was out, goes again; its count goes up by one.
+
+`techo-sync-reset` ends a session: it closes the store and opens nothing.
+
+## Verification
+
+- `make test`: 20 store ERT specifications
+  ([techo-store-test.el](../test/techo-store-test.el)): the floors, the
+  settings, the wrapper, the write path, the cursor, every kind of value a
+  record holds, the schema, SQLite only in the helpers; then the shell on a
+  fake server: one transaction per event and the send after it, an event that
+  does not commit, the restore's one commit, a later session, a stalled sync
+  shown at each sign-in, a cut save named, every backoff ended at a restart,
+  and **the round trip killed at each of its 19 commits**, right after and
+  just before, each finished by a new session. It fails if no commit was
+  covered, or one skipped.
+- `make check-probes`: a child Emacs is killed with SIGKILL just before a
+  commit and just after one; the reopened file has all of that transaction
+  or none of it ([probe-store-kill.el](probe-store-kill.el)).
+- `make check-e2e-kills` (host): against a real server at the pin, the round
+  trip killed with SIGKILL after each of its 19 commits, with url.el and with
+  curl; a new Emacs on the same files finishes it. One node, created once; the
+  final text on the server and in the file; the record at rest.
+- [store-mutations.md](store-mutations.md): 32 mutants: 32 killed, 0 survived.
+  `make check-e2e-breakages` adds three the kill sweep must fail.
+
+## What is claimed about power loss
+
+Only process kills are tested, never a power loss. With WAL and
+`synchronous=FULL`, SQLite syncs the log before COMMIT returns. So on a
+local disk that honours fsync, a committed step should survive a power loss,
+and a step not committed leaves nothing. **Not claimed:** network and FUSE
+file systems, where SQLite's locks are not to be trusted; a file a sync tool
+copies; macOS, where nothing asks for `F_FULLFSYNC`.
+
+## Bounds and not done
+
+- **The scope:** the account, the locks and `.techo-account` are M1b's. Until
+  then one file holds any account's records.
+- **The place:** identity.md puts the store under `(xdg-data-home)`, never
+  `user-emacs-directory`, which is often a synced git repository. This slice
+  defaults to `user-emacs-directory` until M1b
+  ([one-note.md](one-note.md#production-differs)).
+- **A busy store** (another program holding it past 100 ms) fails the event
+  with an error; in a save hook the error reaches `save-buffer`. Identity.md's
+  "the save hook never fails a save" is M1b's.
+- **A save before the store opens** in a session is not seen: the hook comes
+  back with the store. The next save sends it; the restart names the file
+  only if the store opens after that save.
+- **Size:** a record is printed and written whole at each put, and read whole
+  at each get; an event does both several times. A Note of 0.56 MiB costs 14
+  to 25 ms a put and 18 ms a read (container, tmpfs, 2026-12-07).
+- **A multibyte string holding raw bytes** reads back unibyte. No record holds
+  one: Note text is strict UTF-8, and JSON strings are Unicode.
+- **Known, not done here:**
+  - A new Note whose first save meets four lost answers while `probing`
+    stops with "no row", and only a forget and a new enrol carry it on: a
+    gap of the create table older than M1a, which M1a makes outlive a
+    restart.
+  - A forget shows its message and drops the save hook before its event
+    commits: a failed commit leaves the file enrolled, its hook gone.
+  - A quit (`C-g`) inside the transport's call, after the commit that records
+    the request as out, leaves it out and the wire held until the session
+    ends; one just after BEGIN is not handled either.
+  - The restart has no guard per Note: an error in one Note's restart step
+    fails the whole open, and the store is closed again.
+- **Not in this slice:** a kill between a file write and its commit, write
+  intents and leftover temporary files (M1c); the shell's facts held to the
+  models' traces (M1d).

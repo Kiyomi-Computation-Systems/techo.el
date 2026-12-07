@@ -5,8 +5,7 @@ Each release's changes. Dates are UTC.
 ## Unreleased
 
 No release yet, and nothing for a user to install. Developers can run one
-Note round trip against a disposable server (`make check-e2e`); its sync
-records live in memory only.
+Note round trip against a disposable server (`make check-e2e`).
 
 ### Added
 
@@ -22,8 +21,11 @@ records live in memory only.
   error, a save or a second restore stays held and reads its Note
   again; when its budget is spent it stalls until resumed.
 - `techo-sync.el`, `techo-http.el`, `techo-note.el`, `techo-store.el`: one
-  Note goes round trip against a real server (`make check-e2e`). Sync
-  state is kept in memory only. Every package file requires Emacs 30.1.
+  Note goes round trip against a real server (`make check-e2e`). Every
+  package file requires Emacs 30.1.
+- Sync records are kept in SQLite (`techo-sync-store-file`), so a
+  restart or a crash of Emacs loses none. An Emacs below 30.1 or a
+  SQLite below 3.39.3 is refused by name. `make check-e2e-kills`.
 - The build: a Makefile whose `make help` lists every target, and a pinned
   Guix container (Emacs 30.2, Python 3.12) reached through
   `scripts/guix-env`.

@@ -5,7 +5,8 @@ imperative shell around slice 0j's tables ([machines.md](machines.md)),
 run against a real Techo server at the pin (`748a236` since 2026-12-06,
 `6c2d7a1` from slice M1r1; built at `453cf48`; [server_pin.py](server_pin.py)). Since slice M1r3 it
 reads and sends the restore mark and runs the shared sync table
-([below](#the-restore-mark), [restore-mark.md](restore-mark.md)).
+([below](#the-restore-mark), [restore-mark.md](restore-mark.md)). Since slice
+M1a its records are in SQLite ([store.md](store.md)).
 
 ## What it is
 
@@ -49,10 +50,11 @@ write.
 | [techo-sync.el](../techo-sync.el) | The shell: facts, effects, steps, the wire, saves, enrolment, login, the feed |
 | [techo-http.el](../techo-http.el) | One transport interface; url.el and curl behind it; what may be sent, and redaction |
 | [techo-note.el](../techo-note.el) | A Note file to a node value and back; strict UTF-8; the worker's write |
-| [techo-store.el](../techo-store.el) | The records, in memory, behind the functions M1's SQLite store will take |
+| [techo-store.el](../techo-store.el) | The records in SQLite (slice M1a, [store.md](store.md)): the floors, one transaction wrapper, one write path, reads through a cursor |
 | [techo-sync-test.el](../test/techo-sync-test.el), [techo-http-test.el](../test/techo-http-test.el), [techo-note-test.el](../test/techo-note-test.el) | Unit specs: a fake transport for the shell, url.el against a loopback server written in Emacs; part of `make test` |
-| [techo-e2e.el](../test/techo-e2e.el), [check-e2e.py](../test/check-e2e.py) | The round trip in batch Emacs, and the harness that builds and starts the server; `make check-e2e` (host) |
-| [check-shell-mutations.py](check-shell-mutations.py), [check-e2e-breakages.py](check-e2e-breakages.py) | Mutants of the unit specs; deliberate breakages of the round trip |
+| [techo-store-test.el](../test/techo-store-test.el) | The store's specs, and the shell on it against a fake server, the round trip killed at every commit; part of `make test` |
+| [techo-e2e.el](../test/techo-e2e.el), [check-e2e.py](../test/check-e2e.py) | The round trip in batch Emacs, and the harness that builds and starts the server; `make check-e2e` (host); the kill sweep, `make check-e2e-kills` (host) |
+| [check-shell-mutations.py](check-shell-mutations.py), [check-store-mutations.py](check-store-mutations.py), [check-e2e-breakages.py](check-e2e-breakages.py) | Mutants of the unit specs; deliberate breakages of the round trip |
 
 **Ported, not re-derived.** `techo-note.el` takes the Note parts of
 [body-contract.el](body-contract.el) (`techo-body-project`,
@@ -78,7 +80,8 @@ combining sequence in every title and body.
    read back. `GET /v1/changes/latest` → where the feed ends now.
 2. **A later session.** The stored key is read and checked with
    `GET /v1/account`: no new key. Only a refused key (`401`) or none at
-   all asks for the password.
+   all asks for the password. The store keeps the cursor, so the feed's
+   end is not read again (M1a).
 3. **Enrol.** `M-x techo-sync-enrol` checks the file first; then puts a
    drawer with a new version 7 ID after the comment lines. Nothing is
    sent.
@@ -247,25 +250,37 @@ projection, 45 to 75 ms.
 
 ## What a crash loses
 
-The store is memory only; the key survives in `auth-source`, and a later
-session uses it. After a restart:
+Since slice M1a the records are in SQLite ([store.md](store.md)), each event
+one transaction. A crash or a restart loses what is in memory, and nothing
+the store holds. The key is in `auth-source`.
 
-- **The cursor.** Login reads `/v1/changes/latest` again, so edits made
-  elsewhere meanwhile never reach the file.
-- **A frozen request, its ID and its covered mark.** A create whose
-  answer was lost is sent again under a new ID, meets an echoed `412`,
-  and stops: the Note is ours, but nothing remembers.
-- **The base, the agreement, the given-up IDs, the tag acknowledgment,
-  the flag** and the enrolled files.
-- **The restore mark's records:** the mark synced to, the marks left, a
-  sync due or stalled, each base's mark, the holds and rule 1's reads.
-  The next session meets its first mark again, by a sync.
+- **Kept:** each Note's record (base, agreement, frozen request, its ID and
+  covered mark, given-up IDs, tag acknowledgment, the hold), the flag, the
+  cursor, the enrolled files, and the restore mark's sync record.
+- **Lost, and made good:** the request on the wire. The next session takes
+  it as a lost answer (`restart` or `recover`): the same request goes again,
+  with its ID, or is looked up. That counts against the Note's budget of 4,
+  so a Note in the middle of a restore's reads can stop saying its budget is
+  spent, for the person to resume. The feed's page: its cursor had not
+  moved, so the next poll reads it again and skips what was applied. A
+  stalled sync is shown again at each sign-in.
+- **Named, not sent:** a save cut by the kill after its file was written and
+  before its commit. The next session names the file: save it again to send
+  it. It is not sent by itself; M1c's start-up recovery decides it, with a
+  worker's write cut the same way.
+- **Lost:** the logs; and a save made in a new session before the store
+  opens, since the save hook comes back with the store. The next save sends
+  it.
+- **Not covered:** a kill after a worker's file write and before its
+  record's commit. The file then differs from the agreement, and the feed
+  stops on it (M1c).
 
-Every write into a file is the worker's, and a file is never written
-while it holds a save the server has not agreed: a save made while the
-server's version was read stops the write. Only when the directory sync
-fails is the server's version in place without durability confirmed.
-M1's store is what makes a restart safe.
+`make check-e2e-kills` kills the round trip after each of its commits; each
+run, finished by a new Emacs, ends right. Every write into a file is the
+worker's, and a file is never written while it holds a save the server has
+not agreed: a save made while the server's version was read stops the
+write. Only when the directory sync fails is the server's version in place
+without durability confirmed.
 
 ## What this build does
 
@@ -308,13 +323,13 @@ the slice named ([milestones.md](milestones.md)).
 
 | Decision | This slice | Slice |
 |---|---|---|
-| I10, the Emacs floor is 30.1 ([identity.md](identity.md#the-floor)) | The headers say 30.1 since slice 0l; nothing checks the running Emacs or SQLite at start-up | M1a |
+| The store's place: under `(xdg-data-home)`, never `user-emacs-directory` ([identity.md](identity.md#location)) | `techo-sync-store-file` defaults to `techo/store.sqlite` under `user-emacs-directory` (slice M1a, until the store has a scope) | M1b |
 | I5, a key that cannot be stored is revoked, or named to the person | `techo-sync--login-1` answers `not-stored` or `account` and leaves the key live on the server, unnamed | M1b |
 | I6, the stored key never goes to another host | The key in memory is not bound to `techo-sync-server`: change the setting and the next request carries the key to the new address | M1b |
-| The scope is the account ([identity.md](identity.md#scope)) | A login does not compare the account; the cursor and the records in memory carry over to another account | M1b |
+| The scope is the account ([identity.md](identity.md#scope)) | A login does not compare the account; the cursor and the records in the store carry over to another account | M1b |
 | I9, plain `http:` refused off loopback | Not checked | M1b |
 | Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | `techo-note-write` refuses a hard link only; an unwritable file or directory is an error that stops the feed, and a file another user owns is replaced as this user's | M1c |
-| A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Agreed at once when the sync fails (decided 2026-12-03, while the store is in memory) | M1c |
+| A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Agreed at once when the sync fails (decided 2026-12-03, while the store was in memory) | M1c |
 | The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
 
 ## The restore mark
@@ -365,10 +380,9 @@ decide each Note's step; around them:
 
 ## What later slices replace
 
-- **The store:** SQLite for the records, the flag, the cursor, the
-  agreement, the given-up IDs and the enrolled files (M1a), the sync's
-  decision and every Note's hold after a restore in one transaction; the scope and
-  the locks (M1b, [identity.md](identity.md)).
+- **The store:** SQLite since M1a ([store.md](store.md)); the scope and the
+  locks (M1b, [identity.md](identity.md)); write intents, so a kill between a
+  file write and its commit is recovered (M1c).
 - **The incoming core** (0h), ported whole: provisional landings, heads,
   links, purges, `410` and settle (M2a). This slice has one path.
 - **The rest of the tables:** the head read and Decide after a `412`, and
@@ -411,7 +425,7 @@ decide each Note's step; around them:
 
 - `make test` runs 130 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
-  prototype.
+  prototype. The store's own are in [store.md](store.md#verification).
 - [The mutation record](shell-mutations.md): 161 mutants: 159 killed, 2
   survived (each equivalent: one orders Notes no rule orders; the other
   drops the shell's create cap, which the table's budget row now reaches
@@ -431,11 +445,13 @@ decide each Note's step; around them:
   words after an answer was taken, and five of the regenerated rows a
   held Note stands on (a timeout, a create's timeout, a `5xx`, a save,
   a second restore).
-- `make check-e2e` (host): the round trip with url.el and with curl, 264
-  checks each, three `techo restore`s among them (the first with a hold
+- `make check-e2e` (host): the round trip with url.el and with curl, 266
+  checks each (two more since M1a: the store's files hold no key), three `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4), and two known gaps
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
-- `make check-e2e-breakages` (host): twenty-one deliberate breakages, each
+- `make check-e2e-kills` (host): the round trip killed after each of its 19
+  commits, with each transport, and finished ([store.md](store.md)).
+- `make check-e2e-breakages` (host): twenty-four deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the
@@ -444,4 +460,7 @@ decide each Note's step; around them:
   ignored, Bearer not registered, url.el's headers left multibyte,
   curl reading `~/.curlrc`; no mark on a replace or on a create, no
   mark read, a restore not learnt, a sync that never stalls, the
-  stall's words lost, and a held Note's row for a `5xx` gone (M1r4).
+  stall's words lost, and a held Note's row for a `5xx` gone (M1r4); and
+  three the kill sweep alone must fail (M1a): a request out kept at a
+  restart, the cursor replaced at login, the cursor kept before its page's
+  items.

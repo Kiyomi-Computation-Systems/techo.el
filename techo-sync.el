@@ -58,8 +58,16 @@
 ;; only on the node as it was.  Anything else after a restore (a
 ;; merge, a recovery's copy) stops the Note, as before.
 ;;
-;; Everything but the key is in memory (`techo-store.el'): a restart
-;; forgets it.  The key is in `auth-source'.
+;; The store (slice M1a, `techo-store.el', `.plans/store.md') keeps the
+;; records, the server's fields and the sync record in SQLite.  Each
+;; event is one transaction (`techo-sync--event'): everything it
+;; changes commits together, and a request it sends goes on the wire
+;; only after the commit that records it as out.  A session that opens
+;; a store an earlier one left takes the restart: nothing is on the
+;; wire, and a request that was out meets the event a lost answer gives
+;; it (`techo-sync--restarted').  The request on the wire, the feed's
+;; page, the key and the logs are in memory only.  The key is in
+;; `auth-source', never in the store.
 
 ;;; Code:
 
@@ -79,6 +87,14 @@
 (defcustom techo-sync-server nil
   "The Techo server's URL, such as \"https://techo.example.com\", with no path."
   :type '(choice (const :tag "None" nil) string)
+  :group 'techo)
+
+(defcustom techo-sync-store-file
+  (expand-file-name "store.sqlite" (locate-user-emacs-file "techo/"))
+  "The SQLite file the shell keeps its records in; nil keeps them in memory.
+In memory, ending the session or Emacs loses them.  Until milestone M1b
+binds the store to an account, one file holds whichever account logs in."
+  :type '(choice (const :tag "In memory" nil) file)
   :group 'techo)
 
 (defcustom techo-sync-page-limit 50
@@ -139,14 +155,10 @@ lookup.  Any other read in them is M2b's, and the Note stops there.")
 
 (define-error 'techo-sync-outside-slice "Not in slice 0k")
 
-;;;; The session, in memory
+;;;; The session
 
-(defun techo-sync--fresh-store ()
-  "Return a new, empty store: the flag fresh."
-  (techo-store-create :fields (list :fresh t)))
-
-(defvar techo-sync--store (techo-sync--fresh-store)
-  "Everything the shell remembers.  Memory only in this slice.")
+(defvar techo-sync--store nil
+  "The open store, or nil until the session opens it (`techo-sync--open').")
 
 (defvar techo-sync--key nil
   "The API key while signed in.  Never logged, never in the store.")
@@ -169,13 +181,106 @@ lookup.  Any other read in them is M2b's, and the Note stops there.")
 (defvar techo-sync-requests nil
   "Every request answered, newest first: a plist with no header in it.")
 
+(defvar techo-sync--in-event nil
+  "Non-nil while an event's transaction is open (`techo-sync--event').")
+
+(defvar techo-sync--event-sends nil
+  "The requests the open event sends once it commits, newest first.")
+
 (defun techo-sync-reset ()
-  "Forget the whole session: the records, the key, the logs."
+  "End the session: forget what is in memory, and close the store.
+The key, the request out, the feed and the logs go.  The store's file
+keeps the records, the fields and the sync record for the next
+session; a store in memory (`techo-sync-store-file' nil) goes too.
+Nothing is opened."
   (when techo-sync--timer (cancel-timer techo-sync--timer))
   (remove-hook 'after-save-hook #'techo-sync--after-save)
-  (setq techo-sync--store (techo-sync--fresh-store)
+  (when techo-sync--store (techo-store-close techo-sync--store))
+  (setq techo-sync--store nil
         techo-sync--key nil techo-sync--out nil techo-sync--feed nil
         techo-sync--timer nil techo-sync-log nil techo-sync-requests nil))
+
+(defun techo-sync--open ()
+  "Return the session's store, opening `techo-sync-store-file' if none is.
+A store an earlier session left takes its restart first
+\(`techo-sync--restarted'); if that fails, the store is closed again."
+  (or techo-sync--store
+      (let ((store (techo-store-open techo-sync-store-file)) (done nil))
+        (setq techo-sync--store store)
+        (unwind-protect
+            (progn (techo-sync--restarted) (setq done t) store)
+          (unless done
+            (techo-store-close store)
+            (setq techo-sync--store nil))))))
+
+(defun techo-sync--changed-since-taken-p (record)
+  "Return non-nil when the bytes of RECORD's enrolled file are not those it took.
+Its record's `:hash' is that of the last save taken, or of the worker's
+last write.  A file that is gone is not judged here."
+  (let ((file (plist-get record :file)))
+    (and file (plist-get record :hash)
+         (member file (techo-store-field techo-sync--store :enrolled))
+         (file-exists-p file)
+         (not (equal (plist-get (techo-note-read file) :hash) (plist-get record :hash))))))
+
+(defun techo-sync--event (function)
+  "Call FUNCTION as one event of the shell; return its value.
+Everything the event changes in the store commits together, or none of
+it does: a save's events, an answer's step, a dispatch, the sync's
+decision with every Note's hold.  Inside an event FUNCTION is part of
+it.  A request the event sends goes on the wire only after the commit
+that records it as out; an event that does not commit sends nothing."
+  (if techo-sync--in-event
+      (funcall function)
+    (let ((store (techo-sync--open)) (out techo-sync--out)
+          (sends nil) (committed nil) (result nil))
+      (unwind-protect
+          (let ((techo-sync--in-event t) (techo-sync--event-sends nil))
+            (setq result (techo-store-transaction store
+                           (prog1 (funcall function)
+                             (setq sends (reverse techo-sync--event-sends)))))
+            (setq committed t))
+        (unless committed
+          ;; What the event would have sent never goes: the wire is as it was.
+          (setq techo-sync--out out)))
+      (mapc #'funcall sends)
+      result)))
+
+(defun techo-sync--restarted ()
+  "Take the restart of a store just opened: nothing of it is on the wire.
+A store with no fields is new: its flag is fresh.  Each Note whose
+request was out takes the event a lost answer gives it, `restart' for
+the create machine and `recover' for the upload machine, through its
+table, as an answer would (`techo-sync--note-answer'); that clears its
+`:in-flight'.  A wait for a backoff is over, since no timer of the
+earlier session runs.  Saves of the enrolled files are taken again.
+An enrolled file whose bytes are not those its record last took is
+named to the person, to save again: a kill may have cut its save
+before the save's commit.  It is not sent by itself (M1c's recovery
+decides such a file, with a worker's write cut before its
+acknowledgement, which looks the same).  One event."
+  (techo-sync--event
+   (lambda ()
+     (unless (techo-store-fields techo-sync--store)
+       (techo-store-set-field techo-sync--store :fresh t))
+     (let ((sync (techo-store-sync techo-sync--store)))
+       (when (plist-get sync :retry-at)
+         (techo-store-put-sync techo-sync--store (plist-put sync :retry-at nil))))
+     (dolist (id (techo-store-ids techo-sync--store))
+       (let ((record (techo-store-record techo-sync--store id)))
+         (when (plist-get record :retry-at)
+           (techo-store-put-record techo-sync--store id (plist-put record :retry-at nil)))
+         (when (techo-sync--changed-since-taken-p record)
+           (techo-sync--log 'user "%s changed since Techo last took it: a save may have \
+been cut short when the last session ended.  Save it again to send it"
+                            (techo-sync--name record)))
+         (when (plist-get record :in-flight)
+           (techo-sync--log 'step "%s: its request was out when the last session \
+ended" (techo-sync--name record))
+           (techo-sync--note-answer id nil nil '(:error restart)
+                                    (plist-get record :in-flight)))))
+     (when (techo-store-field techo-sync--store :enrolled)
+       (add-hook 'after-save-hook #'techo-sync--after-save)))))
 
 (defun techo-sync--bounded (list)
   "Return LIST cut to `techo-sync-log-size' entries."
@@ -196,15 +301,15 @@ Return the text."
 
 (defun techo-sync-record (id)
   "Return a copy of node ID's sync record, or nil."
-  (techo-store-record techo-sync--store id))
+  (techo-store-record (techo-sync--open) id))
 
 (defun techo-sync-field (name)
   "Return the server field NAME, such as `:cursor' or `:seq'."
-  (techo-store-field techo-sync--store name))
+  (techo-store-field (techo-sync--open) name))
 
 (defun techo-sync--server-fields ()
   "Return a copy of the server's fields, safe to change."
-  (copy-sequence (techo-store-fields techo-sync--store)))
+  (techo-store-fields (techo-sync--open)))
 
 ;;;; Small pure parts
 
@@ -1342,10 +1447,10 @@ this slice cannot compute; nothing was changed"
                              state (car step) event (cdr problem)))))))))
 
 (defun techo-sync--commit (id taken)
-  "Keep TAKEN, a step of node ID's record that `techo-sync--take' gave."
+  "Keep TAKEN, a step of node ID's record that `techo-sync--take' gave.
+The record and the server's fields commit with the event's other changes."
   (techo-store-put-record techo-sync--store id (plist-get taken :record))
-  (setf (techo-store-fields techo-sync--store)
-        (copy-sequence (plist-get taken :server))))
+  (techo-store-put-fields techo-sync--store (plist-get taken :server)))
 
 (defun techo-sync--name (record)
   "Return a short name for RECORD in a message: its file's name."
@@ -1455,11 +1560,12 @@ only as the restore mark's reads of RECORD: any other is M2b's."
 (defun techo-sync--owe (id kind)
   "Owe node ID a request of KIND, and send it now if nothing stands in the way.
 The wire takes one request at a time, a sync due sends only its own
-read, and a stopped Note sends nothing until it is resumed: the pump
-sends what is owed once it can."
+read, a stopped Note sends nothing until it is resumed, and nothing is
+sent before the session signs in (a restart's steps come first): the
+pump sends what is owed once it can."
   (let ((record (plist-put (techo-sync-record id) :owed kind)))
     (techo-store-put-record techo-sync--store id record)
-    (unless (or techo-sync--out (plist-get record :stopped)
+    (unless (or techo-sync--out (plist-get record :stopped) (null techo-sync--key)
                 (plist-get (techo-store-sync techo-sync--store) :suspect))
       (techo-sync--send-owed id))))
 
@@ -1536,16 +1642,32 @@ takes it" (techo-sync--name created)
   "Send REQUEST, logged as LABEL; call HANDLER with the answer and its token.
 KEY overrides the session's key; TOKEN, the callback token, is a new
 one unless given; ID names the Note the request is for.  One request is
-on the wire at a time.  Return the token."
+on the wire at a time.  Inside an event the request goes on the wire
+once the event commits, never before (`techo-sync--event').  A
+transport that signals is answered (:error not-sent).  Return the
+token."
   (when techo-sync--out
     (error "Techo: a request is already on the wire: %s"
            (plist-get techo-sync--out :label)))
-  (let ((token (or token (cl-incf techo-sync--tokens))) (sent (float-time)))
+  (let* ((token (or token (cl-incf techo-sync--tokens)))
+         (authorized (techo-sync--authorized request (or key techo-sync--key)))
+         (send (lambda ()
+                 (let ((sent (float-time)))
+                   (condition-case problem
+                       (techo-http-send authorized
+                                        (lambda (answer)
+                                          (techo-sync--answered token request label
+                                                                handler sent answer)))
+                     (error (techo-sync--answered
+                             token request label handler sent
+                             (list :error 'not-sent
+                                   :detail (techo-http--redact
+                                            (error-message-string problem)
+                                            authorized)))))))))
     (setq techo-sync--out (list :token token :label label :id id))
-    (techo-http-send (techo-sync--authorized request (or key techo-sync--key))
-                     (lambda (answer)
-                       (techo-sync--answered token request label handler sent
-                                             answer)))
+    (if techo-sync--in-event
+        (push send techo-sync--event-sends)
+      (funcall send))
     token))
 
 (defun techo-sync--answered (token request label handler sent answer)
@@ -1584,6 +1706,13 @@ and clears the request: the person can resume."
     (techo-sync--pump)))
 
 (defun techo-sync--pump ()
+  "Put the next request on the wire, when it is free and the session signed in.
+One event (`techo-sync--pump-1').  Before a sign-in nothing is asked
+of the store, so a timer left by an ended session opens none."
+  (when (and techo-sync--key (not techo-sync--out))
+    (techo-sync--event #'techo-sync--pump-1)))
+
+(defun techo-sync--pump-1 ()
   "Put the next request on the wire, when it is free and the session signed in.
 While a sync is due its own read goes, and nothing else; while it is
 stalled, nothing.  Else a request a Note is owed goes first, then a
@@ -1649,10 +1778,11 @@ timeout, the models' `recover'."
 
 (defun techo-sync-busy-p ()
   "Return non-nil while a request is out or work waits for the wire now.
-A stalled sync waits for the person, and the work behind it with it."
-  (let ((sync (techo-store-sync techo-sync--store)))
+A stalled sync waits for the person, and the work behind it with it.
+With no store open, only a request out counts: no store is opened."
+  (let ((sync (and techo-sync--store (techo-store-sync techo-sync--store))))
     (or techo-sync--out
-        (and techo-sync--key
+        (and techo-sync--key techo-sync--store
              (if (plist-get sync :suspect)
                  (not (plist-get sync :stalled))
                (or (cl-some (lambda (id)
@@ -1704,7 +1834,9 @@ resume to try again" resends))
         (techo-store-put-record techo-sync--store id record)
         (techo-sync--send request (format "%s %s" kind (techo-sync--name record))
                           (lambda (answer token)
-                            (techo-sync--note-answer id kind rid answer token))
+                            ;; The answer, its step and what it sends: one event.
+                            (techo-sync--event
+                             (lambda () (techo-sync--note-answer id kind rid answer token))))
                           nil token id)))))
 
 (defun techo-sync--note-answer (id kind rid answer token)
@@ -1842,8 +1974,9 @@ settles until its own read shows the mark"
                          "a restored refusal with no mark")))))
 
 (defun techo-sync-sync-stop ()
-  "Return why the sync of the restore mark stalled, for the person; or nil."
-  (pcase (plist-get (techo-store-sync techo-sync--store) :stalled)
+  "Return why the sync of the restore mark stalled, for the person; or nil.
+With no store open, nil: no store is opened."
+  (pcase (and techo-sync--store (plist-get (techo-store-sync techo-sync--store) :stalled))
     ("unanswered" "no answer to the sync's read showed the restore mark; every \
 Note waits for it: resume (M-x techo-sync-resume) to read it again")
     ("401" "the server refused the key on the sync's read (401): log in again, \
@@ -1860,7 +1993,10 @@ then resume")))
            (let ((round (plist-get sync :round)))
              (techo-sync--send (techo-sync-sync-request) "sync"
                                (lambda (answer _token)
-                                 (techo-sync--sync-answered answer round)))))
+                                 ;; The sync's decision and every Note's hold:
+                                 ;; one event, one commit.
+                                 (techo-sync--event
+                                  (lambda () (techo-sync--sync-answered answer round)))))))
           ((eq (cadr taken) 'stalled)
            (techo-sync--log 'stop "%s" (techo-sync-sync-stop))))))
 
@@ -1984,6 +2120,11 @@ Return the record as it is now."
       record)))
 
 (defun techo-sync-saved (file)
+  "Take a save of FILE, an enrolled Note: capture it, or feed what changed.
+One event, with what it sends (`techo-sync--saved-1')."
+  (techo-sync--event (lambda () (techo-sync--saved-1 file))))
+
+(defun techo-sync--saved-1 (file)
   "Take a save of FILE, an enrolled Note: capture it, or feed what changed."
   (let* ((truename (file-truename file))
          (read (techo-note-read file))
@@ -2075,8 +2216,7 @@ in this slice" :hash hash))
                     server (plist-get taken :server)))))
         (cond (stop (techo-sync--stop id stop))
               (t (techo-store-put-record techo-sync--store id record)
-                 (setf (techo-store-fields techo-sync--store)
-                       (copy-sequence server)))))))))
+                 (techo-store-put-fields techo-sync--store server))))))))
 
 ;;;###autoload
 (defun techo-sync-push ()
@@ -2086,9 +2226,13 @@ in this slice" :hash hash))
 
 ;;;###autoload
 (defun techo-sync-forget (file)
-  "Stop syncing FILE: forget its record and its enrolment, in memory."
+  "Stop syncing FILE: forget its record and its enrolment, in the store."
   (interactive (list (or (buffer-file-name)
                          (user-error "Techo: this buffer visits no file"))))
+  (techo-sync--event (lambda () (techo-sync--forget-1 file))))
+
+(defun techo-sync--forget-1 (file)
+  "Forget FILE's record and its enrolment, in the event open."
   (let ((record (techo-sync--record-of-file file)))
     (when record (techo-store-drop-record techo-sync--store (plist-get record :id)))
     (techo-store-set-field techo-sync--store :enrolled
@@ -2105,9 +2249,14 @@ A stalled Note takes the table's `resume'.  A stalled sync of the
 restore mark, which every Note waits for, is resumed first: its read
 goes again, with a new budget, and a Note stopped while holding its
 request after a restore keeps its own stop and reason.  A Note in a
-state this slice sends nothing from stays stopped, saying why."
+state this slice sends nothing from stays stopped, saying why.  One
+event, with what it sends."
   (interactive (list (or (buffer-file-name)
                          (user-error "Techo: this buffer visits no file"))))
+  (techo-sync--event (lambda () (techo-sync--resume-1 file))))
+
+(defun techo-sync--resume-1 (file)
+  "Carry on FILE's stopped Note, in the event open; see `techo-sync-resume'."
   (let ((record (techo-sync--record-of-file file)) (own nil))
     (unless record (user-error "Techo: %s is not synced" file))
     (when (plist-get (techo-store-sync techo-sync--store) :stalled)
@@ -2234,7 +2383,10 @@ From `techo-shell-account-id-p'."
 (defun techo-sync--call (request label &optional key)
   "Send REQUEST, logged as LABEL, with KEY, and wait for its answer.
 For the login command only: the person who ran it waits for it.
-Emacs keeps running timers and processes meanwhile."
+Emacs keeps running timers and processes meanwhile, so no event may be
+open: a timer's event would nest in it."
+  (when techo-sync--in-event
+    (error "Techo: a login cannot wait inside an event"))
   (let ((answer nil) (deadline (+ (float-time) techo-http-timeout 10)))
     (techo-sync--send request label (lambda (got _token) (setq answer got)) key)
     (while (and (not answer) (< (float-time) deadline))
@@ -2254,9 +2406,14 @@ Emacs keeps running timers and processes meanwhile."
 
 (defun techo-sync--signed-in (key key-id account)
   "Hold KEY, of KEY-ID, for ACCOUNT; take the feed's end if none is kept.
+A cursor kept from an earlier session stays: the feed goes on from it.
+A stalled sync of the restore mark, from this session or an earlier
+one, is shown again.
 Return `signed-in', or `lost' when the feed's end cannot be read."
-  (techo-store-set-field techo-sync--store :account account)
-  (techo-store-set-field techo-sync--store :key-id key-id)
+  (techo-sync--event
+   (lambda ()
+     (techo-store-set-field techo-sync--store :account account)
+     (techo-store-set-field techo-sync--store :key-id key-id)))
   (let ((outcome 'signed-in))
     (unless (techo-sync-field :cursor)
       (let* ((answer (techo-sync--call
@@ -2266,10 +2423,10 @@ Return `signed-in', or `lost' when the feed's end cannot be read."
              (json (techo-sync--json answer)))
         (if (and (eql (plist-get answer :status) 200)
                  (stringp (alist-get 'cursor json)))
-            (progn (techo-store-set-field techo-sync--store :cursor
-                                          (alist-get 'cursor json))
-                   (techo-store-set-field techo-sync--store :seq
-                                          (alist-get 'seq json)))
+            (techo-sync--event
+             (lambda ()
+               (techo-store-set-field techo-sync--store :cursor (alist-get 'cursor json))
+               (techo-store-set-field techo-sync--store :seq (alist-get 'seq json))))
           (setq outcome 'lost))))
     (when (eq outcome 'signed-in)
       (setq techo-sync--key key)
@@ -2278,6 +2435,9 @@ Return `signed-in', or `lost' when the feed's end cannot be read."
                                              techo-sync-poll-interval
                                              #'techo-sync-poll)))
       (techo-sync--log 'user "Signed in to %s." techo-sync-server)
+      ;; A sync stalled in an earlier session is shown again, each session.
+      (let ((stall (techo-sync-sync-stop)))
+        (when stall (techo-sync--log 'stop "%s" stall)))
       (techo-sync--pump))
     outcome))
 
@@ -2289,8 +2449,11 @@ A key stored in auth-source for the server is checked with `GET
 it, does a login with EMAIL and PASSWORD make a new key, kept in
 auth-source.  Every auth-source call is made here, in the command, never
 in a network callback.  Return the outcome: `signed-in', or a refusal's
-name.  The command waits for the server while it runs."
+name.  The command waits for the server while it runs.  The store is
+opened first, so an earlier session's restart is taken before anything
+is sent."
   (interactive)
+  (techo-sync--open)
   (let* ((address (techo-sync--server-address))
          (stored (techo-sync--key-read (car address) (cdr address)))
          (account (and stored (techo-sync--account (cdr stored)))))
@@ -2509,7 +2672,7 @@ cursor is old; starting again is not in this slice"
               (plist-put techo-sync--feed :items
                          (cdr (plist-get techo-sync--feed :items))))
         (if (null item)
-            (progn (setq done t) (techo-sync--page-done))
+            (progn (setq done t) (techo-sync--event #'techo-sync--page-done))
           (let* ((id (alist-get 'id item))
                  (record (let ((r (techo-sync-record id)))
                            (and r (techo-sync--conflict-settled r))))
@@ -2571,8 +2734,10 @@ not locally edited, no request out, the same save as when the item was
 decided, and the file's bytes those last agreed.  Then the worker's
 write (`techo-note-write'), checked against the file as read just
 before; only then is NODE the base and the written text's projection
-agreed.  A directory sync that fails after the rename leaves the file
-holding NODE: the agreement is recorded and the person told."
+agreed, in a commit of its own, the write's acknowledgement.  No store
+transaction is open across the write.  A directory sync that fails
+after the rename leaves the file holding NODE: the agreement is
+recorded and the person told."
   (let* ((record (techo-sync-record id)) (base (plist-get record :base))
          (file (plist-get record :file))
          (problem (techo-sync--file-problem record))
@@ -2597,6 +2762,8 @@ not in this slice"))
        (format "the server's version cannot be written into %s: %s %s"
                (file-name-nondirectory file) (plist-get injected :refused)
                (or (plist-get injected :detail) ""))))
+     ((techo-store-in-transaction-p techo-sync--store)
+      (error "Techo: a file write inside a store transaction"))
      (t
       (let* ((text (plist-get injected :text))
              (receipt (condition-case problem
@@ -2632,7 +2799,10 @@ but its directory sync failed: durability is not confirmed"
 
 (defun techo-sync--page-done ()
   "Keep the page's cursor, its items applied; ask again if not caught up.
-An empty page keeps the stored cursor, which it gives back."
+An empty page keeps the stored cursor, which it gives back.  The
+cursor and the seq commit together, once every item of the page is
+applied, each in a commit of its own: a kill before leaves the page
+to be read again, and an item applied already is then skipped, held."
   (let* ((page (plist-get techo-sync--feed :page))
          (items (alist-get 'items page))
          (last (and (> (length items) 0) (aref items (1- (length items))))))
