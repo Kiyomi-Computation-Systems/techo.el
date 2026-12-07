@@ -62,15 +62,15 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1r4, an interrupted hold stays held, is next,** in the reduced
-  form the owner accepted ([milestones.md](milestones.md)): one general
-  rule, one build, one review. It carries the spec for the guide's
-  "Every read of one sync shows the same mark".
+- **M1a, the store, is next:** SQLite behind `techo-store.el`. After a
+  restore it must write the sync record and each Note's hold in one
+  transaction.
+- **For M2b:** the shell's `techo-sync--given-up` on `restore-learned`
+  does not put a found given-up ID back to be asked again, as the
+  models do since M1r4. It cannot matter until the shell reads a
+  landed write's revision back.
 - **After M1a, revisit the strict tables** (the owner, 2026-12-06;
   [milestones.md](milestones.md)).
-- **M1a, the store,** follows: SQLite behind `techo-store.el`, a
-  transaction per step, and the 0k round trip surviving a kill at every
-  step.
 - **Decisions:** all made. M0's ten, F1 to F10, G1 to G5, H1 to H4, I1 to
   I14 and J1 to J12, each as recommended; the transport, url.el; incoming
   left out of 0j; an edit sends Org's form; a failed directory sync agreed
@@ -90,6 +90,58 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1r4: an interrupted hold stays held (2026-12-06)
+
+- **Scope:** reduced on purpose. The owner judged that modelling server
+  restores had reached diminishing returns: one general rule, one build,
+  one review, and only a wrong result fixed after it.
+- **Delivers:**
+  - **The rule,** in the create and upload models, the tables and the
+    shell: whatever meets a hold but its own answers (a timeout, a 5xx, a
+    `401`, a save, a late answer, a second restore, a crash, a resume)
+    leaves the Note held and starts the hold again from the read of its
+    node, within the request's budget of 4, then stalls for a resume. A
+    held upload could not be resumed before.
+  - **A second restore in the models,** only while a request is held, and
+    with it the specs for the guide's "Every read of one sync shows the
+    same mark. If two differ, start the sync again."
+  - **A model fault the new run found:** a held request's own `200`,
+    taken after a crash lost the release, left it held, and a later save
+    was sent while held. Fixed.
+  - **`make check-e2e`** answers a hold's read with a `503` after a real
+    restore, and resumes.
+  - Rows: 839 create, 1,488 upload; the queue and the sync unchanged.
+- **Review:** one, read-only, for wrong results only. It found two, both
+  in the upload model, both ending with the person's text overwritten by
+  an older text of their own and no review. The shell reaches neither:
+  it stops before reading a landed write's revision back (M2b).
+  - **The new restart also fired while a given-up write's copy was being
+    read,** skipped that read, and merged our own landed write as a
+    peer's. Introduced by this slice; the restart is now kept to the
+    hold's own two steps.
+  - **A given-up request found landed before a sync was never asked
+    again after it.** Older than this slice, and on `main` with one
+    restore; five reviews of M1r2 missed it. Fixed in upload and create.
+  - **Why the checks missed both:** the rule "our own landed write is the
+    base, never merged as a peer's" was not checked after a restore. It
+    is now, and fails on all four traces with the fixes taken out. No
+    exploration reaches them; three named specs and the check hold them.
+- **Evidence:** `make check-all` in the container; on the host
+  `make check-e2e` and `make check-e2e-breakages`. The records:
+  [tag](tag-model-mutations.md), [machine](machine-mutations.md),
+  [shell](shell-mutations.md).
+- **Not done:**
+  - **The `401` to a write from a base read before the last sync** did
+    not fall out of the rule; `make check-e2e` still prints it as a
+    known gap.
+  - **A create the replaced database established** ends dead in upload,
+    its text kept: a known limit of a restore, printed as a known gap.
+  - The queue. `restore-learned` in the states with no row.
+  - One interruption during the hold of a request already sent once ends
+    in a budget stall the person resumes: the hold spends the request's
+    own budget.
+- **Traps:** three, each reproduced ([traps.md](traps.md)).
 
 ### The pin moves to 748a236 (2026-12-06)
 
@@ -348,7 +400,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 124 shell ERT specifications (84 at the time); the
+- **Evidence:** 130 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,
@@ -495,7 +547,7 @@ close-out under **Close-outs**, newest first.
     explorations run to a fixpoint.
 - **The server pin moved** from `eec26de` to `453cf48`: 69 citations
   re-checked, both server probes rerun on the host.
-- **Evidence:** named tag specifications, 244 at the time (310 since
+- **Evidence:** named tag specifications, 244 at the time (326 since
   M1r2); org-tag ERT specifications, 70 at the time (71 since slice 0i);
   mutation records for [the tag models](tag-model-mutations.md),
   [the Org boundary](org-tag-mutations.md) and
@@ -624,8 +676,8 @@ close-out under **Close-outs**, newest first.
   more named specs in `check-tag-nodes.py` (64 to 231); the
   two survivors listed for this slice killed and new mutants of both
   models added ([record](tag-model-mutations.md): 310 of 311
-  killed at the time, the survivor equivalent; 371 mutants: 370 killed,
-  1 survived since M1r2); two traps.
+  killed at the time, the survivor equivalent; 393 mutants: 392 killed,
+  1 survived since M1r4); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
   refusal and oracle scripts were rerun against the old models first and

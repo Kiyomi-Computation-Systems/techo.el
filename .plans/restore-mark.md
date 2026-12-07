@@ -98,21 +98,32 @@ contract; the server's traces and source are what this build does.
    mark. If two differ, start the sync again." The client's sync decides
    on its one read; the reads after it, a held request's head read and
    lookup, are answers like any other, so one showing yet another mark
-   brings a new sync and settles nothing (the upload model and the shell,
-   run on 2026-12-06). Not yet whole, and not specified: no model has a
-   second restore ([Bounds](#bounds)), so no table has a row for a held
-   Note's read showing another mark (the shell sets it aside before
-   asking), and in the shell the new sync's restore stops a held Note
-   (`restore-learned` with `held`, M1r4). And a second read of one round,
-   answered after the first decided, is dropped: the models may have two
-   out, the shell one.
+   brings a new sync and settles nothing. That sync's read, a restore,
+   holds the request again under the new mark and starts its hold again
+   from its read (M1r4: a named spec each for upload and create,
+   `test_*_a_hold_whose_read_shows_another_mark_starts_the_sync_again`;
+   the hold runs explore a second `techo restore` during a hold, and the
+   tables take `restore-learned` with `held`). And a second read of one
+   round, answered after the first decided, is dropped: the models may
+   have two out, the shell one.
 4. **An answer settles a request only under the mark it is judged by.** An
    answer showing a mark in `left` is late, from the database the restore
    replaced: it settles nothing, not a landed, not a `412`, not a link that
    was "already there". It asks for no new sync either (question 2).
 5. **Hold back, look up, send again only on the node as it was.** After the
    head read under the new mark, each held request's lookup is asked, every
-   given-up ID first. Found: it landed, the backup held it, at that
+   given-up ID first. **Whatever meets a hold but its own answers** (a
+   timeout, a `5xx`, a `401`, a save, an answer showing a mark left behind,
+   a second restore) leaves the request held and changes nothing else; the
+   hold then starts again from its first step, the node's read, on the
+   timer's retry or the person's resume (M1r4). The hold sends only reads
+   and lookups, so going again is always safe. A save is taken as at any
+   time and goes after the hold; a second restore holds the request again
+   under its mark. The restart is for the hold's own two steps: a copy
+   read because a given-up write was found landed is read again, never
+   skipped; and a sync asks again a given-up request found landed before
+   it, for the database now serving to settle (the M1r4 review: else our
+   own write was merged as a peer's). Found: it landed, the backup held it, at that
    revision: recovered as from a replay, never called lost, never applied
    twice. `unknown_request`: it never lands, but only because every copy
    carried a mark; a copy with none can still land, so such a request is
@@ -243,7 +254,7 @@ and should be reviewed (made again, or chosen by the person). Neither
 per-Note model can show it: create ends at the handoff, upload starts at
 a base. It is M1r3's end-to-end check's first target (below), which
 meets it with a real `techo restore`: still `dead`, printed as a known
-gap, never a pass. Closing it needs the models
+gap, never a pass. A known limit of a restore since M1r4
 ([below](#not-done-and-where-it-goes)).
 
 ### What M1r3's end-to-end check must target
@@ -312,7 +323,15 @@ command, `review` and `watch`. The review's advice, round 5:
   is M1r3's end-to-end check's (below).
 - **One backup and one `techo restore` a run**, in every model. The
   backup may be taken at any point (the server traces take it at the
-  start). A second restore, and a mark that comes back, are not modelled.
+  start). A second restore is modelled only in M1r4's hold runs (upload
+  and create): `techo restore` again, from the same backup, while a
+  request is held from the first. A mark that comes back is not modelled.
+- **A hold interrupted** (M1r4) is explored from two seeds in each of
+  upload and create, a request held after a restore with its node's read
+  out or its lookup: every fault (a `401` among them), a timeout, a save
+  of each field, a crash and a second restore, to depth 6, the drains
+  carrying each state to its end. No peer acts there, and no refused
+  save; the queue has no such run (below).
 - **No lookup answered before a restore and read after it** is a bound of
   the server's reference model. Ours do explore it in upload, create and
   the incoming core: such an answer shows the old mark and is dropped
@@ -431,7 +450,9 @@ that carried the mark lands only on the version it was made from; a node is
 called dead only after a purge of it in either database, and no sync drops
 a landing a record took under the old mark and was still recovering: it is
 held again (the queue; one settled before the client learned the restore is
-the guide's limit, "What the mark closes"). The incoming core
+the guide's limit, "What the mark closes"); and (upload, the M1r4 review) a
+step deciding on a head merges from our own write whenever the database
+now serving holds one at the request's If-Match (D6). The incoming core
 asserts the landing check on every write, except after a hand swap, and
 both round-3 checks on every delivery. A drain ends only at rest, or at
 the sync stalled behind a proxy that strips its mark: never with a sync
@@ -608,8 +629,10 @@ restores the server three times ([one-note.md](one-note.md#verification)).
 ### Not done, and where it goes
 
 - **The create the replaced database established ends dead** (the end
-  "not yet right", above). The round trip meets it and prints it as a
-  known gap. The fix is the models', not the shell's. The upload model
+  "not yet right", above): **a known limit of a restore** since M1r4
+  (the owner, 2026-12-06), recorded, not modelled; the text stays in
+  its file. The round trip meets it and prints it as a known gap. A fix
+  would be the models', not the shell's. The upload model
   would need, carried across create's handoff, the create's request ID
   and whether every copy of it carried a mark; and, on a held read's
   `404` whose base is revision 1 of that create, the create's own lookup
@@ -624,21 +647,25 @@ restores the server three times ([one-note.md](one-note.md#verification)).
   stops where it should stall to log in again. The upload model would
   need a restore run that rolls the key back while a base is stale (a
   `401` to its write, then a resume). The round trip prints it as a
-  known gap.
+  known gap. It does not come of M1r4's hold: the hold sends no write,
+  and a base is stale only when a restore met the Note at rest.
 - **A merge after a restore** (a node not as it was): M2b. The Note
   stops, nothing sent.
 - **The incoming core's start again**: M2a. The feed stops at the `410`.
 - **The queue's rows** (`took-landing`, `sent-mark-stale`, its holds and
   the mark on links, unlinks and tag commands): M3a.
 - **A hold met by anything but its own answers** (the M1r3 review's F1):
-  no model met a held request with a timeout, a `5xx`, a `401`, a save,
-  a change the feed shows or a second restore: an explored key holds
-  `held` only with the hold's own answers and `resume` (and create's
-  `dispatch`, `created`; [machines.md](machines.md#what-is-outside-the-tables)
-  lists them).
-  The visible end: the Note stops ("no model has met … yet"), and a held
-  upload cannot be resumed: its resume stops it again. The models'
-  explorations would need those events during a hold.
+  **done in M1r4** for create and upload (rule 5 above). The models
+  explore a timeout, every fault, a save, a crash and a second restore
+  during a hold, and the tables take each: the Note stays held and reads
+  its node again, or stalls on its budget for the person to resume; a
+  held upload's resume reads its node again. The create and upload
+  tables grew from 793 and 1,384 rows to 839 and 1,488. Not in it: the queue (its
+  model keeps its hold as before; the shell runs no queue until M3a);
+  `restore-learned` in the states that have no row for it
+  ([machines.md](machines.md#what-is-outside-the-tables)), still a
+  visible stop; and a change the feed shows for a held Note, which no
+  Note's table takes in this slice.
 - **Durability** of the sync record and the holds: the store is memory
   until M1a. M1a must write the sync's decision and every Note's
   `restore-learned` step in one transaction: today
@@ -658,10 +685,10 @@ restores the server three times ([one-note.md](one-note.md#verification)).
   [machines.md](machines.md#what-is-outside-the-tables)).
 - **A fact its event's rows never name** stops the step
   (`techo-sync--event-facts`), saying that no model has met the event
-  with it yet. Load-bearing: the shell, as the export, computes `held`
-  for every event, and no model met a held request with a timeout, a
-  `5xx`, a `401`, a save or a second restore (the bound under
-  [Not done](#not-done-and-where-it-goes)).
+  with it yet. Kept: the shell, as the export, computes `held` for
+  every event. Since M1r4 a timeout, a `5xx`, a `401`, a save and a
+  second restore have rows with `held`; an event no hold run met with it
+  still stops the Note there.
 - **No dispatch while a sync is due or stalled.** The rows would send
   nothing; where a combination has no row, the Note would stop.
 - **`undecided`.** Where the models would merge, adopt or decide on a
@@ -672,10 +699,10 @@ restores the server three times ([one-note.md](one-note.md#verification)).
   behind goes again after it too (the models resend at once).
 - **A stall's stage** is the request the models' `issue` would have
   sent (`techo-sync--stage`), not the state before.
-- **An upload read with nothing out** (after a resume) goes again as the
-  models' `recover`; for a held request no model met `recover`, so the
-  resume stops the Note again (the bound under
-  [Not done](#not-done-and-where-it-goes)).
+- **An upload read with nothing out** (after a resume, or an answer set
+  aside for its mark) goes again as the models' `recover`; for a held
+  request that is the node read again (M1r4), whichever of the hold's
+  reads was out.
 - **A resume** of a Note stopped where this slice sends nothing (a
   merge's `checking`, `fetching`, `dead`) says why again and leaves it
   stopped. While the sync is stalled, a resume resumes the sync, and a

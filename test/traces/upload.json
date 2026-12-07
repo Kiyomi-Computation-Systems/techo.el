@@ -13429,6 +13429,2093 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_fault_during_the_hold_reads_the_node_again",
+   "steps": [
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "restore": "checking",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "fault",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "restore": "idle",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "restore": "checking",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "fault",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live",
+      "may-have-applied"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "restore": "idle",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "restore": "checking",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "fault",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live",
+      "may-have-applied"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "restore": "idle",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "fault",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "checking",
+     "state": "looking"
+    },
+    {
+     "restore": "idle",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "fault",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live",
+      "may-have-applied"
+     ],
+     "next": "checking",
+     "state": "looking"
+    },
+    {
+     "restore": "idle",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "fault",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live",
+      "may-have-applied"
+     ],
+     "next": "checking",
+     "state": "looking"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_fault_to_a_found_given_up_writes_copy_read_reads_the_copy_again",
+   "steps": [
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "set-flag",
+      "set-refusal-code",
+      "set-refused",
+      "write-given-up",
+      "write-given-up-requests",
+      "write-request-count"
+     ],
+     "event": "too-large",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "refused",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-refused",
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "covered",
+      "flag-set",
+      "refused-differs"
+     ],
+     "next": "idle",
+     "state": "refused"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-title"
+     ],
+     "event": "save-title",
+     "facts": [
+      "covered",
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "given-up-open",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-request-count",
+      "send-getrev"
+     ],
+     "event": "found",
+     "facts": [
+      "asked",
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "fetching",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "fault",
+     "facts": [
+      "base-mark-stale",
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "stalled",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-getrev"
+     ],
+     "event": "resume",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "stage-fetching"
+     ],
+     "next": "fetching",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "clear-tag-ack",
+      "write-base",
+      "write-base-mark",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "revision",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "checking",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-held",
+      "clear-refused",
+      "write-base",
+      "write-request-count"
+     ],
+     "event": "head",
+     "facts": [
+      "covered",
+      "flag-set",
+      "given-up-none",
+      "held",
+      "holds-attempt",
+      "live",
+      "merge-kept",
+      "true-base-known"
+     ],
+     "next": "idle",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-refused",
+      "clear-tag-ack",
+      "set-flag",
+      "set-outcome",
+      "write-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "at-revision",
+      "covered",
+      "echo",
+      "flag-set",
+      "live",
+      "own"
+     ],
+     "next": "idle",
+     "state": "waiting"
+    },
+    {
+     "restore": "fetching",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "set-may-have-landed",
+      "set-result",
+      "set-stage"
+     ],
+     "event": "recover",
+     "facts": [
+      "base-mark-stale",
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "frozen",
+      "held"
+     ],
+     "next": "stalled",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-getrev"
+     ],
+     "event": "resume",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "stage-fetching"
+     ],
+     "next": "fetching",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "clear-tag-ack",
+      "write-base",
+      "write-base-mark",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "revision",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "checking",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-held",
+      "clear-refused",
+      "write-base",
+      "write-request-count"
+     ],
+     "event": "head",
+     "facts": [
+      "covered",
+      "flag-set",
+      "given-up-none",
+      "held",
+      "holds-attempt",
+      "live",
+      "may-have-landed",
+      "merge-kept",
+      "true-base-known"
+     ],
+     "next": "idle",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-refused",
+      "clear-tag-ack",
+      "set-flag",
+      "set-outcome",
+      "write-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "at-revision",
+      "covered",
+      "echo",
+      "flag-set",
+      "live",
+      "own"
+     ],
+     "next": "idle",
+     "state": "waiting"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_held_requests_own_answer_showing_the_mark_synced_to_settles_it",
+   "steps": [
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held"
+     ],
+     "next": "looking",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-head",
+      "clear-held",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-result",
+      "set-covered",
+      "set-flag",
+      "write-base",
+      "write-base-mark",
+      "write-request-count",
+      "send-put"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "as-it-was",
+      "asked-held",
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "given-up-none",
+      "held",
+      "held-never",
+      "live",
+      "marked"
+     ],
+     "next": "waiting",
+     "state": "looking"
+    },
+    {
+     "restore": "looking",
+     "why": "crash"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-may-have-landed",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "recover",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen",
+      "held",
+      "held-open"
+     ],
+     "next": "checking",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-held",
+      "clear-refused",
+      "clear-tag-ack",
+      "set-outcome",
+      "write-base",
+      "write-base-mark",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "at-revision",
+      "base-mark-stale",
+      "covered",
+      "echo",
+      "flag-set",
+      "held",
+      "may-have-landed",
+      "own"
+     ],
+     "next": "idle",
+     "state": "checking"
+    },
+    {
+     "effects": [],
+     "event": "head",
+     "facts": [
+      "covered",
+      "flag-set",
+      "given-up-none",
+      "may-have-landed",
+      "merge-kept",
+      "true-base-known"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-refused",
+      "clear-tag-ack",
+      "set-flag",
+      "set-outcome",
+      "write-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "at-revision",
+      "covered",
+      "echo",
+      "flag-set",
+      "live",
+      "own"
+     ],
+     "next": "idle",
+     "state": "waiting"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_hold_out_of_budget_stalls_and_its_resume_reads_the_node_again",
+   "steps": [
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "restore": "checking",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "fault",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "fault",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "fault",
+     "facts": [
+      "base-mark-stale",
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "stalled",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "resume",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "stage-checking"
+     ],
+     "next": "checking",
+     "state": "stalled"
+    },
+    {
+     "restore": "idle",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "unauthorized",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "stalled",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "resume",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "stage-looking"
+     ],
+     "next": "checking",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-head",
+      "clear-held",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-result",
+      "set-covered",
+      "set-flag",
+      "write-base",
+      "write-base-mark",
+      "write-request-count",
+      "send-put"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "as-it-was",
+      "asked-held",
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "given-up-none",
+      "held",
+      "held-never",
+      "holds-attempt",
+      "live",
+      "marked"
+     ],
+     "next": "waiting",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-refused",
+      "clear-tag-ack",
+      "set-flag",
+      "set-outcome",
+      "write-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "at-revision",
+      "covered",
+      "echo",
+      "flag-set",
+      "live",
+      "own"
+     ],
+     "next": "idle",
+     "state": "waiting"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_hold_whose_read_shows_another_mark_starts_the_sync_again",
+   "steps": [
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "restore": "checking",
+     "why": "set by hand"
+    },
+    {
+     "effects": [],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen",
+      "held"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "set-flag",
+      "set-result",
+      "set-stage",
+      "write-base",
+      "write-base-mark"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "as-it-was",
+      "asked-held",
+      "base-mark-stale",
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "given-up-none",
+      "held",
+      "held-never",
+      "holds-attempt",
+      "live",
+      "marked"
+     ],
+     "next": "stalled",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-put"
+     ],
+     "event": "resume",
+     "facts": [
+      "covered",
+      "flag-set",
+      "stage-waiting"
+     ],
+     "next": "waiting",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-refused",
+      "clear-tag-ack",
+      "set-flag",
+      "set-outcome",
+      "write-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "at-revision",
+      "covered",
+      "echo",
+      "flag-set",
+      "live",
+      "own"
+     ],
+     "next": "idle",
+     "state": "waiting"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_late_answer_during_the_hold_is_set_aside_and_the_hold_reads_again",
+   "steps": [
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "restore": "checking",
+     "why": "set by hand"
+    },
+    {
+     "effects": [],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live",
+      "mark-old"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-may-have-landed",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "recover",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen",
+      "held"
+     ],
+     "next": "checking",
+     "state": "checking"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_proxy_that_strips_every_mark_stalls_the_sync",
    "steps": [
     {
@@ -13561,6 +15648,1004 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_save_during_the_hold_is_kept_and_sent_after_it",
+   "steps": [
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "restore": "checking",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-title"
+     ],
+     "event": "save-title",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-tag-ack",
+      "write-generation",
+      "write-tags"
+     ],
+     "event": "save-tags",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-head",
+      "clear-held",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-result",
+      "set-covered",
+      "set-flag",
+      "write-base",
+      "write-base-mark",
+      "write-request-count",
+      "send-put"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "as-it-was",
+      "asked-held",
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "given-up-none",
+      "held",
+      "held-never",
+      "live",
+      "marked"
+     ],
+     "next": "waiting",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-refused",
+      "clear-tag-ack",
+      "set-flag",
+      "set-outcome",
+      "write-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "at-revision",
+      "covered",
+      "echo",
+      "flag-set",
+      "live",
+      "own"
+     ],
+     "next": "idle",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-refused",
+      "clear-tag-ack",
+      "set-flag",
+      "set-outcome",
+      "write-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "at-revision",
+      "covered",
+      "echo",
+      "flag-set",
+      "live",
+      "own"
+     ],
+     "next": "idle",
+     "state": "waiting"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_sync_asks_again_a_given_up_write_found_landed_before_it",
+   "steps": [
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "set-flag",
+      "set-refusal-code",
+      "set-refused",
+      "write-given-up",
+      "write-given-up-requests",
+      "write-request-count"
+     ],
+     "event": "too-large",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "refused",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-refused",
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "covered",
+      "flag-set",
+      "refused-differs"
+     ],
+     "next": "idle",
+     "state": "refused"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-title"
+     ],
+     "event": "save-title",
+     "facts": [
+      "covered",
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-flag",
+      "set-outcome",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "precondition-failed",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "covered",
+      "flag-set",
+      "given-up-open",
+      "holds-attempt",
+      "live",
+      "own-write"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-request-count",
+      "send-getrev"
+     ],
+     "event": "found",
+     "facts": [
+      "asked",
+      "covered",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "own-write"
+     ],
+     "next": "fetching",
+     "state": "looking"
+    },
+    {
+     "effects": [],
+     "event": "revision",
+     "facts": [
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "fetching",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "set-held",
+      "set-result",
+      "set-stage",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "stalled",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "resume",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "stage-checking"
+     ],
+     "next": "checking",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "given-up-open",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-request-count",
+      "send-getrev"
+     ],
+     "event": "found",
+     "facts": [
+      "asked",
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "fetching",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "clear-tag-ack",
+      "write-base",
+      "write-base-mark",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "revision",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "checking",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-held",
+      "clear-refused",
+      "write-base",
+      "write-request-count"
+     ],
+     "event": "head",
+     "facts": [
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "given-up-none",
+      "held",
+      "holds-attempt",
+      "live",
+      "merge-kept",
+      "true-base-known"
+     ],
+     "next": "idle",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-refused",
+      "clear-tag-ack",
+      "set-flag",
+      "set-outcome",
+      "write-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "at-revision",
+      "covered",
+      "echo",
+      "flag-set",
+      "live",
+      "own"
+     ],
+     "next": "idle",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "set-flag",
+      "set-refusal-code",
+      "set-refused",
+      "write-given-up",
+      "write-given-up-requests",
+      "write-request-count"
+     ],
+     "event": "too-large",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "refused",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-refused",
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "covered",
+      "flag-set",
+      "refused-differs"
+     ],
+     "next": "idle",
+     "state": "refused"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-title"
+     ],
+     "event": "save-title",
+     "facts": [
+      "covered",
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "given-up-open",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-request-count",
+      "send-getrev"
+     ],
+     "event": "found",
+     "facts": [
+      "asked",
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "fetching",
+     "state": "looking"
+    },
+    {
+     "effects": [],
+     "event": "revision",
+     "facts": [
+      "base-mark-stale",
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "fetching",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "set-held",
+      "set-result",
+      "set-stage",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "frozen",
+      "held"
+     ],
+     "next": "stalled",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "resume",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "stage-checking"
+     ],
+     "next": "checking",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "given-up-open",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-request-count",
+      "send-getrev"
+     ],
+     "event": "found",
+     "facts": [
+      "asked",
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "fetching",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "clear-tag-ack",
+      "write-base",
+      "write-base-mark",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "revision",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "checking",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-held",
+      "clear-refused",
+      "write-base",
+      "write-request-count"
+     ],
+     "event": "head",
+     "facts": [
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "given-up-none",
+      "held",
+      "holds-attempt",
+      "live",
+      "merge-kept",
+      "true-base-known"
+     ],
+     "next": "idle",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-refused",
+      "clear-tag-ack",
+      "set-flag",
+      "set-outcome",
+      "write-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "at-revision",
+      "covered",
+      "echo",
+      "flag-set",
+      "live",
+      "own"
+     ],
+     "next": "idle",
+     "state": "waiting"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_syncs_read_answered_after_the_stall_decides",
    "steps": [
     {
@@ -13572,6 +16657,649 @@
      ],
      "next": "idle",
      "state": "idle"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_timeout_during_the_hold_reads_the_node_again",
+   "steps": [
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "restore": "idle",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "restore": "checking",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-may-have-landed",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "recover",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen",
+      "held"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "may-have-landed"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-held",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "set-flag",
+      "set-result",
+      "set-stage",
+      "write-base",
+      "write-base-mark"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "as-it-was",
+      "asked-held",
+      "base-mark-stale",
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "given-up-none",
+      "held",
+      "held-never",
+      "holds-attempt",
+      "live",
+      "marked",
+      "may-have-landed"
+     ],
+     "next": "stalled",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-put"
+     ],
+     "event": "resume",
+     "facts": [
+      "covered",
+      "flag-set",
+      "stage-waiting"
+     ],
+     "next": "waiting",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-refused",
+      "clear-tag-ack",
+      "set-flag",
+      "set-outcome",
+      "write-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "at-revision",
+      "covered",
+      "echo",
+      "flag-set",
+      "live",
+      "own"
+     ],
+     "next": "idle",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "restore": "idle",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    },
+    {
+     "effects": [],
+     "event": "restored",
+     "facts": [
+      "covered",
+      "echo",
+      "flag-set",
+      "holds-attempt",
+      "live",
+      "mark-new"
+     ],
+     "next": "waiting",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "clear-result",
+      "set-held",
+      "write-given-up",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "waiting"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-may-have-landed",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "recover",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "frozen",
+      "held",
+      "held-open"
+     ],
+     "next": "checking",
+     "state": "looking"
+    },
+    {
+     "effects": [],
+     "event": "not-so-far",
+     "facts": [
+      "base-mark-stale",
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "may-have-landed"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "set-head",
+      "set-result",
+      "set-stage"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "stalled",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "resume",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "stage-looking"
+     ],
+     "next": "checking",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "set-head",
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "head",
+     "facts": [
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "held",
+      "held-open",
+      "holds-attempt",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-head",
+      "clear-held",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-result",
+      "set-covered",
+      "set-flag",
+      "write-base",
+      "write-base-mark",
+      "write-request-count",
+      "send-put"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "as-it-was",
+      "asked-held",
+      "base-mark-stale",
+      "covered",
+      "flag-set",
+      "given-up-none",
+      "held",
+      "held-never",
+      "holds-attempt",
+      "live",
+      "marked",
+      "may-have-landed"
+     ],
+     "next": "waiting",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "clear-attempt",
+      "clear-head",
+      "clear-refused",
+      "clear-tag-ack",
+      "set-flag",
+      "set-outcome",
+      "write-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "at-revision",
+      "covered",
+      "echo",
+      "flag-set",
+      "live",
+      "own"
+     ],
+     "next": "idle",
+     "state": "waiting"
     }
    ]
   },

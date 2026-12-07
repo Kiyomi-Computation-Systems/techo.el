@@ -1406,14 +1406,16 @@ was not read" said))
 resume to try again" (or (plist-get record :create-sends) 0)))
                       ((eq (plist-get record :stage) 'fetching)
                        (techo-sync--landed record))
-                      ((null answer)
-                       ;; The budget was found spent before a request went:
+                      ((or (null answer)
+                           (not (or (plist-get answer :error)
+                                    (memq (plist-get answer :status) '(500 503 504)))))
+                       ;; The budget was found spent before a request went,
+                       ;; at a dispatch or after an answer that was taken:
                        ;; nothing went unanswered at this step.
-                       (format "its budget of %d requests %s; resume to try again"
+                       (format "its budget of %d requests is spent; resume to %s"
                                techo-sync-attempt-budget
-                               (if (plist-get record :held)
-                                   "was spent before the restore"
-                                 "is spent")))
+                               (if (plist-get record :held) "read its node again"
+                                 "try again")))
                       (t (format "no answer after %d requests"
                                  techo-sync-attempt-budget))))
       ('fetching (techo-sync--landed record))

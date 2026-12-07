@@ -60,6 +60,10 @@ UNSHOWN = -1  # a sync due with no mark shown: a 412 restored a proxy stripped, 
 ECHOED = ("ok", "replay", "stale", "400", "409", "wrong_state", "404", "reused")
 OPEN = LIVE + ("stalled",)                  # the phases that hold a frozen request
 RECORDS = ("merging", "review", "handoff")  # records that keep the request, the head and the true base
+# M1r4: the hold's steps (rule 5), the node read again, then the lookup. Whatever meets a hold but its own
+# answers (a timeout, a fault, a resume) leaves the request held and starts the hold again from its read:
+# the hold sends nothing but reads and lookups, so going again is always safe.
+HOLD = ("checking", "looking")
 ENDS = ("clean", "unsettled", "refused", "review", "handoff", "dead", "stopped")
 NOT_APPLIED = ("stale", "503", "401", "400", "404", "409", "wrong_state", "413")  # answers that settle a send
 MERGE_REVIEWS = ("prose", "title", "normalization", "tag-cap")     # what a merge itself cannot decide
@@ -337,8 +341,15 @@ class Client:
             return replace(c, given_up=tuple(g[:3] + (None,) for g in c.given_up)), None
         if c.phase in RECORDS and not new:
             return c, None      # a record's head was read under the mark synced to: the sync read it again
-        # What answers from the old database settled is judged again: every given-up ID is asked anew.
-        hold = dict(held=True, outcome=None, conflict=None, given_up=tuple(g[:3] + (None,) for g in c.given_up))
+        # What answers from the old database settled is judged again: every given-up ID is asked anew, and one
+        # found landed, its landing kept in `outcome` alone, is given up again to be asked: the database now
+        # serving settles it (rule 5; the M1r4 review). Its copies' record went with its landing, so its
+        # unknown_request is not final (`covered` False).
+        given_up = tuple(g[:3] + (None,) for g in c.given_up)
+        if (c.outcome is not None and c.outcome[1] is not None and c.outcome[0] != c.attempt.rid
+                and all(g[0] != c.outcome[0] for g in given_up)):
+            given_up += ((c.outcome[0], c.outcome[1] - 1, False, None),)
+        hold = dict(held=True, outcome=None, conflict=None, given_up=given_up)
         if c.phase == "stalled":
             return replace(c, stage="checking", **hold), None
         return replace(c, **hold).issue("get")
@@ -437,7 +448,12 @@ class Client:
         return replace(self, given_up=marked), None
 
     def took(self, msg):
-        """This request landed, as its own 200 or replay says."""
+        """This request landed, as its own 200 or replay says. Held after a sync,
+        it is settled so (M1r4): the answer shows the mark synced to, so the
+        database now serving holds it. Such a copy is out during a hold only
+        after a crash lost the hold's release, its PUT already sent."""
+        if self.held:
+            self = replace(self, held=False)
         a = self.attempt
         if msg.kind == "ok":
             return self.adopt(msg.data, True), None  # an applied answer is true on any server (N5)
@@ -486,11 +502,15 @@ class Client:
         client = replace(self, unresolved=self.unresolved or self.attempt is not None and not self.reading)
         if self.suspect is not None:
             return client, None     # a sync is due: nothing but its read is sent; the timer waits (round 4)
+        if self.held and self.phase in HOLD:
+            return client.issue("get")   # M1r4: a hold met by anything but its own answers starts again
         if self.phase == "looking":
             return client.settle()  # ask what is still unsettled; a late answer may have settled it (D5)
         return client.issue(AGAIN[self.phase]) if self.phase in LIVE else (client, None)
 
     def resume(self):
+        if self.held and self.stage in HOLD:
+            return replace(self, sends=0).issue("get")   # M1r4: a hold resumed starts again from its read
         if self.stage == "looking":
             return replace(self, sends=0).settle()
         return replace(self, sends=0).issue(AGAIN[self.stage])
@@ -546,6 +566,8 @@ class Client:
     def read(self, msg):
         """An answer to a read of our write's copy or of the head, or to a lookup."""
         if msg.kind in FAULTS:
+            if self.held and self.phase in HOLD:
+                return self.issue("get")   # M1r4: a hold met by a fault starts again from its read
             return self.settle() if self.phase == "looking" else self.issue(AGAIN[self.phase])
         if self.phase == "looking":
             return self.looked(msg)
@@ -835,6 +857,7 @@ class World:
     backup: tuple | None = None
     restored: bool = False
     strips: str | None = None         # a proxy strips Techo-Mark: from the sync's read ("sync"), or from all ("all")
+    again: bool = False               # M1r4: restored a second time, from the same backup, during a hold
 
     @property
     def unsure(self):
@@ -967,6 +990,12 @@ def edges(w, bounds=FULL):
         history, stamps, bare, purged, landed = w.backup
         yield "restore", replace(w, history=history, stamps=stamps, bare=bare, purged=purged, landed=landed,
                                  mark=w.mark + 1, restored=True)
+    if bounds.restores > 1 and w.restored and not w.again and c.held:
+        # M1r4: `techo restore` again, from the same backup, while a request is held from the first: a mark
+        # of its own. The hold meets it as any answer showing another mark: a sync, then the hold again.
+        history, stamps, bare, purged, landed = w.backup
+        yield "restore again", replace(w, history=history, stamps=stamps, bare=bare, purged=purged, landed=landed,
+                                       mark=w.mark + 1, again=True)
     if bounds.duplicate and len(w.wire) < WIRE:
         # A proxy or a transport retry sends a given-up PUT again (D1's reason): its own copy.
         sent = dict(w.requests)
@@ -1402,6 +1431,17 @@ def restore_check(before, event, after):
     if d.phase == "dead" and c.phase != "dead" and event != "crash":
         assert after.purged or msg is not None and msg.kind in ("404", "norev", "found", "replay"), \
             "restore: dead only on a purge"
+    # D6 after a restore too (the M1r4 review): a step that decides on a head merges from our own write when
+    # the database now serving holds one at the request's If-Match, never taking it for a peer's. Not the
+    # fallback's adopt, nor a review of an outcome unknown: neither merges.
+    if (msg is not None and msg.kind in ("read", "unknown") and c.attempt is not None and event != "crash"
+            and c.phase in ("checking", "looking") and d.phase in ("idle", "refused", "merging", "review", "handoff")
+            and d.result != Review("unresolved") and not (c.outcome is None and c.unresolved and not c.held)):
+        sent = dict(after.requests)
+        ours = [r for r, rid in after.landed if sent[rid].expected == c.attempt.expected]
+        base = c.attempt.was if c.held and d.outcome == (c.attempt.rid, None) else c.base
+        assert not ours or base.revision == ours[0], \
+            "D6: after a restore, our own write the database now serving holds is the base, never merged as a peer's"
     # What the restore paths reached, counted (rule 5's three ends and rule 4's drop).
     if d.synced != c.synced and d.outcome != c.outcome and d.outcome and d.outcome[1] is not None:
         RESTORES["a replay showing the new mark: it landed, the backup held it"] += 1
@@ -1940,6 +1980,23 @@ def given_up_seeds():
     return tuple(midflight(events, start) for events, start in GIVEN_UP_SEEDS)
 
 
+# M1r4: a hold interrupted (restore-mark.md). A request held after a restore (rule 5), its node's read out,
+# or its lookup, met by what is not one of the hold's own answers: a timeout, every fault (a 401 among
+# them), a save of each field, a crash, and a second restore from the same backup. Each leaves it held and
+# starts the hold again from its read; the drains carry each to its end.
+HOLD_EVENTS = ("backup", "save A", "dispatch", "restore", "serve 1", "deliver 1", "sync", "serve 0", "deliver 0")
+HELD = Bounds(peers=0, refusable=False, restores=2)
+
+
+def held_seeds():
+    w = World()
+    for event in HOLD_EVENTS:
+        w = step(w, event, HELD)
+    looking = step(step(w, "serve 2", HELD), "deliver 2", HELD)
+    assert [(s.client.phase, s.client.held) for s in (w, looking)] == [("checking", True), ("looking", True)]
+    return (w, looking)
+
+
 def explore(depth, bounds, seeds=SEEDS):
     DECISIONS.clear()
     REVIEWS.clear()
@@ -2012,6 +2069,8 @@ EXPLORATIONS = (
      "action and every fault", 5, BEFORE_RESTORE, STATES - {"refused", "probing"}, before_restore_seeds),
     ("a proxy that strips the mark from the sync's read, or from every answer, across a restore, every fault",
      7, STRIPS, {"waiting"}, strip_seeds),
+    ("a hold met by a timeout, every fault, a save, a crash or a second restore", 6, HELD,
+     {"checking", "looking", "stalled", "waiting", "clean", "pending"}, held_seeds),
 )
 
 
@@ -2056,5 +2115,7 @@ if __name__ == "__main__":
           f"{EXPLORATIONS[11][1]}, and the first two with a backup, one "
           f"restore, 1 peer action and every fault to depth {EXPLORATIONS[12][1]}, with 2 seeds more of both "
           f"sides of the restore, a copy answered before it and one served after, either order"
+          + f"; 2 seeds of a request held after a restore, its node's read out and its lookup, with every fault, "
+          f"saves, crashes and a second restore from the same backup to depth {EXPLORATIONS[14][1]}"
           + f"; a request is sent only while fewer than {WIRE} messages, requests and answers together, "
           f"are on the wire.")

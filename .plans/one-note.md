@@ -337,15 +337,21 @@ decide each Note's step; around them:
   ([machines.md](machines.md#what-is-outside-the-tables)).
 - **Facts its event's rows name.** A step whose facts include one its
   event's rows never name stops the Note ("no model has met … yet"): no
-  row could judge it. Load-bearing for a Note holding a request after a
-  restore: no model met it with a timeout, a `5xx`, a `401`, a save or a
-  second restore, so any of those stops it, and a held upload's resume
-  stops it again ([restore-mark.md](restore-mark.md#not-done-and-where-it-goes)).
+  row could judge it. Kept for a Note holding a request after a restore:
+  an event no hold run met with `held` still stops it.
+- **A hold interrupted stays held** (M1r4). A timeout, a `5xx`, a `401`,
+  a save, an answer showing a mark left behind, or a second restore meets
+  a held Note: it stays held, and its node is read again, then looked
+  up: at once, after the backoff for an answer set aside for its mark,
+  or on the person's resume after a stall or a stop.
+  A save is kept and goes after the hold. The hold spends the request's
+  budget, so an interrupted hold may stall, saying its budget is spent,
+  for the person to resume.
 - **True stops after a restore.** A held write the lookup finds landed
-  stops saying so (reading it back is M2b's); a stall at a dispatch, its
-  budget spent before any read went, says the budget is spent, not "no
-  answer"; and resuming a stalled sync leaves a held Note's own stop as
-  it was.
+  stops saying so (reading it back is M2b's); a stall whose budget was
+  found spent at a step that got its answer, or before any request went,
+  says the budget is spent, not "no answer"; and resuming a stalled sync
+  leaves a held Note's own stop as it was.
 - **The mark's reads.** A request held after a restore, or rule 1's
   read, sends `GET /v1/nodes/{id}` and the lookup; the Note carries on in
   `checking` and `looking` only then. On the node as it was the same
@@ -403,10 +409,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 124 shell ERT specifications: the shell with a fake
+- `make test` runs 130 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype.
-- [The mutation record](shell-mutations.md): 154 mutants: 152 killed, 2
+- [The mutation record](shell-mutations.md): 161 mutants: 159 killed, 2
   survived (each equivalent: one orders Notes no rule orders; the other
   drops the shell's create cap, which the table's budget row now reaches
   first). Every spec is failed by some mutant. M1r3 dropped one (the
@@ -420,11 +426,16 @@ decide each Note's step; around them:
   given-up ID asked first and anew, `unknown_request` final only when
   every copy was marked); and true stops after a restore (a write that
   landed, a budget spent before it, a held Note's stop kept on a resume,
-  a stop re-said where nothing can be sent).
-- `make check-e2e` (host): the round trip with url.el and with curl, 261
-  checks each, three `techo restore`s among them, and two known gaps
+  a stop re-said where nothing can be sent). M1r4 added 7: the held
+  upload's read with nothing out going again as `recover`, the budget's
+  words after an answer was taken, and five of the regenerated rows a
+  held Note stands on (a timeout, a create's timeout, a `5xx`, a save,
+  a second restore).
+- `make check-e2e` (host): the round trip with url.el and with curl, 264
+  checks each, three `techo restore`s among them (the first with a hold
+  whose node read the proxy fails once, M1r4), and two known gaps
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
-- `make check-e2e-breakages` (host): twenty deliberate breakages, each
+- `make check-e2e-breakages` (host): twenty-one deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the
@@ -432,5 +443,5 @@ decide each Note's step; around them:
   local edit judged against the server's raw value, the stored key
   ignored, Bearer not registered, url.el's headers left multibyte,
   curl reading `~/.curlrc`; no mark on a replace or on a create, no
-  mark read, a restore not learnt, a sync that never stalls, and the
-  stall's words lost.
+  mark read, a restore not learnt, a sync that never stalls, the
+  stall's words lost, and a held Note's row for a `5xx` gone (M1r4).

@@ -158,6 +158,22 @@
     "covered",
     "flag-set",
     "frozen",
+    "held"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "dispatch",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen",
     "held",
     "may-have-landed"
    ],
@@ -255,6 +271,20 @@
    "state": "checking"
   },
   {
+   "effects": [],
+   "event": "dispatch",
+   "facts": [
+    "covered",
+    "flag-set",
+    "frozen",
+    "held",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
    "effects": [
     "write-request-count",
     "send-get"
@@ -317,6 +347,282 @@
    "facts": [
     "frozen",
     "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-applied"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "live"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "live",
+    "may-have-applied"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "live",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "live",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-landed",
+    "syncing"
    ],
    "next": "checking",
    "state": "checking"
@@ -459,6 +765,262 @@
     "budget-left",
     "holds-frozen",
     "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-applied"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "live"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "live",
+    "may-have-applied"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "live",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "live",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "may-have-landed",
+    "syncing"
    ],
    "next": "checking",
    "state": "checking"
@@ -4942,6 +5504,51 @@
    "state": "checking"
   },
   {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "mark-new"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
    "effects": [
     "set-head"
    ],
@@ -4955,6 +5562,77 @@
     "may-have-landed"
    ],
    "next": "looking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -4972,6 +5650,48 @@
    "state": "checking"
   },
   {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "live",
+    "mark-new"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "live",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
    "effects": [
     "set-head"
    ],
@@ -4984,6 +5704,45 @@
     "may-have-landed"
    ],
    "next": "looking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -5209,6 +5968,48 @@
    "state": "checking"
   },
   {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "mark-new"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
    "effects": [
     "set-head"
    ],
@@ -5221,6 +6022,72 @@
     "may-have-landed"
    ],
    "next": "looking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -5237,6 +6104,45 @@
    "state": "checking"
   },
   {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "live",
+    "mark-new"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "live",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
    "effects": [
     "set-head"
    ],
@@ -5248,6 +6154,42 @@
     "may-have-landed"
    ],
    "next": "looking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -5361,6 +6303,175 @@
     "may-have-landed"
    ],
    "next": "handoff",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -5733,6 +6844,37 @@
    ],
    "event": "restart",
    "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "restart",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "restart",
+   "facts": [
     "covered",
     "flag-set",
     "frozen"
@@ -5746,6 +6888,35 @@
    ],
    "event": "restart",
    "facts": [
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "restart",
+   "facts": [
+    "covered",
+    "flag-set",
+    "frozen",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "restart",
+   "facts": [
     "flag-set",
     "frozen"
    ],
@@ -5779,10 +6950,181 @@
   },
   {
    "effects": [
+    "clear-head",
+    "clear-outcome",
+    "set-held",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "frozen",
+    "held"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
     "set-save"
    ],
    "event": "save",
    "facts": [],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [
+    "held"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-landed",
+    "syncing"
+   ],
    "next": "checking",
    "state": "checking"
   },
@@ -5856,6 +7198,141 @@
     "budget-left",
     "holds-frozen",
     "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "held",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "held",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "held",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "held",
+    "may-have-landed",
+    "syncing"
    ],
    "next": "checking",
    "state": "checking"
@@ -10915,6 +12392,31 @@
     "holds-frozen",
     "may-have-landed",
     "syncing"
+   ],
+   "next": "creating",
+   "state": "creating"
+  },
+  {
+   "effects": [
+    "clear-may-have-landed"
+   ],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "live"
+   ],
+   "next": "creating",
+   "state": "creating"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "live",
+    "may-have-applied"
    ],
    "next": "creating",
    "state": "creating"
@@ -11162,6 +12664,16 @@
   },
   {
    "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "holds-frozen"
+   ],
+   "next": "creating",
+   "state": "creating"
+  },
+  {
+   "effects": [],
    "event": "not-so-far",
    "facts": [
     "bare",
@@ -11203,6 +12715,16 @@
    "state": "creating"
   },
   {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "holds-frozen"
+   ],
+   "next": "creating",
+   "state": "creating"
+  },
+  {
    "effects": [
     "set-flag",
     "set-outcome"
@@ -16619,6 +18141,20 @@
     "tags-acknowledged"
    ],
    "next": "fetching",
+   "state": "creating"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "restart",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen"
+   ],
+   "next": "creating",
    "state": "creating"
   },
   {
@@ -19018,6 +20554,19 @@
     "syncing"
    ],
    "next": "creating",
+   "state": "creating"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "live"
+   ],
+   "next": "stalled",
    "state": "creating"
   },
   {
@@ -23812,6 +25361,209 @@
    "effects": [],
    "event": "fault",
    "facts": [
+    "asked-held",
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-applied",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-applied",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-applied",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-applied",
+    "no-node"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "no-node"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-applied",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "live",
+    "may-have-applied",
+    "no-node"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "live",
+    "no-node"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "may-have-applied",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
     "budget-left",
     "covered",
     "given-up-open",
@@ -24668,6 +26420,138 @@
    "state": "looking"
   },
   {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "asked-held",
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "asked-held",
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "asked-held",
+    "budget-left",
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "asked-held",
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "asked-held",
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "mark-new",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
    "effects": [
     "clear-head",
     "clear-held",
@@ -24748,6 +26632,54 @@
    "state": "looking"
   },
   {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "no-node",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "mark-new",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
    "effects": [
     "clear-head",
     "clear-held",
@@ -24787,6 +26719,64 @@
    "state": "looking"
   },
   {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "live",
+    "mark-new",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
    "effects": [
     "clear-head",
     "clear-held",
@@ -24821,6 +26811,33 @@
     "no-node"
    ],
    "next": "creating",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
    "state": "looking"
   },
   {
@@ -25789,11 +27806,56 @@
    ],
    "event": "restart",
    "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "restart",
+   "facts": [
     "covered",
     "flag-set",
     "frozen"
    ],
    "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "restart",
+   "facts": [
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "restart",
+   "facts": [
+    "covered",
+    "flag-set",
+    "frozen",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
    "state": "looking"
   },
   {
@@ -25826,10 +27888,143 @@
   },
   {
    "effects": [
+    "clear-head",
+    "clear-outcome",
+    "set-held",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "frozen",
+    "held"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [
     "set-save"
    ],
    "event": "save",
    "facts": [],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [
+    "held"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "asked-held",
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "asked-held",
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "live",
+    "no-node"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed",
+    "no-node"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "live",
+    "no-node"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "asked-held",
+    "covered",
+    "held",
+    "may-have-landed",
+    "no-node"
+   ],
    "next": "looking",
    "state": "looking"
   },
@@ -28884,6 +31079,58 @@
    "facts": [
     "budget-left",
     "covered",
+    "held",
+    "holds-frozen",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-left",
+    "covered",
     "holds-frozen",
     "may-have-applied",
     "may-have-landed"
@@ -28998,6 +31245,54 @@
    "event": "fault",
    "facts": [
     "covered",
+    "held",
+    "holds-frozen",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "covered",
     "holds-frozen",
     "may-have-applied",
     "may-have-landed"
@@ -29090,7 +31385,107 @@
    "facts": [
     "budget-left",
     "covered",
+    "held",
     "holds-frozen",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "budget-left",
+    "covered",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-found",
+   "facts": [
+    "covered",
+    "held",
     "may-have-landed"
    ],
    "next": "stalled",
@@ -29158,6 +31553,54 @@
     "holds-frozen",
     "may-have-landed",
     "own-write"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "held",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "held",
+    "may-have-landed"
    ],
    "next": "stalled",
    "state": "stalled"
@@ -30271,6 +32714,22 @@
    "state": "stalled"
   },
   {
+   "effects": [
+    "clear-head",
+    "clear-outcome",
+    "set-held",
+    "set-stage",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "frozen",
+    "held"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
    "effects": [],
    "event": "restored",
    "facts": [
@@ -30412,7 +32871,7 @@
     "held",
     "stage-looking"
    ],
-   "next": "looking",
+   "next": "checking",
    "state": "stalled"
   },
   {
@@ -30481,6 +32940,17 @@
    ],
    "event": "save",
    "facts": [],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [
+    "held"
+   ],
    "next": "stalled",
    "state": "stalled"
   },
@@ -30576,6 +33046,31 @@
    "facts": [
     "budget-left",
     "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "budget-left",
+    "covered",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "budget-left",
+    "covered",
     "holds-frozen",
     "may-have-landed"
    ],
@@ -30620,6 +33115,29 @@
    "facts": [
     "budget-left",
     "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "held",
+    "holds-frozen",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "covered",
+    "held",
     "may-have-landed"
    ],
    "next": "stalled",
@@ -30785,6 +33303,20 @@
     "unmarked-restored"
    ],
    "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-sync-due",
+    "clear-sync-stalled",
+    "restore-learned",
+    "write-marks-left",
+    "write-sync-count",
+    "write-synced-mark"
+   ],
+   "event": "mark-read",
+   "facts": [],
+   "next": "synced",
    "state": "stalled"
   },
   {
