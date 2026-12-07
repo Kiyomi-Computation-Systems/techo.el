@@ -20,7 +20,8 @@ revision-only body fetching and refresh-only handling of link events.
 ## Current evidence and dependency gate
 
 Production code exists since M0 slices 0j and 0k: the machine tables and
-a shell that runs one Note, its records in memory ([one-note.md](one-note.md)).
+a shell that runs one Note ([one-note.md](one-note.md)), its records in
+SQLite since M1a ([store.md](store.md)).
 Under it are the probes under `.plans/`: 73 incoming-write ERT specifications,
 its [mutation record](incoming-write-mutations.md) (110 mutants: 109 killed, 1 survived), six process-crash checkpoints and a live tag-only HTTP
 write/recovery case; slice 0i's [local boundary](local-boundary.md) is under it. These establish bounded behavior; they do not establish

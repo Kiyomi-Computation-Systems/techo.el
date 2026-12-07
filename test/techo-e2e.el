@@ -243,15 +243,17 @@ The buffer is killed after the save is sent."
            (stored (techo-sync--key-read (car address) (cdr address))))
       (techo-e2e-check "the key is in auth-source under its ID"
         (equal stored (cons (techo-sync-field :key-id) techo-sync--key))))
-    ;; A later session: the stored key, and no new one.
-    (techo-sync-reset)
-    (setq mark (techo-e2e-mark))
-    (techo-e2e-check "a later session signs in with the stored key"
-      (eq (techo-sync-login) 'signed-in))
-    (techo-e2e-check "a later session makes no new key"
-      (equal (techo-e2e-since mark)
-             '(("GET" "/v1/account" 200) ("GET" "/v1/changes/latest" 200)))
-      (techo-e2e-since mark))
+    ;; A later session: the stored key, and no new one; the store's
+    ;; cursor, and no new one either (slice M1a).
+    (let ((cursor (techo-sync-field :cursor)))
+      (techo-sync-reset)
+      (setq mark (techo-e2e-mark))
+      (techo-e2e-check "a later session signs in with the stored key"
+        (eq (techo-sync-login) 'signed-in))
+      (techo-e2e-check "a later session makes no new key, and keeps the cursor"
+        (and (equal (techo-e2e-since mark) '(("GET" "/v1/account" 200)))
+             (equal (techo-sync-field :cursor) cursor))
+        (techo-e2e-since mark) cursor))
     (let ((answer (techo-e2e-other "POST" "/v1/login"
                                    `((email . ,(techo-e2e-getenv "EMAIL"))
                                      (password . ,password) (name . "other device")))))
@@ -717,14 +719,34 @@ It stops; nothing is read or written."
     (techo-e2e-check "410: the cursor stays" (equal (techo-sync-field :cursor) old))
     (techo-store-set-field techo-sync--store :cursor kept)))
 
+(defun techo-e2e-store-bytes ()
+  "Return the bytes of the store's files, its write-ahead log included."
+  (mapconcat (lambda (file) (if (file-exists-p file) (techo-e2e-raw file) ""))
+             (list techo-sync-store-file (concat techo-sync-store-file "-wal"))
+             ""))
+
+(defun techo-e2e-raw (file)
+  "Return FILE's bytes, raw."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally file)
+    (buffer-string)))
+
 (defun techo-e2e-no-secret-logged ()
-  "Neither the key nor the password is in any log or message."
+  "Neither the key nor the password is in any log or message, nor in the store."
   (let ((logs (concat (with-current-buffer (messages-buffer) (buffer-string))
                       (format "%S %S %S" techo-sync-log techo-sync-requests
-                              techo-e2e-pages))))
+                              techo-e2e-pages)))
+        (store (techo-e2e-store-bytes)))
     (techo-e2e-check "no key in a log" (not (string-search techo-sync--key logs)))
     (techo-e2e-check "no other key in a log" (not (string-search techo-e2e-other-key logs)))
-    (techo-e2e-check "no key prefix in a log" (not (string-search "techo_" logs)))))
+    (techo-e2e-check "no key prefix in a log" (not (string-search "techo_" logs)))
+    (techo-e2e-check "the store's files hold records"
+      (string-search (encode-coding-string (techo-sync-field :account) 'utf-8) store))
+    (techo-e2e-check "no key in the store's files"
+      (not (or (string-search (encode-coding-string techo-sync--key 'utf-8) store)
+               (string-search (encode-coding-string techo-e2e-other-key 'utf-8) store)
+               (string-search "techo_" store))))))
 
 ;;;; The restore mark: a real techo restore
 
@@ -1096,15 +1118,20 @@ the Note stops"
                                               (round (plist-get r :handled-ms))))
                                     requests)))))))
 
-(defun techo-e2e-run ()
-  "The whole round trip, every stop and the measurements."
+(defun techo-e2e-settings ()
+  "Point the shell at the harness's server, transport, key file and store file."
   (setq techo-sync-server (techo-e2e-getenv "URL")
         techo-http-transport (if (equal (techo-e2e-getenv "TRANSPORT") "curl")
                                  #'techo-http-curl-transport
                                #'techo-http-url-transport)
         auth-sources (list (expand-file-name "authinfo" (techo-e2e-getenv "DIR")))
         auth-source-save-behavior t
-        techo-sync-log-size 5000)
+        techo-sync-store-file (expand-file-name "store.sqlite" (techo-e2e-getenv "DIR"))
+        techo-sync-log-size 5000))
+
+(defun techo-e2e-run ()
+  "The whole round trip, every stop and the measurements."
+  (techo-e2e-settings)
   (advice-add 'techo-sync--send-page :before
               (lambda (&rest _) (setq techo-e2e--after (techo-sync-field :cursor))))
   (advice-add 'techo-sync--page-answer :before
@@ -1164,6 +1191,163 @@ Print the result and exit 0, or the failure and exit 1."
     (error
      (princ (format "E2E FAILED: %S\n" (cdr problem)))
      (princ (format "last log: %S\n" (seq-take techo-sync-log 6)))
+     (kill-emacs 1))))
+
+;;;; The kill sweep (slice M1a)
+
+;; `test/check-e2e.py --kills' runs the round trip of slice 0k once for
+;; each commit K that writes: this Emacs kills itself with SIGKILL right
+;; after its K-th, from advice this file installs when TECHO_E2E_KILL_AT
+;; is set; a second Emacs, on the same store, files and key, does every
+;; step again that is not done yet, and checks the end.  No hook for it
+;; is in the production code.
+
+(defconst techo-e2e-kills-remote
+  (cons (concat "Errands " techo-e2e-scripts)
+        (concat "* apples\n* pears\n* bread " techo-e2e-scripts "\n"))
+  "The other device's title and body.")
+
+(defvar techo-e2e-kills-commits 0 "How many commits that wrote this Emacs made.")
+
+(defvar techo-e2e-kills-wrote nil "Non-nil once the open transaction wrote.")
+
+(defun techo-e2e-kills-advise (at)
+  "Count the commits that write; with AT, SIGKILL this Emacs after the AT-th.
+Before the kill the file killed in TECHO_E2E_DIR names AT."
+  (advice-add 'techo-store--exec :before
+              (lambda (&rest _) (setq techo-e2e-kills-wrote t)))
+  (advice-add 'techo-store-call-in-transaction :around
+              (lambda (transaction store function)
+                (setq techo-e2e-kills-wrote nil)
+                (prog1 (funcall transaction store function)
+                  (when techo-e2e-kills-wrote
+                    (cl-incf techo-e2e-kills-commits)
+                    (when (eql techo-e2e-kills-commits at)
+                      (with-temp-file (expand-file-name "killed" (techo-e2e-getenv "DIR"))
+                        (insert (number-to-string at)))
+                      (signal-process (emacs-pid) 9)
+                      (sleep-for 30)))))))
+
+(defun techo-e2e-kills-wait ()
+  "Wait until nothing is out or due, and no Note or sync waits out a backoff.
+`techo-sync-busy-p' does not count a resend after a backoff: a Note
+whose request was out at the kill waits one."
+  (let ((deadline (+ (float-time) 120)))
+    (while (or (techo-sync-busy-p)
+               (cl-some (lambda (retry) (and retry (> retry (float-time))))
+                        (cons (plist-get (techo-store-sync techo-sync--store) :retry-at)
+                              (mapcar (lambda (id)
+                                        (let ((record (techo-sync-record id)))
+                                          (and (not (plist-get record :stopped))
+                                               (plist-get record :retry-at))))
+                                      (techo-store-ids techo-sync--store)))))
+      (when (> (float-time) deadline)
+        (signal 'techo-e2e-failed (list "kills: wait" 'timed-out techo-sync--out)))
+      (accept-process-output nil 0.02))))
+
+(defun techo-e2e-kills-visit (function)
+  "Call FUNCTION in a buffer visiting kill.org, then save it and kill the buffer."
+  (with-current-buffer (find-file-noselect (techo-e2e-file "kill.org"))
+    (funcall function)
+    (set-buffer-modified-p t)
+    (save-buffer)
+    (kill-buffer)))
+
+(defun techo-e2e-kills-id ()
+  "Return the ID in kill.org's drawer, or nil."
+  (let ((file (techo-e2e-file "kill.org")))
+    (and (file-exists-p file)
+         (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))))
+
+(defun techo-e2e-kills-trip ()
+  "The round trip of slice 0k, each step done again unless it is done.
+Log in; enrol kill.org and save it, which creates it; add a line and
+save, which replaces it; the other device edits it, once; a poll."
+  (let ((file (techo-e2e-file "kill.org")) (id nil))
+    (techo-e2e-check "kills: signed in"
+      (eq (techo-sync-login (techo-e2e-getenv "EMAIL") (techo-e2e-password)) 'signed-in)
+      techo-sync-log)
+    (techo-e2e-kills-wait)
+    (let ((answer (techo-e2e-other "POST" "/v1/login"
+                                   `((email . ,(techo-e2e-getenv "EMAIL"))
+                                     (password . ,(techo-e2e-password))
+                                     (name . "other device")))))
+      (setq techo-e2e-other-key (alist-get 'key (techo-http-json answer))))
+    (make-directory (file-name-directory file) t)
+    (unless (file-exists-p file)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region (concat "#+title: Shopping " techo-e2e-scripts "\n* apples\n")
+                      nil file nil 'silent)))
+    (techo-e2e-kills-visit #'techo-sync-enrol)
+    (techo-e2e-kills-wait)
+    (techo-e2e-kills-visit (lambda ()
+                             (goto-char (point-max))
+                             (unless (search-backward "* pears\n" nil t)
+                               (insert "* pears\n"))))
+    (techo-e2e-kills-wait)
+    (setq id (techo-e2e-kills-id))
+    (unless (equal (alist-get 'title (techo-e2e-node id)) (car techo-e2e-kills-remote))
+      (techo-e2e-edit id (car techo-e2e-kills-remote) (cdr techo-e2e-kills-remote)))
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-end ()
+  "Check the end: one node, its final text on the server and in the file.
+The remote edit is in the file, the record at rest, nothing stopped,
+the cursor at the feed's end."
+  (let* ((id (techo-e2e-kills-id))
+         (node (techo-e2e-node id))
+         (items (append (alist-get 'items (techo-http-json
+                                           (techo-e2e-other "GET" "/v1/changes?limit=100")))
+                        nil))
+         (latest (techo-http-json (techo-e2e-other "GET" "/v1/changes/latest")))
+         (value (plist-get (techo-note-project (techo-e2e-bytes (techo-e2e-file "kill.org")))
+                           :value))
+         (record (techo-sync-record id)))
+    (techo-e2e-check "kills: exactly one node on the server, created once"
+      (and (equal (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) (list id))
+           (= 1 (seq-count (lambda (i) (equal (alist-get 'op i) "create")) items)))
+      items)
+    (techo-e2e-check "kills: the server holds the final text"
+      (and (equal (alist-get 'title node) (car techo-e2e-kills-remote))
+           (equal (alist-get 'body node) (cdr techo-e2e-kills-remote)))
+      node)
+    (techo-e2e-check "kills: the file holds the server's text, the remote edit in it"
+      (and (equal (plist-get value :id) id)
+           (equal (plist-get value :title) (alist-get 'title node))
+           (equal (plist-get value :body) (alist-get 'body node)))
+      value)
+    (techo-e2e-check "kills: the record is at rest at the server's revision"
+      (and (eq (plist-get record :machine) 'upload) (eq (plist-get record :state) 'idle)
+           (eql (plist-get (plist-get record :base) :revision) (alist-get 'revision node))
+           (not (techo-sync-pending-p record))
+           (not (or (plist-get record :in-flight) (plist-get record :owed)
+                    (plist-get record :given-up) (plist-get record :stopped))))
+      record)
+    (techo-e2e-check "kills: the feed is not stopped, its cursor at the feed's end"
+      (and (null (techo-sync-feed-stop))
+           (eql (techo-sync-field :seq) (alist-get 'seq latest)))
+      (techo-sync-feed-stop) (techo-sync-field :seq) latest)))
+
+(defun techo-e2e-kills-batch ()
+  "Run the kill sweep's round trip in batch, to be killed at TECHO_E2E_KILL_AT.
+Print TECHO_E2E_KILLS with the commits that wrote and exit 0, or the
+failure and exit 1."
+  (condition-case problem
+      (progn
+        (techo-e2e-settings)
+        (setq techo-sync-backoff 0.2)
+        (techo-e2e-kills-advise (and (getenv "TECHO_E2E_KILL_AT")
+                                     (string-to-number (getenv "TECHO_E2E_KILL_AT"))))
+        (techo-e2e-kills-trip)
+        (techo-e2e-kills-end)
+        (princ (format "TECHO_E2E_KILLS %s\n"
+                       (json-encode `((ok . t) (commits . ,techo-e2e-kills-commits)
+                                      (checks . ,techo-e2e-checks)))))
+        (kill-emacs 0))
+    (error
+     (princ (format "E2E FAILED: %S\n" (cdr problem)))
+     (princ (format "last log: %S\n" (seq-take techo-sync-log 8)))
      (kill-emacs 1))))
 
 (provide 'techo-e2e)

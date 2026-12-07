@@ -5,6 +5,9 @@ then the whole round trip against a real, disposable Techo server at the pin
 (test/check-e2e.py, url.el, then curl when url.el passes). A breakage the round
 trip passes fails this run: the end-to-end check would not have seen it.
 
+Slice M1a's breakages run against the kill sweep alone (`make check-e2e-kills`,
+url.el): each must fail it, so the sweep is seen to catch a restart done wrong.
+
     scripts/server-env python3 -B .plans/check-e2e-breakages.py [--only NAME]
 """
 
@@ -79,6 +82,21 @@ BREAKAGES = (
      '(list techo-http-curl-program "--silent"'),
 )
 
+# M1a: the store. Each runs against the kill sweep alone.
+KILL_BREAKAGES = (
+    (SYNC, 'kills-request-out-kept-at-restart',
+     "         (when (plist-get record :in-flight)\n           (techo-sync--log 'step",
+     "         (when nil\n           (techo-sync--log 'step"),
+    (SYNC, 'kills-cursor-replaced-at-login', "  (let ((outcome 'signed-in))\n    (unless (techo-sync-field :cursor)",
+     "  (let ((outcome 'signed-in))\n    (progn"),
+    (SYNC, 'kills-cursor-before-the-items',
+     "                         :items (append (alist-get 'items json) nil)))\n"
+     "             (techo-sync--feed-next)))))",
+     "                         :items (append (alist-get 'items json) nil)))\n"
+     "             (techo-store-set-field techo-sync--store :cursor (alist-get 'cursor json))\n"
+     "             (techo-sync--feed-next)))))"),
+)
+
 SUITE = Suite(
     title="Slice 0k's end-to-end check: deliberate breakages",
     intro='Each breakage must fail `make check-e2e` (url.el); see one-note.md.',
@@ -88,8 +106,14 @@ SUITE = Suite(
                   timeout=900),
             Check('check-e2e curl', 'script',
                   (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--transport', 'curl'),
-                  timeout=900)),
-    mutants=tuple(Mutant(name, path, old, new) for path, name, old, new in BREAKAGES),
+                  timeout=900),
+            Check('check-e2e kills', 'script',
+                  (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--kills',
+                   '--transport', 'url'),
+                  timeout=1800)),
+    mutants=(tuple(Mutant(name, path, old, new) for path, name, old, new in BREAKAGES)
+             + tuple(Mutant(name, path, old, new, (), ('check-e2e kills',))
+                     for path, name, old, new in KILL_BREAKAGES)),
     root=ROOT,
 )
 

@@ -1,0 +1,1054 @@
+;;; techo-store-test.el --- Tests for techo-store.el and the shell on it -*- lexical-binding: t; -*-
+
+;;; Commentary:
+
+;; The store (`techo-store.el', slice M1a, `.plans/store.md'): the
+;; floors checked before the database opens, the settings read back,
+;; one transaction wrapper, one write path, reads through a cursor, the
+;; schema's version, and every kind of value a record holds kept as it
+;; was.  Then the shell on it: one transaction per event, a request on
+;; the wire only after the commit that records it as out, a restore's
+;; holds in the sync's own commit, a restart, and the round trip killed
+;; at every commit, against a fake server written here.
+;;
+;; `make test' runs it, with the other ERT suites.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'ert)
+(require 'seq)
+(require 'sqlite)
+(require 'subr-x)
+(require 'url-parse)
+(require 'url-util)
+
+(eval-and-compile
+  (defconst techo-store-test-directory
+    (file-name-directory
+     (or load-file-name byte-compile-current-file buffer-file-name))
+    "The directory this file is in."))
+
+(require 'techo-machine
+         (eval-when-compile (expand-file-name "../techo-machine.el"
+                                              techo-store-test-directory)))
+(require 'techo-store
+         (eval-when-compile (expand-file-name "../techo-store.el"
+                                              techo-store-test-directory)))
+(require 'techo-http
+         (eval-when-compile (expand-file-name "../techo-http.el"
+                                              techo-store-test-directory)))
+(require 'techo-note
+         (eval-when-compile (expand-file-name "../techo-note.el"
+                                              techo-store-test-directory)))
+(require 'techo-sync
+         (eval-when-compile (expand-file-name "../techo-sync.el"
+                                              techo-store-test-directory)))
+
+(defmacro techo-store-test-in-dir (&rest body)
+  "Run BODY with `dir' a fresh directory, removed afterwards."
+  (declare (indent 0) (debug t))
+  `(let ((dir (file-name-as-directory (make-temp-file "techo-store-test" t))))
+     (unwind-protect (progn ,@body)
+       (delete-directory dir t))))
+
+(defmacro techo-store-test-open (var file &rest body)
+  "Run BODY with VAR the store FILE opens, closed afterwards."
+  (declare (indent 2) (debug t))
+  `(let ((,var (techo-store-open ,file)))
+     (unwind-protect (progn ,@body)
+       (techo-store-close ,var))))
+
+(defun techo-store-test-error (function)
+  "Return what FUNCTION signals, as (SYMBOL . DATA), or (ok . VALUE)."
+  (condition-case problem (cons 'ok (funcall function))
+    (error problem)))
+
+;;;; The floors
+
+(ert-deftest techo-store-test-the-floors-come-before-the-database-opens ()
+  "An older Emacs or SQLite, or none, is refused by name before any open.
+Versions compare as versions, not as text."
+  (let ((opened 0) (real (symbol-function 'sqlite-open)))
+    (cl-letf (((symbol-function 'sqlite-open)
+               (lambda (&rest args) (cl-incf opened) (apply real args))))
+      (cl-flet ((refusal (emacs sqlite available)
+                  (let ((emacs-version emacs))
+                    (cl-letf (((symbol-function 'sqlite-version) (lambda () sqlite))
+                              ((symbol-function 'sqlite-available-p)
+                               (lambda () available)))
+                      (pcase (techo-store-test-error (lambda () (techo-store-open nil)))
+                        (`(ok . ,store) (techo-store-close store) 'opened)
+                        (`(techo-store-floor ,why) why)
+                        (other other))))))
+        (should (equal (list (refusal "29.4" "3.39.3" t) (refusal "9.4" "3.39.3" t)
+                             (refusal "30.2" "3.31.0" t) (refusal "30.2" "3.4.0" t)
+                             (refusal "30.2" "3.39.3" nil))
+                       '("Techo needs Emacs 30.1 or newer; this is Emacs 29.4"
+                         "Techo needs Emacs 30.1 or newer; this is Emacs 9.4"
+                         "Techo needs SQLite 3.39.3 or newer; this Emacs has SQLite 3.31.0"
+                         "Techo needs SQLite 3.39.3 or newer; this Emacs has SQLite 3.4.0"
+                         "Techo needs Emacs built with SQLite 3.39.3 or newer; this Emacs has none")))
+        (should (= opened 0))
+        (should (equal (list (refusal "30.1" "3.39.3" t) (refusal "30.2" "3.100.0" t)
+                             (refusal "31.0.50" "3.45.1" t))
+                       '(opened opened opened)))
+        (should (= opened 3))))))
+
+;;;; Settings, the wrapper, the write path, the reads
+
+(ert-deftest techo-store-test-a-file-store-is-wal-synced-in-full-and-waits-100-ms ()
+  "A file store: WAL, `synchronous=FULL' and the 100 ms busy wait, read back.
+The in-memory store has no WAL (SQLite keeps its journal in memory);
+the rest holds there too."
+  (techo-store-test-in-dir
+    (cl-flet ((settings (store)
+                (mapcar (lambda (pragma)
+                          (caar (techo-store--rows store (format "PRAGMA %s" pragma))))
+                        '("journal_mode" "synchronous" "busy_timeout"))))
+      (techo-store-test-open store (expand-file-name "s.sqlite" dir)
+        (should (equal (settings store) '("wal" 2 100))))
+      (techo-store-test-open store nil
+        (should (equal (settings store) '("memory" 2 100)))))))
+
+(ert-deftest techo-store-test-a-setting-that-does-not-take-is-an-error ()
+  "A malformed value is no error to SQLite, it becomes 0: it is read back."
+  (techo-store-test-open store nil
+    (should (equal (list (car (techo-store-test-error
+                               (lambda () (techo-store--set-pragma store "busy_timeout" "abc"))))
+                         (caar (techo-store--rows store "PRAGMA busy_timeout")))
+                   '(techo-store-setting 0)))))
+
+(ert-deftest techo-store-test-a-nested-transaction-signals-and-runs-nothing ()
+  "A transaction inside another signals; the outer one fails and keeps nothing.
+`with-sqlite-transaction' let the inner COMMIT commit the outer work."
+  (techo-store-test-open store nil
+    (let ((inner nil) (ran nil))
+      (should (equal (list (techo-store-test-error
+                            (lambda ()
+                              (techo-store-transaction store
+                                (techo-store-put-record store "a" '(:n 1))
+                                (setq inner (car (techo-store-test-error
+                                                  (lambda ()
+                                                    (techo-store-transaction store
+                                                      (setq ran t)
+                                                      (techo-store-put-record store "b" '(:n 2)))))))
+                                (techo-store-put-record store "c" '(:n 3))
+                                (error "The outer step fails"))))
+                           inner ran (techo-store-ids store))
+                     '((error "The outer step fails") techo-store-nested nil nil))))))
+
+(ert-deftest techo-store-test-a-failed-begin-runs-nothing ()
+  "BEGIN inside a transaction the wrapper does not own returns nil, no signal.
+A wrapper that ignores it runs its body in that transaction."
+  (techo-store-test-open store nil
+    (let ((db (techo-store--db store)) (ran nil))
+      (sqlite-execute db "BEGIN")
+      (sqlite-execute db "INSERT INTO records VALUES ('a', '(:n 1)')")
+      (should (equal (list (car (techo-store-test-error
+                                 (lambda () (techo-store-transaction store (setq ran t)))))
+                           ran
+                           (progn (ignore-errors (sqlite-execute db "ROLLBACK"))
+                                  (techo-store-ids store)))
+                     '(techo-store-transaction-failed nil nil))))))
+
+(ert-deftest techo-store-test-a-failed-commit-signals-and-rolls-back ()
+  "COMMIT can fail, here on a deferred foreign key; `sqlite-commit' returns nil.
+Emacs's own wrapper rolled back and returned as though it had committed."
+  (techo-store-test-open store nil
+    (let ((db (techo-store--db store)))
+      (sqlite-execute db "PRAGMA foreign_keys=ON")
+      (sqlite-execute db "CREATE TABLE p(id INTEGER PRIMARY KEY)")
+      (sqlite-execute db "CREATE TABLE c(pid INTEGER REFERENCES p(id) DEFERRABLE INITIALLY DEFERRED)")
+      (should (equal (list (car (techo-store-test-error
+                                 (lambda ()
+                                   (techo-store-transaction store
+                                     (techo-store-put-record store "a" '(:n 1))
+                                     (sqlite-execute db "INSERT INTO c VALUES (5)")
+                                     'done))))
+                           (techo-store-ids store)
+                           (techo-store--rows store "SELECT pid FROM c"))
+                     '(techo-store-transaction-failed nil nil))))))
+
+(ert-deftest techo-store-test-the-write-path-takes-only-writes ()
+  "A read, or a transaction statement, through the write path signals.
+`sqlite-execute' answers a query with the rows read before a failing
+step, or with a change count when there are none."
+  (techo-store-test-open store nil
+    (should (equal (list (techo-store--exec store "INSERT INTO records VALUES ('a', '1')")
+                         (mapcar (lambda (sql)
+                                   (car (techo-store-test-error
+                                         (lambda () (techo-store--exec store sql)))))
+                                 '("SELECT id FROM records" "select id from records where id > 'z'"
+                                   "  begin" "COMMIT" "savepoint a" "rollback" "pragma synchronous"))
+                         (car (techo-store-test-error
+                               (lambda ()
+                                 (techo-store-transaction store
+                                   (techo-store--exec
+                                    store "INSERT INTO records VALUES ('b', '2') RETURNING id")))))
+                         (techo-store-ids store))
+                   (list 1 (make-list 7 'techo-store-not-a-write) 'techo-store-not-a-write
+                         '("a"))))))
+
+(ert-deftest techo-store-test-a-read-that-fails-partway-signals ()
+  "A page broken under 200 records: the store's read signals, never 192 rows.
+`sqlite-select' as a list, and `sqlite-execute', return the rows read
+before the failing step and no error; a cursor signals."
+  (techo-store-test-in-dir
+    (let ((file (expand-file-name "s.sqlite" dir)))
+      (techo-store-test-open store file
+        (techo-store-transaction store
+          (dotimes (i 200)
+            (techo-store-put-record store (format "%04d" i)
+                                    (list :body (make-string 300 ?x))))))
+      (with-temp-buffer
+        (set-buffer-multibyte nil)
+        (insert-file-contents-literally file)
+        (goto-char (- (point-max) (* 4 4096)))
+        (delete-char 1024)
+        (insert (make-string 1024 #xff))
+        (let ((coding-system-for-write 'no-conversion))
+          (write-region nil nil file nil 'silent)))
+      (techo-store-test-open store file
+        (should (equal (list (< 0 (length (sqlite-select (techo-store--db store)
+                                                         "SELECT id, record FROM records"))
+                                200)
+                             (car (techo-store-test-error
+                                   (lambda ()
+                                     (techo-store--rows store "SELECT id, record FROM records"))))
+                             (techo-store--rows store "SELECT id FROM records WHERE id > 'z'"))
+                       '(t sqlite-error nil)))))))
+
+;;;; Values and the schema
+
+(defconst techo-store-test-values
+  (list "plain" "" (concat "café 日本語 " (string #x1F600) " e" (string #x301))
+        (unibyte-string 0 1 233 255 10) (string 0 ?a 10 13 9 ?\" ?\\ 12 127)
+        "line one\nline two\n\"quoted\"\\ back\\slash" (string #x2028 #xFEFF)
+        1733500000.123456 0.1 -0.0 1e300 1.0e-300 most-positive-fixnum
+        (1+ most-positive-fixnum) -42 0
+        nil t 'idle :keep '\#weird\ symbol 'a.b
+        '(:id "x" :save (:body "b\n" :title "t" :tags ["Work" "日本"] :props ((at . "2026-01-01")))
+              :outcome ("r1" . 3) :given-up ((:rid "r2" :if-match 1 :covered t :landed never)))
+        '((id . "n") (props (nested (deep . :null)) (flag . :false)) (tags . []))
+        [1 "two" (3 . 4) [5]] '(1 . 2) '(1 2 . 3)
+        (number-sequence 1 300))
+  "A value of every kind a record holds, and their edges.")
+
+(ert-deftest techo-store-test-every-value-a-record-holds-comes-back-as-it-was ()
+  "Each value, kept as a record, a field and the sync record, reads back `equal'.
+Through a file closed and opened again: printed with every print
+variable bound, read back with `read', never evaluated.  A value that
+cannot be read back is refused, a loop among them, and the record
+stays as it was."
+  (techo-store-test-in-dir
+    (let ((file (expand-file-name "s.sqlite" dir)))
+      (let ((print-length 2) (print-level 1) (float-output-format "%.3g")
+            (print-escape-newlines nil) (print-circle t) (print-quoted nil)
+            (print-integers-as-characters t) (print-escape-nonascii t))
+        (techo-store-test-open store file
+          (cl-loop for value in techo-store-test-values for i from 0
+                   do (techo-store-put-record store (format "%03d" i) (list :v value))
+                   (techo-store-set-field store (intern (format ":f%03d" i)) value))
+          (techo-store-put-sync store (list :synced "00000000000000a0" :v techo-store-test-values))))
+      (progn
+        (techo-store-test-open store file
+          (should (equal (cl-loop for i from 0 below (length techo-store-test-values)
+                                  collect (plist-get (techo-store-record store (format "%03d" i))
+                                                     :v))
+                         techo-store-test-values))
+          (should (equal (cl-loop for i from 0 below (length techo-store-test-values)
+                                  collect (techo-store-field store (intern (format ":f%03d" i))))
+                         techo-store-test-values))
+          (should (equal (techo-store-sync store)
+                         (list :synced "00000000000000a0" :v techo-store-test-values)))
+          (should (equal (list (car (techo-store-test-error
+                                     (lambda ()
+                                       (techo-store-put-record
+                                        store "000" (list :v (current-buffer))))))
+                               (car (techo-store-test-error
+                                     (lambda ()
+                                       (let ((loop (list 1 2))) (setcdr (cdr loop) loop)
+                                            (techo-store-put-record store "000" (list :v loop))))))
+                               (car (techo-store-test-error
+                                     (lambda ()
+                                       (let ((loop (list 1))) (setcar loop loop)
+                                            (techo-store-put-sync store (list :v loop))))))
+                               (cdr (techo-store-test-error
+                                     (lambda () (techo-store-record store "000"))))
+                               (cdr (techo-store-test-error
+                                     (lambda () (plist-get (techo-store-sync store) :synced)))))
+                         (list 'techo-store-unprintable 'techo-store-unprintable
+                               'techo-store-unprintable
+                               (list :v (car techo-store-test-values)) "00000000000000a0")))
+          ;; Shared structure that is no loop is kept, as two equal copies.
+          (let ((shared (list "a" (list :b 1))))
+            (techo-store-put-record store "000" (list :x shared :y shared))
+            (should (equal (techo-store-record store "000")
+                           '(:x ("a" (:b 1)) :y ("a" (:b 1)))))))))))
+
+(ert-deftest techo-store-test-records-fields-and-the-sync-record ()
+  "Records by ID, sorted; fields in the order first set; one sync record.
+Putting fields replaces them all; a fresh store's sync record is the
+fresh one."
+  (techo-store-test-open store nil
+    (dolist (id '("b" "a" "c")) (techo-store-put-record store id (list :id id)))
+    (techo-store-drop-record store "c")
+    (techo-store-set-field store :fresh t)
+    (techo-store-set-field store :cursor "c0")
+    (techo-store-set-field store :fresh nil)
+    (should (equal (list (techo-store-ids store) (techo-store-record store "a")
+                         (techo-store-record store "c") (techo-store-fields store)
+                         (techo-store-field store :cursor) (techo-store-field store :none)
+                         (techo-store-sync store))
+                   (list '("a" "b") '(:id "a") nil '(:fresh nil :cursor "c0") "c0" nil
+                         techo-store-fresh-sync)))
+    (techo-store-put-fields store '(:cursor "c1" :seq 4))
+    (should (equal (techo-store-fields store) '(:cursor "c1" :seq 4)))
+    ;; The fresh sync record handed out is a copy: changing it changes no
+    ;; later one.  Moved from the shell's suite, where it built a store by hand.
+    (plist-put (techo-store-sync store) :round 9)
+    (should (eql (plist-get (techo-store-sync store) :round) 0))
+    (let ((sync (techo-store-sync store)))
+      (techo-store-put-sync store (plist-put sync :synced "00000000000000a0"))
+      (plist-put sync :synced "changed")
+      (should (equal (plist-get (techo-store-sync store) :synced) "00000000000000a0")))))
+
+(ert-deftest techo-store-test-a-store-of-another-schema-is-refused-by-name ()
+  "A newer or unknown schema version, or tables not the store's, is refused.
+Ours and another table is refused too.  Nothing is migrated, and a
+refused file is as it was: its journal mode kept, no log made beside
+it.  SQLite's own tables (an `ANALYZE' leaves one) are not judged."
+  (techo-store-test-in-dir
+    (let ((file (expand-file-name "s.sqlite" dir)) (other (expand-file-name "o.sqlite" dir))
+          (more (expand-file-name "m.sqlite" dir)) (analyzed (expand-file-name "a.sqlite" dir)))
+      (dolist (each (list file more analyzed))
+        (techo-store-test-open store each (techo-store-put-record store "a" '(:n 1))))
+      (let ((db (sqlite-open file)))
+        (sqlite-execute db "UPDATE meta SET value = 2 WHERE name = 'schema'")
+        (sqlite-close db))
+      (let ((db (sqlite-open other)))
+        (sqlite-execute db "CREATE TABLE notes(id)")
+        (sqlite-close db))
+      (let ((db (sqlite-open more)))
+        (sqlite-execute db "CREATE TABLE notes(id)")
+        (sqlite-close db))
+      (let ((db (sqlite-open analyzed)))
+        (sqlite-execute db "ANALYZE")
+        (sqlite-close db))
+      (should (equal (list (techo-store-test-error (lambda () (techo-store-open file)))
+                           (techo-store-test-error (lambda () (techo-store-open other)))
+                           (techo-store-test-error (lambda () (techo-store-open more))))
+                     (list (list 'techo-store-schema
+                                 (format "%s has schema version 2; this Techo reads version 1 only"
+                                         file))
+                           (list 'techo-store-schema
+                                 (format "%s holds tables this Techo did not make: notes" other))
+                           (list 'techo-store-schema
+                                 (format "%s holds tables this Techo did not make: notes" more)))))
+      (let ((db (sqlite-open other)))
+        (should (equal (list (sqlite-select db "PRAGMA journal_mode")
+                             (directory-files dir nil "\\`o\\.sqlite"))
+                       '((("delete")) ("o.sqlite"))))
+        (sqlite-close db))
+      (let ((db (sqlite-open file)))
+        (should (equal (sqlite-select db "SELECT value FROM meta WHERE name = 'schema'") '((2))))
+        (sqlite-close db))
+      (should (equal (techo-store-test-error
+                      (lambda ()
+                        (let ((store (techo-store-open analyzed)))
+                          (prog1 (techo-store-record store "a") (techo-store-close store)))))
+                     '(ok :n 1))))))
+
+;;;; Only the store's helpers touch SQLite
+
+(defconst techo-store-test-package
+  '("techo-machine.el" "techo-store.el" "techo-http.el" "techo-note.el" "techo-sync.el")
+  "The package's Elisp.")
+
+(defun techo-store-test-symbols (form)
+  "Return every symbol in FORM, in any position."
+  (let (out)
+    (cl-labels ((walk (x) (cond ((symbolp x) (push x out))
+                                ((consp x) (walk (car x)) (walk (cdr x)))
+                                ((vectorp x) (mapc #'walk x)))))
+      (walk form))
+    out))
+
+(defun techo-store-test-uses (file names)
+  "Return the top-level forms of FILE holding any of NAMES, as (KIND NAME SYMBOL)."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name (concat "../" file) techo-store-test-directory))
+    (goto-char (point-min))
+    (let (found)
+      (condition-case nil
+          (while t
+            (let* ((form (read (current-buffer))) (symbols (techo-store-test-symbols form)))
+              (dolist (name names)
+                (when (memq name symbols)
+                  (push (list (car-safe form) (car-safe (cdr-safe form)) name) found)))))
+        (end-of-file nil))
+      (nreverse found))))
+
+(ert-deftest techo-store-test-only-the-stores-helpers-touch-sqlite ()
+  "SQLite's raw calls appear only inside the store's helpers, in any position.
+`sqlite-execute-batch' is one of them, and appears nowhere.
+Called, quoted, sharp-quoted, through `funcall' or `apply': each top
+level form of the package is read and every symbol walked (0i's L1)."
+  (should (equal (cl-loop for file in techo-store-test-package
+                          append (mapcar (lambda (use) (cons file use))
+                                         (techo-store-test-uses
+                                          file '(sqlite-select sqlite-execute sqlite-execute-batch
+                                                               sqlite-transaction sqlite-commit
+                                                               sqlite-rollback sqlite-pragma
+                                                               with-sqlite-transaction))))
+                 '(("techo-store.el" defun techo-store--rows sqlite-select)
+                   ("techo-store.el" defun techo-store--exec sqlite-execute)
+                   ("techo-store.el" defun techo-store--set-pragma sqlite-execute)
+                   ("techo-store.el" defun techo-store-call-in-transaction sqlite-transaction)
+                   ("techo-store.el" defun techo-store-call-in-transaction sqlite-commit)
+                   ("techo-store.el" defun techo-store-call-in-transaction sqlite-rollback)))))
+
+;;;; A fake Techo server
+
+(defconst techo-store-test-m0 "00000000000000a0" "The fake server's first restore mark.")
+(defconst techo-store-test-m1 "00000000000000a1" "Its mark after a restore.")
+(defconst techo-store-test-account "0193a5c0-7b1e-7000-8000-0123456789ab"
+  "The fake server's one account.")
+(defconst techo-store-test-email "ada@example.com" "The account's email.")
+(defconst techo-store-test-password "pass word" "The account's password.")
+
+(defvar techo-store-test-server nil
+  "The fake server's state, a plist.
+Its keys: :nodes, :items (newest first), :requests (each request ID's
+item), :keys, :creates (the creates applied) and :mark.")
+
+(defvar techo-store-test-timers nil
+  "The fake's answers on their way, as timers.")
+
+(defvar techo-store-test-sent nil
+  "Every request the fake took, newest first.")
+
+(defun techo-store-test-server-start ()
+  "Start the fake server afresh: no node, no key."
+  (setq techo-store-test-server
+        (list :nodes (make-hash-table :test #'equal) :items nil
+              :requests (make-hash-table :test #'equal) :keys nil :creates 0
+              :mark techo-store-test-m0)
+        techo-store-test-timers nil techo-store-test-sent nil))
+
+(defun techo-store-test-get (key)
+  "Return KEY of the fake server's state."
+  (plist-get techo-store-test-server key))
+
+(defun techo-store-test-set (key value)
+  "Set KEY of the fake server's state to VALUE."
+  (setq techo-store-test-server (plist-put techo-store-test-server key value)))
+
+(defun techo-store-test-answer (status json &optional marked &rest headers)
+  "Return an answer of STATUS with JSON.
+MARKED non-nil puts the server's mark on it; HEADERS are more headers."
+  (list :status status
+        :headers (append (and marked (list (cons "techo-mark" (techo-store-test-get :mark))))
+                         headers)
+        :body (if json (decode-coding-string (json-serialize json) 'utf-8) "")))
+
+(defun techo-store-test-item (item)
+  "Return the feed ITEM with its node as it is now, without its body."
+  (let ((node (gethash (alist-get 'id item) (techo-store-test-get :nodes))))
+    (append item (list (cons 'node (if node (assq-delete-all 'body (copy-tree node)) :null))))))
+
+(defun techo-store-test-write (id fields rid)
+  "Make or replace node ID with FIELDS, a JSON alist, made by request RID.
+Return the node."
+  (let* ((nodes (techo-store-test-get :nodes))
+         (old (gethash id nodes))
+         (revision (if old (1+ (alist-get 'revision old)) 1))
+         (node (or (copy-tree old)
+                   (list (cons 'id id) (cons 'kind "note") (cons 'state "active")
+                         (cons 'parent :null) (cons 'title "") (cons 'body "")
+                         (cons 'content_type "text/org") (cons 'props (make-hash-table))
+                         (cons 'tags []) (cons 'created 1))))
+         (item (list (cons 'seq (1+ (length (techo-store-test-get :items))))
+                     (cons 'op (if old "update" "create")) (cons 'id id)
+                     (cons 'revision revision) (cons 'created 1) (cons 'request (or rid :null)))))
+    (dolist (field fields)
+      (when (memq (car field) '(title body tags))
+        (setf (alist-get (car field) node) (cdr field))))
+    (setf (alist-get 'revision node) revision (alist-get 'snapshot node) revision
+          (alist-get 'updated node) revision)
+    (puthash id node nodes)
+    (techo-store-test-set :items (cons item (techo-store-test-get :items)))
+    (when rid (puthash rid item (techo-store-test-get :requests)))
+    node))
+
+(defun techo-store-test-serve (request)
+  "Answer REQUEST as a Techo server at the pin would, changing its state now.
+Login, the account, the feed's end and its pages, a request ID's
+lookup, a node's read, its create and its replace: request IDs judged
+first, then the mark, then the node (the guide, \"The restore mark\")."
+  (let* ((method (plist-get request :method))
+         (parts (split-string (url-filename (url-generic-parse-url (plist-get request :url)))
+                              "?"))
+         (path (car parts))
+         (query (and (cadr parts) (url-parse-query-string (cadr parts))))
+         (headers (plist-get request :headers))
+         (rid (cdr (assoc "Techo-Request-Id" headers)))
+         (key (string-remove-prefix "Bearer " (or (cdr (assoc "Authorization" headers)) "")))
+         (json (and (plist-get request :body)
+                    (json-parse-string (decode-coding-string (plist-get request :body) 'utf-8)
+                                       :object-type 'alist)))
+         (nodes (techo-store-test-get :nodes))
+         (echo (and rid (list (cons "techo-request-id" rid)))))
+    (cond
+     ((equal path "/v1/login")
+      (if (not (equal (alist-get 'password json) techo-store-test-password))
+          (techo-store-test-answer 401 '((code . "invalid_credentials")))
+        (let ((n (1+ (length (techo-store-test-get :keys)))))
+          (techo-store-test-set :keys (cons (format "techo_%064x" n) (techo-store-test-get :keys)))
+          (techo-store-test-answer 201 `((id . ,(format "0193a5c0-8000-7000-8000-%012x" n))
+                                         (key . ,(format "techo_%064x" n)))))))
+     ((not (member key (techo-store-test-get :keys)))
+      (techo-store-test-answer 401 '((code . "unauthorized"))))
+     ((equal path "/v1/account")
+      (techo-store-test-answer 200 `((id . ,techo-store-test-account))))
+     ((equal path "/v1/changes/latest")
+      (let ((seq (length (techo-store-test-get :items))))
+        (techo-store-test-answer 200 `((cursor . ,(format "c%d" seq)) (seq . ,seq)) t)))
+     ((equal path "/v1/changes")
+      (let* ((after (cadr (assoc "after" query)))
+             (items (seq-take (nthcdr (string-to-number (substring after 1))
+                                      (reverse (techo-store-test-get :items)))
+                              (string-to-number (cadr (assoc "limit" query))))))
+        (techo-store-test-answer
+         200 `((items . ,(vconcat (mapcar #'techo-store-test-item items)))
+               (cursor . ,(if items (format "c%d" (alist-get 'seq (car (last items)))) after))
+               (latest . ((seq . ,(length (techo-store-test-get :items))))))
+         t)))
+     ((string-prefix-p "/v1/requests/" path)
+      (let ((item (gethash (substring path 13) (techo-store-test-get :requests))))
+        (if item (techo-store-test-answer 200 (techo-store-test-item item) t)
+          (techo-store-test-answer 404 '((code . "unknown_request")) t))))
+     ((equal method "GET")
+      (let ((node (gethash (substring path 10) nodes)))
+        (if node (techo-store-test-answer 200 node t)
+          (techo-store-test-answer 404 '((code . "not_found")) t))))
+     (t
+      (let* ((id (substring path 10)) (node (gethash id nodes))
+             (done (and rid (gethash rid (techo-store-test-get :requests))))
+             (mark (cdr (assoc "Techo-Mark" headers))))
+        (cond
+         (done (apply #'techo-store-test-answer 200 (techo-store-test-item done) t
+                      (cons (cons "techo-replayed" "true") echo)))
+         ((and mark (not (equal mark (techo-store-test-get :mark))))
+          (apply #'techo-store-test-answer 412 '((code . "restored")) t echo))
+         ((assoc "If-None-Match" headers)
+          (if node
+              (apply #'techo-store-test-answer 412 '((code . "precondition_failed")) t echo)
+            (techo-store-test-set :creates (1+ (techo-store-test-get :creates)))
+            (apply #'techo-store-test-answer 201 (techo-store-test-write id json rid) t echo)))
+         ((null node) (apply #'techo-store-test-answer 404 '((code . "not_found")) t echo))
+         ((not (equal (cdr (assoc "If-Match" headers))
+                      (format "\"%d\"" (alist-get 'revision node))))
+          (apply #'techo-store-test-answer 412 '((code . "precondition_failed")) t echo))
+         (t (apply #'techo-store-test-answer 200 (techo-store-test-write id json rid) t
+                   echo))))))))
+
+(defun techo-store-test-transport (request callback)
+  "Hand REQUEST to the fake server now; call CALLBACK with its answer later."
+  (push request techo-store-test-sent)
+  (let ((answer (techo-store-test-serve request)))
+    (push (run-at-time 0 nil callback answer) techo-store-test-timers)))
+
+(defun techo-store-test-only-id ()
+  "Return the ID of the fake server's one node."
+  (car (hash-table-keys (techo-store-test-get :nodes))))
+
+(defun techo-store-test-bytes (file)
+  "Return FILE's bytes, raw."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally file)
+    (buffer-string)))
+
+;;;; Killing a session at a commit
+
+(defvar techo-store-test-commits 0
+  "How many transactions that wrote have committed in this run.")
+
+(defvar techo-store-test-wrote nil
+  "Non-nil once the open transaction wrote.")
+
+(defvar techo-store-test-written nil
+  "Non-nil once a worker's file write came since the last commit that wrote.")
+
+(defvar techo-store-test-points nil
+  "Each commit that wrote, newest first: (K . a worker's write came before it).")
+
+(defvar techo-store-test-kill nil
+  "Where this run is killed, once, or nil.
+\(before . K) or (after . K), K counting the commits that write.
+Before: the transaction is rolled back, as SQLite does with one a kill
+cut.  After: nothing more of the event
+runs, the requests it would send included.")
+
+(defun techo-store-test--wrote (&rest _)
+  "Note a write in the open transaction."
+  (setq techo-store-test-wrote t))
+
+(defun techo-store-test--file-written (&rest _)
+  "Note a worker's file write."
+  (setq techo-store-test-written t))
+
+(defun techo-store-test--transaction (transaction store function)
+  "Call TRANSACTION, the store's wrapper, on STORE and FUNCTION; kill there.
+Throw `techo-store-test-killed' at `techo-store-test-kill'."
+  (setq techo-store-test-wrote nil)
+  (prog1 (funcall transaction store
+                  (lambda ()
+                    (prog1 (funcall function)
+                      (let ((point (cons 'before (1+ techo-store-test-commits))))
+                        (when (and techo-store-test-wrote (equal techo-store-test-kill point))
+                          (setq techo-store-test-kill nil)
+                          (throw 'techo-store-test-killed point))))))
+    (when techo-store-test-wrote
+      (cl-incf techo-store-test-commits)
+      (push (cons techo-store-test-commits techo-store-test-written) techo-store-test-points)
+      (setq techo-store-test-written nil)
+      (let ((point (cons 'after techo-store-test-commits)))
+        (when (equal techo-store-test-kill point)
+          (setq techo-store-test-kill nil)
+          (throw 'techo-store-test-killed point))))))
+
+(defmacro techo-store-test-trip (&rest body)
+  "Run BODY in a new directory, with a new fake server and a store file there.
+The commits are counted, and a run can be killed at one."
+  (declare (indent 0) (debug t))
+  `(let* ((dir (file-name-as-directory (make-temp-file "techo-store-trip" t)))
+          (default-directory dir)
+          (techo-sync-store-file (expand-file-name "store.sqlite" dir))
+          (techo-http-transport #'techo-store-test-transport)
+          (techo-note-sync-function #'ignore)
+          (techo-sync-server "http://techo.test")
+          (techo-sync-backoff 0) (techo-http-timeout 1) (techo-sync-poll-interval nil)
+          (auth-sources (list (expand-file-name "authinfo" dir)))
+          (auth-source-save-behavior t)
+          (make-backup-files nil) (create-lockfiles nil) (auto-mode-alist nil)
+          (techo-store-test-server nil) (techo-store-test-timers nil)
+          (techo-store-test-sent nil) (techo-store-test-commits 0)
+          (techo-store-test-kill nil) (techo-store-test-points nil)
+          (techo-store-test-written nil))
+     (techo-sync-reset)
+     (techo-store-test-server-start)
+     (advice-add 'techo-store-call-in-transaction :around #'techo-store-test--transaction)
+     (advice-add 'techo-store--exec :before #'techo-store-test--wrote)
+     (advice-add 'techo-note-write :before #'techo-store-test--file-written)
+     (unwind-protect (progn ,@body)
+       (advice-remove 'techo-store-call-in-transaction #'techo-store-test--transaction)
+       (advice-remove 'techo-store--exec #'techo-store-test--wrote)
+       (advice-remove 'techo-note-write #'techo-store-test--file-written)
+       (techo-store-test-crash dir)
+       (delete-directory dir t))))
+
+(defun techo-store-test-crash (dir)
+  "End the session as a kill would.
+No timer of it is left, no buffer of DIR stays open, and its store's
+connection closes."
+  (mapc #'cancel-timer techo-store-test-timers)
+  (setq techo-store-test-timers nil)
+  (dolist (timer (copy-sequence timer-list))
+    (when (eq (timer--function timer) #'techo-sync--pump) (cancel-timer timer)))
+  (dolist (buffer (buffer-list))
+    (when (and (buffer-file-name buffer) (file-in-directory-p (buffer-file-name buffer) dir))
+      (with-current-buffer buffer (set-buffer-modified-p nil))
+      (kill-buffer buffer)))
+  (techo-sync-reset))
+
+(defun techo-store-test-settle ()
+  "Run timers until the shell has nothing out and nothing due; fail after 10 s."
+  (let ((deadline (+ (float-time) 10)))
+    (while (progn (accept-process-output nil 0.001) (techo-sync-busy-p))
+      (when (> (float-time) deadline)
+        (ert-fail (list "the shell never settled" techo-sync--out (techo-sync-feed-stop)))))))
+
+;;;; The round trip
+
+(defconst techo-store-test-remote '("Errands" . "* apples\n* pears\n* bread\n")
+  "The other device's title and body.")
+
+(defun techo-store-test-act-login ()
+  "Sign in: with the password the first time, then with the stored key."
+  (should (eq (techo-sync-login techo-store-test-email techo-store-test-password)
+              'signed-in)))
+
+(defun techo-store-test-in-buffer (function)
+  "Call FUNCTION in a buffer visiting n.org, killed after."
+  (let ((buffer (find-file-noselect (expand-file-name "n.org"))))
+    (unwind-protect (with-current-buffer buffer (funcall function))
+      (with-current-buffer buffer (set-buffer-modified-p nil))
+      (kill-buffer buffer))))
+
+(defun techo-store-test-act-enrol ()
+  "Enrol n.org and save it, so that the Note is created."
+  (unless (file-exists-p "n.org")
+    (let ((coding-system-for-write 'utf-8-unix))
+      (write-region "#+title: Shopping\n* apples\n" nil "n.org" nil 'silent)))
+  (techo-store-test-in-buffer (lambda ()
+                                (techo-sync-enrol)
+                                (set-buffer-modified-p t)
+                                (save-buffer))))
+
+(defun techo-store-test-act-edit ()
+  "Add a line to n.org and save it, so that the Note is replaced."
+  (techo-store-test-in-buffer (lambda ()
+                                (goto-char (point-max))
+                                (unless (search-backward "* pears\n" nil t)
+                                  (insert "* pears\n"))
+                                (set-buffer-modified-p t)
+                                (save-buffer))))
+
+(defun techo-store-test-act-remote ()
+  "Edit the Note as the other device would, once; then poll."
+  (let ((id (techo-store-test-only-id)))
+    (unless (equal (alist-get 'title (gethash id (techo-store-test-get :nodes)))
+                   (car techo-store-test-remote))
+      (techo-store-test-write id `((title . ,(car techo-store-test-remote))
+                                   (body . ,(cdr techo-store-test-remote)))
+                              nil))
+    (techo-sync-poll)))
+
+(defconst techo-store-test-actions
+  '(techo-store-test-act-login techo-store-test-act-enrol techo-store-test-act-edit
+                               techo-store-test-act-remote)
+  "The round trip of slice 0k: log in, enrol and create, replace, a remote edit.")
+
+(defun techo-store-test-run (kill)
+  "Run the round trip, killed once at KILL when non-nil, and finish it.
+After a kill the person starts again: signs in, then does again what
+was cut, and goes on.  Return a plist: :hit, where the kill hit;
+:commits, the commits that wrote; :points, each of them."
+  (let ((actions techo-store-test-actions) (hit nil))
+    (setq techo-store-test-kill kill)
+    (while actions
+      (let ((killed (catch 'techo-store-test-killed
+                      (funcall (car actions))
+                      (techo-store-test-settle)
+                      nil)))
+        (if (not killed)
+            (pop actions)
+          (setq hit killed)
+          (techo-store-test-crash default-directory)
+          (techo-store-test-act-login)
+          (techo-store-test-settle))))
+    (list :hit hit :commits techo-store-test-commits
+          :points (reverse techo-store-test-points))))
+
+(defun techo-store-test-end ()
+  "Return the round trip's end: the server, the file, the record, the cursor."
+  (let* ((id (techo-store-test-only-id))
+         (node (gethash id (techo-store-test-get :nodes)))
+         (record (techo-sync-record id))
+         (value (plist-get (techo-note-project
+                            (decode-coding-string (techo-store-test-bytes "n.org") 'utf-8))
+                           :value)))
+    (list :nodes (hash-table-count (techo-store-test-get :nodes))
+          :creates (techo-store-test-get :creates)
+          :server (list (alist-get 'title node) (alist-get 'body node) (alist-get 'revision node))
+          :file (list (plist-get value :id) (plist-get value :title) (plist-get value :body))
+          :record (list (plist-get record :machine) (plist-get record :state)
+                        (plist-get (plist-get record :base) :revision)
+                        (techo-sync-pending-p record)
+                        (plist-get record :in-flight) (plist-get record :owed)
+                        (plist-get record :given-up))
+          :stopped (cl-loop for each in (techo-store-ids techo-sync--store)
+                            when (plist-get (techo-sync-record each) :stopped) collect each)
+          :cursor (list (techo-sync-field :cursor) (techo-sync-field :seq))
+          :feed (techo-sync-feed-stop))))
+
+(defun techo-store-test-expected-end ()
+  "Return the end of a round trip done right, for the server's one node."
+  (list :nodes 1 :creates 1
+        :server (list (car techo-store-test-remote) (cdr techo-store-test-remote) 3)
+        :file (list (techo-store-test-only-id) (car techo-store-test-remote)
+                    (cdr techo-store-test-remote))
+        :record (list 'upload 'idle 3 nil nil nil nil)
+        :stopped nil :cursor '("c3" 3) :feed nil))
+
+(ert-deftest techo-store-test-the-round-trip-survives-a-kill-at-every-commit ()
+  "Killed after any commit, or just before it, the round trip still ends right.
+Log in, enrol and create, replace, a remote edit by the feed; a kill at
+the K-th commit that writes; then the person signs in again and does
+what was cut again.  The end: one create applied, the final text on
+the server and in the file, the record at rest, the cursor at the
+feed's end, nothing stopped.  No point is skipped.  The one point not
+covered is a kill between the worker's file write and its
+acknowledgement's commit: the file then differs from the agreement,
+and the feed stops (M1c's recovery).  The key is never in the store's
+file."
+  (let* ((whole (techo-store-test-trip
+                  (let ((run (techo-store-test-run nil)))
+                    (should (equal (techo-store-test-end) (techo-store-test-expected-end)))
+                    (dolist (file (list techo-sync-store-file
+                                        (concat techo-sync-store-file "-wal")))
+                      (when (file-exists-p file)
+                        (dolist (key (techo-store-test-get :keys))
+                          (should-not (string-search key (techo-store-test-bytes file))))))
+                    run)))
+         (commits (plist-get whole :commits))
+         (ran nil) (gaps nil))
+    (should (> commits 0))
+    (dolist (when '(after before))
+      (dotimes (i commits)
+        (let ((point (cons when (1+ i))))
+          (techo-store-test-trip
+            (let ((run (techo-store-test-run point)))
+              (push (plist-get run :hit) ran)
+              (if (and (eq when 'before) (cdr (assq (1+ i) (plist-get whole :points))))
+                  (progn
+                    (push point gaps)
+                    (should (equal (list point (techo-store-test-said-p
+                                                "changed on disk since its last agreement"
+                                                (techo-sync-feed-stop)))
+                                   (list point t))))
+                (should (equal (list point (techo-store-test-end))
+                               (list point (techo-store-test-expected-end))))))))))
+    (should (equal (reverse ran)
+                   (append (mapcar (lambda (k) (cons 'after k)) (number-sequence 1 commits))
+                           (mapcar (lambda (k) (cons 'before k)) (number-sequence 1 commits)))))
+    (should (= (length gaps) 1))))
+
+(defun techo-store-test-said-p (regexp text)
+  "Return t when TEXT, a message or nil, matches REGEXP."
+  (and (stringp text) (string-match-p regexp text) t))
+
+(defconst techo-store-test-events
+  '(techo-sync--note-answer techo-sync--sync-answered techo-sync--saved-1 techo-sync--pump-1
+                            techo-sync--resume-1 techo-sync--forget-1)
+  "The shell's functions that each begin inside the transaction of one event.")
+
+(ert-deftest techo-store-test-each-event-is-one-transaction-and-sends-after-it ()
+  "An event runs in one transaction; its request goes on the wire after the commit.
+An answer's step, a save, a dispatch and the sync's decision begin
+inside a transaction, so all they change commits together.  When a
+request reaches the transport no transaction is open, and a Note's
+record already holds it as out.  A resume and a forget are events too."
+  (let ((checked nil) (wrong nil))
+    (cl-flet ((inside (name)
+                (lambda (&rest _)
+                  (push name checked)
+                  (unless (techo-store-in-transaction-p techo-sync--store)
+                    (push (list name 'outside-a-transaction) wrong)))))
+      (techo-store-test-trip
+        (let ((techo-http-transport
+               (lambda (request callback)
+                 (push 'sent checked)
+                 (let ((id (plist-get techo-sync--out :id)))
+                   (when (techo-store-in-transaction-p techo-sync--store)
+                     (push (list (plist-get request :url) 'sent-inside-a-transaction) wrong))
+                   (when (and id (not (eql (plist-get (techo-sync-record id) :in-flight)
+                                           (plist-get techo-sync--out :token))))
+                     (push (list (plist-get request :url) 'not-recorded-as-out) wrong)))
+                 (techo-store-test-transport request callback))))
+          (dolist (name techo-store-test-events)
+            (advice-add name :before (inside name) '((name . techo-store-test))))
+          (unwind-protect
+              (progn (techo-store-test-run nil)
+                     (techo-sync-resume (expand-file-name "n.org"))
+                     (techo-sync-forget (expand-file-name "n.org")))
+            (dolist (name techo-store-test-events)
+              (advice-remove name 'techo-store-test))))))
+    (should (equal wrong nil))
+    (should (equal (seq-difference (cons 'sent techo-store-test-events) checked) nil))))
+
+
+(defun techo-store-test-peek (file id)
+  "Return what another connection to the store FILE sees now.
+\(MARK-SYNCED HELD) of the sync record and node ID's record."
+  (let ((db (sqlite-open file)))
+    (unwind-protect
+        (let ((sync (caar (sqlite-select db "SELECT value FROM meta WHERE name = 'sync'")))
+              (record (caar (sqlite-select db "SELECT record FROM records WHERE id = ?"
+                                           (list id)))))
+          (list (plist-get (and sync (car (read-from-string sync))) :synced)
+                (plist-get (and record (car (read-from-string record))) :held)))
+      (sqlite-close db))))
+
+(ert-deftest techo-store-test-a-restore-commits-the-sync-and-every-hold-together ()
+  "The sync's read that learns a restore, and every Note's hold, commit as one.
+When the Notes take `restore-learned' a transaction is open, holding
+the sync's new mark, which another connection does not see yet; once
+the answer is taken, it sees the mark and the hold together."
+  (techo-store-test-trip
+    (techo-store-test-act-login) (techo-store-test-settle)
+    (techo-store-test-act-enrol) (techo-store-test-settle)
+    (let ((id (techo-store-test-only-id)) (learned nil) (after nil))
+      (advice-add 'techo-sync--restore-learned :before
+                  (lambda (&rest _)
+                    (push (list (techo-store-in-transaction-p techo-sync--store)
+                                (plist-get (techo-store-sync techo-sync--store) :synced)
+                                (techo-store-test-peek techo-sync-store-file id))
+                          learned))
+                  '((name . techo-store-test)))
+      (advice-add 'techo-sync--answered :after
+                  (lambda (_token _request label &rest _)
+                    (when (equal label "sync")
+                      (push (techo-store-test-peek techo-sync-store-file id) after)))
+                  '((name . techo-store-test)))
+      (unwind-protect
+          (progn
+            (techo-store-test-set :mark techo-store-test-m1)
+            (techo-store-test-act-edit)
+            (techo-store-test-settle))
+        (advice-remove 'techo-sync--restore-learned 'techo-store-test)
+        (advice-remove 'techo-sync--answered 'techo-store-test))
+      (should (equal (list learned (car (last after)))
+                     (list (list (list t techo-store-test-m1 (list techo-store-test-m0 nil)))
+                           (list techo-store-test-m1 t))))
+      (should (equal (plist-get (techo-store-test-end) :record)
+                     '(upload idle 2 nil nil nil nil))))))
+
+(ert-deftest techo-store-test-a-later-session-keeps-the-store ()
+  "Ending a session opens and leaves nothing; the next keeps records and cursor.
+Its login asks only whose the key is: the cursor is not replaced.  Saves
+of the enrolled files are taken again.  By default the store's file is
+under `user-emacs-directory'."
+  (techo-store-test-trip
+    (techo-store-test-act-login) (techo-store-test-settle)
+    (techo-store-test-act-enrol) (techo-store-test-settle)
+    (let* ((id (techo-store-test-only-id)) (record (techo-sync-record id))
+           (cursor (techo-sync-field :cursor)) (sent nil))
+      (techo-sync-reset)
+      (should-not (memq #'techo-sync--after-save after-save-hook))
+      (setq sent (length techo-store-test-sent))
+      (techo-store-test-act-login)
+      (should (equal (list (mapcar (lambda (r) (url-filename (url-generic-parse-url
+                                                              (plist-get r :url))))
+                                   (seq-take techo-store-test-sent
+                                             (- (length techo-store-test-sent) sent)))
+                           (techo-sync-field :cursor) (techo-sync-record id)
+                           (and (memq #'techo-sync--after-save after-save-hook) t))
+                     (list '("/v1/account") cursor record t)))))
+  (techo-store-test-in-dir
+    (let ((techo-sync-store-file (expand-file-name "x/store.sqlite" dir)))
+      (techo-sync-reset)
+      (techo-sync--pump)
+      (should-not (file-exists-p (file-name-directory techo-sync-store-file)))))
+  (should (string-prefix-p (expand-file-name (locate-user-emacs-file "techo/"))
+                           (expand-file-name
+                            (eval (car (get 'techo-sync-store-file 'standard-value)) t)))))
+
+(defmacro techo-store-test-shown (&rest body)
+  "Run BODY; return what `message' showed meanwhile, oldest first."
+  (declare (indent 0) (debug t))
+  `(let ((shown nil))
+     (advice-add 'message :before
+                 (lambda (format-string &rest args)
+                   (when format-string (push (apply #'format-message format-string args) shown)))
+                 '((name . techo-store-test-shown)))
+     (unwind-protect (progn ,@body)
+       (advice-remove 'message 'techo-store-test-shown))
+     (reverse shown)))
+
+(defun techo-store-test-paths-since (count)
+  "Return the paths of the requests the fake took after its first COUNT."
+  (mapcar (lambda (r) (url-filename (url-generic-parse-url (plist-get r :url))))
+          (reverse (seq-take techo-store-test-sent (- (length techo-store-test-sent) count)))))
+
+(ert-deftest techo-store-test-a-stalled-sync-is-shown-at-each-sign-in ()
+  "A sync of the restore mark stalled in an earlier session is shown again.
+Each sign-in names it, in the words `techo-sync-sync-stop' gives."
+  (techo-store-test-trip
+    (techo-store-test-act-login) (techo-store-test-settle)
+    (techo-store-test-act-enrol) (techo-store-test-settle)
+    (techo-store-put-sync techo-sync--store
+                          (list :synced techo-store-test-m0 :left nil :suspect techo-store-test-m1
+                                :sends 4 :round 2 :stalled "unanswered"))
+    (techo-store-test-crash default-directory)
+    (let* ((first (techo-store-test-shown (techo-store-test-act-login)))
+           (stall (techo-sync-sync-stop))
+           (second (progn (techo-sync-reset)
+                          (techo-store-test-shown (techo-store-test-act-login)))))
+      (should (stringp stall))
+      (should (equal (list (member (concat "Techo: " stall) first)
+                           (member (concat "Techo: " stall) second))
+                     (list (list (concat "Techo: " stall)) (list (concat "Techo: " stall))))))))
+
+(ert-deftest techo-store-test-a-save-cut-before-its-commit-is-named-at-restart ()
+  "A file whose bytes are not those its record last took is named at restart.
+A kill can cut a save after the file is written and before its event
+commits.  The next session says to save the file again; it sends
+nothing by itself."
+  (techo-store-test-trip
+    (techo-store-test-act-login) (techo-store-test-settle)
+    (techo-store-test-act-enrol) (techo-store-test-settle)
+    (let ((record (techo-sync-record (techo-store-test-only-id))) (sent nil) (shown nil))
+      ;; The save's bytes reach the file; the kill comes before its commit.
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region "* pears\n" nil "n.org" t 'silent))
+      (techo-store-test-crash default-directory)
+      (setq sent (length techo-store-test-sent))
+      (setq shown (techo-store-test-shown (techo-store-test-act-login) (techo-store-test-settle)))
+      (should (equal (list (seq-filter (lambda (line) (string-search "Save it again" line)) shown)
+                           (techo-store-test-paths-since sent)
+                           (techo-sync-record (techo-store-test-only-id)))
+                     (list (list (concat "Techo: n.org changed since Techo last took it: a save \
+may have been cut short when the last session ended.  Save it again to send it"))
+                           '("/v1/account") record))))))
+
+(ert-deftest techo-store-test-an-event-that-does-not-commit-frees-the-wire ()
+  "An event whose COMMIT fails sends nothing, and leaves the wire free.
+The request it would have sent never goes; the next save's does."
+  (techo-store-test-trip
+    (techo-store-test-act-login) (techo-store-test-settle)
+    (techo-store-test-act-enrol) (techo-store-test-settle)
+    (let ((real (symbol-function 'sqlite-commit)) (fail t) (sent (length techo-store-test-sent)))
+      (cl-letf (((symbol-function 'sqlite-commit)
+                 (lambda (db) (if fail (progn (setq fail nil) nil) (funcall real db)))))
+        (should (equal (car (techo-store-test-error #'techo-store-test-act-edit))
+                       'techo-store-transaction-failed)))
+      (should (equal (list techo-sync--out
+                           (plist-get (techo-sync-record (techo-store-test-only-id)) :in-flight)
+                           (techo-store-test-paths-since sent))
+                     '(nil nil nil)))
+      (techo-store-test-act-edit) (techo-store-test-settle)
+      (should (equal (alist-get 'body (gethash (techo-store-test-only-id)
+                                               (techo-store-test-get :nodes)))
+                     "* apples\n* pears\n")))))
+
+(ert-deftest techo-store-test-a-restart-ends-every-backoff ()
+  "A Note's wait for a backoff, or the sync's, ends at a restart.
+No timer of the earlier session runs, so a wait kept would wait for
+nothing: the Note's edit goes at the sign-in, and so does the sync's
+read."
+  (let ((techo-sync-backoff 60) (far (+ (float-time) 3600)))
+    (techo-store-test-trip
+      (techo-store-test-act-login) (techo-store-test-settle)
+      (techo-store-test-act-enrol) (techo-store-test-settle)
+      (let ((id (techo-store-test-only-id)))
+        ;; An edit taken and then a backoff, when the session ended.
+        (setq techo-sync--key nil)
+        (techo-store-test-act-edit)
+        (techo-store-put-record techo-sync--store id
+                                (plist-put (techo-sync-record id) :retry-at far))
+        (techo-store-test-crash default-directory)
+        (techo-store-test-act-login) (techo-store-test-settle)
+        (should (equal (alist-get 'body (gethash id (techo-store-test-get :nodes)))
+                       "* apples\n* pears\n"))))
+    (techo-store-test-trip
+      (techo-store-test-act-login) (techo-store-test-settle)
+      ;; A sync due, its read waiting out a backoff, when the session ended.
+      (techo-store-put-sync techo-sync--store
+                            (list :synced techo-store-test-m0 :left nil
+                                  :suspect techo-store-test-m0 :sends 1 :round 1 :stalled nil
+                                  :retry-at far))
+      (techo-store-test-crash default-directory)
+      (let ((sent (length techo-store-test-sent)) (deadline (+ (float-time) 2)))
+        (techo-store-test-act-login)
+        (while (and (not (member "/v1/changes/latest" (techo-store-test-paths-since sent)))
+                    (< (float-time) deadline))
+          (accept-process-output nil 0.01))
+        (should (member "/v1/changes/latest" (techo-store-test-paths-since sent)))))))
+
+(provide 'techo-store-test)
+
+;;; techo-store-test.el ends here

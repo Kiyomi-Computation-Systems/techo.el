@@ -355,12 +355,12 @@ MUTANTS = (
      '                                (not budget-spent) flag-set covered) checking\n'
      '               (clear-head clear-outcome clear-result set-held write-given-up\n'
      '                write-request-count send-get))\n', ''),
-    # The store.
-    (STORE, 'store-record-not-copied', '(copy-sequence (gethash id (techo-store-records store))))',
-     '(gethash id (techo-store-records store)))'),
-    (STORE, 'store-sync-not-copied', '(copy-sequence (techo-store-mark-sync store)))', '(techo-store-mark-sync store))'),
-    (STORE, 'store-ids-unsorted', "(sort (hash-table-keys (techo-store-records store)) #'string<))",
-     '(hash-table-keys (techo-store-records store)))'),
+    # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
+    # shell puts, the sync record it starts from, and the order of its Notes.
+    (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',
+     'ON CONFLICT (id) DO NOTHING"'),
+    (STORE, 'store-fresh-sync-shared', '(copy-sequence techo-store-fresh-sync)', 'techo-store-fresh-sync'),
+    (STORE, 'store-ids-unsorted', '"SELECT id FROM records ORDER BY id"', '"SELECT id FROM records"'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')
@@ -384,7 +384,8 @@ SUITE = Suite(
     expected_survivors={
         'store-ids-unsorted': (
             'equivalent here: the order only picks which of two Notes due at once goes first, and no rule of '
-            "this slice orders Notes; M1's operation queue (operations.md) does, with specs of its own."),
+            "this slice orders Notes; M1's operation queue (operations.md) does, with specs of its own. Since "
+            "M1a SQLite reads the IDs through the primary key's index, in order, with or without ORDER BY."),
         'sync-no-resend-cap': (
             "equivalent since M1r2's round 2: the create table's budget row now stalls every create, covered "
             'or not, and the shell counts that budget in the same resends, so the table stalls the Note '

@@ -17,7 +17,7 @@ GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
 
 # One physical line: check-help reads it with awk, and fails if it ends in
 # a backslash.
-.PHONY: help check-help check-guix check-guix-inside test checkdoc machine-traces machine-tables check-models check-probes check-mutations mutation-records check-records check-tag-normalization check-server check-e2e check-e2e-breakages check-all
+.PHONY: help check-help check-guix check-guix-inside test checkdoc machine-traces machine-tables check-models check-probes check-mutations mutation-records check-records check-tag-normalization check-server check-e2e check-e2e-kills check-e2e-breakages check-all
 
 .DEFAULT_GOAL := help
 
@@ -85,11 +85,11 @@ test: ## Run the named protocol and incoming cases, check the machine traces and
 	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
 	$(PYTHON) -B $(PLANS)/check-model-output.py
 	$(PYTHON) -B $(PLANS)/check-run-together.py
-	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-local-boundary.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -l test/techo-machine-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -f ert-run-tests-batch-and-exit
+	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-local-boundary.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -l test/techo-machine-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-store-test.el -f ert-run-tests-batch-and-exit
 
 checkdoc: ## Fail on any checkdoc complaint in the package's Elisp, then byte-compile it with warnings as errors
 	@scripts/require-tools "$(GOAL)" $(EMACS)
-	$(BATCH) -L . -l test/techo-lint.el -f techo-lint-batch techo-machine.el techo-store.el techo-http.el techo-note.el techo-sync.el test/techo-machine-test.el test/techo-note-test.el test/techo-http-test.el test/techo-sync-test.el test/techo-e2e.el test/techo-lint.el
+	$(BATCH) -L . -l test/techo-lint.el -f techo-lint-batch techo-machine.el techo-store.el techo-http.el techo-note.el techo-sync.el test/techo-machine-test.el test/techo-note-test.el test/techo-http-test.el test/techo-sync-test.el test/techo-store-test.el test/techo-e2e.el test/techo-lint.el
 
 # Writes the files `test` and `check-models` hold the models to: the named
 # traces (seconds) and the explored keys (minutes, the three machines side by
@@ -122,13 +122,14 @@ check-models: ## Run the bounded protocol and incoming state explorations, side 
 	  'machine_traces.py --check-explored test/traces upload' \
 	  'machine_traces.py --check-explored test/traces queue'
 
-check-probes: ## Run the local-save, promotion and owner-lock probes, which kill child Emacs processes, and time the scan
+check-probes: ## Run the local-save, promotion, owner-lock and store probes, which kill child Emacs processes, and time the scan
 	@scripts/require-tools "$(GOAL)" $(EMACS)
 	$(BATCH) -l $(PLANS)/probe-save-recovery.el -f techo-probe-save-recovery
 	$(BATCH) -l $(PLANS)/probe-task-promotion.el -f techo-probe-task-promotion
 	$(BATCH) -l $(PLANS)/probe-promotion-hooks.el -f techo-probe-promotion-hooks
 	$(BATCH) -l $(PLANS)/probe-owner-lock.el -f techo-probe-owner-lock
 	$(BATCH) -l $(PLANS)/probe-scan-budget.el -f techo-probe-scan-budget
+	$(BATCH) -l $(PLANS)/probe-store-kill.el -f techo-probe-store-kill
 
 # Each suite's mutants run against its whole suite (.plans/mutation_runner.py).
 # A survivor fails the run unless the suite lists it with the slice that
@@ -146,7 +147,8 @@ check-mutations: ## Run every mutant against its whole suite, in scratch copies
 	  check-incoming-write-mutations.py \
 	  check-org-tag-mutations.py \
 	  check-local-boundary-mutations.py \
-	  check-shell-mutations.py
+	  check-shell-mutations.py \
+	  check-store-mutations.py
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 5 \
 	  check-tag-mutations.py \
 	  check-tag-bulk-mutations.py \
@@ -162,7 +164,8 @@ mutation-records: ## Rerun the mutants and rewrite the mutation records under .p
 	  'check-incoming-write-mutations.py --report $(PLANS)/incoming-write-mutations.md' \
 	  'check-org-tag-mutations.py --report $(PLANS)/org-tag-mutations.md' \
 	  'check-local-boundary-mutations.py --report $(PLANS)/local-boundary-mutations.md' \
-	  'check-shell-mutations.py --report $(PLANS)/shell-mutations.md'
+	  'check-shell-mutations.py --report $(PLANS)/shell-mutations.md' \
+	  'check-store-mutations.py --report $(PLANS)/store-mutations.md'
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 5 \
 	  'check-tag-mutations.py --report $(PLANS)/tag-model-mutations.md' \
 	  'check-tag-bulk-mutations.py --report $(PLANS)/tag-bulk-mutations.md' \
@@ -191,6 +194,12 @@ check-server: check-tag-normalization ## (host) Run both probes against a real T
 check-e2e: ## (host) One Note round trip, every stop and the measurements, against a real Techo server at the pin
 	@scripts/require-tools "$(GOAL)" guix git
 	scripts/server-env python3 -B test/check-e2e.py
+
+# For k = 1, 2, ...: the round trip killed with SIGKILL right after its k-th
+# commit, then finished by a second Emacs on the same store and files.
+check-e2e-kills: ## (host) Kill the round trip after each of its commits in turn, against a real Techo server, and check that each finishes right
+	@scripts/require-tools "$(GOAL)" guix git
+	scripts/server-env python3 -B test/check-e2e.py --kills
 
 # Each deliberate breakage of the shell must fail check-e2e: a few minutes.
 check-e2e-breakages: ## (host) Break the shell on purpose, once per breakage, and fail unless check-e2e catches each

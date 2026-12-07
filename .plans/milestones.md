@@ -150,7 +150,18 @@ mark since `6c2d7a1` ("The restore mark").
   files. The SQLite 3.39.3 and Emacs 30.1 floors checked before the
   database opens ([identity.md](identity.md#the-floor)).
 - **Done when:** the 0k round trip survives a SIGKILL after every durable
-  step, and an older SQLite or Emacs is refused by name.
+  step, and an older SQLite or Emacs is refused by name. **Met,
+  2026-12-07:** `make check-e2e-kills` kills Emacs after each of the
+  round trip's 19 commits, with url.el and with curl, against the
+  server at the pin; the floors are checked when the store opens.
+  **Differs from the words above:** a page is not one commit. The 0k
+  feed reads a node and writes a file between items, and no
+  transaction stays open over either; each item's acknowledgement
+  commits after its write, the cursor and seq together after the last
+  item, and a page read again skips what it applied
+  ([store.md](store.md)). A kill between a file write and its
+  acknowledgement stops the feed (M1c);
+  [progress.md](progress.md#m1-slice-m1a-the-store-2026-12-07).
 - Items 4, 10.
 
 ### M1b. Scope, owner and keys
@@ -162,7 +173,9 @@ mark since `6c2d7a1` ("The restore mark").
   loopback is refused (I9). A key that cannot be stored is revoked, or
   named to the person (I5). Logout (I4), `techo-keys`, `techo-rotate-key`
   (I7), the login-wait file. Whether url.el's Bearer registration stays
-  global ([one-note.md](one-note.md#decisions-to-revisit)).
+  global ([one-note.md](one-note.md#decisions-to-revisit)). The store's
+  place moves from `user-emacs-directory` (M1a) to identity.md's; a
+  busy store must not fail a save.
 - **Done when:** identity.md's rules hold on the production entry points,
   checked the way `check-identity.el` checks the prototypes, and
   `probe-owner-lock.el` runs against the production store.

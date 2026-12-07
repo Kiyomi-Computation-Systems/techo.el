@@ -126,19 +126,21 @@ FIELDS, an alist, change it."
 
 (defmacro techo-sync-test-session (&rest body)
   "Run BODY in a fresh, signed-in session with the fake transport.
-In a temporary directory, removed after."
+In a temporary directory, removed after.  The store is in memory."
   (declare (indent 0) (debug t))
   `(let ((default-directory
           (file-name-as-directory (make-temp-file "techo-sync-test" t)))
          (techo-http-transport #'techo-sync-test-transport)
          (techo-note-sync-function #'ignore)
          (techo-sync-server "http://techo.test")
+         (techo-sync-store-file nil)
          (techo-sync-backoff 0)
          (techo-http-timeout 1)
          (techo-sync-test-wire nil)
          (techo-sync-test-script nil)
          (techo-sync-test-sent nil))
      (techo-sync-reset)
+     (techo-sync--open)
      (setq techo-sync--key "techo_k")
      (techo-store-set-field techo-sync--store :cursor "c0")
      (techo-store-set-field techo-sync--store :seq 0)
@@ -2477,24 +2479,33 @@ Forgetting the last Note removes the hook."
         (techo-sync--after-save)))))
 
 (ert-deftest techo-sync-test-the-store-hands-out-copies ()
-  "A record taken from the store and changed leaves the store's own as it was."
-  (let ((store (techo-store-create)))
-    (techo-store-put-record store "a" (list :state 'idle :live 1))
-    (plist-put (techo-store-record store "a") :state 'changed)
-    (should (equal (techo-store-record store "a") '(:state idle :live 1)))))
+  "A record taken from the store and changed leaves the store's own as it was.
+A record put again replaces it."
+  (let ((store (techo-store-open nil)))
+    (unwind-protect
+        (progn
+          (techo-store-put-record store "a" (list :state 'idle :live 1))
+          (plist-put (techo-store-record store "a") :state 'changed)
+          (should (equal (techo-store-record store "a") '(:state idle :live 1)))
+          (techo-store-put-record store "a" (list :state 'waiting :live 2))
+          (should (equal (techo-store-record store "a") '(:state waiting :live 2))))
+      (techo-store-close store))))
 
 (ert-deftest techo-sync-test-the-store-keeps-one-sync-record ()
   "The client's one sync record starts synced to no mark, and is copied both ways."
-  (let ((store (techo-store-create)))
-    (should (equal (techo-store-sync store)
-                   '(:synced nil :left nil :suspect nil :sends 0 :round 0
-                             :stalled nil)))
-    (let ((sync (techo-store-sync store)))
-      (techo-store-put-sync store (plist-put sync :synced "00000000000000a0"))
-      (plist-put sync :synced "changed")
-      (should (equal (plist-get (techo-store-sync store) :synced) "00000000000000a0"))
-      (plist-put (techo-store-sync store) :round 9)
-      (should (eql (plist-get (techo-store-sync store) :round) 0)))))
+  (let ((store (techo-store-open nil)))
+    (unwind-protect
+        (progn
+          (should (equal (techo-store-sync store)
+                         '(:synced nil :left nil :suspect nil :sends 0 :round 0
+                                   :stalled nil)))
+          (let ((sync (techo-store-sync store)))
+            (techo-store-put-sync store (plist-put sync :synced "00000000000000a0"))
+            (plist-put sync :synced "changed")
+            (should (equal (plist-get (techo-store-sync store) :synced) "00000000000000a0"))
+            (plist-put (techo-store-sync store) :round 9)
+            (should (eql (plist-get (techo-store-sync store) :round) 0))))
+      (techo-store-close store))))
 
 (ert-deftest techo-sync-test-the-logs-are-bounded ()
   "Each log keeps `techo-sync-log-size' entries."

@@ -18,10 +18,17 @@ headers would; `fail` (slice M1r4) answers the next request of one method
 on a path prefix with a `503` of the proxy's own, unforwarded, once.
 
     scripts/server-env python3 -B test/check-e2e.py [--transport url|curl|both]
-                                                    [--report PATH] [--script FILE]
+                                                    [--report PATH] [--script FILE] [--kills]
 
 --script runs FILE, an Emacs Lisp file, instead of the round trip, with the
 same environment: for reproducing what a transport does.
+
+--kills runs the kill sweep instead (slice M1a, `make check-e2e-kills`): for
+k = 1, 2, ..., a fresh account and directory; Emacs runs slice 0k's round trip
+and kills itself with SIGKILL right after its k-th commit that writes (advice
+test/techo-e2e.el installs); a second Emacs on the same store, files and key
+finishes it and checks the end. It stops at the first k past the run's
+commits, prints how many kill points ran, and fails on none.
 """
 
 import argparse
@@ -353,6 +360,83 @@ def one_run(server_dir, transport, script, revision):
     return result
 
 
+def new_account(server, name):
+    """Add an account named NAME to SERVER's database while it serves; return (email, password)."""
+    email, password = f'{name}@example.invalid', secrets.token_urlsafe(24)
+    subprocess.run(server.command + ['user', 'add', '--username', name, '--email', email],
+                   cwd=server.source, env=server.env, input=password + '\n', text=True, check=True,
+                   capture_output=True, timeout=60)
+    return email, password
+
+
+def kills_result(output, what):
+    """The kill sweep's result line in OUTPUT, checked; WHAT names the run in a failure."""
+    tail = '\n'.join(output.splitlines()[-30:])
+    lines = [line for line in output.splitlines() if line.startswith('TECHO_E2E_KILLS ')]
+    assert lines, f'{what}: the round trip did not end right:\n{tail}'
+    result = json.loads(lines[-1].removeprefix('TECHO_E2E_KILLS '))
+    assert result.get('ok') is True, f'{what}: the round trip did not end right:\n{tail}'
+    return result
+
+
+def kill_sweep(server_dir, transport, revision):
+    """For k = 1, 2, ...: the round trip killed right after its k-th commit, then finished.
+
+    One server; a new account and directory for each k. Return (kill points run, commits)."""
+    script = ROOT / 'test' / 'techo-e2e.el'
+    with tempfile.TemporaryDirectory(prefix='techo-e2e-kills-') as temp:
+        directory = Path(temp)
+        with Server(server_dir, revision, directory) as server:
+            proxy = Proxy(server.port, server)
+            thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+            thread.start()
+            try:
+                ran, k = 0, 1
+                while True:
+                    # The server keeps its login limits (20 tries from one address in 15
+                    # minutes) in memory, and a restart forgets them (running.md, "Login
+                    # limits"): each k logs in up to four times.
+                    if k > 1:
+                        server.stop()
+                        server.start(server.port)
+                    run = directory / f'k{k}'
+                    (run / 'home').mkdir(parents=True)
+                    email, password = new_account(server, f'k{k}')
+                    secret = run / 'password'
+                    secret.write_text(password)
+                    secret.chmod(0o600)
+                    env = {key: value for key, value in os.environ.items() if 'proxy' not in key.lower()}
+                    env.update(HOME=str(run / 'home'),
+                               TECHO_E2E_URL=f'http://127.0.0.1:{proxy.server_address[1]}',
+                               TECHO_E2E_DIRECT=f'http://127.0.0.1:{server.port}',
+                               TECHO_E2E_EMAIL=email, TECHO_E2E_PASSWORD_FILE=str(secret),
+                               TECHO_E2E_DIR=str(run), TECHO_E2E_TRANSPORT=transport)
+                    code, output = run_emacs(script, 'techo-e2e-kills-batch',
+                                             dict(env, TECHO_E2E_KILL_AT=str(k)), 300)
+                    assert password not in output, f'{transport}: the password is in the output'
+                    if code == 0:
+                        # k is past the run's commits: it ran whole.
+                        commits = kills_result(output, f'{transport}: the whole run')['commits']
+                        assert commits == k - 1, f'{transport}: {commits} commits, but no kill at {k}'
+                        break
+                    tail = '\n'.join(output.splitlines()[-30:])
+                    assert code == -9, f'{transport}: kill at {k}: Emacs exited {code}, not by the kill:\n{tail}'
+                    killed = run / 'killed'
+                    assert killed.exists() and killed.read_text() == str(k), \
+                        f'{transport}: kill at {k}: not killed at that commit'
+                    code, output = run_emacs(script, 'techo-e2e-kills-batch', env, 300)
+                    assert password not in output, f'{transport}: the password is in the output'
+                    kills_result(output, f'{transport}: after a kill right after commit {k}')
+                    assert code == 0, f'{transport}: after a kill right after commit {k}: exit {code}'
+                    ran += 1
+                    k += 1
+            finally:
+                proxy.shutdown()
+                proxy.server_close()
+    assert ran > 0, f'{transport}: no kill point ran'
+    return ran, commits
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--server', type=Path,
@@ -361,6 +445,7 @@ def main():
     parser.add_argument('--transport', choices=('url', 'curl', 'both'), default='both')
     parser.add_argument('--report', type=Path)
     parser.add_argument('--script', type=Path)
+    parser.add_argument('--kills', action='store_true')
     args = parser.parse_args()
     server = args.server.resolve()
     revision = subprocess.run(['git', '-C', str(server), 'rev-parse', args.revision],
@@ -371,6 +456,14 @@ def main():
             raise SystemExit('check-e2e: no curl on PATH')
         print('check-e2e: no curl on PATH; the curl transport is not run')
         transports.remove('curl')
+    if args.kills:
+        for transport in transports:
+            ran, commits = kill_sweep(server, transport, revision)
+            print(f'check-e2e: {transport}: kill sweep: {ran} kill points ran, one after each of the '
+                  f'{commits} commits; each run finished right', flush=True)
+        print('check-e2e: the round trip survived a kill after every commit, against Techo '
+              + revision[:7] + ' with ' + ' and '.join(transports))
+        return
     results = {}
     for transport in transports:
         results[transport] = one_run(server, transport, args.script and args.script.resolve(), revision)

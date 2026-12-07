@@ -118,7 +118,12 @@ that brought this one.
 The shell (slice M1r3, [one-note.md](one-note.md#the-restore-mark)) keeps
 this record in its store, steps it with every answer before the Note's own
 table, sends its read as `GET /v1/changes/latest`, and on `restore-learned`
-steps every Note's table with that event.
+steps every Note's table with that event. Since slice M1a the store is SQLite
+([store.md](store.md)): one event's steps, the Note's record, the server's
+fields and this record commit in one transaction, the sync's decision with
+every Note's hold. A session that opens a store an earlier one left gives
+each Note whose request was out the models' event for a timeout or a
+restart, `restart` (create) or `recover` (upload), through its table.
 
 ## What the tables leave out
 

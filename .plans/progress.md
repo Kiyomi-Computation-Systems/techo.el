@@ -13,10 +13,15 @@ close-out under **Close-outs**, newest first.
   squash-merged on 2026-12-03.
 - **One Note goes round trip** (slices 0j and 0k): `techo-machine.el`
   holds the create, upload and queue machines as generated tables; the
-  shell (`techo-sync.el`, `techo-http.el`, `techo-note.el`, an in-memory
+  shell (`techo-sync.el`, `techo-http.el`, `techo-note.el`,
   `techo-store.el`) runs one Note against a disposable Techo server at the
   pin, through the real feed (`make check-e2e`, host;
-  [one-note.md](one-note.md)). A crash loses everything but the key.
+  [one-note.md](one-note.md)).
+- **The records are in SQLite** (M1a, [store.md](store.md)): one
+  transaction per event, a request sent only after the commit that
+  records it, and a restart that takes each request that was out as
+  a timeout. The round trip survives a kill after every commit
+  (`make check-e2e-kills`, host).
   Where the shell differs from an owner decision is listed in
   [one-note.md](one-note.md#production-differs).
 - **Everything else is design, models and prototypes** under `.plans/`,
@@ -62,15 +67,19 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1a, the store, is next:** SQLite behind `techo-store.el`. After a
-  restore it must write the sync record and each Note's hold in one
-  transaction.
+- **Proposed next, before M1b:** a new Note whose first request meets
+  four lost answers stops with "no row" in `probing`, and only forget
+  and enrol recovers it; since M1a the stop outlives a restart. It
+  needs a row in the create model
+  ([store.md](store.md#bounds-and-not-done)). With the owner.
+- **Then M1b,** scope, owner and keys.
 - **For M2b:** the shell's `techo-sync--given-up` on `restore-learned`
   does not put a found given-up ID back to be asked again, as the
   models do since M1r4. It cannot matter until the shell reads a
   landed write's revision back.
-- **After M1a, revisit the strict tables** (the owner, 2026-12-06;
-  [milestones.md](milestones.md)).
+- **Revisit the strict tables, now due** (the owner, 2026-12-06;
+  [milestones.md](milestones.md)). The `probing` stop above is a case
+  of it outside restores.
 - **Decisions:** all made. M0's ten, F1 to F10, G1 to G5, H1 to H4, I1 to
   I14 and J1 to J12, each as recommended; the transport, url.el; incoming
   left out of 0j; an edit sends Org's form; a failed directory sync agreed
@@ -90,6 +99,49 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1a: the store (2026-12-07)
+
+- **Delivers:** [store.md](store.md).
+  - **`techo-store.el` on SQLite,** behind the same functions; in memory
+    when no file is named, which the unit tests use. 0i's wrapper: no
+    nested transaction, BEGIN and COMMIT checked, reads through a cursor,
+    one write path, WAL, `synchronous=FULL` and the 100 ms wait each read
+    back. Records are stored whole, as printed Lisp, under a schema
+    version; an unknown database is refused by name and left as it was.
+  - **The floors:** Emacs 30.1 and SQLite 3.39.3, refused by name before
+    the database opens.
+  - **One transaction per event in the shell.** A request goes on the
+    wire only after the commit that records it as out. A restore's sync
+    record and every Note's hold commit together.
+  - **Restart:** each request that was out is taken as a timeout; the
+    cursor is kept; a stalled sync and a file changed since it was last
+    taken are shown at sign-in.
+  - **The feed:** an item's acknowledgement commits after its write, the
+    cursor after the last item. Not the milestone's one commit a page;
+    [milestones.md](milestones.md#m1a-the-store) says why.
+- **Evidence:** `make check-all` in the container; on the host
+  `make check-e2e`, `make check-e2e-kills` (19 kill points with each
+  transport) and `make check-e2e-breakages`. In ERT the round trip is
+  cut just before and right after each of its 19 commits. A child Emacs
+  killed around a commit leaves all of it or none
+  (`probe-store-kill.el`). [store-mutations.md](store-mutations.md).
+- **One build, one review, one fix round.** The review found three
+  wrong results. Fixed: a stalled sync not shown again after a restart;
+  a save cut before its commit never noticed (now named to the person,
+  not sent: M1c decides). Not fixed, with the owner: the `probing` stop
+  under **Next**.
+- **Not done, and where it goes:**
+  - A kill between a file write and its acknowledgement (M1c).
+  - The store's place, the scope and locks, a busy store in a save
+    (M1b).
+  - A restart counts the lost request against a Note's budget of 4, so
+    a Note cut during a restore can stop and need a resume.
+  - A failed commit on forget; a quit inside a transport's call or just
+    after BEGIN ([store.md](store.md#bounds-and-not-done)).
+  - Only process kills are tested, not power loss.
+- **Questions for the guide:** none.
+- **Traps:** three, each reproduced ([traps.md](traps.md)).
 
 ### M1 slice M1r4: an interrupted hold stays held (2026-12-06)
 
