@@ -750,13 +750,15 @@ That restart is M2a's; the round trip needs a cursor that is good."
 
 (defun techo-e2e-restore (stopped)
   "A real `techo restore' mid-run: one sync for every Note, by its own read.
-A write whose node is as it was goes again with the new mark; one the
-restore lost is not sent blind; a Note at rest goes on; STOPPED, a
-Note stopped before, takes the restore and owes its read till resumed.
-Return the IDs of the Notes made: (KEEP SAME LATE AFTER)."
+A write whose node is as it was goes again with the new mark, even when
+its hold's read fails once; one the restore lost is not sent blind; a
+Note at rest goes on; STOPPED, a Note stopped before, takes the restore
+and owes its read till resumed.  Return the IDs of the Notes made:
+\(KEEP SAME LATE AFTER)."
   (let* ((m0 (techo-e2e-sync :synced))
          (keep (techo-e2e-new-note "keep.org" "#+title: Keep\n* one\n"))
          (same (techo-e2e-new-note "same.org" "#+title: Same\n* one\n"))
+         (twice (techo-e2e-new-note "twice.org" "#+title: Twice\n* one\n"))
          late after mark sent)
     (techo-e2e-control "backup" '((name . "b1")))
     ;; After the backup: keep.org goes to revision 2, late.org is made.
@@ -817,6 +819,34 @@ Return the IDs of the Notes made: (KEEP SAME LATE AFTER)."
              (equal (plist-get (techo-sync-record same) :base-mark) m1)
              (eq (plist-get (techo-sync-record same) :state) 'idle))
         (techo-sync-record same))
+      ;; twice.org (M1r4): the same, but the proxy fails its hold's node
+      ;; read once.  The Note stays held and reads its node again; the
+      ;; hold has spent the request's budget, so it stalls, saying so,
+      ;; and a resume sends the request again.
+      (techo-e2e-control "fail" '((method . "GET") (prefix . "/v1/nodes/")))
+      (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+      (techo-e2e-append "twice.org" "* two")
+      (techo-e2e-check "interrupted hold: a failed read is read again, the Note held"
+        (and (equal (techo-e2e-since mark)
+                    '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 503)
+                      ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/requests/ID" 404)))
+             (eq (plist-get (techo-sync-record twice) :state) 'stalled)
+             (string-match-p "budget of [0-9]+ requests is spent; resume"
+                             (or (plist-get (techo-sync-record twice) :stopped) "")))
+        (techo-e2e-since mark) (techo-sync-record twice))
+      (setq mark (techo-e2e-mark))
+      (techo-sync-resume (techo-e2e-file "twice.org"))
+      (techo-e2e-wait)
+      (techo-e2e-check "interrupted hold: resumed, the same request goes with the new mark"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+             (equal (mapcar (lambda (s) (nth 2 s))
+                            (seq-filter (lambda (s) (equal (car s) "PUT"))
+                                        (techo-e2e-marks-sent sent)))
+                    (list m0 m1))
+             (eql (alist-get 'revision (techo-e2e-node twice)) 2)
+             (eq (plist-get (techo-sync-record twice) :state) 'idle)
+             (not (plist-get (techo-sync-record twice) :stopped)))
+        (techo-e2e-since mark) (techo-sync-record twice))
       ;; late.org: made by the replaced database before any sign of the restore.
       (setq mark (techo-e2e-mark))
       (techo-e2e-append "late.org" "* two")

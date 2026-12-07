@@ -1816,6 +1816,643 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_fault_during_the_hold_reads_the_node_again #1",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_fault_during_the_hold_reads_the_node_again #2",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_fault_during_the_hold_reads_the_node_again #3",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_fault_during_the_hold_reads_the_node_again #4",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_fault_during_the_hold_reads_the_node_again #5",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_fault_during_the_hold_reads_the_node_again #6",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_hold_out_of_budget_stalls_and_its_resume_reads_the_node_again #1",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_hold_out_of_budget_stalls_and_its_resume_reads_the_node_again #2",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_hold_whose_read_shows_another_mark_starts_the_sync_again",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_late_answer_during_the_hold_is_set_aside_and_the_hold_reads_again",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [
+      "mark-old"
+     ],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_read_of_an_earlier_sync_decides_nothing",
    "steps": [
     {
@@ -1826,6 +2463,75 @@
      ],
      "next": "due",
      "state": "due"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_save_during_the_hold_is_kept_and_sent_after_it",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
     }
    ]
   },
@@ -1871,6 +2577,325 @@
      "facts": [
       "mark-first"
      ],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_sync_asks_again_a_given_up_create_found_landed_before_it",
+   "steps": [
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_timeout_during_the_hold_reads_the_node_again #1",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_timeout_during_the_hold_reads_the_node_again #2",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
      "next": "synced",
      "state": "synced"
     }
@@ -5611,6 +6636,800 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_fault_during_the_hold_reads_the_node_again",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_fault_to_a_found_given_up_writes_copy_read_reads_the_copy_again",
+   "steps": [
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_held_requests_own_answer_showing_the_mark_synced_to_settles_it",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_hold_out_of_budget_stalls_and_its_resume_reads_the_node_again",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_hold_whose_read_shows_another_mark_starts_the_sync_again",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_late_answer_during_the_hold_is_set_aside_and_the_hold_reads_again",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [
+      "mark-old"
+     ],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_proxy_that_strips_every_mark_stalls_the_sync",
    "steps": [
     {
@@ -5810,6 +7629,82 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_save_during_the_hold_is_kept_and_sent_after_it",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_stalled_syncs_late_read_of_an_earlier_round_decides_nothing",
    "steps": [
     {
@@ -5853,6 +7748,238 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_sync_asks_again_a_given_up_write_found_landed_before_it",
+   "steps": [
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_syncs_read_answered_after_the_stall_decides",
    "steps": [
     {
@@ -5868,6 +7995,246 @@
      "facts": [],
      "next": "synced",
      "state": "stalled"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_upload_a_timeout_during_the_hold_reads_the_node_again",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
     }
    ]
   },

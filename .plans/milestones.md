@@ -124,7 +124,12 @@ mark since `6c2d7a1` ("The restore mark").
   modelled. `restore-learned` in the states with no row stays a
   visible stop. **Timebox:** one build and one review; only a wrong
   result is fixed after it. **Done when:** a held Note interrupted
-  each of those ways carries on.
+  each of those ways carries on. **Met, 2026-12-06,** for create and
+  upload: it carries on, or stalls on its budget for a resume. The
+  review found two wrong results in the upload model, both fixed. Not
+  in it: the queue (the shell runs none until M3a) and the `401`, which
+  did not fall out of the rule and stays a printed known gap;
+  [progress.md](progress.md#m1-slice-m1r4-an-interrupted-hold-stays-held-2026-12-06).
 - **To revisit after M1a (the owner, 2026-12-06):** whether the tables
   should stay strict for everything. Since M1r3 a row takes only what
   a model met, so every bound of a model is a Note that stops. That

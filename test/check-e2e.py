@@ -14,7 +14,8 @@ The proxy also answers the round trip's own control requests, under
 real `techo restore` from such a backup and starts the server again on the
 same port, holding every request meanwhile; `strip` makes the proxy drop
 `Techo-Mark` from every answer on one route, as a proxy that drops custom
-headers would.
+headers would; `fail` (slice M1r4) answers the next request of one method
+on a path prefix with a `503` of the proxy's own, unforwarded, once.
 
     scripts/server-env python3 -B test/check-e2e.py [--transport url|curl|both]
                                                     [--report PATH] [--script FILE]
@@ -186,6 +187,7 @@ class Proxy(http.server.ThreadingHTTPServer):
         self.upstream = port
         self.techo = techo          # the Server, for the round trip's control requests
         self.strip = None           # a route whose answers lose their Techo-Mark
+        self.fail = None            # (method, path prefix): the next such request gets a 503, once
         self.ready = threading.Event()
         self.ready.set()            # cleared while a restore stops the server
         self.log = []
@@ -213,6 +215,8 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                     self.server.ready.set()
             elif what == 'strip':
                 self.server.strip = args.get('route')
+            elif what == 'fail':
+                self.server.fail = (args['method'], args['prefix'])
             else:
                 status, said = 404, f'no control {what}'
         except Exception as problem:    # the round trip names it; the harness goes on
@@ -230,6 +234,23 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             return
         self.server.ready.wait(timeout=120)
         head = len(self.requestline) + 2 + len(bytes(self.headers))
+        with self.server.lock:
+            fail = self.server.fail
+            fail = fail and self.command == fail[0] and self.path.startswith(fail[1])
+            if fail:
+                self.server.fail = None
+        if fail:
+            data = b'{"code":"unavailable","detail":"the e2e proxy failed this request once"}'
+            with self.server.lock:
+                self.server.log.append({'method': self.command, 'path': self.path.split('?')[0],
+                                        'head_bytes': head, 'body_bytes': len(body), 'status': 503,
+                                        'answer_bytes': len(data),
+                                        'agent': (self.headers.get('User-Agent') or '').split('/')[0],
+                                        'header_names': sorted(k.lower() for k in self.headers.keys())})
+            self.wfile.write(b'HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\n'
+                             + f'Content-Length: {len(data)}\r\n\r\n'.encode('latin-1') + data)
+            self.wfile.flush()
+            return
         connection = http.client.HTTPConnection('127.0.0.1', self.server.upstream, timeout=60)
         headers = {k: v for k, v in self.headers.items() if k.lower() not in ('host', 'connection')}
         connection.request(self.command, self.path, body=body or None, headers=headers)

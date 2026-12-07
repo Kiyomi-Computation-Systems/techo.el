@@ -261,7 +261,10 @@ falls due, whose own read, sent after it, decides: the mark synced to (the
 answer was late), the first, or a restore. A create held back after a
 restore is read again, looked up, and sent again on no node, else reviewed
 as after an echoed 412; a `412` `restored` showing no mark holds it all the
-same, the mark synced to kept ([restore-mark.md](restore-mark.md)). The
+same, the mark synced to kept ([restore-mark.md](restore-mark.md)).
+Whatever meets the hold but its own answers (a timeout, a fault, a `401`, a
+save, a late answer, a second restore) leaves it held, and the hold starts
+again from the node's read (M1r4). The
 shell sends none until M1r3. The 401, 503, 500 and 504 rows of [the upload's table](note-upload.md#answers) hold for a create too.
 
 | Answer | Codes | What it proves | Client | Server |
@@ -346,6 +349,7 @@ request went out. It prints:
 | Answers late, two peer actions and every fault | 4 | 145,813 states, 563,898 transitions |
 | A backup and a restore, one peer action and every fault | 5 | 98,744 states, 381,792 transitions |
 | A proxy that strips the mark from the sync's read, or from every answer, across a restore, every fault | 7 | 106,140 states, 558,048 transitions |
+| A hold met by a timeout, every fault, a save, a crash or a second restore | 6 | 65,640 states, 299,180 transitions |
 
 The first run's fresh client holds no mark until a sync's own read shows
 one (M1r2): the first answer that shows a mark is set aside and the read
@@ -360,8 +364,12 @@ for a client holding the mark and one holding none; and (the M1r2 review,
 round 3) our create made after the backup, its 201 delayed and a copy out,
 so a late 201 of the replaced database meets a sync due: set aside, as
 every answer is while a sync is due. After the restore each transition is
-held to the mark's checks, not the one lineage's oracle.
-FIFO recovery passed from every state; it settles in fewer than 32 steps,
+held to the mark's checks, not the one lineage's oracle. The hold run
+(M1r4) starts from a create held after a restore, its node's read out
+or its lookup, and meets it with every fault, a timeout, a save, a crash
+and a second `techo restore` from the same backup: the create stays held
+and reads its node again, and each ends made once, with the mark synced
+to. FIFO recovery passed from every state; it settles in fewer than 32 steps,
 and re-checks each review `settled` it reaches, so the re-check's decision
 is held to the oracle like any other (H1).
 Attempt budget 4 requests between resumes; a request is sent only while

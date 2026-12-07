@@ -340,7 +340,13 @@ before the sync, holds the frozen request: the head is read again, the
 lookup asked, every given-up ID's first; on the node as it was
 (`Attempt.was`: the same revision, text, title, tags, state and parent) it
 goes again unchanged, else it is decided as after a final `412` from that
-node ([restore-mark.md](restore-mark.md)). A record (merging, review,
+node ([restore-mark.md](restore-mark.md)). Whatever meets the hold but its
+own answers (a timeout, a fault, a `401`, a save, a late answer, a second
+restore) leaves it held, and the hold starts again from the head read
+(M1r4), except while a given-up write found landed has its copy read: that
+read goes again. Its own `200`, showing the mark synced to, settles it as
+any `200` does, and a given-up write found landed before a sync is asked
+again after it (the M1r4 review). A record (merging, review,
 handoff) the sync meets keeps nothing read under the old mark: it is held
 and reads its head again. An answer of the database the restore replaced
 settles nothing; no mark is taken from an answer either: one showing
@@ -594,6 +600,7 @@ request went out. It prints:
 | An install from before the mark, every peer action, refusal and fault | 5 | 134,127 states, 376,296 transitions |
 | An install from before the mark, a backup and a restore, both sides of it in either order, one peer action and every fault | 5 | 111,017 states, 367,071 transitions |
 | A proxy that strips the mark from the sync's read, or from every answer, across a restore, every fault | 7 | 229,492 states, 944,276 transitions |
+| A hold met by a timeout, every fault, a save, a crash or a second restore | 6 | 81,682 states, 364,257 transitions |
 
 The restore run (M1r2, [restore-mark.md](restore-mark.md)) starts from five
 seeds before a `techo restore`: the backup at the start; the server
@@ -614,8 +621,16 @@ no mark met yet, or one met on another Note, and one refused with its base
 still unmarked, whose retry reads the node first), with and without a restore,
 and both sides of a restore in either order: the first mark is the one the
 sync's own read shows, and the node is read again before its base is
-written. A last run starts from a late refusal of an old copy after the
+written. A run starts from a late refusal of an old copy after the
 hold released its request: the one that reaches rule 5's finality check.
+The last (M1r4) starts from a request held after a restore, its head read
+out or its lookup, and meets it with every fault, a timeout, a save of
+each field, a crash and a second `techo restore` from the same backup:
+the request stays held and its head is read again. It found one slip,
+now fixed and a named spec: a crash that lost the hold's release, its
+request already sent again with the new mark, left the request held
+after that copy's own `200` was adopted, and a save made meanwhile was
+then sent while held.
 
 All checks passed in every run, and recovery reached clean, unsettled,
 refused, review, handoff, dead or stopped from every explored state within
@@ -808,7 +823,7 @@ The traces that broke earlier rounds are named regression cases in
 a server without the ID; so are the fifth review's scripts. They assert what
 the server and the file end with and what was sent. Mutants of this model
 run against the whole suite: [mutation record](tag-model-mutations.md),
-371 mutants: 370 killed, 1 survived.
+393 mutants: 392 killed, 1 survived.
 
 ## Open
 

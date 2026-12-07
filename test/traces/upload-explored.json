@@ -19,6 +19,33 @@
   },
   {
    "effects": [
+    "clear-attempt",
+    "clear-head",
+    "clear-held",
+    "clear-refused",
+    "clear-tag-ack",
+    "set-outcome",
+    "write-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "at-revision",
+    "base-mark-stale",
+    "covered",
+    "echo",
+    "flag-set",
+    "held",
+    "may-have-landed",
+    "own"
+   ],
+   "next": "idle",
+   "state": "checking"
+  },
+  {
+   "effects": [
     "write-given-up"
    ],
    "event": "applied",
@@ -108,6 +135,674 @@
     "flag-set",
     "given-up",
     "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-applied"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-applied"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-applied"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "live"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-applied"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed",
+    "syncing"
    ],
    "next": "checking",
    "state": "checking"
@@ -2589,6 +3284,60 @@
    "state": "checking"
   },
   {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "mark-new"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
    "effects": [
     "set-head",
     "set-result",
@@ -2607,6 +3356,24 @@
     "may-have-landed"
    ],
    "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -2650,6 +3417,57 @@
     "tags-acknowledged"
    ],
    "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -2672,6 +3490,57 @@
    "state": "checking"
   },
   {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live",
+    "mark-new"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
    "effects": [
     "set-head",
     "set-result",
@@ -2689,6 +3558,23 @@
     "may-have-landed"
    ],
    "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -2710,6 +3596,54 @@
     "tags-acknowledged"
    ],
    "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -4624,6 +5558,57 @@
    "state": "checking"
   },
   {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "mark-new"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
    "effects": [
     "clear-result",
     "set-head",
@@ -4642,6 +5627,23 @@
     "may-have-landed"
    ],
    "next": "looking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -4685,6 +5687,86 @@
     "tags-acknowledged"
    ],
    "next": "looking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-old",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -4707,6 +5789,54 @@
    "state": "checking"
   },
   {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live",
+    "mark-new"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
    "effects": [
     "clear-result",
     "set-head",
@@ -4724,6 +5854,22 @@
     "may-have-landed"
    ],
    "next": "looking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -4765,6 +5911,66 @@
     "tags-acknowledged"
    ],
    "next": "looking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
    "state": "checking"
   },
   {
@@ -13562,6 +14768,262 @@
   },
   {
    "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
    "event": "precondition-failed",
    "facts": [
     "budget-spent",
@@ -13763,6 +15225,75 @@
     "flag-set",
     "holds-attempt",
     "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-may-have-landed",
+    "set-result",
+    "set-stage"
+   ],
+   "event": "recover",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "recover",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "set-may-have-landed",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "recover",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "recover",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held",
+    "syncing"
    ],
    "next": "checking",
    "state": "checking"
@@ -14088,6 +15619,27 @@
    "effects": [
     "clear-head",
     "clear-outcome",
+    "set-held",
+    "set-result",
+    "set-stage",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "clear-outcome",
     "clear-result",
     "set-held",
     "write-given-up",
@@ -14106,6 +15658,27 @@
   },
   {
    "effects": [
+    "clear-head",
+    "clear-outcome",
+    "clear-result",
+    "set-held",
+    "write-given-up",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
     "write-given-up"
    ],
    "event": "restore-learned",
@@ -14115,6 +15688,74 @@
     "flag-set",
     "frozen",
     "reading"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "echo",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "echo",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "echo",
+    "flag-set",
+    "held",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "echo",
+    "flag-set",
+    "held",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
    ],
    "next": "checking",
    "state": "checking"
@@ -14230,6 +15871,21 @@
     "base-mark-stale",
     "covered",
     "flag-set",
+    "held"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "write-generation",
+    "write-text"
+   ],
+   "event": "save",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
     "reading"
    ],
    "next": "checking",
@@ -14268,6 +15924,22 @@
    ],
    "event": "save-tags",
    "facts": [],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "clear-tag-ack",
+    "write-generation",
+    "write-tags"
+   ],
+   "event": "save-tags",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held"
+   ],
    "next": "checking",
    "state": "checking"
   },
@@ -14321,6 +15993,21 @@
    ],
    "event": "save-title",
    "facts": [],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "write-generation",
+    "write-title"
+   ],
+   "event": "save-title",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held"
+   ],
    "next": "checking",
    "state": "checking"
   },
@@ -14373,6 +16060,326 @@
     "flag-set",
     "holds-attempt",
     "own-write"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "checking",
+   "state": "checking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed",
+    "syncing"
    ],
    "next": "checking",
    "state": "checking"
@@ -18381,6 +20388,51 @@
     "covered",
     "flag-set",
     "given-up-none",
+    "mark-new",
+    "may-have-landed",
+    "merge-changes",
+    "true-base-known"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "mark-new",
+    "may-have-landed",
+    "merge-conflict",
+    "true-base-known"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "mark-new",
+    "may-have-landed",
+    "merge-kept",
+    "true-base-known"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "covered",
+    "flag-set",
+    "given-up-none",
     "may-have-landed",
     "merge-changes",
     "true-base-known"
@@ -19386,6 +21438,298 @@
   },
   {
    "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "may-have-applied"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-applied",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live",
+    "may-have-applied"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
     "clear-result",
     "write-request-count",
     "send-lookup"
@@ -19450,6 +21794,113 @@
     "reading"
    ],
    "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "live",
+    "may-have-applied"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "live",
+    "may-have-applied"
+   ],
+   "next": "checking",
    "state": "looking"
   },
   {
@@ -20567,6 +23018,105 @@
    "event": "head",
    "facts": [
     "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
     "covered",
     "flag-set",
     "given-up-open",
@@ -20614,6 +23164,51 @@
     "given-up-open",
     "reading",
     "tags-acknowledged"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed"
    ],
    "next": "looking",
    "state": "looking"
@@ -20821,6 +23416,72 @@
    "state": "looking"
   },
   {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "holds-attempt",
+    "live",
+    "mark-new",
+    "marked"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "holds-attempt",
+    "live",
+    "mark-new",
+    "marked",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "holds-attempt",
+    "live",
+    "mark-new",
+    "marked",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
    "effects": [
     "clear-head",
     "clear-held",
@@ -20882,6 +23543,132 @@
    "state": "looking"
   },
   {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "holds-attempt",
+    "mark-new",
+    "marked",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "holds-attempt",
+    "mark-new",
+    "marked",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "holds-attempt",
+    "marked",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "live",
+    "mark-new",
+    "marked"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "live",
+    "mark-new",
+    "marked",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "live",
+    "mark-new",
+    "marked",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
    "effects": [
     "clear-head",
     "clear-held",
@@ -20938,6 +23725,108 @@
     "may-have-landed"
    ],
    "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "mark-new",
+    "marked",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "mark-new",
+    "marked",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "marked",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "holds-attempt",
+    "live",
+    "mark-new",
+    "marked"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "holds-attempt",
+    "live",
+    "mark-new",
+    "marked",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
    "state": "looking"
   },
   {
@@ -21006,6 +23895,64 @@
    "state": "looking"
   },
   {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "holds-attempt",
+    "mark-new",
+    "marked",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "holds-attempt",
+    "marked",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "live",
+    "mark-new",
+    "marked"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
    "effects": [
     "clear-flag-fresh",
     "clear-head",
@@ -21066,6 +24013,24 @@
     "may-have-landed"
    ],
    "next": "waiting",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "as-it-was",
+    "asked-held",
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "held",
+    "held-never",
+    "marked",
+    "may-have-landed"
+   ],
+   "next": "looking",
    "state": "looking"
   },
   {
@@ -23893,6 +26858,25 @@
   },
   {
    "effects": [
+    "set-may-have-landed",
+    "set-result",
+    "set-stage"
+   ],
+   "event": "recover",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held",
+    "held-open"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [
     "clear-may-have-landed",
     "clear-result",
     "write-request-count",
@@ -23906,6 +26890,42 @@
     "frozen",
     "given-up-open",
     "reading"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "clear-result",
+    "set-may-have-landed",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "recover",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held",
+    "held-open"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "recover",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held",
+    "held-open",
+    "syncing"
    ],
    "next": "looking",
    "state": "looking"
@@ -24176,6 +27196,63 @@
   },
   {
    "effects": [
+    "clear-head",
+    "clear-outcome",
+    "set-held",
+    "set-result",
+    "set-stage",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "clear-outcome",
+    "clear-result",
+    "set-held",
+    "write-given-up",
+    "write-request-count",
+    "send-get"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
+   ],
+   "next": "checking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "write-generation",
+    "write-text"
+   ],
+   "event": "save",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
     "write-generation",
     "write-text"
    ],
@@ -24210,6 +27287,22 @@
    "event": "save",
    "facts": [
     "flag-set"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "clear-tag-ack",
+    "write-generation",
+    "write-tags"
+   ],
+   "event": "save-tags",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held"
    ],
    "next": "looking",
    "state": "looking"
@@ -24267,6 +27360,21 @@
     "base-mark-stale",
     "covered",
     "flag-set",
+    "held"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "write-generation",
+    "write-title"
+   ],
+   "event": "save-title",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
     "reading"
    ],
    "next": "looking",
@@ -24295,6 +27403,187 @@
     "flag-set"
    ],
    "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "live",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "live"
+   ],
+   "next": "stalled",
+   "state": "looking"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "looking",
+   "state": "looking"
+  },
+  {
+   "effects": [
+    "set-result",
+    "set-stage"
+   ],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "live"
+   ],
+   "next": "stalled",
    "state": "looking"
   },
   {
@@ -27586,6 +30875,33 @@
   },
   {
    "effects": [
+    "clear-attempt",
+    "clear-head",
+    "clear-held",
+    "clear-refused",
+    "clear-tag-ack",
+    "set-outcome",
+    "write-base",
+    "write-base-mark",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "at-revision",
+    "base-mark-stale",
+    "covered",
+    "echo",
+    "flag-set",
+    "held",
+    "may-have-landed",
+    "own"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
     "write-given-up"
    ],
    "event": "applied",
@@ -27806,6 +31122,122 @@
    "event": "fault",
    "facts": [
     "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-applied",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "base-mark-stale",
     "covered",
     "flag-set",
     "holds-attempt",
@@ -27849,6 +31281,42 @@
     "covered",
     "flag-set",
     "reading"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "holds-attempt"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "holds-attempt",
+    "may-have-applied"
    ],
    "next": "stalled",
    "state": "stalled"
@@ -27905,6 +31373,18 @@
     "holds-attempt",
     "may-have-landed",
     "own-write"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "fault",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "may-have-applied"
    ],
    "next": "stalled",
    "state": "stalled"
@@ -28567,6 +32047,70 @@
    "event": "head",
    "facts": [
     "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
     "covered",
     "flag-set",
     "given-up-none",
@@ -28754,6 +32298,66 @@
    "effects": [],
    "event": "head",
    "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
     "budget-spent",
     "covered",
     "flag-set",
@@ -28780,6 +32384,22 @@
     "life-changed",
     "may-have-landed",
     "own-write",
+    "true-base-known"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "holds-attempt",
+    "mark-new",
+    "merge-kept",
     "true-base-known"
    ],
    "next": "stalled",
@@ -28896,6 +32516,36 @@
     "covered",
     "flag-set",
     "given-up-none",
+    "holds-attempt",
+    "merge-kept",
+    "true-base-known"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "mark-new",
+    "merge-kept",
+    "true-base-known"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
     "may-have-landed",
     "merge-changes",
     "own-write",
@@ -28932,6 +32582,20 @@
     "may-have-landed",
     "merge-kept",
     "own-write",
+    "true-base-known"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "merge-kept",
     "true-base-known"
    ],
    "next": "stalled",
@@ -29933,6 +33597,182 @@
     "flag-set",
     "given-up-open",
     "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "held-open",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "holds-attempt"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "holds-attempt",
+    "mark-new"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "mark-new"
    ],
    "next": "stalled",
    "state": "stalled"
@@ -30236,6 +34076,37 @@
    "event": "precondition-failed",
    "facts": [
     "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "recover",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "recover",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
    ],
    "next": "stalled",
    "state": "stalled"
@@ -30761,9 +34632,48 @@
    "event": "restore-learned",
    "facts": [
     "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "clear-outcome",
+    "set-held",
+    "set-stage",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "base-mark-stale",
     "covered",
     "flag-set",
     "frozen"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-head",
+    "clear-outcome",
+    "set-held",
+    "set-stage",
+    "write-given-up"
+   ],
+   "event": "restore-learned",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "frozen",
+    "held"
    ],
    "next": "stalled",
    "state": "stalled"
@@ -30779,6 +34689,39 @@
     "flag-set",
     "frozen",
     "reading"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "echo",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "mark-new",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "echo",
+    "flag-set",
+    "held",
+    "mark-new",
+    "may-have-landed"
    ],
    "next": "stalled",
    "state": "stalled"
@@ -30838,6 +34781,20 @@
     "echo",
     "flag-set",
     "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "restored",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "echo",
+    "flag-set",
+    "mark-new",
     "may-have-landed"
    ],
    "next": "stalled",
@@ -30964,7 +34921,7 @@
    "effects": [
     "clear-result",
     "write-request-count",
-    "send-lookup"
+    "send-get"
    ],
    "event": "resume",
    "facts": [
@@ -30975,7 +34932,7 @@
     "held",
     "stage-looking"
    ],
-   "next": "looking",
+   "next": "checking",
    "state": "stalled"
   },
   {
@@ -31000,7 +34957,7 @@
    "effects": [
     "clear-result",
     "write-request-count",
-    "send-lookup"
+    "send-get"
    ],
    "event": "resume",
    "facts": [
@@ -31011,7 +34968,7 @@
     "held-open",
     "stage-looking"
    ],
-   "next": "looking",
+   "next": "checking",
    "state": "stalled"
   },
   {
@@ -31465,6 +35422,21 @@
     "base-mark-stale",
     "covered",
     "flag-set",
+    "held"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "write-generation",
+    "write-text"
+   ],
+   "event": "save",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
     "reading"
    ],
    "next": "stalled",
@@ -31515,6 +35487,22 @@
    ],
    "event": "save-tags",
    "facts": [],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-tag-ack",
+    "write-generation",
+    "write-tags"
+   ],
+   "event": "save-tags",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held"
+   ],
    "next": "stalled",
    "state": "stalled"
   },
@@ -31581,6 +35569,21 @@
    ],
    "event": "save-title",
    "facts": [],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "write-generation",
+    "write-title"
+   ],
+   "event": "save-title",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held"
+   ],
    "next": "stalled",
    "state": "stalled"
   },
@@ -31697,6 +35700,62 @@
    "event": "unauthorized",
    "facts": [
     "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "holds-attempt",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
+    "covered",
+    "flag-set",
+    "held",
+    "may-have-landed"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "base-mark-stale",
     "covered",
     "flag-set",
     "holds-attempt",
@@ -31713,6 +35772,29 @@
     "covered",
     "flag-set",
     "reading"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set"
+   ],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [],
+   "event": "unauthorized",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "holds-attempt"
    ],
    "next": "stalled",
    "state": "stalled"
@@ -34780,6 +38862,22 @@
     "flag-set",
     "given-up-none",
     "holds-attempt",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
+   ],
+   "next": "waiting",
+   "state": "waiting"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "holds-attempt",
     "mark-new",
     "may-have-landed"
    ],
@@ -34942,6 +39040,21 @@
     "holds-attempt",
     "merge-kept",
     "true-base-known"
+   ],
+   "next": "waiting",
+   "state": "waiting"
+  },
+  {
+   "effects": [],
+   "event": "head",
+   "facts": [
+    "covered",
+    "flag-set",
+    "given-up-none",
+    "live",
+    "mark-new",
+    "may-have-landed",
+    "syncing"
    ],
    "next": "waiting",
    "state": "waiting"
@@ -36464,6 +40577,18 @@
     "covered",
     "flag-set",
     "given-up-none",
+    "holds-attempt"
+   ],
+   "next": "waiting",
+   "state": "waiting"
+  },
+  {
+   "effects": [],
+   "event": "not-so-far",
+   "facts": [
+    "covered",
+    "flag-set",
+    "given-up-none",
     "holds-attempt",
     "may-have-landed"
    ],
@@ -37954,6 +42079,21 @@
     "frozen"
    ],
    "next": "stalled",
+   "state": "waiting"
+  },
+  {
+   "effects": [
+    "set-may-have-landed"
+   ],
+   "event": "recover",
+   "facts": [
+    "budget-spent",
+    "covered",
+    "flag-set",
+    "frozen",
+    "syncing"
+   ],
+   "next": "waiting",
    "state": "waiting"
   },
   {
@@ -42333,6 +46473,15 @@
    "state": "due"
   },
   {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "other-round"
+   ],
+   "next": "due",
+   "state": "due"
+  },
+  {
    "effects": [
     "set-sync-stalled"
    ],
@@ -42366,6 +46515,20 @@
     "unmarked-restored"
    ],
    "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-sync-due",
+    "clear-sync-stalled",
+    "restore-learned",
+    "write-marks-left",
+    "write-sync-count",
+    "write-synced-mark"
+   ],
+   "event": "mark-read",
+   "facts": [],
+   "next": "synced",
    "state": "stalled"
   },
   {
@@ -42476,6 +46639,15 @@
    "event": "mark-read",
    "facts": [
     "other-round"
+   ],
+   "next": "synced",
+   "state": "synced"
+  },
+  {
+   "effects": [],
+   "event": "mark-read",
+   "facts": [
+    "unauthorized"
    ],
    "next": "synced",
    "state": "synced"

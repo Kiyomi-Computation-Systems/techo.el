@@ -38,7 +38,7 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | `create-next-changed` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
 | `create-effect-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
 | `create-effect-added` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
-| `create-effects-swapped` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
+| `create-effects-swapped` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
 | `create-row-removed` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
 | `create-guard-inverted` | `techo-machine.el` | killed | techo-machine-test.el: `create-deterministic`, `create-every-key-taken`, `create-literals-witnessed` (run against techo-machine-test.el alone) |
 | `T1-create-literal-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `create-no-row-for-an-unmet-neighbour`, `create-no-row-guesses` (run against techo-machine-test.el alone) |

@@ -15,8 +15,8 @@ M0 ([m0.md](m0.md)) answered the [adversarial review of
 accepted the re-cut on 2026-12-03. Its coverage table says where each gap
 closed and which slice owns what is left. M1r, the restore mark, is under
 way: M1r1 moved the pin; M1r2 put the mark in the models
-([restore-mark.md](restore-mark.md)); M1r3 put it in the shell; M1r4, an
-interrupted hold, is next.
+([restore-mark.md](restore-mark.md)); M1r3 put it in the shell; M1r4 made an
+interrupted hold stay held. M1a, the store, is next.
 
 1. Read the contract for what you will change: the
    [Org contract](body-contract.md), [the operation queue](operations.md),
@@ -140,8 +140,8 @@ Read their bounds before extending a claim.
 
 | Record | Evidence |
 |---|---|
-| [tag-verification.md](tag-verification.md) | 310 named tag specifications and four bounded model explorations |
-| [tag-model-mutations.md](tag-model-mutations.md) | 371 mutants: 370 killed, 1 survived (it is equivalent) |
+| [tag-verification.md](tag-verification.md) | 326 named tag specifications and four bounded model explorations |
+| [tag-model-mutations.md](tag-model-mutations.md) | 393 mutants: 392 killed, 1 survived (it is equivalent) |
 | [tags.md](tags.md), [tag-bulk-mutations.md](tag-bulk-mutations.md) | 33 named bulk specifications and five explorations run to a fixpoint; 41 mutants: 41 killed, 0 survived |
 | [operations.md](operations.md), [operations-mutations.md](operations-mutations.md) | 144 named operations specifications and twenty-six explorations run to a fixpoint; 141 mutants: 141 killed, 0 survived |
 | [body-contract.md](body-contract.md), [body-contract-mutations.md](body-contract-mutations.md) | 75 body-contract ERT specifications, a seeded fuzz with Org as oracle; 158 mutants: 158 killed, 0 survived |
@@ -152,7 +152,7 @@ Read their bounds before extending a claim.
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
 | [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 157 mutants: 151 killed, 6 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 124 shell ERT specifications; 154 mutants: 152 killed, 2 survived (each equivalent); twenty breakages the round trip fails |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 130 shell ERT specifications; 161 mutants: 159 killed, 2 survived (each equivalent); twenty-one breakages the round trip fails |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
 | [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 128 named incoming specifications and thirteen explorations, each state drained; 194 mutants: 194 killed, 0 survived |

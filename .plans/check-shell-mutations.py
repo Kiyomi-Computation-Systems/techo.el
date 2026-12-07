@@ -16,7 +16,7 @@ from mutation_runner import Check, Mutant, Suite, main
 
 PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
-NOTE, HTTP, SYNC, STORE = 'techo-note.el', 'techo-http.el', 'techo-sync.el', 'techo-store.el'
+NOTE, HTTP, SYNC, STORE, MACHINE = 'techo-note.el', 'techo-http.el', 'techo-sync.el', 'techo-store.el', 'techo-machine.el'
 TESTS = ('test/techo-note-test.el', 'test/techo-http-test.el', 'test/techo-sync-test.el')
 FILES = ('techo-machine.el', STORE, HTTP, NOTE, SYNC) + TESTS + ('.plans/body-contract.el', '.plans/org-tags.el')
 ERT = 'shell-ert'
@@ -227,7 +227,7 @@ MUTANTS = (
     # The M1r3 review's fix round: true stops after a restore, and a held Note's own stop kept.
     (SYNC, 'sync-landed-said-unanswered', "                      ((eq (plist-get record :stage) 'fetching)\n",
      "                      ((eq (plist-get record :stage) 'never)\n"),
-    (SYNC, 'sync-budget-spent-said-unanswered', '                      ((null answer)\n', '                      ((and nil (null answer))\n'),
+    (SYNC, 'sync-budget-spent-said-unanswered', '                      ((or (null answer)\n', '                      ((and nil (null answer)\n'),
     (SYNC, 'sync-why-says-nil', '(said (if answer (format "%s %s: " status code) ""))',
      '(said (format "%s %s: " status code))'),
     (SYNC, 'sync-resume-replaces-a-held-stop',
@@ -317,6 +317,44 @@ MUTANTS = (
      '                                              :retry-at nil))'),
     (SYNC, 'mark-sync-resume-ignored', "    (when (plist-get (techo-store-sync techo-sync--store) :stalled)\n      (techo-sync--sync-take 'resume nil)",
      "    (when nil\n      (techo-sync--sync-take 'resume nil)"),
+    # M1r4: a hold met by anything but its own answers stays held and reads its node again. The shell's
+    # own part (an upload's read with nothing out goes again as `recover'; a budget found spent after an
+    # answer was taken says so), and the regenerated rows the hold's specs stand on.
+    (SYNC, 'hold-read-not-due-again', "(and (techo-sync--mark-read-p record) 'recover)",
+     "(and (techo-sync--mark-read-p record) nil)"),
+    (SYNC, 'hold-budget-said-unanswered', '                           (not (or (plist-get answer :error)\n',
+     '                           (and nil (or (plist-get answer :error)\n'),
+    (MACHINE, 'hold-timeout-row-sends-nothing',
+     '     (checking recover ((not syncing) base-mark-stale (not reading) held\n'
+     '                        (not held-open) (not given-up-open) frozen\n'
+     '                        (not budget-spent) flag-set covered) checking\n'
+     '               (clear-result set-may-have-landed write-request-count send-get))\n',
+     '     (checking recover ((not syncing) base-mark-stale (not reading) held\n'
+     '                        (not held-open) (not given-up-open) frozen\n'
+     '                        (not budget-spent) flag-set covered) checking\n'
+     '               (clear-result set-may-have-landed write-request-count))\n'),
+    (MACHINE, 'hold-create-timeout-row-removed',
+     '     (checking restart ((not mark-unheld) held frozen (not fresh) flag-set\n'
+     '                        covered) checking (set-may-have-landed))\n', ''),
+    (MACHINE, 'hold-fault-row-removed',
+     '     (checking fault ((not syncing) base-mark-stale (not reading) held\n'
+     '                      (not held-open) live (not own-write) (not landed-covered)\n'
+     '                      (not given-up-landed) (not given-up-open)\n'
+     '                      (not budget-spent) (not budget-left) (not fresh) flag-set\n'
+     '                      covered) checking\n'
+     '               (clear-result write-request-count send-get))\n', ''),
+    (MACHINE, 'hold-save-row-ends-the-hold',
+     '     (checking save (base-mark-stale (not reading) held flag-set covered\n'
+     '                     (not refused-differs)) checking\n'
+     '               (write-generation write-text))\n',
+     '     (checking save (base-mark-stale (not reading) held flag-set covered\n'
+     '                     (not refused-differs)) checking\n'
+     '               (clear-held write-generation write-text))\n'),
+    (MACHINE, 'hold-second-restore-row-removed',
+     '     (checking restore-learned (base-mark-stale (not reading) frozen\n'
+     '                                (not budget-spent) flag-set covered) checking\n'
+     '               (clear-head clear-outcome clear-result set-held write-given-up\n'
+     '                write-request-count send-get))\n', ''),
     # The store.
     (STORE, 'store-record-not-copied', '(copy-sequence (gethash id (techo-store-records store))))',
      '(gethash id (techo-store-records store)))'),

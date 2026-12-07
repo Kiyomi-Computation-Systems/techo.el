@@ -91,8 +91,8 @@
     :rows
     ((empty capture () queued (set-identity set-save))
      (empty flag-set () empty (clear-flag-fresh set-flag))
-     (empty restore-learned ((not frozen)) empty ())
-     (queued save ((not refused-differs)) queued (set-save))
+     (empty restore-learned ((not held) (not frozen)) empty ())
+     (queued save ((not held) (not refused-differs)) queued (set-save))
      (queued flag-set () queued (clear-flag-fresh set-flag))
      (queued dispatch (mark-unheld (not syncing) (not held) (not frozen)
                        (not budget-spent) (not fresh) flag-set (not covered)
@@ -179,17 +179,18 @@
                       covered echo given-up-open (not holds-frozen) budget-left)
              queued
              ())
-     (queued fault ((not syncing) (not bare) (not live) (not own-write) covered
+     (queued fault ((not syncing) (not held) (not bare) (not asked-held)
+                    (not no-node) (not live) (not own-write) covered
                     given-up-open (not holds-frozen) budget-left) queued ())
-     (queued unauthorized ((not syncing) (not bare) (not live) (not own-write)
-                           covered given-up-open (not holds-frozen) budget-left)
-             queued
+     (queued unauthorized ((not syncing) (not held) (not bare) (not asked-held)
+                           (not no-node) (not live) (not own-write) covered
+                           given-up-open (not holds-frozen) budget-left) queued
              ())
      (queued restored (mark-new (not mark-none) (not syncing) (not live)
                        (not own-write) covered echo given-up-open
                        (not holds-frozen) budget-left) queued ())
-     (queued restore-learned ((not frozen)) queued ())
-     (probing save ((not refused-differs)) probing (set-save))
+     (queued restore-learned ((not held) (not frozen)) queued ())
+     (probing save ((not held) (not refused-differs)) probing (set-save))
      (probing flag-set () probing (clear-flag-fresh set-flag))
      (probing dispatch (mark-unheld syncing (not held) frozen
                         (not budget-spent) fresh (not flag-set) covered
@@ -207,106 +208,122 @@
                         may-have-landed) creating
               (clear-flag-fresh clear-result set-covered write-request-count
                send-create))
-     (probing restart (mark-unheld frozen (not budget-spent) fresh
+     (probing restart (mark-unheld (not held) frozen (not budget-spent) fresh
                        (not flag-set) covered) probing (set-may-have-landed))
-     (probing restart (mark-unheld frozen (not budget-spent) (not fresh)
-                       flag-set covered) probing (set-may-have-landed))
-     (probing restart ((not mark-unheld) frozen (not budget-spent) fresh
-                       (not flag-set) covered) probing (set-may-have-landed))
-     (probing restart ((not mark-unheld) frozen (not budget-spent) (not fresh)
-                       flag-set covered) probing (set-may-have-landed))
+     (probing restart (mark-unheld (not held) frozen (not budget-spent)
+                       (not fresh) flag-set covered) probing
+              (set-may-have-landed))
+     (probing restart ((not mark-unheld) (not held) frozen (not budget-spent)
+                       fresh (not flag-set) covered) probing
+              (set-may-have-landed))
+     (probing restart ((not mark-unheld) (not held) frozen (not budget-spent)
+                       (not fresh) flag-set covered) probing
+              (set-may-have-landed))
      (probing created ((not mark-old) mark-new syncing (not held) (not bare)
                        (not live) own (not given-up) (not maker)
                        (not base-known) (not at-rest) (not uncertain-review)
                        parent-intended (not tags-acknowledged) (not own-write)
                        covered may-have-landed echo (not given-up-open)
                        holds-frozen budget-left) probing ())
-     (probing fault (syncing (not bare) (not own-write) covered may-have-landed
+     (probing fault (syncing (not held) (not bare) (not asked-held)
+                     (not no-node) (not own-write) covered may-have-landed
                      (not given-up-open) holds-frozen budget-left) probing ())
-     (probing fault ((not syncing) (not bare) live (not own-write) covered
+     (probing fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) live (not own-write) covered
                      (not given-up-open) budget-left) probing ())
-     (probing fault ((not syncing) (not bare) (not live) (not own-write)
-                     covered may-have-landed (not given-up-open) budget-left)
-              probing
+     (probing fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) covered
+                     may-have-landed (not given-up-open) budget-left) probing
               ())
-     (probing fault ((not syncing) (not bare) live (not own-write) covered
+     (probing fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) live (not own-write) covered
                      (not may-have-landed) (not may-have-applied)
                      (not given-up-open) holds-frozen (not budget-left))
               creating
               ())
-     (probing unauthorized (syncing (not bare) live (not own-write) covered
+     (probing unauthorized (syncing (not held) (not bare) (not asked-held)
+                            (not no-node) live (not own-write) covered
                             may-have-landed (not given-up-open) holds-frozen
                             budget-left) probing ())
-     (probing unauthorized ((not syncing) (not bare) live (not own-write)
+     (probing unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) live (not own-write)
                             covered (not given-up-open) budget-left) stalled
               (set-result set-stage))
-     (probing unauthorized (syncing (not bare) (not live) (not own-write)
-                            covered may-have-landed (not given-up-open)
-                            holds-frozen budget-left) probing ())
-     (probing unauthorized ((not syncing) (not bare) (not live) (not own-write)
-                            covered may-have-landed (not given-up-open)
+     (probing unauthorized (syncing (not held) (not bare) (not asked-held)
+                            (not no-node) (not live) (not own-write) covered
+                            may-have-landed (not given-up-open) holds-frozen
                             budget-left) probing ())
-     (probing not-found ((not mark-new) (not held) (not bare) live
-                         (not own-write) covered may-have-landed
-                         (not given-up-open) holds-frozen) creating
+     (probing unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live)
+                            (not own-write) covered may-have-landed
+                            (not given-up-open) budget-left) probing ())
+     (probing not-found ((not mark-new) (not syncing) (not held) (not bare)
+                         (not asked-held) (not no-node) live (not own-write)
+                         covered may-have-landed (not given-up-open)
+                         holds-frozen) creating (clear-flag))
+     (probing not-found ((not mark-new) (not syncing) (not held) (not bare)
+                         (not asked-held) (not no-node) live (not own-write)
+                         covered may-have-landed (not given-up-open)
+                         (not holds-frozen) budget-left) creating
               (clear-flag))
-     (probing not-found ((not mark-new) (not held) (not bare) live
-                         (not own-write) covered may-have-landed
-                         (not given-up-open) (not holds-frozen) budget-left)
-              creating
-              (clear-flag))
-     (probing not-found ((not mark-new) (not held) (not bare) live
-                         (not own-write) covered (not may-have-landed)
-                         (not given-up-open) budget-left) creating
-              (clear-flag))
-     (probing not-found ((not mark-new) (not held) (not bare) (not live)
+     (probing not-found ((not mark-new) (not syncing) (not held) (not bare)
+                         (not asked-held) (not no-node) live (not own-write)
+                         covered (not may-have-landed) (not given-up-open)
+                         budget-left) creating (clear-flag))
+     (probing not-found ((not mark-new) (not syncing) (not held) (not bare)
+                         (not asked-held) (not no-node) (not live)
                          (not own-write) covered may-have-landed
                          (not given-up-open) budget-left) probing ())
-     (probing not-so-far (mark-new syncing (not held) (not bare)
+     (probing not-so-far ((not mark-old) mark-new syncing (not held) (not bare)
                           (not asked-held) (not no-node) (not own-write)
                           covered may-have-landed (not given-up-open)
                           (not other-open) budget-left) probing ())
-     (probing not-so-far (mark-new (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) live (not own-write)
-                          covered may-have-landed (not given-up-open)
-                          holds-frozen (not other-open)) probing ())
-     (probing not-so-far (mark-new (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) live (not own-write)
-                          covered may-have-landed (not given-up-open)
-                          (not holds-frozen) (not other-open) budget-left)
+     (probing not-so-far ((not mark-old) mark-new (not syncing) (not held)
+                          (not bare) (not asked-held) (not no-node) live
+                          (not own-write) covered may-have-landed
+                          (not given-up-open) holds-frozen (not other-open))
               probing
               ())
-     (probing not-so-far (mark-new (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) live (not own-write)
-                          covered (not may-have-landed) (not given-up-open)
-                          holds-frozen (not other-open)) probing ())
-     (probing not-so-far (mark-new (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) live (not own-write)
-                          covered (not may-have-landed) (not given-up-open)
-                          (not holds-frozen) (not other-open) budget-left)
+     (probing not-so-far ((not mark-old) mark-new (not syncing) (not held)
+                          (not bare) (not asked-held) (not no-node) live
+                          (not own-write) covered may-have-landed
+                          (not given-up-open) (not holds-frozen)
+                          (not other-open) budget-left) probing ())
+     (probing not-so-far ((not mark-old) mark-new (not syncing) (not held)
+                          (not bare) (not asked-held) (not no-node) live
+                          (not own-write) covered (not may-have-landed)
+                          (not given-up-open) holds-frozen (not other-open))
               probing
               ())
-     (probing not-so-far (mark-new (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) (not live)
+     (probing not-so-far ((not mark-old) mark-new (not syncing) (not held)
+                          (not bare) (not asked-held) (not no-node) live
+                          (not own-write) covered (not may-have-landed)
+                          (not given-up-open) (not holds-frozen)
+                          (not other-open) budget-left) probing ())
+     (probing not-so-far ((not mark-old) mark-new (not syncing) (not held)
+                          (not bare) (not asked-held) (not no-node) (not live)
                           (not own-write) covered may-have-landed
                           (not given-up-open) (not other-open) budget-left)
               probing
               ())
-     (probing not-so-far ((not mark-new) (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) live (not own-write)
-                          covered may-have-landed (not given-up-open)
-                          (not other-open)) creating (set-flag))
-     (probing not-so-far ((not mark-new) (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) live (not own-write)
-                          covered (not may-have-landed) (not given-up-open)
-                          (not other-open) budget-left) creating (set-flag))
-     (probing not-so-far ((not mark-new) (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) (not live)
-                          (not own-write) covered may-have-landed
+     (probing not-so-far ((not mark-old) (not mark-new) (not syncing)
+                          (not held) (not bare) (not asked-held) (not no-node)
+                          live (not own-write) covered may-have-landed
+                          (not given-up-open) (not other-open)) creating
+              (set-flag))
+     (probing not-so-far ((not mark-old) (not mark-new) (not syncing)
+                          (not held) (not bare) (not asked-held) (not no-node)
+                          live (not own-write) covered (not may-have-landed)
+                          (not given-up-open) (not other-open) budget-left)
+              creating
+              (set-flag))
+     (probing not-so-far ((not mark-old) (not mark-new) (not syncing)
+                          (not held) (not bare) (not asked-held) (not no-node)
+                          (not live) (not own-write) covered may-have-landed
                           (not given-up-open) (not other-open) budget-left)
               probing
               ())
-     (creating save ((not refused-differs)) creating (set-save))
+     (creating save ((not held) (not refused-differs)) creating (set-save))
      (creating flag-set () creating (clear-flag-fresh set-flag))
      (creating dispatch (mark-unheld (not syncing) (not held) frozen
                          (not budget-spent) fresh flag-set covered) creating
@@ -353,16 +370,16 @@
                          (not budget-spent) (not fresh) (not covered)) creating
                (clear-covered clear-flag-fresh clear-result write-request-count
                 send-create))
-     (creating restart ((not mark-unheld) frozen budget-spent (not fresh)
-                        flag-set covered may-have-landed) creating
+     (creating restart ((not mark-unheld) (not held) frozen budget-spent
+                        (not fresh) flag-set covered) creating
                (set-may-have-landed))
-     (creating restart ((not mark-unheld) frozen budget-spent (not fresh)
-                        (not flag-set) (not covered) may-have-landed) creating
-               (set-may-have-landed))
-     (creating restart ((not mark-unheld) frozen (not budget-spent) (not fresh)
-                        flag-set) creating (set-may-have-landed))
-     (creating restart ((not mark-unheld) frozen (not budget-spent) (not fresh)
-                        (not flag-set) (not covered)) creating
+     (creating restart ((not mark-unheld) (not held) frozen budget-spent
+                        (not fresh) (not flag-set) (not covered)
+                        may-have-landed) creating (set-may-have-landed))
+     (creating restart ((not mark-unheld) (not held) frozen (not budget-spent)
+                        (not fresh) flag-set) creating (set-may-have-landed))
+     (creating restart ((not mark-unheld) (not held) frozen (not budget-spent)
+                        (not fresh) (not flag-set) (not covered)) creating
                (set-may-have-landed))
      (creating created ((not mark-old) mark-new syncing (not held) bare live
                         own (not given-up) (not maker) (not base-known)
@@ -1463,286 +1480,360 @@
                           (not given-up-open) (not holds-frozen)) queued
                (clear-frozen clear-refused set-refusal-code write-given-up
                 write-request-count))
-     (creating fault (syncing bare live (not own-write) covered may-have-landed
+     (creating fault (syncing (not held) bare (not asked-held) (not no-node)
+                      live (not own-write) covered may-have-landed
                       (not given-up-open)) creating ())
-     (creating fault (syncing (not bare) live (not own-write) covered
+     (creating fault (syncing (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       may-have-landed may-have-applied (not given-up-open)
                       holds-frozen) creating ())
-     (creating fault (syncing (not bare) live (not own-write) covered
+     (creating fault (syncing (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       may-have-landed may-have-applied (not given-up-open)
                       (not holds-frozen) budget-left) creating ())
-     (creating fault (syncing (not bare) live (not own-write) covered
+     (creating fault (syncing (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       may-have-landed (not may-have-applied)
                       (not given-up-open) holds-frozen) creating ())
-     (creating fault (syncing (not bare) live (not own-write) covered
+     (creating fault (syncing (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       may-have-landed (not may-have-applied)
                       (not given-up-open) (not holds-frozen) budget-left)
                creating
                ())
-     (creating fault (syncing (not bare) live (not own-write) covered
+     (creating fault (syncing (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       (not may-have-landed) given-up-open budget-left) creating
                ())
-     (creating fault ((not syncing) bare live (not own-write) covered
+     (creating fault ((not syncing) (not held) bare (not asked-held)
+                      (not no-node) live (not own-write) covered
                       may-have-landed (not given-up-open)) creating
                (set-may-have-landed))
-     (creating fault ((not syncing) bare live (not own-write) (not covered)
+     (creating fault ((not syncing) (not held) bare (not asked-held)
+                      (not no-node) live (not own-write) (not covered)
                       may-have-landed (not given-up-open) holds-frozen
                       budget-left) creating (set-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write) covered
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       may-have-landed may-have-applied given-up-open
                       holds-frozen budget-left) creating
                (set-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write) covered
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       may-have-landed may-have-applied (not given-up-open))
                creating
                (set-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write) covered
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       may-have-landed (not may-have-applied) given-up-open
                       holds-frozen budget-left) creating
                (set-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write) covered
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       may-have-landed (not may-have-applied)
                       (not given-up-open)) creating (set-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write)
-                      (not covered) may-have-landed) creating
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) (not covered)
+                      may-have-landed) creating (set-may-have-landed))
+     (creating fault ((not syncing) (not held) bare (not asked-held)
+                      (not no-node) live (not own-write) (not may-have-landed)
+                      may-have-applied (not given-up-open) budget-left)
+               creating
                (set-may-have-landed))
-     (creating fault ((not syncing) bare live (not own-write)
-                      (not may-have-landed) may-have-applied
-                      (not given-up-open) budget-left) creating
-               (set-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write) covered
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       (not may-have-landed) may-have-applied given-up-open
                       budget-left) creating (set-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write) covered
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       (not may-have-landed) may-have-applied
-                      (not given-up-open) holds-frozen) creating
-               (set-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write) covered
-                      (not may-have-landed) may-have-applied
-                      (not given-up-open) (not holds-frozen) budget-left)
+                      (not given-up-open)) creating (set-may-have-landed))
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) (not covered)
+                      (not may-have-landed) may-have-applied given-up-open
+                      budget-left) creating (set-may-have-landed))
+     (creating fault ((not syncing) (not held) bare (not asked-held)
+                      (not no-node) live (not own-write) (not may-have-landed)
+                      (not may-have-applied) (not given-up-open) budget-left)
                creating
-               (set-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write)
-                      (not covered) (not may-have-landed) may-have-applied
-                      given-up-open budget-left) creating
-               (set-may-have-landed))
-     (creating fault ((not syncing) bare live (not own-write)
-                      (not may-have-landed) (not may-have-applied)
-                      (not given-up-open) budget-left) creating
                (clear-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write) covered
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       (not may-have-landed) (not may-have-applied)
                       given-up-open budget-left) creating
                (clear-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write) covered
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       (not may-have-landed) (not may-have-applied)
-                      (not given-up-open) holds-frozen) creating
-               (clear-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write) covered
+                      (not given-up-open)) creating (clear-may-have-landed))
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) (not covered)
                       (not may-have-landed) (not may-have-applied)
-                      (not given-up-open) (not holds-frozen) budget-left)
-               creating
+                      given-up-open budget-left) creating
                (clear-may-have-landed))
-     (creating fault ((not syncing) (not bare) live (not own-write)
-                      (not covered) (not may-have-landed)
-                      (not may-have-applied) given-up-open budget-left)
-               creating
-               (clear-may-have-landed))
-     (creating fault (syncing bare (not live) (not own-write) covered
-                      may-have-landed may-have-applied (not given-up-open)
-                      holds-frozen) creating ())
-     (creating fault (syncing bare (not live) (not own-write) covered
-                      may-have-landed may-have-applied (not given-up-open)
-                      (not holds-frozen) budget-left) creating ())
-     (creating fault (syncing bare (not live) (not own-write) covered
-                      may-have-landed (not may-have-applied)
-                      (not given-up-open) holds-frozen) creating ())
-     (creating fault (syncing bare (not live) (not own-write) covered
-                      may-have-landed (not may-have-applied)
-                      (not given-up-open) (not holds-frozen) budget-left)
+     (creating fault (syncing (not held) bare (not asked-held) (not no-node)
+                      (not live) (not own-write) covered may-have-landed
+                      may-have-applied (not given-up-open) holds-frozen)
                creating
                ())
-     (creating fault (syncing (not bare) (not live) (not own-write) covered
+     (creating fault (syncing (not held) bare (not asked-held) (not no-node)
+                      (not live) (not own-write) covered may-have-landed
+                      may-have-applied (not given-up-open) (not holds-frozen)
+                      budget-left) creating ())
+     (creating fault (syncing (not held) bare (not asked-held) (not no-node)
+                      (not live) (not own-write) covered may-have-landed
+                      (not may-have-applied) (not given-up-open) holds-frozen)
+               creating
+               ())
+     (creating fault (syncing (not held) bare (not asked-held) (not no-node)
+                      (not live) (not own-write) covered may-have-landed
+                      (not may-have-applied) (not given-up-open)
+                      (not holds-frozen) budget-left) creating ())
+     (creating fault (syncing (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
                       may-have-landed may-have-applied given-up-open
                       holds-frozen budget-left) creating ())
-     (creating fault (syncing (not bare) (not live) (not own-write) covered
+     (creating fault (syncing (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
                       may-have-landed may-have-applied (not given-up-open)
                       holds-frozen) creating ())
-     (creating fault (syncing (not bare) (not live) (not own-write) covered
+     (creating fault (syncing (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
                       may-have-landed may-have-applied (not given-up-open)
                       (not holds-frozen) budget-left) creating ())
-     (creating fault (syncing (not bare) (not live) (not own-write) covered
+     (creating fault (syncing (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
                       may-have-landed (not may-have-applied) given-up-open
                       holds-frozen budget-left) creating ())
-     (creating fault (syncing (not bare) (not live) (not own-write) covered
+     (creating fault (syncing (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
                       may-have-landed (not may-have-applied)
                       (not given-up-open) holds-frozen) creating ())
-     (creating fault (syncing (not bare) (not live) (not own-write) covered
+     (creating fault (syncing (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
                       may-have-landed (not may-have-applied)
                       (not given-up-open) (not holds-frozen) budget-left)
                creating
                ())
-     (creating fault (syncing (not bare) (not live) (not own-write) covered
+     (creating fault (syncing (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
                       (not may-have-landed) given-up-open budget-left) creating
                ())
-     (creating fault ((not syncing) bare (not live) (not own-write) covered
+     (creating fault ((not syncing) (not held) bare (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
                       may-have-landed (not given-up-open)) creating ())
-     (creating fault ((not syncing) bare (not live) (not own-write)
-                      (not covered) may-have-landed (not given-up-open)
+     (creating fault ((not syncing) (not held) bare (not asked-held)
+                      (not no-node) (not live) (not own-write) (not covered)
+                      may-have-landed (not given-up-open) budget-left) creating
+               ())
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
+                      may-have-landed may-have-applied given-up-open
                       budget-left) creating ())
-     (creating fault ((not syncing) (not bare) (not live) (not own-write)
-                      covered may-have-landed may-have-applied given-up-open
-                      budget-left) creating ())
-     (creating fault ((not syncing) (not bare) (not live) (not own-write)
-                      covered may-have-landed may-have-applied
-                      (not given-up-open)) creating ())
-     (creating fault ((not syncing) (not bare) (not live) (not own-write)
-                      covered may-have-landed (not may-have-applied)
-                      given-up-open budget-left) creating ())
-     (creating fault ((not syncing) (not bare) (not live) (not own-write)
-                      covered may-have-landed (not may-have-applied)
-                      (not given-up-open)) creating ())
-     (creating fault ((not syncing) (not bare) (not live) (not own-write)
-                      covered (not may-have-landed) given-up-open budget-left)
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
+                      may-have-landed may-have-applied (not given-up-open))
                creating
                ())
-     (creating fault ((not syncing) (not bare) (not live) (not own-write)
-                      (not covered) may-have-landed may-have-applied
-                      given-up-open holds-frozen) creating ())
-     (creating fault ((not syncing) (not bare) (not live) (not own-write)
-                      (not covered) may-have-landed may-have-applied
-                      given-up-open (not holds-frozen) budget-left) creating
-               ())
-     (creating fault ((not syncing) (not bare) (not live) (not own-write)
-                      (not covered) may-have-landed may-have-applied
-                      (not given-up-open)) creating ())
-     (creating fault ((not syncing) (not bare) (not live) (not own-write)
-                      (not covered) may-have-landed (not may-have-applied)
-                      given-up-open holds-frozen) creating ())
-     (creating fault ((not syncing) (not bare) (not live) (not own-write)
-                      (not covered) may-have-landed (not may-have-applied)
-                      given-up-open (not holds-frozen) budget-left) creating
-               ())
-     (creating fault ((not syncing) (not bare) (not live) (not own-write)
-                      (not covered) may-have-landed (not may-have-applied)
-                      (not given-up-open)) creating ())
-     (creating fault ((not syncing) (not bare) (not live) (not own-write)
-                      (not covered) (not may-have-landed) given-up-open
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
+                      may-have-landed (not may-have-applied) given-up-open
                       budget-left) creating ())
-     (creating unauthorized (syncing bare live (not own-write) covered
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
+                      may-have-landed (not may-have-applied)
+                      (not given-up-open)) creating ())
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
+                      (not may-have-landed) given-up-open budget-left) creating
+               ())
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) (not covered)
+                      may-have-landed may-have-applied given-up-open
+                      holds-frozen) creating ())
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) (not covered)
+                      may-have-landed may-have-applied given-up-open
+                      (not holds-frozen) budget-left) creating ())
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) (not covered)
+                      may-have-landed may-have-applied (not given-up-open))
+               creating
+               ())
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) (not covered)
+                      may-have-landed (not may-have-applied) given-up-open
+                      holds-frozen) creating ())
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) (not covered)
+                      may-have-landed (not may-have-applied) given-up-open
+                      (not holds-frozen) budget-left) creating ())
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) (not covered)
+                      may-have-landed (not may-have-applied)
+                      (not given-up-open)) creating ())
+     (creating fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) (not covered)
+                      (not may-have-landed) given-up-open budget-left) creating
+               ())
+     (creating unauthorized (syncing (not held) bare (not asked-held)
+                             (not no-node) live (not own-write) covered
                              may-have-landed (not given-up-open)) creating ())
-     (creating unauthorized (syncing (not bare) live (not own-write) covered
+     (creating unauthorized (syncing (not held) (not bare) (not asked-held)
+                             (not no-node) live (not own-write) covered
                              may-have-landed (not given-up-open) holds-frozen)
                creating
                ())
-     (creating unauthorized (syncing (not bare) live (not own-write) covered
+     (creating unauthorized (syncing (not held) (not bare) (not asked-held)
+                             (not no-node) live (not own-write) covered
                              may-have-landed (not given-up-open)
                              (not holds-frozen) budget-left) creating ())
-     (creating unauthorized (syncing (not bare) live (not own-write) covered
+     (creating unauthorized (syncing (not held) (not bare) (not asked-held)
+                             (not no-node) live (not own-write) covered
                              (not may-have-landed) given-up-open budget-left)
                creating
                ())
-     (creating unauthorized ((not syncing) bare live (not own-write) covered
+     (creating unauthorized ((not syncing) (not held) bare (not asked-held)
+                             (not no-node) live (not own-write) covered
                              may-have-landed (not given-up-open)) stalled
                (set-result set-stage))
-     (creating unauthorized ((not syncing) bare live (not own-write) covered
+     (creating unauthorized ((not syncing) (not held) bare (not asked-held)
+                             (not no-node) live (not own-write) covered
                              (not may-have-landed) (not given-up-open)
                              budget-left) stalled (set-result set-stage))
-     (creating unauthorized ((not syncing) bare live (not own-write)
-                             (not covered) may-have-landed (not given-up-open)
-                             holds-frozen budget-left) stalled
-               (set-result set-stage))
-     (creating unauthorized ((not syncing) bare live (not own-write)
-                             (not covered) (not may-have-landed)
-                             (not given-up-open) budget-left) stalled
-               (set-result set-stage))
-     (creating unauthorized ((not syncing) (not bare) live (not own-write)
-                             covered may-have-landed given-up-open holds-frozen
+     (creating unauthorized ((not syncing) (not held) bare (not asked-held)
+                             (not no-node) live (not own-write) (not covered)
+                             may-have-landed (not given-up-open) holds-frozen
                              budget-left) stalled (set-result set-stage))
-     (creating unauthorized ((not syncing) (not bare) live (not own-write)
-                             covered may-have-landed (not given-up-open))
+     (creating unauthorized ((not syncing) (not held) bare (not asked-held)
+                             (not no-node) live (not own-write) (not covered)
+                             (not may-have-landed) (not given-up-open)
+                             budget-left) stalled (set-result set-stage))
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live
+                             (not own-write) covered may-have-landed
+                             given-up-open holds-frozen budget-left) stalled
+               (set-result set-stage))
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live
+                             (not own-write) covered may-have-landed
+                             (not given-up-open)) stalled
+               (set-result set-stage))
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live
+                             (not own-write) covered (not may-have-landed)
+                             given-up-open budget-left) stalled
+               (set-result set-stage))
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live
+                             (not own-write) covered (not may-have-landed)
+                             (not given-up-open)) stalled
+               (set-result set-stage))
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live
+                             (not own-write) (not covered) may-have-landed)
                stalled
                (set-result set-stage))
-     (creating unauthorized ((not syncing) (not bare) live (not own-write)
-                             covered (not may-have-landed) given-up-open
-                             budget-left) stalled (set-result set-stage))
-     (creating unauthorized ((not syncing) (not bare) live (not own-write)
-                             covered (not may-have-landed) (not given-up-open)
-                             holds-frozen) stalled (set-result set-stage))
-     (creating unauthorized ((not syncing) (not bare) live (not own-write)
-                             covered (not may-have-landed) (not given-up-open)
-                             (not holds-frozen) budget-left) stalled
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live
+                             (not own-write) (not covered)
+                             (not may-have-landed) given-up-open budget-left)
+               stalled
                (set-result set-stage))
-     (creating unauthorized ((not syncing) (not bare) live (not own-write)
-                             (not covered) may-have-landed) stalled
-               (set-result set-stage))
-     (creating unauthorized ((not syncing) (not bare) live (not own-write)
-                             (not covered) (not may-have-landed) given-up-open
-                             budget-left) stalled (set-result set-stage))
-     (creating unauthorized (syncing bare (not live) (not own-write) covered
+     (creating unauthorized (syncing (not held) bare (not asked-held)
+                             (not no-node) (not live) (not own-write) covered
                              may-have-landed (not given-up-open) holds-frozen)
                creating
                ())
-     (creating unauthorized (syncing bare (not live) (not own-write) covered
+     (creating unauthorized (syncing (not held) bare (not asked-held)
+                             (not no-node) (not live) (not own-write) covered
                              may-have-landed (not given-up-open)
                              (not holds-frozen) budget-left) creating ())
-     (creating unauthorized (syncing (not bare) (not live) (not own-write)
-                             covered may-have-landed given-up-open holds-frozen
+     (creating unauthorized (syncing (not held) (not bare) (not asked-held)
+                             (not no-node) (not live) (not own-write) covered
+                             may-have-landed given-up-open holds-frozen
                              budget-left) creating ())
-     (creating unauthorized (syncing (not bare) (not live) (not own-write)
-                             covered may-have-landed (not given-up-open)
-                             holds-frozen) creating ())
-     (creating unauthorized (syncing (not bare) (not live) (not own-write)
-                             covered may-have-landed (not given-up-open)
-                             (not holds-frozen) budget-left) creating ())
-     (creating unauthorized (syncing (not bare) (not live) (not own-write)
-                             covered (not may-have-landed) given-up-open
-                             budget-left) creating ())
-     (creating unauthorized ((not syncing) bare (not live) (not own-write)
-                             covered may-have-landed (not given-up-open))
+     (creating unauthorized (syncing (not held) (not bare) (not asked-held)
+                             (not no-node) (not live) (not own-write) covered
+                             may-have-landed (not given-up-open) holds-frozen)
                creating
                ())
-     (creating unauthorized ((not syncing) bare (not live) (not own-write)
+     (creating unauthorized (syncing (not held) (not bare) (not asked-held)
+                             (not no-node) (not live) (not own-write) covered
+                             may-have-landed (not given-up-open)
+                             (not holds-frozen) budget-left) creating ())
+     (creating unauthorized (syncing (not held) (not bare) (not asked-held)
+                             (not no-node) (not live) (not own-write) covered
+                             (not may-have-landed) given-up-open budget-left)
+               creating
+               ())
+     (creating unauthorized ((not syncing) (not held) bare (not asked-held)
+                             (not no-node) (not live) (not own-write) covered
+                             may-have-landed (not given-up-open)) creating ())
+     (creating unauthorized ((not syncing) (not held) bare (not asked-held)
+                             (not no-node) (not live) (not own-write)
                              (not covered) may-have-landed (not given-up-open)
                              budget-left) creating ())
-     (creating unauthorized ((not syncing) (not bare) (not live)
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) covered may-have-landed
                              given-up-open budget-left) creating ())
-     (creating unauthorized ((not syncing) (not bare) (not live)
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) covered may-have-landed
                              (not given-up-open)) creating ())
-     (creating unauthorized ((not syncing) (not bare) (not live)
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) covered (not may-have-landed)
                              given-up-open budget-left) creating ())
-     (creating unauthorized ((not syncing) (not bare) (not live)
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) (not covered) may-have-landed
                              given-up-open holds-frozen) creating ())
-     (creating unauthorized ((not syncing) (not bare) (not live)
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) (not covered) may-have-landed
                              given-up-open (not holds-frozen) budget-left)
                creating
                ())
-     (creating unauthorized ((not syncing) (not bare) (not live)
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) (not covered) may-have-landed
                              (not given-up-open)) creating ())
-     (creating unauthorized ((not syncing) (not bare) (not live)
+     (creating unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) (not covered)
                              (not may-have-landed) given-up-open budget-left)
                creating
                ())
-     (creating not-found ((not mark-new) (not held) (not bare) (not live)
+     (creating not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) (not live)
                           (not own-write) covered may-have-landed
                           (not given-up-open) holds-frozen budget-left)
                creating
                ())
-     (creating not-so-far (mark-new syncing (not held) bare (not asked-held)
-                           (not no-node) (not live) (not own-write) covered
-                           may-have-landed (not given-up-open) holds-frozen
-                           (not other-open) budget-left) creating ())
-     (creating not-so-far (mark-new (not syncing) (not held) bare
+     (creating not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) (not live)
+                          (not own-write) covered (not may-have-landed)
+                          (not given-up-open) holds-frozen (not budget-left))
+               creating
+               ())
+     (creating not-so-far ((not mark-old) mark-new syncing (not held) bare
                            (not asked-held) (not no-node) (not live)
                            (not own-write) covered may-have-landed
+                           (not given-up-open) holds-frozen (not other-open)
+                           budget-left) creating ())
+     (creating not-so-far ((not mark-old) mark-new (not syncing) (not held)
+                           bare (not asked-held) (not no-node) (not live)
+                           (not own-write) covered may-have-landed
                            (not given-up-open) (not other-open) budget-left)
+               creating
+               ())
+     (creating not-so-far ((not mark-old) (not mark-new) (not syncing)
+                           (not held) (not bare) (not asked-held) (not no-node)
+                           (not live) (not own-write) covered
+                           (not may-have-landed) (not given-up-open)
+                           holds-frozen (not other-open) (not budget-left))
                creating
                ())
      (creating restored (mark-new (not mark-none) syncing live (not own-write)
@@ -1804,13 +1895,13 @@
      (creating restored ((not mark-new) mark-none (not syncing) (not live)
                          (not own-write) covered may-have-landed echo
                          (not given-up-open)) creating ())
-     (creating restore-learned (frozen) checking
+     (creating restore-learned ((not held) frozen) checking
                (clear-head clear-outcome set-held write-given-up))
      (checking save ((not refused-differs)) checking (set-save))
      (checking flag-set () checking (clear-flag-fresh set-flag))
      (checking dispatch ((not mark-unheld) (not syncing) held frozen
-                         budget-spent (not fresh) flag-set covered
-                         may-have-landed) stalled (set-result set-stage))
+                         budget-spent (not fresh) flag-set covered) stalled
+               (set-result set-stage))
      (checking dispatch ((not mark-unheld) (not syncing) (not held) frozen
                          budget-spent (not fresh) flag-set covered) stalled
                (set-result set-stage))
@@ -1820,6 +1911,9 @@
      (checking dispatch ((not mark-unheld) (not syncing) (not held) frozen
                          budget-spent (not fresh) (not flag-set) (not covered)
                          may-have-landed) stalled (set-result set-stage))
+     (checking dispatch ((not mark-unheld) syncing held frozen
+                         (not budget-spent) (not fresh) flag-set covered
+                         may-have-landed) checking ())
      (checking dispatch ((not mark-unheld) (not syncing) held frozen
                          (not budget-spent) (not fresh) flag-set covered)
                checking
@@ -1831,15 +1925,18 @@
                          (not budget-spent) (not fresh) (not flag-set)
                          (not covered)) checking
                (write-request-count send-get))
-     (checking restart ((not mark-unheld) frozen (not budget-spent) (not fresh)
-                        flag-set covered (not may-have-landed)) checking
+     (checking restart ((not mark-unheld) held frozen (not fresh) flag-set
+                        covered) checking (set-may-have-landed))
+     (checking restart ((not mark-unheld) (not held) frozen (not budget-spent)
+                        (not fresh) flag-set covered (not may-have-landed))
+               checking
                (set-may-have-landed))
-     (checking restart ((not mark-unheld) frozen (not budget-spent) (not fresh)
-                        flag-set (not covered)) checking
+     (checking restart ((not mark-unheld) (not held) frozen (not budget-spent)
+                        (not fresh) flag-set (not covered)) checking
                (set-may-have-landed))
-     (checking restart ((not mark-unheld) frozen (not budget-spent) (not fresh)
-                        (not flag-set) (not covered) may-have-landed) checking
-               (set-may-have-landed))
+     (checking restart ((not mark-unheld) (not held) frozen (not budget-spent)
+                        (not fresh) (not flag-set) (not covered)
+                        may-have-landed) checking (set-may-have-landed))
      (checking created (mark-old (not mark-new) (not syncing) held (not bare)
                         (not live) own (not given-up) (not maker)
                         (not base-known) (not at-rest) (not uncertain-review)
@@ -1932,72 +2029,136 @@
                                     (not covered) (not may-have-landed) echo
                                     (not given-up-open) holds-frozen
                                     budget-left) checking ())
-     (checking fault ((not syncing) (not bare) live (not own-write) covered
+     (checking fault (syncing held (not bare) (not asked-held) (not no-node)
+                      (not own-write) covered may-have-landed
+                      (not given-up-open)) checking ())
+     (checking fault ((not syncing) held (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
+                      (not given-up-open)) checking ())
+     (checking fault ((not syncing) held (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
+                      may-have-landed (not given-up-open)) checking ())
+     (checking fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       (not may-have-landed) (not given-up-open) holds-frozen
                       budget-left) checking ())
-     (checking fault ((not syncing) (not bare) live (not own-write)
-                      (not covered) may-have-landed (not budget-left)) checking
-               ())
-     (checking fault ((not syncing) (not bare) live (not own-write)
-                      (not covered) (not may-have-landed) given-up-open
-                      holds-frozen budget-left) checking ())
-     (checking fault ((not syncing) (not bare) (not live) (not own-write)
-                      (not covered) may-have-landed holds-frozen) checking ())
-     (checking fault ((not syncing) (not bare) (not live) (not own-write)
-                      (not covered) (not may-have-landed) given-up-open
+     (checking fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) (not covered)
+                      may-have-landed (not budget-left)) checking ())
+     (checking fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) (not covered)
+                      (not may-have-landed) given-up-open holds-frozen
                       budget-left) checking ())
-     (checking unauthorized ((not syncing) (not bare) live (not own-write)
-                             covered (not may-have-landed) (not given-up-open)
-                             holds-frozen budget-left) stalled
+     (checking fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) (not covered)
+                      may-have-landed holds-frozen) checking ())
+     (checking fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) (not covered)
+                      (not may-have-landed) given-up-open budget-left) checking
+               ())
+     (checking unauthorized (syncing held (not bare) (not asked-held)
+                             (not no-node) live (not own-write) covered
+                             may-have-landed (not given-up-open)) checking ())
+     (checking unauthorized ((not syncing) held (not bare) (not asked-held)
+                             (not no-node) live (not own-write) covered
+                             (not given-up-open)) stalled
                (set-result set-stage))
-     (checking unauthorized ((not syncing) (not bare) live (not own-write)
-                             (not covered) may-have-landed (not budget-left))
+     (checking unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live
+                             (not own-write) covered (not may-have-landed)
+                             (not given-up-open) holds-frozen budget-left)
                stalled
                (set-result set-stage))
-     (checking unauthorized ((not syncing) (not bare) live (not own-write)
-                             (not covered) (not may-have-landed) given-up-open
-                             holds-frozen budget-left) stalled
+     (checking unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live
+                             (not own-write) (not covered) may-have-landed
+                             (not budget-left)) stalled
                (set-result set-stage))
-     (checking unauthorized ((not syncing) (not bare) (not live)
+     (checking unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live
+                             (not own-write) (not covered)
+                             (not may-have-landed) given-up-open holds-frozen
+                             budget-left) stalled (set-result set-stage))
+     (checking unauthorized (syncing held (not bare) (not asked-held)
+                             (not no-node) (not live) (not own-write) covered
+                             may-have-landed (not given-up-open)) checking ())
+     (checking unauthorized ((not syncing) held (not bare) (not asked-held)
+                             (not no-node) (not live) (not own-write) covered
+                             may-have-landed (not given-up-open)) checking ())
+     (checking unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) (not covered) may-have-landed
                              holds-frozen) checking ())
-     (checking unauthorized ((not syncing) (not bare) (not live)
+     (checking unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) (not covered)
                              (not may-have-landed) given-up-open budget-left)
                checking
                ())
-     (checking not-found ((not mark-new) held (not bare) live (not own-write)
+     (checking not-found (mark-new syncing held (not bare) (not asked-held)
+                          (not no-node) (not own-write) covered may-have-landed
+                          (not given-up-open)) checking ())
+     (checking not-found (mark-new (not syncing) held (not bare)
+                          (not asked-held) (not no-node) live (not own-write)
+                          covered (not given-up-open)) checking ())
+     (checking not-found (mark-new (not syncing) held (not bare)
+                          (not asked-held) (not no-node) (not live)
+                          (not own-write) covered may-have-landed
+                          (not given-up-open)) checking ())
+     (checking not-found ((not mark-new) syncing held (not bare)
+                          (not asked-held) (not no-node) live (not own-write)
+                          covered may-have-landed (not given-up-open)
+                          holds-frozen) checking ())
+     (checking not-found ((not mark-new) (not syncing) held (not bare)
+                          (not asked-held) (not no-node) live (not own-write)
                           covered) looking (set-head))
-     (checking not-found ((not mark-new) (not held) bare live (not own-write)
+     (checking not-found ((not mark-new) syncing held (not bare)
+                          (not asked-held) (not no-node) (not live)
+                          (not own-write) covered may-have-landed
+                          (not given-up-open) holds-frozen) checking ())
+     (checking not-found ((not mark-new) (not syncing) held (not bare)
+                          (not asked-held) (not no-node) (not live)
+                          (not own-write) covered may-have-landed
+                          (not given-up-open)) checking ())
+     (checking not-found ((not mark-new) (not syncing) (not held) bare
+                          (not asked-held) (not no-node) live (not own-write)
                           (not covered) may-have-landed (not given-up-open)
                           holds-frozen) handoff (set-head))
-     (checking not-found ((not mark-new) (not held) bare live (not own-write)
+     (checking not-found ((not mark-new) (not syncing) (not held) bare
+                          (not asked-held) (not no-node) live (not own-write)
                           (not covered) may-have-landed (not given-up-open)
                           (not holds-frozen) (not budget-left)) handoff
                (set-head))
-     (checking not-found ((not mark-new) (not held) bare live (not own-write)
+     (checking not-found ((not mark-new) (not syncing) (not held) bare
+                          (not asked-held) (not no-node) live (not own-write)
                           (not covered) (not may-have-landed) given-up-open
                           holds-frozen budget-left) handoff (set-head))
-     (checking not-found ((not mark-new) (not held) bare live (not own-write)
+     (checking not-found ((not mark-new) (not syncing) (not held) bare
+                          (not asked-held) (not no-node) live (not own-write)
                           (not covered) (not may-have-landed)
                           (not given-up-open)) handoff (set-head))
-     (checking not-found ((not mark-new) (not held) (not bare) live own-write
-                          covered may-have-landed (not given-up-open)
-                          holds-frozen (not budget-left)) handoff (set-head))
-     (checking not-found ((not mark-new) (not held) (not bare) live own-write
+     (checking not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) live own-write covered
+                          may-have-landed (not given-up-open) holds-frozen
+                          (not budget-left)) handoff (set-head))
+     (checking not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) live own-write
                           (not covered) may-have-landed (not given-up-open)
                           holds-frozen budget-left) handoff (set-head))
-     (checking not-found ((not mark-new) (not held) (not bare) live
-                          (not own-write) covered (not may-have-landed)
-                          (not given-up-open) budget-left) handoff (set-head))
-     (checking not-found ((not mark-new) (not held) (not bare) live
-                          (not own-write) (not covered) may-have-landed)
+     (checking not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) live (not own-write)
+                          covered (not may-have-landed) (not given-up-open)
+                          budget-left) handoff (set-head))
+     (checking not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) live (not own-write)
+                          (not covered) may-have-landed) handoff (set-head))
+     (checking not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) live (not own-write)
+                          (not covered) (not may-have-landed) given-up-open)
                handoff
                (set-head))
-     (checking not-found ((not mark-new) (not held) (not bare) live
-                          (not own-write) (not covered) (not may-have-landed)
-                          given-up-open) handoff (set-head))
-     (checking not-found ((not mark-new) (not held) (not bare) (not live)
+     (checking not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) (not live)
                           (not own-write) (not covered) may-have-landed
                           holds-frozen) checking ())
      (checking head ((not held) bare live tags-acknowledged own-write covered
@@ -2368,6 +2529,11 @@
                      (not given-up-open) (not holds-frozen) (not outcome-known)
                      (not life-changed) (not meta-changed) (not merge-conflict)
                      (not merge-kept) (not adoptable)) looking (set-head))
+     (checking head (held (not bare) live (not tags-acknowledged)
+                     (not own-write) covered (not may-have-landed)
+                     given-up-open holds-frozen (not outcome-known)
+                     (not life-changed) (not meta-changed) (not merge-conflict)
+                     (not merge-kept) (not adoptable)) looking (set-head))
      (checking head ((not held) bare live tags-acknowledged (not own-write)
                      (not covered) may-have-landed (not given-up-open)
                      holds-frozen (not outcome-known) (not life-changed)
@@ -2494,7 +2660,22 @@
                       (not purged) (not own-write) covered
                       (not may-have-landed) (not given-up-open) holds-frozen
                       (not budget-left)) checking ())
-     (fetching save ((not refused-differs)) fetching (set-save))
+     (checking not-so-far ((not mark-old) mark-new held (not bare)
+                           (not asked-held) (not no-node) (not live)
+                           (not own-write) covered may-have-landed
+                           (not given-up-open) (not other-open)) checking ())
+     (checking not-so-far ((not mark-old) (not mark-new) syncing held
+                           (not bare) (not asked-held) (not no-node) (not live)
+                           (not own-write) covered may-have-landed
+                           (not given-up-open) holds-frozen (not other-open)
+                           (not budget-left)) checking ())
+     (checking not-so-far ((not mark-old) (not mark-new) (not syncing) held
+                           (not bare) (not asked-held) (not no-node) (not live)
+                           (not own-write) covered may-have-landed
+                           (not given-up-open) (not other-open)) checking ())
+     (checking restore-learned (held frozen) checking
+               (clear-head clear-outcome set-held write-given-up))
+     (fetching save ((not held) (not refused-differs)) fetching (set-save))
      (fetching flag-set () fetching (clear-flag-fresh set-flag))
      (fetching dispatch ((not mark-unheld) (not syncing) (not held) frozen
                          budget-spent (not fresh) flag-set covered
@@ -2506,12 +2687,12 @@
                          (not budget-spent) (not fresh) (not flag-set)
                          (not covered)) fetching
                (write-request-count send-getrev))
-     (fetching restart ((not mark-unheld) frozen (not budget-spent) (not fresh)
-                        flag-set covered) fetching (set-may-have-landed))
-     (fetching restart ((not mark-unheld) frozen (not budget-spent) (not fresh)
-                        (not flag-set) (not covered) (not may-have-landed))
-               fetching
+     (fetching restart ((not mark-unheld) (not held) frozen (not budget-spent)
+                        (not fresh) flag-set covered) fetching
                (set-may-have-landed))
+     (fetching restart ((not mark-unheld) (not held) frozen (not budget-spent)
+                        (not fresh) (not flag-set) (not covered)
+                        (not may-have-landed)) fetching (set-may-have-landed))
      (fetching created ((not mark-old) (not mark-new) (not syncing) (not held)
                         (not bare) (not live) own (not given-up) (not maker)
                         (not base-known) (not at-rest) (not uncertain-review)
@@ -2604,103 +2785,129 @@
                ())
      (fetching too-large ((not syncing) (not bare) (not live) covered echo
                           (not given-up-open) budget-left) fetching ())
-     (fetching fault ((not syncing) (not bare) live own-write covered
-                      may-have-landed (not given-up-open) (not budget-left))
-               fetching
-               ())
-     (fetching fault ((not syncing) (not bare) live (not own-write) covered
+     (fetching fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live own-write covered may-have-landed
+                      (not given-up-open) (not budget-left)) fetching ())
+     (fetching fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       may-have-landed (not given-up-open) holds-frozen
                       budget-left) fetching ())
-     (fetching fault ((not syncing) (not bare) live (not own-write) covered
+     (fetching fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) covered
                       (not may-have-landed) (not given-up-open) holds-frozen)
                fetching
                ())
-     (fetching fault ((not syncing) (not bare) live (not own-write)
-                      (not covered) (not may-have-landed) (not given-up-open)
-                      holds-frozen budget-left) fetching ())
-     (fetching fault ((not syncing) (not bare) (not live) own-write covered
+     (fetching fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) live (not own-write) (not covered)
+                      (not may-have-landed) (not given-up-open) holds-frozen
+                      budget-left) fetching ())
+     (fetching fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) own-write covered
                       may-have-landed (not given-up-open) holds-frozen)
                fetching
                ())
-     (fetching fault ((not syncing) (not bare) (not live) (not own-write)
-                      covered may-have-landed (not given-up-open) budget-left)
-               fetching
+     (fetching fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
+                      may-have-landed (not given-up-open) budget-left) fetching
                ())
-     (fetching fault ((not syncing) (not bare) (not live) (not own-write)
-                      covered (not may-have-landed) may-have-applied
+     (fetching fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
+                      (not may-have-landed) may-have-applied
                       (not given-up-open) holds-frozen) fetching ())
-     (fetching fault ((not syncing) (not bare) (not live) (not own-write)
-                      covered (not may-have-landed) may-have-applied
+     (fetching fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
+                      (not may-have-landed) may-have-applied
                       (not given-up-open) (not holds-frozen) budget-left)
                fetching
                ())
-     (fetching fault ((not syncing) (not bare) (not live) (not own-write)
-                      covered (not may-have-landed) (not may-have-applied)
+     (fetching fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
+                      (not may-have-landed) (not may-have-applied)
                       (not given-up-open) holds-frozen) fetching ())
-     (fetching fault ((not syncing) (not bare) (not live) (not own-write)
-                      covered (not may-have-landed) (not may-have-applied)
+     (fetching fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) covered
+                      (not may-have-landed) (not may-have-applied)
                       (not given-up-open) (not holds-frozen) budget-left)
                fetching
                ())
-     (fetching fault ((not syncing) (not bare) (not live) (not own-write)
-                      (not covered) (not given-up-open) budget-left) fetching
-               ())
-     (fetching unauthorized ((not syncing) (not bare) live own-write covered
-                             may-have-landed (not given-up-open)
+     (fetching fault ((not syncing) (not held) (not bare) (not asked-held)
+                      (not no-node) (not live) (not own-write) (not covered)
+                      (not given-up-open) budget-left) fetching ())
+     (fetching unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live own-write
+                             covered may-have-landed (not given-up-open)
                              (not budget-left)) stalled
                (set-result set-stage))
-     (fetching unauthorized ((not syncing) (not bare) live (not own-write)
-                             covered may-have-landed (not given-up-open)
-                             holds-frozen budget-left) stalled
-               (set-result set-stage))
-     (fetching unauthorized ((not syncing) (not bare) live (not own-write)
-                             covered (not may-have-landed) (not given-up-open)
-                             holds-frozen) stalled (set-result set-stage))
-     (fetching unauthorized ((not syncing) (not bare) live (not own-write)
-                             (not covered) (not may-have-landed)
+     (fetching unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live
+                             (not own-write) covered may-have-landed
                              (not given-up-open) holds-frozen budget-left)
                stalled
                (set-result set-stage))
-     (fetching unauthorized ((not syncing) (not bare) (not live) own-write
-                             covered may-have-landed (not given-up-open)
-                             holds-frozen) fetching ())
-     (fetching unauthorized ((not syncing) (not bare) (not live)
+     (fetching unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live
+                             (not own-write) covered (not may-have-landed)
+                             (not given-up-open) holds-frozen) stalled
+               (set-result set-stage))
+     (fetching unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) live
+                             (not own-write) (not covered)
+                             (not may-have-landed) (not given-up-open)
+                             holds-frozen budget-left) stalled
+               (set-result set-stage))
+     (fetching unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
+                             own-write covered may-have-landed
+                             (not given-up-open) holds-frozen) fetching ())
+     (fetching unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) covered may-have-landed
                              (not given-up-open) budget-left) fetching ())
-     (fetching unauthorized ((not syncing) (not bare) (not live)
+     (fetching unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) covered (not may-have-landed)
                              (not given-up-open) holds-frozen) fetching ())
-     (fetching unauthorized ((not syncing) (not bare) (not live)
+     (fetching unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) covered (not may-have-landed)
                              (not given-up-open) (not holds-frozen) budget-left)
                fetching
                ())
-     (fetching unauthorized ((not syncing) (not bare) (not live)
+     (fetching unauthorized ((not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              (not own-write) (not covered) (not given-up-open)
                              budget-left) fetching ())
-     (fetching not-found (mark-new (not held) (not bare) live own-write covered
+     (fetching not-found (mark-new (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) live own-write covered
                           may-have-landed (not given-up-open) holds-frozen)
                fetching
                ())
-     (fetching not-found (mark-new (not held) (not bare) live own-write covered
+     (fetching not-found (mark-new (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) live own-write covered
                           may-have-landed (not given-up-open)
                           (not holds-frozen) (not budget-left)) fetching ())
-     (fetching not-found ((not mark-new) (not held) (not bare) live own-write
-                          covered may-have-landed (not given-up-open)
-                          holds-frozen) handoff (set-head))
-     (fetching not-found ((not mark-new) (not held) (not bare) live own-write
-                          covered may-have-landed (not given-up-open)
+     (fetching not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) live own-write covered
+                          may-have-landed (not given-up-open) holds-frozen)
+               handoff
+               (set-head))
+     (fetching not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) live own-write covered
+                          may-have-landed (not given-up-open)
                           (not holds-frozen) (not budget-left)) handoff
                (set-head))
-     (fetching not-found ((not mark-new) (not held) (not bare) (not live)
-                          own-write covered may-have-landed (not given-up-open)
+     (fetching not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) (not live) own-write
+                          covered may-have-landed (not given-up-open)
                           holds-frozen) fetching ())
-     (fetching not-found ((not mark-new) (not held) (not bare) live
-                          (not own-write) covered (not given-up-open)) handoff
+     (fetching not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) live (not own-write)
+                          covered (not given-up-open)) handoff (set-head))
+     (fetching not-found ((not mark-new) (not syncing) (not held) (not bare)
+                          (not asked-held) (not no-node) live (not own-write)
+                          (not covered) (not given-up-open) budget-left)
+               handoff
                (set-head))
-     (fetching not-found ((not mark-new) (not held) (not bare) live
-                          (not own-write) (not covered) (not given-up-open)
-                          budget-left) handoff (set-head))
      (fetching head ((not held) (not bare) (not live) tags-acknowledged
                      (not own-write) (not covered) (not may-have-landed)
                      (not given-up-open) holds-frozen outcome-known
@@ -2726,6 +2933,12 @@
                      (not given-up-open) (not holds-frozen) outcome-known
                      (not life-changed) (not meta-changed) (not merge-conflict)
                      (not merge-kept) (not adoptable) budget-left) fetching ())
+     (fetching revision (mark-new (not bare) live (not tags-acknowledged)
+                         own-write covered may-have-landed holds-frozen
+                         (not budget-left)) fetching ())
+     (fetching revision (mark-new (not bare) live (not tags-acknowledged)
+                         (not own-write) covered (not may-have-landed)
+                         holds-frozen (not budget-left)) fetching ())
      (fetching revision ((not mark-new) bare live tags-acknowledged own-write
                          covered may-have-landed holds-frozen (not budget-left))
                checking
@@ -2734,9 +2947,9 @@
                          own-write covered may-have-landed (not budget-left))
                checking
                (set-base set-tag-ack))
-     (fetching revision (mark-new (not bare) live (not tags-acknowledged)
-                         own-write covered may-have-landed holds-frozen
-                         (not budget-left)) fetching ())
+     (fetching revision ((not mark-new) (not bare) live tags-acknowledged
+                         (not own-write) covered) checking
+               (clear-tag-ack set-base))
      (fetching revision ((not mark-new) bare live (not tags-acknowledged)
                          own-write covered may-have-landed) checking
                (clear-tag-ack set-base))
@@ -2745,9 +2958,6 @@
                          (not budget-left)) checking (clear-tag-ack set-base))
      (fetching revision ((not mark-new) (not bare) live (not tags-acknowledged)
                          own-write covered may-have-landed) checking
-               (clear-tag-ack set-base))
-     (fetching revision ((not mark-new) (not bare) live tags-acknowledged
-                         (not own-write) covered) checking
                (clear-tag-ack set-base))
      (fetching revision ((not mark-new) (not bare) live (not tags-acknowledged)
                          (not own-write)) checking (clear-tag-ack set-base))
@@ -2775,7 +2985,7 @@
                       (not purged) (not own-write) covered (not given-up-open))
                fetching
                ())
-     (fetching restore-learned (frozen) checking
+     (fetching restore-learned ((not held) frozen) checking
                (clear-head clear-outcome set-held write-given-up))
      (looking save ((not refused-differs)) looking (set-save))
      (looking dispatch ((not mark-unheld) (not syncing) held frozen
@@ -2785,8 +2995,15 @@
                         (not budget-spent) (not fresh) flag-set covered)
               looking
               (write-request-count send-lookup))
-     (looking restart ((not mark-unheld) frozen (not budget-spent) (not fresh)
-                       flag-set covered) looking (set-may-have-landed))
+     (looking restart ((not mark-unheld) held frozen budget-spent (not fresh)
+                       flag-set covered may-have-landed) checking
+              (set-may-have-landed))
+     (looking restart ((not mark-unheld) held frozen (not budget-spent)
+                       (not fresh) flag-set covered) checking
+              (set-may-have-landed))
+     (looking restart ((not mark-unheld) (not held) frozen (not budget-spent)
+                       (not fresh) flag-set covered) looking
+              (set-may-have-landed))
      (looking created ((not mark-old) (not mark-new) (not syncing) (not held)
                        (not bare) (not live) (not own) given-up (not maker)
                        (not base-known) (not at-rest) (not uncertain-review)
@@ -2947,69 +3164,114 @@
      (looking refused ((not syncing) (not bare) (not live) own-write covered
                        (not may-have-landed) echo given-up-open holds-frozen
                        budget-left) looking ())
-     (looking fault ((not syncing) (not bare) live own-write covered
-                     may-have-landed given-up-open holds-frozen) looking ())
-     (looking fault ((not syncing) (not bare) live own-write covered
+     (looking fault ((not syncing) held (not bare) asked-held no-node live
+                     (not own-write) covered may-have-landed
+                     (not given-up-open) holds-frozen (not budget-left))
+              checking
+              ())
+     (looking fault ((not syncing) held (not bare) asked-held no-node live
+                     (not own-write) covered (not may-have-landed)
+                     (not given-up-open) (not budget-left)) checking ())
+     (looking fault ((not syncing) held (not bare) asked-held no-node
+                     (not live) (not own-write) covered may-have-landed
+                     (not given-up-open)) looking ())
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) live own-write covered may-have-landed
+                     given-up-open holds-frozen) looking ())
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) live own-write covered (not may-have-landed)
+                     may-have-applied given-up-open holds-frozen) looking ())
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) live own-write covered (not may-have-landed)
+                     may-have-applied given-up-open (not holds-frozen)
+                     budget-left) looking ())
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) live own-write covered (not may-have-landed)
+                     (not may-have-applied) given-up-open holds-frozen) looking
+              ())
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) live own-write covered (not may-have-landed)
+                     (not may-have-applied) given-up-open (not holds-frozen)
+                     budget-left) looking ())
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) own-write covered may-have-landed
+                     may-have-applied given-up-open holds-frozen) looking ())
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) own-write covered may-have-landed
+                     may-have-applied given-up-open (not holds-frozen)
+                     budget-left) looking ())
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) own-write covered may-have-landed
+                     (not may-have-applied) given-up-open holds-frozen) looking
+              ())
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) own-write covered may-have-landed
+                     (not may-have-applied) given-up-open (not holds-frozen)
+                     budget-left) looking ())
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) own-write covered
                      (not may-have-landed) may-have-applied given-up-open
                      holds-frozen) looking ())
-     (looking fault ((not syncing) (not bare) live own-write covered
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) own-write covered
                      (not may-have-landed) may-have-applied given-up-open
                      (not holds-frozen) budget-left) looking ())
-     (looking fault ((not syncing) (not bare) live own-write covered
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) own-write covered
                      (not may-have-landed) (not may-have-applied) given-up-open
                      holds-frozen) looking ())
-     (looking fault ((not syncing) (not bare) live own-write covered
+     (looking fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) own-write covered
                      (not may-have-landed) (not may-have-applied) given-up-open
                      (not holds-frozen) budget-left) looking ())
-     (looking fault ((not syncing) (not bare) (not live) own-write covered
-                     may-have-landed may-have-applied given-up-open
-                     holds-frozen) looking ())
-     (looking fault ((not syncing) (not bare) (not live) own-write covered
-                     may-have-landed may-have-applied given-up-open
-                     (not holds-frozen) budget-left) looking ())
-     (looking fault ((not syncing) (not bare) (not live) own-write covered
-                     may-have-landed (not may-have-applied) given-up-open
-                     holds-frozen) looking ())
-     (looking fault ((not syncing) (not bare) (not live) own-write covered
-                     may-have-landed (not may-have-applied) given-up-open
-                     (not holds-frozen) budget-left) looking ())
-     (looking fault ((not syncing) (not bare) (not live) own-write covered
-                     (not may-have-landed) may-have-applied given-up-open
-                     holds-frozen) looking ())
-     (looking fault ((not syncing) (not bare) (not live) own-write covered
-                     (not may-have-landed) may-have-applied given-up-open
-                     (not holds-frozen) budget-left) looking ())
-     (looking fault ((not syncing) (not bare) (not live) own-write covered
-                     (not may-have-landed) (not may-have-applied) given-up-open
-                     holds-frozen) looking ())
-     (looking fault ((not syncing) (not bare) (not live) own-write covered
-                     (not may-have-landed) (not may-have-applied) given-up-open
-                     (not holds-frozen) budget-left) looking ())
-     (looking unauthorized ((not syncing) (not bare) live own-write covered
-                            may-have-landed given-up-open holds-frozen) stalled
-              (set-result set-stage))
-     (looking unauthorized ((not syncing) (not bare) live own-write covered
-                            (not may-have-landed) given-up-open holds-frozen)
+     (looking unauthorized ((not syncing) held (not bare) asked-held no-node
+                            live (not own-write) covered may-have-landed
+                            (not given-up-open) holds-frozen (not budget-left))
               stalled
               (set-result set-stage))
-     (looking unauthorized ((not syncing) (not bare) live own-write covered
-                            (not may-have-landed) given-up-open
+     (looking unauthorized ((not syncing) held (not bare) asked-held no-node
+                            live (not own-write) covered (not may-have-landed)
+                            (not given-up-open) (not budget-left)) stalled
+              (set-result set-stage))
+     (looking unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) live own-write
+                            covered may-have-landed given-up-open holds-frozen)
+              stalled
+              (set-result set-stage))
+     (looking unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) live own-write
+                            covered (not may-have-landed) given-up-open
+                            holds-frozen) stalled (set-result set-stage))
+     (looking unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) live own-write
+                            covered (not may-have-landed) given-up-open
                             (not holds-frozen) budget-left) stalled
               (set-result set-stage))
-     (looking unauthorized ((not syncing) (not bare) (not live) own-write
+     (looking unauthorized ((not syncing) held (not bare) asked-held no-node
+                            (not live) (not own-write) covered may-have-landed
+                            (not given-up-open)) looking ())
+     (looking unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live) own-write
                             covered may-have-landed given-up-open holds-frozen)
               looking
               ())
-     (looking unauthorized ((not syncing) (not bare) (not live) own-write
+     (looking unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live) own-write
                             covered may-have-landed given-up-open
                             (not holds-frozen) budget-left) looking ())
-     (looking unauthorized ((not syncing) (not bare) (not live) own-write
+     (looking unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live) own-write
                             covered (not may-have-landed) given-up-open
                             holds-frozen) looking ())
-     (looking unauthorized ((not syncing) (not bare) (not live) own-write
+     (looking unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live) own-write
                             covered (not may-have-landed) given-up-open
                             (not holds-frozen) budget-left) looking ())
-     (looking not-found ((not mark-new) (not held) (not bare) live own-write
+     (looking not-found ((not syncing) held (not bare) asked-held no-node
+                         (not live) (not own-write) covered may-have-landed
+                         (not given-up-open)) looking ())
+     (looking not-found ((not mark-new) (not syncing) (not held) (not bare)
+                         (not asked-held) (not no-node) live own-write
                          (not covered) (not may-have-landed) given-up-open
                          holds-frozen budget-left) review
               (clear-flag set-result))
@@ -3028,6 +3290,11 @@
                      (not given-up-open)) fetching
               (clear-held set-flag set-outcome write-given-up
                write-maker-parent))
+     (looking found (held (not asked-held) (not no-node) live (not purged)
+                     (not own-write) covered (not may-have-landed)
+                     given-up-open holds-frozen budget-left) fetching
+              (clear-held set-flag set-outcome write-given-up
+               write-maker-parent))
      (looking found ((not held) (not asked-held) (not no-node) live purged
                      own-write covered given-up-open) handoff
               (set-flag set-head set-outcome write-given-up write-maker-parent))
@@ -3043,80 +3310,130 @@
      (looking found ((not held) (not asked-held) (not no-node) (not live)
                      (not purged) own-write covered may-have-landed
                      given-up-open) looking ())
-     (looking not-so-far ((not mark-new) (not syncing) held bare asked-held
-                          no-node live (not own-write) covered
-                          (not may-have-landed) (not given-up-open)
-                          holds-frozen (not other-open) budget-left) review
-              (clear-held set-flag set-result))
-     (looking not-so-far ((not mark-new) (not syncing) held (not bare)
+     (looking not-so-far ((not mark-old) mark-new syncing held (not bare)
                           asked-held no-node live (not own-write) covered
-                          (not given-up-open) (not other-open)) creating
-              (clear-head clear-held clear-may-have-landed set-flag))
-     (looking not-so-far ((not mark-new) (not syncing) held (not bare)
-                          asked-held no-node live (not own-write) (not covered)
+                          may-have-landed (not given-up-open) holds-frozen
+                          (not other-open) (not budget-left)) looking ())
+     (looking not-so-far ((not mark-old) mark-new (not syncing) held (not bare)
+                          asked-held no-node live (not own-write) covered
+                          may-have-landed (not given-up-open) (not other-open)
+                          (not budget-left)) looking ())
+     (looking not-so-far ((not mark-old) mark-new (not syncing) held (not bare)
+                          asked-held no-node live (not own-write) covered
+                          (not may-have-landed) (not given-up-open)
+                          holds-frozen (not other-open)) looking ())
+     (looking not-so-far ((not mark-old) mark-new (not syncing) held (not bare)
+                          asked-held no-node live (not own-write) covered
+                          (not may-have-landed) (not given-up-open)
+                          (not holds-frozen) (not other-open) (not budget-left))
+              looking
+              ())
+     (looking not-so-far ((not mark-old) mark-new (not syncing) held (not bare)
+                          asked-held no-node (not live) (not own-write) covered
+                          may-have-landed (not given-up-open) (not other-open)
+                          (not budget-left)) looking ())
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing) held bare
+                          asked-held no-node live (not own-write) covered
                           (not may-have-landed) (not given-up-open)
                           holds-frozen (not other-open) budget-left) review
               (clear-held set-flag set-result))
-     (looking not-so-far ((not mark-new) (not syncing) held (not bare)
-                          asked-held (not no-node) live (not own-write) covered
-                          (not may-have-landed) (not given-up-open)
-                          holds-frozen (not other-open) budget-left) review
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing) held
+                          (not bare) asked-held no-node live (not own-write)
+                          covered (not given-up-open) (not other-open)
+                          budget-left) creating
+              (clear-head clear-held clear-may-have-landed set-flag))
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing) held
+                          (not bare) asked-held no-node live (not own-write)
+                          (not covered) (not may-have-landed)
+                          (not given-up-open) holds-frozen (not other-open)
+                          budget-left) review
+              (clear-held set-flag set-result))
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing) held
+                          (not bare) asked-held (not no-node) live
+                          (not own-write) covered (not may-have-landed)
+                          (not given-up-open) holds-frozen (not other-open)
+                          budget-left) review
               (clear-held set-flag set-outcome set-result))
-     (looking not-so-far ((not mark-new) (not syncing) held (not bare)
-                          (not asked-held) (not no-node) live (not own-write)
-                          covered may-have-landed given-up-open
+     (looking not-so-far (mark-old (not mark-new) (not syncing) held (not bare)
+                          asked-held no-node live (not own-write) covered
+                          (not may-have-landed) (not given-up-open)
+                          holds-frozen (not other-open) (not budget-left))
+              looking
+              ())
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing) held
+                          (not bare) asked-held no-node live (not own-write)
+                          covered (not given-up-open) (not other-open)
+                          (not budget-left)) creating
+              (clear-head clear-held clear-may-have-landed set-flag))
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing) held
+                          (not bare) asked-held no-node (not live)
+                          (not own-write) covered may-have-landed
+                          (not given-up-open) (not other-open)
+                          (not budget-left)) looking ())
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing) held
+                          (not bare) (not asked-held) (not no-node) live
+                          (not own-write) covered may-have-landed given-up-open
                           (not other-open) (not budget-left)) looking
               (set-flag write-given-up))
-     (looking not-so-far ((not mark-new) (not syncing) held (not bare)
-                          (not asked-held) (not no-node) live (not own-write)
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing) held
+                          (not bare) (not asked-held) (not no-node) live
+                          (not own-write) covered (not may-have-landed)
+                          given-up-open holds-frozen other-open
+                          (not budget-left)) looking
+              (set-flag write-given-up))
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing) held
+                          (not bare) (not asked-held) (not no-node) live
+                          (not own-write) covered (not may-have-landed)
+                          given-up-open holds-frozen (not other-open)) looking
+              (set-flag write-given-up))
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing) held
+                          (not bare) (not asked-held) (not no-node) live
+                          (not own-write) covered (not may-have-landed)
+                          given-up-open (not holds-frozen) (not other-open))
+              looking
+              (set-flag write-given-up))
+     (looking not-so-far ((not mark-old) mark-new (not syncing) (not held)
+                          (not bare) (not asked-held) (not no-node) live
+                          own-write covered (not may-have-landed) given-up-open
+                          holds-frozen (not other-open) budget-left) looking
+              ())
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing)
+                          (not held) (not bare) (not asked-held) (not no-node)
+                          live own-write covered (not may-have-landed)
+                          given-up-open holds-frozen other-open budget-left)
+              looking
+              (set-flag write-given-up))
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing)
+                          (not held) bare (not asked-held) (not no-node) live
                           covered (not may-have-landed) given-up-open
-                          holds-frozen other-open (not budget-left)) looking
-              (set-flag write-given-up))
-     (looking not-so-far ((not mark-new) (not syncing) held (not bare)
-                          (not asked-held) (not no-node) live (not own-write)
-                          covered (not may-have-landed) given-up-open
-                          holds-frozen (not other-open)) looking
-              (set-flag write-given-up))
-     (looking not-so-far ((not mark-new) (not syncing) held (not bare)
-                          (not asked-held) (not no-node) live (not own-write)
-                          covered (not may-have-landed) given-up-open
-                          (not holds-frozen) (not other-open)) looking
-              (set-flag write-given-up))
-     (looking not-so-far (mark-new (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) live own-write covered
-                          (not may-have-landed) given-up-open holds-frozen
-                          (not other-open) budget-left) looking ())
-     (looking not-so-far ((not mark-new) (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) live own-write covered
-                          (not may-have-landed) given-up-open holds-frozen
-                          other-open budget-left) looking
-              (set-flag write-given-up))
-     (looking not-so-far ((not mark-new) (not syncing) (not held) bare
-                          (not asked-held) (not no-node) live covered
-                          (not may-have-landed) given-up-open holds-frozen
-                          (not other-open) budget-left) review
+                          holds-frozen (not other-open) budget-left) review
               (set-flag set-result write-given-up))
-     (looking not-so-far ((not mark-new) (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) live own-write covered
-                          given-up-open (not other-open)) review
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing)
+                          (not held) (not bare) (not asked-held) (not no-node)
+                          live own-write covered given-up-open (not other-open))
+              review
               (set-flag set-result write-given-up))
-     (looking not-so-far ((not mark-new) (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) (not live) own-write
-                          covered may-have-landed given-up-open
-                          (not other-open)) looking ())
+     (looking not-so-far ((not mark-old) (not mark-new) (not syncing)
+                          (not held) (not bare) (not asked-held) (not no-node)
+                          (not live) own-write covered may-have-landed
+                          given-up-open (not other-open)) looking ())
      (looking restore-learned (frozen) checking
               (clear-head clear-outcome set-held write-given-up))
      (stalled save ((not refused-differs)) stalled (set-save))
      (stalled flag-set () stalled (clear-flag-fresh set-flag))
-     (stalled resume (stage-checking) checking
-              (clear-result write-request-count))
-     (stalled resume (stage-looking) looking
-              (clear-result write-request-count))
      (stalled resume ((not held) stage-creating) creating
               (clear-result write-request-count))
      (stalled resume ((not held) stage-probing) probing
               (clear-result write-request-count))
      (stalled resume ((not held) stage-fetching) fetching
+              (clear-result write-request-count))
+     (stalled resume (held stage-checking) checking
+              (clear-result write-request-count))
+     (stalled resume (held stage-looking) checking
+              (clear-result write-request-count))
+     (stalled resume ((not held) stage-checking) checking
+              (clear-result write-request-count))
+     (stalled resume ((not held) stage-looking) looking
               (clear-result write-request-count))
      (stalled created ((not mark-old) mark-new (not syncing) (not held) bare
                        (not live) own (not given-up) (not maker)
@@ -3411,60 +3728,89 @@
      (stalled too-large ((not syncing) (not bare) (not live) covered
                          may-have-landed echo (not given-up-open) holds-frozen
                          budget-left) stalled ())
-     (stalled fault ((not syncing) bare (not live) (not own-write) covered
+     (stalled fault ((not syncing) held (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) covered
+                     may-have-landed (not given-up-open)) stalled ())
+     (stalled fault ((not syncing) (not held) bare (not asked-held)
+                     (not no-node) (not live) (not own-write) covered
                      may-have-landed (not given-up-open) holds-frozen) stalled
               ())
-     (stalled fault ((not syncing) (not bare) (not live) own-write covered
+     (stalled fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) own-write covered
                      (not may-have-landed) given-up-open budget-left) stalled
               ())
-     (stalled fault ((not syncing) (not bare) (not live) (not own-write)
-                     covered may-have-landed may-have-applied
-                     (not given-up-open) holds-frozen) stalled ())
-     (stalled fault ((not syncing) (not bare) (not live) (not own-write)
-                     covered may-have-landed may-have-applied
-                     (not given-up-open) (not holds-frozen) budget-left)
-              stalled
-              ())
-     (stalled fault ((not syncing) (not bare) (not live) (not own-write)
-                     covered may-have-landed (not may-have-applied)
-                     (not given-up-open) holds-frozen) stalled ())
-     (stalled fault ((not syncing) (not bare) (not live) (not own-write)
-                     covered may-have-landed (not may-have-applied)
-                     (not given-up-open) (not holds-frozen) budget-left)
-              stalled
-              ())
-     (stalled fault ((not syncing) (not bare) (not live) (not own-write)
-                     covered (not may-have-landed) given-up-open budget-left)
-              stalled
-              ())
-     (stalled fault ((not syncing) (not bare) (not live) (not own-write)
-                     (not covered) may-have-landed (not given-up-open)
+     (stalled fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) covered
+                     may-have-landed may-have-applied (not given-up-open)
                      holds-frozen) stalled ())
-     (stalled fault ((not syncing) (not bare) (not live) (not own-write)
-                     (not covered) (not may-have-landed) given-up-open
-                     budget-left) stalled ())
-     (stalled unauthorized ((not syncing) bare (not live) (not own-write)
-                            covered may-have-landed (not given-up-open)
-                            holds-frozen) stalled ())
-     (stalled unauthorized ((not syncing) (not bare) (not live) own-write
+     (stalled fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) covered
+                     may-have-landed may-have-applied (not given-up-open)
+                     (not holds-frozen) budget-left) stalled ())
+     (stalled fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) covered
+                     may-have-landed (not may-have-applied) (not given-up-open)
+                     holds-frozen) stalled ())
+     (stalled fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) covered
+                     may-have-landed (not may-have-applied) (not given-up-open)
+                     (not holds-frozen) budget-left) stalled ())
+     (stalled fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) covered
+                     (not may-have-landed) given-up-open budget-left) stalled
+              ())
+     (stalled fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) (not covered)
+                     may-have-landed (not given-up-open) holds-frozen) stalled
+              ())
+     (stalled fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) (not covered)
+                     (not may-have-landed) given-up-open budget-left) stalled
+              ())
+     (stalled unauthorized ((not syncing) held (not bare) (not asked-held)
+                            (not no-node) (not live) (not own-write) covered
+                            may-have-landed (not given-up-open)) stalled ())
+     (stalled unauthorized ((not syncing) (not held) bare (not asked-held)
+                            (not no-node) (not live) (not own-write) covered
+                            may-have-landed (not given-up-open) holds-frozen)
+              stalled
+              ())
+     (stalled unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live) own-write
                             covered (not may-have-landed) given-up-open
                             budget-left) stalled ())
-     (stalled unauthorized ((not syncing) (not bare) (not live) (not own-write)
-                            covered may-have-landed (not given-up-open)
-                            holds-frozen) stalled ())
-     (stalled unauthorized ((not syncing) (not bare) (not live) (not own-write)
-                            covered may-have-landed (not given-up-open)
-                            (not holds-frozen) budget-left) stalled ())
-     (stalled unauthorized ((not syncing) (not bare) (not live) (not own-write)
-                            covered (not may-have-landed) given-up-open
-                            budget-left) stalled ())
-     (stalled unauthorized ((not syncing) (not bare) (not live) (not own-write)
-                            (not covered) may-have-landed (not given-up-open)
-                            holds-frozen) stalled ())
-     (stalled unauthorized ((not syncing) (not bare) (not live) (not own-write)
-                            (not covered) (not may-have-landed) given-up-open
-                            budget-left) stalled ())
-     (stalled not-found ((not mark-new) (not held) (not bare) (not live)
+     (stalled unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live)
+                            (not own-write) covered may-have-landed
+                            (not given-up-open) holds-frozen) stalled ())
+     (stalled unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live)
+                            (not own-write) covered may-have-landed
+                            (not given-up-open) (not holds-frozen) budget-left)
+              stalled
+              ())
+     (stalled unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live)
+                            (not own-write) covered (not may-have-landed)
+                            given-up-open budget-left) stalled ())
+     (stalled unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live)
+                            (not own-write) (not covered) may-have-landed
+                            (not given-up-open) holds-frozen) stalled ())
+     (stalled unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live)
+                            (not own-write) (not covered) (not may-have-landed)
+                            given-up-open budget-left) stalled ())
+     (stalled not-found (mark-new (not syncing) held (not bare)
+                         (not asked-held) (not no-node) (not live)
+                         (not own-write) covered may-have-landed
+                         (not given-up-open)) stalled ())
+     (stalled not-found ((not mark-new) (not syncing) held (not bare)
+                         (not asked-held) (not no-node) (not live)
+                         (not own-write) covered may-have-landed
+                         (not given-up-open)) stalled ())
+     (stalled not-found ((not mark-new) (not syncing) (not held) (not bare)
+                         (not asked-held) (not no-node) (not live)
                          (not own-write) covered may-have-landed
                          (not given-up-open) holds-frozen budget-left) stalled
               ())
@@ -3476,21 +3822,32 @@
                      (not given-up-open) holds-frozen (not budget-left))
               stalled
               ())
-     (stalled not-so-far (mark-new (not syncing) (not held) bare
+     (stalled not-so-far ((not mark-old) mark-new (not syncing) held (not bare)
+                          (not asked-held) (not no-node) (not live)
+                          (not own-write) covered may-have-landed
+                          (not given-up-open) (not other-open)
+                          (not budget-left)) stalled ())
+     (stalled not-so-far ((not mark-old) mark-new (not syncing) (not held) bare
                           (not asked-held) (not no-node) (not live)
                           (not own-write) covered may-have-landed
                           (not given-up-open) holds-frozen (not other-open)
                           budget-left) stalled ())
-     (stalled not-so-far (mark-new (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) (not live)
+     (stalled not-so-far ((not mark-old) mark-new (not syncing) (not held)
+                          (not bare) (not asked-held) (not no-node) (not live)
                           (not own-write) covered may-have-landed
                           (not given-up-open) (not other-open) budget-left)
               stalled
               ())
-     (stalled not-so-far ((not mark-new) (not syncing) (not held) (not bare)
-                          (not asked-held) (not no-node) (not live) own-write
-                          covered may-have-landed given-up-open holds-frozen
-                          (not other-open)) stalled ())
+     (stalled not-so-far ((not mark-old) (not mark-new) (not syncing) held
+                          (not bare) (not asked-held) (not no-node) (not live)
+                          (not own-write) covered may-have-landed
+                          (not given-up-open) (not other-open)
+                          (not budget-left)) stalled ())
+     (stalled not-so-far ((not mark-old) (not mark-new) (not syncing)
+                          (not held) (not bare) (not asked-held) (not no-node)
+                          (not live) own-write covered may-have-landed
+                          given-up-open holds-frozen (not other-open)) stalled
+              ())
      (stalled restored (mark-new (not mark-none) (not syncing) (not live)
                         (not own-write) covered may-have-landed echo
                         (not given-up-open)) stalled ())
@@ -3507,7 +3864,8 @@
               ())
      (stalled restore-learned (frozen) stalled
               (clear-head clear-outcome set-held set-stage write-given-up))
-     (refused save (refused-differs) queued (clear-refused set-save))
+     (refused save ((not held) refused-differs) queued
+              (clear-refused set-save))
      (refused retry () queued (clear-refused))
      (refused created ((not mark-old) (not mark-new) (not syncing) (not held)
                        (not bare) (not live) (not own) given-up (not maker)
@@ -3570,21 +3928,25 @@
      (refused too-large ((not syncing) (not bare) (not live) covered
                          may-have-landed echo given-up-open (not holds-frozen)
                          budget-left) refused ())
-     (refused fault ((not syncing) (not bare) (not live) (not own-write)
-                     covered (not may-have-landed) given-up-open
-                     (not holds-frozen) budget-left) refused ())
-     (refused unauthorized ((not syncing) (not bare) (not live) (not own-write)
-                            covered (not may-have-landed) given-up-open
-                            (not holds-frozen) budget-left) refused ())
+     (refused fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) covered
+                     (not may-have-landed) given-up-open (not holds-frozen)
+                     budget-left) refused ())
+     (refused unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live)
+                            (not own-write) covered (not may-have-landed)
+                            given-up-open (not holds-frozen) budget-left)
+              refused
+              ())
      (refused restored (mark-new (not mark-none) (not syncing) (not live)
                         (not own-write) covered (not may-have-landed) echo
                         given-up-open (not holds-frozen) budget-left) refused
               ())
-     (refused restore-learned ((not frozen)) refused ())
+     (refused restore-learned ((not held) (not frozen)) refused ())
      (merging apply () established
               (clear-frozen clear-head clear-result clear-tag-ack set-base
                set-save))
-     (review save ((not refused-differs)) review (set-save))
+     (review save ((not held) (not refused-differs)) review (set-save))
      (review recheck (base-known) checking (clear-result write-request-count))
      (review recheck ((not base-known)) fetching
              (clear-result write-request-count))
@@ -3674,15 +4036,16 @@
                                   (not given-up-open) holds-frozen budget-left)
              review
              ())
-     (review fault ((not syncing) (not bare) (not live) own-write covered
-                    may-have-landed (not given-up-open) holds-frozen
-                    budget-left) review ())
-     (review unauthorized ((not syncing) (not bare) (not live) own-write
-                           covered may-have-landed (not given-up-open)
-                           holds-frozen budget-left) review ())
-     (review not-so-far ((not mark-new) (not syncing) (not held) (not bare)
-                         (not asked-held) (not no-node) (not live) own-write
-                         covered may-have-landed (not given-up-open)
+     (review fault ((not syncing) (not held) (not bare) (not asked-held)
+                    (not no-node) (not live) own-write covered may-have-landed
+                    (not given-up-open) holds-frozen budget-left) review ())
+     (review unauthorized ((not syncing) (not held) (not bare) (not asked-held)
+                           (not no-node) (not live) own-write covered
+                           may-have-landed (not given-up-open) holds-frozen
+                           budget-left) review ())
+     (review not-so-far ((not mark-old) (not mark-new) (not syncing) (not held)
+                         (not bare) (not asked-held) (not no-node) (not live)
+                         own-write covered may-have-landed (not given-up-open)
                          holds-frozen (not other-open)) review ())
      (established flag-set () established (clear-flag-fresh set-flag))
      (established created ((not mark-old) (not mark-new) (not syncing)
@@ -3745,32 +4108,41 @@
                              (not given-up-open) (not holds-frozen) budget-left)
                   established
                   ())
-     (established fault ((not syncing) (not bare) (not live) own-write covered
+     (established fault ((not syncing) (not held) (not bare) (not asked-held)
+                         (not no-node) (not live) own-write covered
                          (not given-up-open) (not holds-frozen) budget-left)
                   established
                   ())
-     (established fault ((not syncing) (not bare) (not live) own-write
-                         (not covered) may-have-landed (not given-up-open)
-                         (not holds-frozen) budget-left) established ())
-     (established fault ((not syncing) (not bare) (not live) (not own-write)
-                         covered (not given-up-open) (not holds-frozen)
+     (established fault ((not syncing) (not held) (not bare) (not asked-held)
+                         (not no-node) (not live) own-write (not covered)
+                         may-have-landed (not given-up-open) (not holds-frozen)
                          budget-left) established ())
-     (established unauthorized ((not syncing) (not bare) (not live) own-write
-                                covered (not given-up-open) (not holds-frozen)
-                                budget-left) established ())
-     (established unauthorized ((not syncing) (not bare) (not live) own-write
-                                (not covered) may-have-landed
+     (established fault ((not syncing) (not held) (not bare) (not asked-held)
+                         (not no-node) (not live) (not own-write) covered
+                         (not given-up-open) (not holds-frozen) budget-left)
+                  established
+                  ())
+     (established unauthorized ((not syncing) (not held) (not bare)
+                                (not asked-held) (not no-node) (not live)
+                                own-write covered (not given-up-open)
+                                (not holds-frozen) budget-left) established ())
+     (established unauthorized ((not syncing) (not held) (not bare)
+                                (not asked-held) (not no-node) (not live)
+                                own-write (not covered) may-have-landed
                                 (not given-up-open) (not holds-frozen)
                                 budget-left) established ())
-     (established unauthorized ((not syncing) (not bare) (not live)
+     (established unauthorized ((not syncing) (not held) (not bare)
+                                (not asked-held) (not no-node) (not live)
                                 (not own-write) covered (not given-up-open)
                                 (not holds-frozen) budget-left) established ())
-     (established not-found (mark-new (not held) (not bare) (not live)
+     (established not-found (mark-new (not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              own-write covered may-have-landed
                              (not given-up-open) (not holds-frozen) budget-left)
                   established
                   ())
-     (established not-found ((not mark-new) (not held) (not bare) (not live)
+     (established not-found ((not mark-new) (not syncing) (not held) (not bare)
+                             (not asked-held) (not no-node) (not live)
                              own-write may-have-landed (not given-up-open)
                              (not holds-frozen) budget-left) established ())
      (established head ((not held) (not bare) (not live)
@@ -3789,9 +4161,9 @@
      (established found ((not held) (not asked-held) (not no-node) (not live)
                          (not own-write) covered (not given-up-open)
                          (not holds-frozen) budget-left) established ())
-     (established not-so-far ((not mark-new) (not syncing) (not held)
-                              (not bare) (not asked-held) (not no-node)
-                              (not live) (not own-write) covered
+     (established not-so-far ((not mark-old) (not mark-new) (not syncing)
+                              (not held) (not bare) (not asked-held)
+                              (not no-node) (not live) (not own-write) covered
                               (not given-up-open) (not holds-frozen)
                               (not other-open) budget-left) established ())
      (established restored (mark-new (not mark-none) (not syncing) (not live)
@@ -3802,7 +4174,7 @@
                             (not given-up-open) (not holds-frozen) budget-left)
                   established
                   ())
-     (established restore-learned ((not frozen)) established ())
+     (established restore-learned ((not held) (not frozen)) established ())
      (handoff flag-set () handoff (clear-flag-fresh set-flag))
      (handoff created ((not mark-old) (not mark-new) (not syncing) (not held)
                        (not bare) (not live) own (not given-up) (not maker)
@@ -3857,24 +4229,34 @@
               ())
      (handoff too-large ((not syncing) (not bare) (not live) covered echo
                          (not given-up-open) budget-left) handoff ())
-     (handoff fault ((not syncing) (not bare) (not live) (not own-write)
-                     covered (not given-up-open) budget-left) handoff ())
-     (handoff fault ((not syncing) (not bare) (not live) (not own-write)
-                     (not covered) may-have-landed (not given-up-open)
-                     holds-frozen budget-left) handoff ())
-     (handoff fault ((not syncing) (not bare) (not live) (not own-write)
-                     (not covered) (not may-have-landed) (not given-up-open)
+     (handoff fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) covered
+                     (not given-up-open) budget-left) handoff ())
+     (handoff fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) (not covered)
+                     may-have-landed (not given-up-open) holds-frozen
                      budget-left) handoff ())
-     (handoff unauthorized ((not syncing) (not bare) (not live) (not own-write)
-                            covered (not given-up-open) budget-left) handoff
+     (handoff fault ((not syncing) (not held) (not bare) (not asked-held)
+                     (not no-node) (not live) (not own-write) (not covered)
+                     (not may-have-landed) (not given-up-open) budget-left)
+              handoff
               ())
-     (handoff unauthorized ((not syncing) (not bare) (not live) (not own-write)
-                            (not covered) may-have-landed (not given-up-open)
-                            holds-frozen budget-left) handoff ())
-     (handoff unauthorized ((not syncing) (not bare) (not live) (not own-write)
-                            (not covered) (not may-have-landed)
+     (handoff unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live)
+                            (not own-write) covered (not given-up-open)
+                            budget-left) handoff ())
+     (handoff unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live)
+                            (not own-write) (not covered) may-have-landed
+                            (not given-up-open) holds-frozen budget-left)
+              handoff
+              ())
+     (handoff unauthorized ((not syncing) (not held) (not bare)
+                            (not asked-held) (not no-node) (not live)
+                            (not own-write) (not covered) (not may-have-landed)
                             (not given-up-open) budget-left) handoff ())
-     (handoff not-found ((not mark-new) (not held) (not bare) (not live)
+     (handoff not-found ((not mark-new) (not syncing) (not held) (not bare)
+                         (not asked-held) (not no-node) (not live)
                          (not own-write) (not may-have-landed)
                          (not given-up-open) holds-frozen budget-left) handoff
               ())
@@ -3891,7 +4273,7 @@
                         (not own-write) covered (not may-have-landed) echo
                         (not given-up-open) holds-frozen budget-left) handoff
               ())
-     (handoff restore-learned (frozen) handoff ())))
+     (handoff restore-learned ((not held) frozen) handoff ())))
   "The create machine: one Note from its first save to its first base.
 The design is `.plans/note-create.md'; the model is
 `.plans/check-note-create.py'.  The state is the model's phase.  An
@@ -3939,34 +4321,34 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
               write-tags write-text write-title send-get send-getrev
               send-lookup send-probe send-put)
     :rows
-    ((idle save (base-mark-stale (not reading) flag-set (not refused-differs))
-           idle
-           (write-generation write-text))
-     (idle save ((not base-mark-stale) (not reading) flag-set
+    ((idle save (base-mark-stale (not reading) (not held) flag-set
                  (not refused-differs)) idle (write-generation write-text))
-     (idle save ((not base-mark-stale) (not reading) (not flag-set)
+     (idle save ((not base-mark-stale) (not reading) (not held) flag-set
+                 (not refused-differs)) idle (write-generation write-text))
+     (idle save ((not base-mark-stale) (not reading) (not held) (not flag-set)
                  (not covered) (not refused-differs)) idle
            (write-generation write-text))
-     (idle save-title (base-mark-stale (not reading) flag-set
+     (idle save-title (base-mark-stale (not reading) (not held) flag-set
                        (not refused-differs)) idle
            (write-generation write-title))
-     (idle save-title ((not base-mark-stale) (not reading) flag-set
+     (idle save-title ((not base-mark-stale) (not reading) (not held) flag-set
                        (not refused-differs)) idle
            (write-generation write-title))
-     (idle save-title ((not base-mark-stale) (not reading) (not flag-set)
-                       (not covered) (not refused-differs)) idle
+     (idle save-title ((not base-mark-stale) (not reading) (not held)
+                       (not flag-set) (not covered) (not refused-differs)) idle
            (write-generation write-title))
-     (idle save-tags ((not base-mark-stale) (not reading) flag-set covered
-                      (not refused-differs) ack-kept) idle
+     (idle save-tags ((not base-mark-stale) (not reading) (not held) flag-set
+                      covered (not refused-differs) ack-kept) idle
            (set-tag-ack write-generation write-tags))
-     (idle save-tags (base-mark-stale (not reading) flag-set
+     (idle save-tags (base-mark-stale (not reading) (not held) flag-set
                       (not refused-differs) (not ack-kept)) idle
            (clear-tag-ack write-generation write-tags))
-     (idle save-tags ((not base-mark-stale) (not reading) flag-set
+     (idle save-tags ((not base-mark-stale) (not reading) (not held) flag-set
                       (not refused-differs) (not ack-kept)) idle
            (clear-tag-ack write-generation write-tags))
-     (idle save-tags ((not base-mark-stale) (not reading) (not flag-set)
-                      (not covered) (not refused-differs) (not ack-kept)) idle
+     (idle save-tags ((not base-mark-stale) (not reading) (not held)
+                      (not flag-set) (not covered) (not refused-differs)
+                      (not ack-kept)) idle
            (clear-tag-ack write-generation write-tags))
      (idle canonical-write (flag-set covered acknowledged) idle
            (clear-tag-ack write-tags))
@@ -4224,34 +4606,38 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
      (idle too-large ((not syncing) (not base-mark-stale) (not live)
                       (not own-write) (not echo) (not holds-attempt)
                       (not budget-spent) (not flag-set) (not covered)) idle ())
-     (idle fault ((not syncing) (not base-mark-stale) (not reading) (not live)
-                  (not own-write) (not landed-covered) (not holds-attempt)
+     (idle fault ((not syncing) (not base-mark-stale) (not reading) (not held)
+                  (not held-open) (not live) (not own-write)
+                  (not landed-covered) (not holds-attempt)
                   (not given-up-landed) (not given-up-open) (not budget-spent)
                   (not budget-left) (not fresh) flag-set covered) idle ())
-     (idle fault ((not syncing) (not base-mark-stale) (not reading) (not live)
-                  (not own-write) (not landed-covered) (not holds-attempt)
+     (idle fault ((not syncing) (not base-mark-stale) (not reading) (not held)
+                  (not held-open) (not live) (not own-write)
+                  (not landed-covered) (not holds-attempt)
                   (not given-up-landed) (not given-up-open) (not budget-spent)
                   (not budget-left) (not fresh) flag-set (not covered)
                   may-have-landed) idle ())
-     (idle fault ((not syncing) (not base-mark-stale) (not reading) (not live)
-                  (not own-write) (not landed-covered) (not holds-attempt)
+     (idle fault ((not syncing) (not base-mark-stale) (not reading) (not held)
+                  (not held-open) (not live) (not own-write)
+                  (not landed-covered) (not holds-attempt)
                   (not given-up-landed) (not given-up-open) (not budget-spent)
                   (not budget-left) (not fresh) (not flag-set) (not covered)
                   may-have-landed) idle ())
      (idle unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                         (not live) (not own-write) (not landed-covered)
-                         (not holds-attempt) (not given-up-landed)
-                         (not budget-spent) flag-set covered) idle ())
+                         (not held) (not live) (not own-write)
+                         (not landed-covered) (not holds-attempt)
+                         (not given-up-landed) (not budget-spent) flag-set
+                         covered) idle ())
      (idle unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                         (not live) (not own-write) (not landed-covered)
-                         (not holds-attempt) (not given-up-landed)
-                         (not budget-spent) flag-set (not covered)
-                         may-have-landed) idle ())
+                         (not held) (not live) (not own-write)
+                         (not landed-covered) (not holds-attempt)
+                         (not given-up-landed) (not budget-spent) flag-set
+                         (not covered) may-have-landed) idle ())
      (idle unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                         (not live) (not own-write) (not landed-covered)
-                         (not holds-attempt) (not given-up-landed)
-                         (not budget-spent) (not flag-set) (not covered)
-                         may-have-landed) idle ())
+                         (not held) (not live) (not own-write)
+                         (not landed-covered) (not holds-attempt)
+                         (not given-up-landed) (not budget-spent)
+                         (not flag-set) (not covered) may-have-landed) idle ())
      (idle not-found (mark-new (not syncing) (not base-mark-stale)
                       (not reading) (not held) (not live) (not own-write)
                       (not landed-covered) (not echo) (not holds-attempt)
@@ -4278,115 +4664,140 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                       (not landed-covered) (not echo) (not holds-attempt)
                       (not given-up-landed) (not budget-spent) flag-set covered
                       may-have-landed) idle ())
-     (idle head ((not mark-new) (not syncing) (not base-mark-stale)
-                 (not reading) (not held) (not as-it-was) (not live)
-                 (not refusal-stands) (not tags-acknowledged) (not own-write)
-                 (not landed-covered) (not holds-attempt) given-up-none
-                 true-base-known life-changed (not adoptable)
-                 (not budget-spent) flag-set covered may-have-landed) idle ())
-     (idle head ((not mark-new) (not syncing) (not base-mark-stale)
+     (idle head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
                  (not reading) (not held) (not as-it-was) (not live)
                  (not refusal-stands) (not tags-acknowledged) (not own-write)
                  (not landed-covered) (not holds-attempt) given-up-none
                  true-base-known merge-conflict (not adoptable)
                  (not budget-spent) flag-set covered may-have-landed) idle ())
-     (idle head ((not mark-new) (not syncing) (not base-mark-stale)
+     (idle head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
                  (not reading) (not held) (not as-it-was) (not live)
                  (not refusal-stands) (not tags-acknowledged) (not own-write)
                  (not landed-covered) (not holds-attempt) given-up-none
                  true-base-known merge-kept (not adoptable) (not budget-spent)
-                 flag-set covered) idle ())
-     (idle head ((not mark-new) (not syncing) (not base-mark-stale)
+                 flag-set covered may-have-landed) idle ())
+     (idle head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
                  (not reading) (not held) (not as-it-was) (not live)
                  (not refusal-stands) (not tags-acknowledged) (not own-write)
                  (not landed-covered) (not holds-attempt) given-up-none
                  true-base-known merge-changes (not adoptable)
                  (not budget-spent) flag-set covered may-have-landed) idle ())
-     (idle head ((not mark-new) (not syncing) (not base-mark-stale)
-                 (not reading) (not held) (not as-it-was) (not live)
-                 (not refusal-stands) (not tags-acknowledged) (not own-write)
-                 (not landed-covered) (not holds-attempt) given-up-none
-                 (not true-base-known) (not life-changed) (not merge-conflict)
-                 (not merge-kept) (not merge-changes) (not adoptable)
-                 (not budget-spent) (not flag-set) (not covered)
-                 may-have-landed) idle ())
-     (idle revision ((not mark-new) (not base-mark-stale) (not live)
+     (idle head ((not mark-old) (not mark-new) (not syncing)
+                 (not base-mark-stale) (not reading) (not held) (not as-it-was)
+                 (not live) (not refusal-stands) (not tags-acknowledged)
+                 (not own-write) (not landed-covered) (not holds-attempt)
+                 given-up-none true-base-known life-changed (not adoptable)
+                 (not budget-spent) flag-set covered may-have-landed) idle ())
+     (idle head ((not mark-old) (not mark-new) (not syncing)
+                 (not base-mark-stale) (not reading) (not held) (not as-it-was)
+                 (not live) (not refusal-stands) (not tags-acknowledged)
+                 (not own-write) (not landed-covered) (not holds-attempt)
+                 given-up-none true-base-known merge-conflict (not adoptable)
+                 (not budget-spent) flag-set covered may-have-landed) idle ())
+     (idle head ((not mark-old) (not mark-new) (not syncing)
+                 (not base-mark-stale) (not reading) (not held) (not as-it-was)
+                 (not live) (not refusal-stands) (not tags-acknowledged)
+                 (not own-write) (not landed-covered) (not holds-attempt)
+                 given-up-none true-base-known merge-kept (not adoptable)
+                 (not budget-spent) flag-set covered) idle ())
+     (idle head ((not mark-old) (not mark-new) (not syncing)
+                 (not base-mark-stale) (not reading) (not held) (not as-it-was)
+                 (not live) (not refusal-stands) (not tags-acknowledged)
+                 (not own-write) (not landed-covered) (not holds-attempt)
+                 given-up-none true-base-known merge-changes (not adoptable)
+                 (not budget-spent) flag-set covered may-have-landed) idle ())
+     (idle head ((not mark-old) (not mark-new) (not syncing)
+                 (not base-mark-stale) (not reading) (not held) (not as-it-was)
+                 (not live) (not refusal-stands) (not tags-acknowledged)
+                 (not own-write) (not landed-covered) (not holds-attempt)
+                 given-up-none (not true-base-known) (not life-changed)
+                 (not merge-conflict) (not merge-kept) (not merge-changes)
+                 (not adoptable) (not budget-spent) (not flag-set)
+                 (not covered) may-have-landed) idle ())
+     (idle revision ((not mark-new) (not base-mark-stale) (not held) (not live)
                      (not tags-acknowledged) (not own-write)
                      (not holds-attempt) (not budget-spent) flag-set covered
                      may-have-landed) idle ())
-     (idle not-so-far ((not base-mark-stale) (not reading) (not held)
-                       (not asked-held) (not marked) (not held-never)
-                       (not as-it-was) (not given-up-unmarked) (not live)
-                       (not own-write) (not holds-attempt) given-up-none
-                       (not true-base-known) (not life-changed)
+     (idle not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not reading) (not held) (not asked-held) (not marked)
+                       (not held-never) (not as-it-was) (not given-up-unmarked)
+                       (not live) (not own-write) (not holds-attempt)
+                       given-up-none (not true-base-known) (not life-changed)
                        (not merge-conflict) (not merge-kept)
                        (not merge-changes) (not asked) (not budget-spent)
                        covered may-have-landed) idle ())
      (idle restored (mark-new (not mark-none) (not syncing)
-                     (not base-mark-stale) (not live) (not own-write) echo
+                     (not base-mark-stale) (not held) (not live)
+                     (not own-write) echo (not holds-attempt)
+                     (not budget-spent) flag-set covered) idle ())
+     (idle restored ((not mark-new) (not syncing) (not base-mark-stale)
+                     (not held) (not live) (not own-write) echo
                      (not holds-attempt) (not budget-spent) flag-set covered)
            idle
            ())
-     (idle restored ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not live) (not own-write) echo (not holds-attempt)
-                     (not budget-spent) flag-set covered) idle ())
-     (idle restore-learned (base-mark-stale (not reading) (not frozen)
-                            (not budget-spent) flag-set) idle ())
-     (waiting save (base-mark-stale (not reading) flag-set covered
+     (idle restore-learned (base-mark-stale (not reading) (not held)
+                            (not frozen) (not budget-spent) flag-set) idle ())
+     (waiting save (base-mark-stale (not reading) (not held) flag-set covered
                     (not refused-differs)) waiting
               (write-generation write-text))
-     (waiting save ((not base-mark-stale) (not reading) flag-set
+     (waiting save ((not base-mark-stale) (not reading) (not held) flag-set
                     (not refused-differs)) waiting
               (write-generation write-text))
-     (waiting save ((not base-mark-stale) (not reading) (not flag-set)
-                    (not covered) (not refused-differs)) waiting
+     (waiting save ((not base-mark-stale) (not reading) (not held)
+                    (not flag-set) (not covered) (not refused-differs)) waiting
               (write-generation write-text))
-     (waiting save-title (base-mark-stale (not reading) flag-set covered
-                          (not refused-differs)) waiting
+     (waiting save-title (base-mark-stale (not reading) (not held) flag-set
+                          covered (not refused-differs)) waiting
               (write-generation write-title))
-     (waiting save-title ((not base-mark-stale) (not reading) flag-set
-                          (not refused-differs)) waiting
+     (waiting save-title ((not base-mark-stale) (not reading) (not held)
+                          flag-set (not refused-differs)) waiting
               (write-generation write-title))
-     (waiting save-title ((not base-mark-stale) (not reading) (not flag-set)
-                          (not covered) (not refused-differs)) waiting
-              (write-generation write-title))
-     (waiting save-tags (base-mark-stale (not reading) flag-set covered
-                         (not refused-differs) (not ack-kept)) waiting
-              (clear-tag-ack write-generation write-tags))
-     (waiting save-tags ((not base-mark-stale) (not reading) flag-set
-                         (not refused-differs) (not ack-kept)) waiting
-              (clear-tag-ack write-generation write-tags))
-     (waiting save-tags ((not base-mark-stale) (not reading) (not flag-set)
-                         (not covered) (not refused-differs) (not ack-kept))
+     (waiting save-title ((not base-mark-stale) (not reading) (not held)
+                          (not flag-set) (not covered) (not refused-differs))
               waiting
+              (write-generation write-title))
+     (waiting save-tags (base-mark-stale (not reading) (not held) flag-set
+                         covered (not refused-differs) (not ack-kept)) waiting
+              (clear-tag-ack write-generation write-tags))
+     (waiting save-tags ((not base-mark-stale) (not reading) (not held)
+                         flag-set (not refused-differs) (not ack-kept)) waiting
+              (clear-tag-ack write-generation write-tags))
+     (waiting save-tags ((not base-mark-stale) (not reading) (not held)
+                         (not flag-set) (not covered) (not refused-differs)
+                         (not ack-kept)) waiting
               (clear-tag-ack write-generation write-tags))
      (waiting flag-set ((not covered)) waiting (clear-flag-fresh set-flag))
      (waiting dispatch ((not syncing) (not base-unmarked) (not base-mark-stale)
                         (not pending) (not fresh) flag-set covered) waiting
               (clear-flag-fresh clear-result set-covered write-request-count
                send-put))
-     (waiting recover ((not syncing) base-mark-stale (not reading)
-                       (not given-up-open) frozen budget-spent flag-set covered)
-              stalled
+     (waiting recover (syncing (not base-mark-stale) (not reading) (not held)
+                       (not held-open) (not given-up-open) frozen budget-spent
+                       flag-set covered) waiting (set-may-have-landed))
+     (waiting recover ((not syncing) base-mark-stale (not reading) (not held)
+                       (not held-open) (not given-up-open) frozen budget-spent
+                       flag-set covered) stalled
               (set-may-have-landed set-result set-stage))
      (waiting recover ((not syncing) (not base-mark-stale) (not reading)
-                       (not given-up-open) frozen budget-spent flag-set covered)
-              stalled
+                       (not held) (not held-open) (not given-up-open) frozen
+                       budget-spent flag-set covered) stalled
               (set-may-have-landed set-result set-stage))
      (waiting recover ((not syncing) (not base-mark-stale) (not reading)
-                       (not given-up-open) frozen budget-spent (not flag-set)
-                       (not covered)) stalled
+                       (not held) (not held-open) (not given-up-open) frozen
+                       budget-spent (not flag-set) (not covered)) stalled
               (set-may-have-landed set-result set-stage))
-     (waiting recover (syncing (not base-mark-stale) (not reading)
-                       (not given-up-open) frozen (not budget-spent) flag-set
-                       covered) waiting (set-may-have-landed))
-     (waiting recover ((not syncing) (not reading) (not given-up-open) frozen
+     (waiting recover (syncing (not base-mark-stale) (not reading) (not held)
+                       (not held-open) (not given-up-open) frozen
                        (not budget-spent) flag-set covered) waiting
+              (set-may-have-landed))
+     (waiting recover ((not syncing) (not reading) (not held) (not held-open)
+                       (not given-up-open) frozen (not budget-spent) flag-set
+                       covered) waiting
               (clear-flag-fresh clear-result set-covered set-may-have-landed
                write-request-count send-put))
      (waiting recover ((not syncing) (not base-mark-stale) (not reading)
-                       (not given-up-open) frozen (not budget-spent)
-                       (not covered)) waiting
+                       (not held) (not held-open) (not given-up-open) frozen
+                       (not budget-spent) (not covered)) waiting
               (clear-covered clear-flag-fresh clear-result set-may-have-landed
                write-request-count send-put))
      (waiting applied ((not mark-old) (not mark-new) (not syncing)
@@ -5519,360 +5930,389 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
               stopped
               (clear-attempt clear-head set-flag set-refusal-code
                write-request-count))
-     (waiting fault (syncing (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-landed) (not given-up-open) budget-spent
-                     (not budget-left) (not fresh) flag-set covered
-                     may-have-landed) waiting ())
-     (waiting fault (syncing (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-landed) (not given-up-open)
+     (waiting fault (syncing (not base-mark-stale) (not reading) (not held)
+                     (not held-open) live (not own-write) (not landed-covered)
+                     holds-attempt (not given-up-landed) (not given-up-open)
+                     budget-spent (not budget-left) (not fresh) flag-set
+                     covered may-have-landed) waiting ())
+     (waiting fault (syncing (not base-mark-stale) (not reading) (not held)
+                     (not held-open) live (not own-write) (not landed-covered)
+                     holds-attempt (not given-up-landed) (not given-up-open)
                      (not budget-spent) (not budget-left) (not fresh) flag-set
                      covered) waiting ())
-     (waiting fault (syncing (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     (not given-up-landed) (not given-up-open)
-                     (not budget-spent) (not budget-left) (not fresh) flag-set
-                     covered may-have-landed) waiting ())
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not given-up-landed)
+     (waiting fault (syncing (not base-mark-stale) (not reading) (not held)
+                     (not held-open) live (not own-write) (not landed-covered)
+                     (not holds-attempt) (not given-up-landed)
+                     (not given-up-open) (not budget-spent) (not budget-left)
+                     (not fresh) flag-set covered may-have-landed) waiting ())
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) (not given-up-landed)
                      (not given-up-open) budget-spent (not budget-left)
                      (not fresh) flag-set covered may-have-landed) stalled
               (set-may-have-landed set-result set-stage))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not given-up-landed)
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) (not given-up-landed)
                      (not given-up-open) budget-spent (not budget-left)
                      (not fresh) flag-set covered (not may-have-landed)
                      may-have-applied) stalled
               (set-may-have-landed set-result set-stage))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not given-up-landed)
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) (not given-up-landed)
                      (not given-up-open) budget-spent (not budget-left)
                      (not fresh) flag-set covered (not may-have-landed)
                      (not may-have-applied)) stalled
               (clear-may-have-landed set-result set-stage))
-     (waiting fault ((not syncing) base-mark-stale (not reading) live
-                     (not own-write) (not landed-covered) (not given-up-landed)
-                     (not given-up-open) (not budget-spent) (not budget-left)
-                     (not fresh) flag-set covered may-have-landed) waiting
-              (clear-flag-fresh clear-result set-covered set-may-have-landed
-               write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) landed-covered holds-attempt
-                     given-up-landed (not budget-spent) (not budget-left)
-                     (not fresh) flag-set covered may-have-landed) waiting
-              (clear-flag-fresh clear-result set-covered set-may-have-landed
-               write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-open) (not budget-spent) (not budget-left)
-                     (not fresh) flag-set covered may-have-landed) waiting
-              (clear-flag-fresh clear-result set-covered set-may-have-landed
-               write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not holds-attempt)
+     (waiting fault ((not syncing) base-mark-stale (not reading) (not held)
+                     (not held-open) live (not own-write) (not landed-covered)
                      (not given-up-landed) (not given-up-open)
                      (not budget-spent) (not budget-left) (not fresh) flag-set
                      covered may-have-landed) waiting
               (clear-flag-fresh clear-result set-covered set-may-have-landed
                write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) landed-covered given-up-landed
-                     (not budget-spent) (not budget-left) (not fresh) flag-set
-                     covered (not may-have-landed) may-have-applied) waiting
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) live (not own-write) landed-covered
+                     holds-attempt given-up-landed (not budget-spent)
+                     (not budget-left) (not fresh) flag-set covered
+                     may-have-landed) waiting
               (clear-flag-fresh clear-result set-covered set-may-have-landed
                write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-open) (not budget-spent) (not budget-left)
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-open)
+                     (not budget-spent) (not budget-left) (not fresh) flag-set
+                     covered may-have-landed) waiting
+              (clear-flag-fresh clear-result set-covered set-may-have-landed
+               write-request-count send-put))
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open)
+                     (not budget-spent) (not budget-left) (not fresh) flag-set
+                     covered may-have-landed) waiting
+              (clear-flag-fresh clear-result set-covered set-may-have-landed
+               write-request-count send-put))
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) live (not own-write) landed-covered
+                     given-up-landed (not budget-spent) (not budget-left)
                      (not fresh) flag-set covered (not may-have-landed)
                      may-have-applied) waiting
               (clear-flag-fresh clear-result set-covered set-may-have-landed
                write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not holds-attempt)
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-open)
+                     (not budget-spent) (not budget-left) (not fresh) flag-set
+                     covered (not may-have-landed) may-have-applied) waiting
+              (clear-flag-fresh clear-result set-covered set-may-have-landed
+               write-request-count send-put))
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) (not holds-attempt)
                      (not given-up-landed) (not given-up-open)
                      (not budget-spent) (not budget-left) (not fresh) flag-set
                      covered (not may-have-landed) may-have-applied) waiting
               (clear-flag-fresh clear-result set-covered set-may-have-landed
                write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) landed-covered given-up-landed
-                     (not budget-spent) (not budget-left) (not fresh) flag-set
-                     covered (not may-have-landed) (not may-have-applied))
-              waiting
-              (clear-flag-fresh clear-may-have-landed clear-result set-covered
-               write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-open) (not budget-spent) (not budget-left)
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) live (not own-write) landed-covered
+                     given-up-landed (not budget-spent) (not budget-left)
                      (not fresh) flag-set covered (not may-have-landed)
                      (not may-have-applied)) waiting
               (clear-flag-fresh clear-may-have-landed clear-result set-covered
                write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not holds-attempt)
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-open)
+                     (not budget-spent) (not budget-left) (not fresh) flag-set
+                     covered (not may-have-landed) (not may-have-applied))
+              waiting
+              (clear-flag-fresh clear-may-have-landed clear-result set-covered
+               write-request-count send-put))
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) (not holds-attempt)
                      (not given-up-landed) (not given-up-open)
                      (not budget-spent) (not budget-left) (not fresh) flag-set
                      covered (not may-have-landed) (not may-have-applied))
               waiting
               (clear-flag-fresh clear-may-have-landed clear-result set-covered
                write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-landed) (not given-up-open) budget-spent
-                     (not budget-left) (not fresh) (not flag-set) (not covered)
-                     may-have-landed) stalled
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) budget-spent (not budget-left)
+                     (not fresh) (not flag-set) (not covered) may-have-landed)
+              stalled
               (set-may-have-landed set-result set-stage))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not given-up-open)
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) (not given-up-open)
                      (not budget-spent) (not budget-left) (not fresh)
                      (not covered) may-have-landed) waiting
               (clear-covered clear-flag-fresh clear-result set-may-have-landed
                write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-open) (not budget-spent) (not budget-left)
-                     (not fresh) (not covered) (not may-have-landed)
-                     may-have-applied) waiting
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-open)
+                     (not budget-spent) (not budget-left) (not fresh)
+                     (not covered) (not may-have-landed) may-have-applied)
+              waiting
               (clear-covered clear-flag-fresh clear-result set-may-have-landed
                write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not holds-attempt)
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) (not holds-attempt)
                      (not given-up-open) (not budget-spent) (not budget-left)
                      (not fresh) (not flag-set) (not covered)
                      (not may-have-landed) may-have-applied) waiting
               (clear-covered clear-flag-fresh clear-result set-may-have-landed
                write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-open) (not budget-spent) (not budget-left)
-                     (not fresh) (not covered) (not may-have-landed)
-                     (not may-have-applied)) waiting
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-open)
+                     (not budget-spent) (not budget-left) (not fresh)
+                     (not covered) (not may-have-landed) (not may-have-applied))
+              waiting
               (clear-covered clear-flag-fresh clear-may-have-landed
                clear-result write-request-count send-put))
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not holds-attempt)
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) (not holds-attempt)
                      (not given-up-open) (not budget-spent) (not budget-left)
                      (not fresh) (not flag-set) (not covered)
                      (not may-have-landed) (not may-have-applied)) waiting
               (clear-covered clear-flag-fresh clear-may-have-landed
                clear-result write-request-count send-put))
-     (waiting fault (syncing (not base-mark-stale) (not reading) (not live)
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-landed) (not given-up-open)
-                     (not budget-spent) (not budget-left) (not fresh) flag-set
-                     covered) waiting ())
-     (waiting fault (syncing (not base-mark-stale) (not reading) (not live)
-                     (not own-write) (not landed-covered) (not holds-attempt)
+     (waiting fault (syncing (not base-mark-stale) (not reading) (not held)
+                     (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) (not budget-spent) (not budget-left)
+                     (not fresh) flag-set covered) waiting ())
+     (waiting fault (syncing (not base-mark-stale) (not reading) (not held)
+                     (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not holds-attempt)
                      (not given-up-landed) (not given-up-open)
                      (not budget-spent) (not budget-left) (not fresh) flag-set
                      covered may-have-landed) waiting ())
      (waiting fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) landed-covered holds-attempt
-                     given-up-landed (not budget-spent) (not budget-left)
-                     (not fresh) flag-set covered) waiting ())
+                     (not held) (not live) (not own-write) landed-covered
+                     holds-attempt given-up-landed (not budget-spent)
+                     (not budget-left) (not fresh) flag-set covered) waiting
+              ())
      (waiting fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
+                     (not held) (not live) (not own-write) (not landed-covered)
                      holds-attempt given-up-landed (not budget-spent)
                      (not budget-left) (not fresh) (not flag-set) (not covered)
                      may-have-landed) waiting ())
      (waiting fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
-                     budget-spent (not budget-left) (not fresh) flag-set
-                     covered may-have-landed) waiting ())
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
-                     budget-spent (not budget-left) (not fresh) (not flag-set)
-                     (not covered) may-have-landed) waiting ())
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
-                     (not budget-spent) (not budget-left) (not fresh) flag-set)
-              waiting
-              ())
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
-                     (not budget-spent) (not budget-left) (not fresh)
-                     (not flag-set) (not covered)) waiting ())
-     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     (not holds-attempt) (not given-up-landed)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
                      (not given-up-open) budget-spent (not budget-left)
                      (not fresh) flag-set covered may-have-landed) waiting ())
      (waiting fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     (not holds-attempt) (not given-up-landed)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
                      (not given-up-open) budget-spent (not budget-left)
                      (not fresh) (not flag-set) (not covered) may-have-landed)
               waiting
               ())
      (waiting fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     (not holds-attempt) (not given-up-landed)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
                      (not given-up-open) (not budget-spent) (not budget-left)
-                     (not fresh) flag-set covered) waiting ())
+                     (not fresh) flag-set) waiting ())
      (waiting fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     (not holds-attempt) (not given-up-landed)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
                      (not given-up-open) (not budget-spent) (not budget-left)
                      (not fresh) (not flag-set) (not covered)) waiting ())
-     (waiting unauthorized (syncing (not base-mark-stale) (not reading) live
-                            (not own-write) (not landed-covered) holds-attempt
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open) budget-spent
+                     (not budget-left) (not fresh) flag-set covered
+                     may-have-landed) waiting ())
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open) budget-spent
+                     (not budget-left) (not fresh) (not flag-set) (not covered)
+                     may-have-landed) waiting ())
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open)
+                     (not budget-spent) (not budget-left) (not fresh) flag-set
+                     covered) waiting ())
+     (waiting fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open)
+                     (not budget-spent) (not budget-left) (not fresh)
+                     (not flag-set) (not covered)) waiting ())
+     (waiting unauthorized (syncing (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) holds-attempt
                             (not given-up-landed) budget-spent flag-set covered
                             may-have-landed) waiting ())
-     (waiting unauthorized (syncing (not base-mark-stale) (not reading) live
-                            (not own-write) (not landed-covered) holds-attempt
+     (waiting unauthorized (syncing (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) holds-attempt
                             (not given-up-landed) (not budget-spent) flag-set
                             covered) waiting ())
-     (waiting unauthorized (syncing (not base-mark-stale) (not reading) live
-                            (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) flag-set covered may-have-landed)
-              waiting
-              ())
-     (waiting unauthorized ((not syncing) base-mark-stale (not reading) live
-                            (not own-write) (not landed-covered)
+     (waiting unauthorized (syncing (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) (not holds-attempt)
                             (not given-up-landed) (not budget-spent) flag-set
-                            covered may-have-landed) stalled
-              (set-result set-stage))
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) landed-covered holds-attempt
-                            given-up-landed (not budget-spent) flag-set covered)
+                            covered may-have-landed) waiting ())
+     (waiting unauthorized ((not syncing) base-mark-stale (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) (not given-up-landed)
+                            (not budget-spent) flag-set covered may-have-landed)
               stalled
               (set-result set-stage))
      (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) landed-covered
+                            (not held) live (not own-write) landed-covered
+                            holds-attempt given-up-landed (not budget-spent)
+                            flag-set covered) stalled (set-result set-stage))
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write) landed-covered
                             (not holds-attempt) given-up-landed
                             (not budget-spent) flag-set covered
                             (not may-have-landed)) stalled
               (set-result set-stage))
      (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            holds-attempt given-up-landed (not budget-spent)
-                            flag-set) stalled (set-result set-stage))
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            holds-attempt given-up-landed (not budget-spent)
-                            (not flag-set) (not covered)) stalled
-              (set-result set-stage))
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed) budget-spent
-                            flag-set covered) stalled (set-result set-stage))
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed) budget-spent
-                            (not flag-set) (not covered) may-have-landed)
-              stalled
-              (set-result set-stage))
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed)
+                            (not held) live (not own-write)
+                            (not landed-covered) holds-attempt given-up-landed
                             (not budget-spent) flag-set) stalled
               (set-result set-stage))
      (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed)
+                            (not held) live (not own-write)
+                            (not landed-covered) holds-attempt given-up-landed
                             (not budget-spent) (not flag-set) (not covered))
               stalled
               (set-result set-stage))
      (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            (not holds-attempt) given-up-landed
-                            (not budget-spent) flag-set (not covered)
-                            may-have-landed) stalled (set-result set-stage))
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            (not holds-attempt) given-up-landed
-                            (not budget-spent) (not flag-set) (not covered))
+                            (not held) live (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) budget-spent flag-set covered)
               stalled
               (set-result set-stage))
      (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            budget-spent flag-set covered) stalled
+                            (not held) live (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) budget-spent (not flag-set)
+                            (not covered) may-have-landed) stalled
               (set-result set-stage))
      (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) flag-set covered) stalled
-              (set-result set-stage))
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) flag-set (not covered)
-                            may-have-landed) stalled (set-result set-stage))
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) (not flag-set) (not covered))
+                            (not held) live (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent) flag-set)
               stalled
+              (set-result set-stage))
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent)
+                            (not flag-set) (not covered)) stalled
+              (set-result set-stage))
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            given-up-landed (not budget-spent) flag-set
+                            (not covered) may-have-landed) stalled
+              (set-result set-stage))
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            given-up-landed (not budget-spent) (not flag-set)
+                            (not covered)) stalled (set-result set-stage))
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) budget-spent flag-set covered)
+              stalled
+              (set-result set-stage))
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent) flag-set
+                            covered) stalled (set-result set-stage))
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent) flag-set
+                            (not covered) may-have-landed) stalled
+              (set-result set-stage))
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent)
+                            (not flag-set) (not covered)) stalled
               (set-result set-stage))
      (waiting unauthorized (syncing (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent) flag-set
+                            covered) waiting ())
+     (waiting unauthorized (syncing (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent) flag-set
+                            covered may-have-landed) waiting ())
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            landed-covered holds-attempt given-up-landed
                             (not budget-spent) flag-set covered) waiting ())
-     (waiting unauthorized (syncing (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) flag-set covered may-have-landed)
-              waiting
-              ())
      (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) landed-covered
-                            holds-attempt given-up-landed (not budget-spent)
-                            flag-set covered) waiting ())
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt given-up-landed (not budget-spent)
-                            (not flag-set) (not covered) may-have-landed)
-              waiting
-              ())
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed) budget-spent
-                            flag-set covered may-have-landed) waiting ())
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed) budget-spent
-                            (not flag-set) (not covered) may-have-landed)
-              waiting
-              ())
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed)
-                            (not budget-spent) flag-set) waiting ())
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed)
-                            (not budget-spent) (not flag-set) (not covered))
-              waiting
-              ())
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            budget-spent flag-set covered may-have-landed)
-              waiting
-              ())
-     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            budget-spent (not flag-set) (not covered)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt given-up-landed
+                            (not budget-spent) (not flag-set) (not covered)
                             may-have-landed) waiting ())
      (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) flag-set covered) waiting ())
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) budget-spent flag-set covered
+                            may-have-landed) waiting ())
      (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) (not flag-set) (not covered))
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) budget-spent (not flag-set)
+                            (not covered) may-have-landed) waiting ())
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent) flag-set)
               waiting
               ())
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent)
+                            (not flag-set) (not covered)) waiting ())
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) budget-spent flag-set covered
+                            may-have-landed) waiting ())
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) budget-spent (not flag-set)
+                            (not covered) may-have-landed) waiting ())
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent) flag-set
+                            covered) waiting ())
+     (waiting unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent)
+                            (not flag-set) (not covered)) waiting ())
      (waiting not-found (mark-new syncing (not base-mark-stale) (not reading)
                          (not held) live (not own-write) (not landed-covered)
                          echo (not given-up-landed) flag-set covered
@@ -6140,540 +6580,580 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                          (not given-up-landed) (not budget-spent)
                          (not flag-set) (not covered) may-have-landed) waiting
               ())
-     (waiting head (mark-new syncing (not base-mark-stale) (not reading)
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) (not own-write)
-                    (not landed-covered) given-up-none (not true-base-known)
-                    (not life-changed) (not merge-conflict) (not merge-kept)
-                    (not merge-changes) (not adoptable) (not budget-spent)
-                    flag-set covered may-have-landed) waiting ())
-     (waiting head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    tags-acknowledged (not own-write) (not landed-covered)
-                    holds-attempt given-up-none true-base-known merge-kept
+     (waiting head ((not mark-old) mark-new syncing (not base-mark-stale)
+                    (not reading) (not held) (not as-it-was)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) given-up-none
+                    (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set covered
-                    (not may-have-landed)) waiting ())
-     (waiting head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) (not own-write)
+                    may-have-landed) waiting ())
+     (waiting head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
+                    (not reading) (not held) (not as-it-was) (not live)
+                    (not refusal-stands) tags-acknowledged (not own-write)
                     (not landed-covered) holds-attempt given-up-none
                     true-base-known merge-kept (not adoptable)
                     (not budget-spent) flag-set covered (not may-have-landed))
               waiting
               ())
-     (waiting head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) (not own-write)
-                    (not landed-covered) holds-attempt given-up-none
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set covered
-                    may-have-landed) waiting ())
-     (waiting head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) (not own-write)
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set covered
-                    may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
+     (waiting head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
                     (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) holds-attempt
+                    given-up-none true-base-known merge-kept (not adoptable)
+                    (not budget-spent) flag-set covered (not may-have-landed))
+              waiting
+              ())
+     (waiting head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
+                    (not reading) (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) holds-attempt
+                    given-up-none (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) (not budget-spent) flag-set covered
+                    may-have-landed) waiting ())
+     (waiting head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
+                    (not reading) (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) (not holds-attempt)
+                    given-up-none (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) (not budget-spent) flag-set covered
+                    may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set covered) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set (not covered) may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    (not flag-set) (not covered) may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-none true-base-known life-changed
+                    (not adoptable) (not budget-spent) flag-set covered
+                    (not may-have-landed)) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-none true-base-known merge-conflict
+                    (not adoptable) (not budget-spent) flag-set covered
+                    (not may-have-landed)) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-none true-base-known merge-kept
+                    (not adoptable) (not budget-spent) flag-set covered
+                    (not may-have-landed)) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-none true-base-known merge-changes
+                    (not adoptable) (not budget-spent) flag-set covered
+                    (not may-have-landed)) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-none (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) budget-spent
+                    (not flag-set) (not covered) may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-none (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-none (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    (not flag-set) (not covered) may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    (not holds-attempt) given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set covered) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    (not holds-attempt) given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    (not flag-set) (not covered) may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    (not holds-attempt) given-up-none true-base-known
+                    merge-kept (not adoptable) (not budget-spent) flag-set
+                    covered (not may-have-landed)) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    (not holds-attempt) given-up-none (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) budget-spent
+                    (not flag-set) (not covered) may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    (not holds-attempt) given-up-none (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set covered may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    (not holds-attempt) given-up-none (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    (not flag-set) (not covered) may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-open
+                    (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) budget-spent flag-set covered) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) holds-attempt given-up-open
                     (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set covered)
               waiting
               ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) holds-attempt given-up-open
                     (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set (not covered)
                     may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) holds-attempt given-up-open
                     (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) (not flag-set)
                     (not covered) may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) holds-attempt given-up-none
                     true-base-known life-changed (not adoptable)
                     (not budget-spent) flag-set covered (not may-have-landed))
               waiting
               ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) holds-attempt given-up-none
                     true-base-known merge-conflict (not adoptable)
                     (not budget-spent) flag-set covered (not may-have-landed))
               waiting
               ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) holds-attempt given-up-none
                     true-base-known merge-kept (not adoptable)
                     (not budget-spent) flag-set covered (not may-have-landed))
               waiting
               ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) holds-attempt given-up-none
                     true-base-known merge-changes (not adoptable)
                     (not budget-spent) flag-set covered (not may-have-landed))
               waiting
               ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    adoptable budget-spent flag-set covered may-have-landed)
+              waiting
+              ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    adoptable budget-spent (not flag-set) (not covered)
+                    may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    adoptable (not budget-spent) flag-set may-have-landed)
+              waiting
+              ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    adoptable (not budget-spent) (not flag-set) (not covered)
+                    may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) budget-spent flag-set may-have-landed)
+              waiting
+              ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) holds-attempt given-up-none
                     (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) budget-spent (not flag-set) (not covered)
                     may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) holds-attempt given-up-none
                     (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set may-have-landed)
               waiting
               ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) holds-attempt given-up-none
                     (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) (not flag-set)
                     (not covered) may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) (not holds-attempt) given-up-open
                     (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set covered)
               waiting
               ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) (not holds-attempt) given-up-open
+                    (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) (not budget-spent) flag-set (not covered)
+                    may-have-landed) waiting ())
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) (not holds-attempt) given-up-open
                     (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) (not flag-set)
                     (not covered) may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) (not holds-attempt) given-up-none
                     true-base-known merge-kept (not adoptable)
                     (not budget-spent) flag-set covered (not may-have-landed))
               waiting
               ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) (not holds-attempt) given-up-none
                     (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) budget-spent (not flag-set) (not covered)
                     may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
                     (not landed-covered) (not holds-attempt) given-up-none
                     (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set covered
-                    may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) (not flag-set)
-                    (not covered) may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-open (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) budget-spent flag-set covered) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-open (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set covered)
-              waiting
-              ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-open (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set (not covered)
-                    may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-open (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) (not flag-set)
-                    (not covered) may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none true-base-known life-changed (not adoptable)
-                    (not budget-spent) flag-set covered (not may-have-landed))
-              waiting
-              ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none true-base-known merge-conflict
-                    (not adoptable) (not budget-spent) flag-set covered
-                    (not may-have-landed)) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none true-base-known merge-kept (not adoptable)
-                    (not budget-spent) flag-set covered (not may-have-landed))
-              waiting
-              ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none true-base-known merge-changes (not adoptable)
-                    (not budget-spent) flag-set covered (not may-have-landed))
-              waiting
-              ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    adoptable budget-spent flag-set covered may-have-landed)
-              waiting
-              ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    adoptable budget-spent (not flag-set) (not covered)
-                    may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    adoptable (not budget-spent) flag-set may-have-landed)
-              waiting
-              ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    adoptable (not budget-spent) (not flag-set) (not covered)
-                    may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) budget-spent flag-set may-have-landed)
-              waiting
-              ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) budget-spent (not flag-set) (not covered)
-                    may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set may-have-landed)
               waiting
               ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
+     (waiting head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) (not holds-attempt) given-up-none
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) (not flag-set)
                     (not covered) may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-open (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set covered)
+     (waiting revision ((not mark-new) (not base-mark-stale) (not held)
+                        (not live) tags-acknowledged (not own-write)
+                        holds-attempt budget-spent flag-set covered
+                        may-have-landed) waiting ())
+     (waiting revision ((not mark-new) (not base-mark-stale) (not held)
+                        (not live) tags-acknowledged (not own-write)
+                        holds-attempt (not budget-spent) flag-set covered)
               waiting
               ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-open (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set (not covered)
-                    may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-open (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) (not flag-set)
-                    (not covered) may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-none true-base-known merge-kept (not adoptable)
-                    (not budget-spent) flag-set covered (not may-have-landed))
-              waiting
-              ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-none (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) budget-spent (not flag-set) (not covered)
-                    may-have-landed) waiting ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-none (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set may-have-landed)
-              waiting
-              ())
-     (waiting head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-none (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) (not flag-set)
-                    (not covered) may-have-landed) waiting ())
-     (waiting revision ((not mark-new) (not base-mark-stale) (not live)
-                        tags-acknowledged (not own-write) holds-attempt
-                        budget-spent flag-set covered may-have-landed) waiting
-              ())
-     (waiting revision ((not mark-new) (not base-mark-stale) (not live)
-                        tags-acknowledged (not own-write) holds-attempt
-                        (not budget-spent) flag-set covered) waiting ())
-     (waiting revision ((not mark-new) (not base-mark-stale) (not live)
-                        tags-acknowledged (not own-write) (not holds-attempt)
-                        flag-set covered may-have-landed) waiting ())
-     (waiting revision ((not mark-new) (not base-mark-stale) (not live)
-                        (not tags-acknowledged) (not own-write) holds-attempt
-                        budget-spent flag-set covered may-have-landed) waiting
-              ())
-     (waiting revision ((not mark-new) (not base-mark-stale) (not live)
-                        (not tags-acknowledged) (not own-write) holds-attempt
-                        (not budget-spent) flag-set covered) waiting ())
-     (waiting revision ((not mark-new) (not base-mark-stale) (not live)
-                        (not tags-acknowledged) (not own-write)
+     (waiting revision ((not mark-new) (not base-mark-stale) (not held)
+                        (not live) tags-acknowledged (not own-write)
                         (not holds-attempt) flag-set covered may-have-landed)
               waiting
               ())
-     (waiting not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) (not live)
-                          (not own-write) given-up-none (not true-base-known)
-                          (not life-changed) (not merge-conflict)
-                          (not merge-kept) (not merge-changes) (not asked)
-                          (not budget-spent) flag-set covered may-have-landed)
+     (waiting revision ((not mark-new) (not base-mark-stale) (not held)
+                        (not live) (not tags-acknowledged) (not own-write)
+                        holds-attempt budget-spent flag-set covered
+                        may-have-landed) waiting ())
+     (waiting revision ((not mark-new) (not base-mark-stale) (not held)
+                        (not live) (not tags-acknowledged) (not own-write)
+                        holds-attempt (not budget-spent) flag-set covered)
               waiting
               ())
+     (waiting revision ((not mark-new) (not base-mark-stale) (not held)
+                        (not live) (not tags-acknowledged) (not own-write)
+                        (not holds-attempt) flag-set covered may-have-landed)
+              waiting
+              ())
+     (waiting not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          holds-attempt given-up-none (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) (not asked)
+                          (not budget-spent) flag-set covered) waiting ())
+     (waiting not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          (not holds-attempt) given-up-none
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not merge-changes) (not asked) (not budget-spent)
+                          flag-set covered may-have-landed) waiting ())
      (waiting restored ((not mark-new) mark-none (not syncing) base-mark-stale
-                        live (not own-write) echo holds-attempt
+                        (not held) live (not own-write) echo holds-attempt
                         (not budget-spent) flag-set (not covered)
                         (not may-have-landed)) checking
               (clear-head clear-outcome clear-result set-held write-given-up
                write-request-count send-get))
      (waiting restored ((not mark-new) (not mark-none) (not syncing)
-                        base-mark-stale live (not own-write) echo holds-attempt
-                        (not budget-spent) flag-set covered
+                        base-mark-stale (not held) live (not own-write) echo
+                        holds-attempt (not budget-spent) flag-set covered
                         (not may-have-landed)) checking
               (clear-head clear-outcome clear-result set-held write-given-up
                write-request-count send-get))
      (waiting restored (mark-new (not mark-none) syncing (not base-mark-stale)
-                        live (not own-write) echo holds-attempt budget-spent
-                        flag-set covered may-have-landed) waiting ())
-     (waiting restored (mark-new (not mark-none) syncing (not base-mark-stale)
-                        live (not own-write) echo holds-attempt
-                        (not budget-spent) flag-set covered) waiting ())
-     (waiting restored (mark-new (not mark-none) syncing (not base-mark-stale)
-                        live (not own-write) echo (not holds-attempt)
+                        (not held) live (not own-write) echo holds-attempt
                         budget-spent flag-set covered may-have-landed) waiting
               ())
      (waiting restored (mark-new (not mark-none) syncing (not base-mark-stale)
-                        live (not own-write) echo (not holds-attempt)
+                        (not held) live (not own-write) echo holds-attempt
                         (not budget-spent) flag-set covered) waiting ())
      (waiting restored (mark-new (not mark-none) syncing (not base-mark-stale)
-                        (not live) (not own-write) echo holds-attempt
-                        budget-spent flag-set covered may-have-landed) waiting
+                        (not held) live (not own-write) echo
+                        (not holds-attempt) budget-spent flag-set covered
+                        may-have-landed) waiting ())
+     (waiting restored (mark-new (not mark-none) syncing (not base-mark-stale)
+                        (not held) live (not own-write) echo
+                        (not holds-attempt) (not budget-spent) flag-set covered)
+              waiting
               ())
      (waiting restored (mark-new (not mark-none) syncing (not base-mark-stale)
-                        (not live) (not own-write) echo holds-attempt
-                        (not budget-spent) flag-set covered) waiting ())
+                        (not held) (not live) (not own-write) echo
+                        holds-attempt budget-spent flag-set covered
+                        may-have-landed) waiting ())
      (waiting restored (mark-new (not mark-none) syncing (not base-mark-stale)
-                        (not live) (not own-write) echo (not holds-attempt)
-                        (not budget-spent) flag-set covered) waiting ())
+                        (not held) (not live) (not own-write) echo
+                        holds-attempt (not budget-spent) flag-set covered)
+              waiting
+              ())
+     (waiting restored (mark-new (not mark-none) syncing (not base-mark-stale)
+                        (not held) (not live) (not own-write) echo
+                        (not holds-attempt) (not budget-spent) flag-set covered)
+              waiting
+              ())
      (waiting restored (mark-new (not mark-none) (not syncing)
-                        (not base-mark-stale) live (not own-write) echo
+                        (not base-mark-stale) (not held) live (not own-write)
+                        echo flag-set covered) waiting ())
+     (waiting restored (mark-new (not mark-none) (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo holds-attempt budget-spent
+                        flag-set covered may-have-landed) waiting ())
+     (waiting restored (mark-new (not mark-none) (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo holds-attempt (not budget-spent)
                         flag-set covered) waiting ())
      (waiting restored (mark-new (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        holds-attempt budget-spent flag-set covered
-                        may-have-landed) waiting ())
-     (waiting restored (mark-new (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        holds-attempt (not budget-spent) flag-set covered)
-              waiting
-              ())
-     (waiting restored (mark-new (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        (not holds-attempt) budget-spent flag-set covered
-                        may-have-landed) waiting ())
-     (waiting restored (mark-new (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        (not holds-attempt) (not budget-spent) flag-set covered)
-              waiting
-              ())
-     (waiting restored ((not mark-new) mark-none syncing (not base-mark-stale)
-                        live (not own-write) echo holds-attempt budget-spent
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo (not holds-attempt) budget-spent
                         flag-set covered may-have-landed) waiting ())
-     (waiting restored ((not mark-new) mark-none syncing (not base-mark-stale)
-                        live (not own-write) echo holds-attempt
+     (waiting restored (mark-new (not mark-none) (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo (not holds-attempt)
                         (not budget-spent) flag-set covered) waiting ())
      (waiting restored ((not mark-new) mark-none syncing (not base-mark-stale)
-                        live (not own-write) echo (not holds-attempt)
+                        (not held) live (not own-write) echo holds-attempt
                         budget-spent flag-set covered may-have-landed) waiting
               ())
      (waiting restored ((not mark-new) mark-none syncing (not base-mark-stale)
-                        live (not own-write) echo (not holds-attempt)
+                        (not held) live (not own-write) echo holds-attempt
                         (not budget-spent) flag-set covered) waiting ())
      (waiting restored ((not mark-new) mark-none syncing (not base-mark-stale)
-                        (not live) (not own-write) echo holds-attempt
-                        budget-spent flag-set covered may-have-landed) waiting
-              ())
-     (waiting restored ((not mark-new) mark-none syncing (not base-mark-stale)
-                        (not live) (not own-write) echo holds-attempt
-                        (not budget-spent) flag-set covered) waiting ())
-     (waiting restored ((not mark-new) mark-none syncing (not base-mark-stale)
-                        (not live) (not own-write) echo (not holds-attempt)
-                        (not budget-spent) flag-set covered may-have-landed)
-              waiting
-              ())
-     (waiting restored ((not mark-new) mark-none (not syncing)
-                        (not base-mark-stale) live (not own-write) echo
-                        holds-attempt budget-spent flag-set covered) waiting
-              ())
-     (waiting restored ((not mark-new) mark-none (not syncing)
-                        (not base-mark-stale) live (not own-write) echo
-                        holds-attempt (not budget-spent) flag-set covered)
-              waiting
-              ())
-     (waiting restored ((not mark-new) mark-none (not syncing)
-                        (not base-mark-stale) live (not own-write) echo
-                        holds-attempt (not budget-spent) flag-set (not covered)
-                        (not may-have-landed)) waiting ())
-     (waiting restored ((not mark-new) mark-none (not syncing)
-                        (not base-mark-stale) live (not own-write) echo
-                        (not holds-attempt) flag-set covered) waiting ())
-     (waiting restored ((not mark-new) mark-none (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        holds-attempt budget-spent flag-set covered
-                        may-have-landed) waiting ())
-     (waiting restored ((not mark-new) mark-none (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        holds-attempt (not budget-spent) flag-set covered)
-              waiting
-              ())
-     (waiting restored ((not mark-new) mark-none (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
+                        (not held) live (not own-write) echo
                         (not holds-attempt) budget-spent flag-set covered
                         may-have-landed) waiting ())
-     (waiting restored ((not mark-new) mark-none (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
+     (waiting restored ((not mark-new) mark-none syncing (not base-mark-stale)
+                        (not held) live (not own-write) echo
                         (not holds-attempt) (not budget-spent) flag-set covered)
               waiting
               ())
-     (waiting restored ((not mark-new) (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
+     (waiting restored ((not mark-new) mark-none syncing (not base-mark-stale)
+                        (not held) (not live) (not own-write) echo
+                        holds-attempt budget-spent flag-set covered
+                        may-have-landed) waiting ())
+     (waiting restored ((not mark-new) mark-none syncing (not base-mark-stale)
+                        (not held) (not live) (not own-write) echo
                         holds-attempt (not budget-spent) flag-set covered)
               waiting
               ())
-     (waiting restore-learned (base-mark-stale (not reading) frozen
+     (waiting restored ((not mark-new) mark-none syncing (not base-mark-stale)
+                        (not held) (not live) (not own-write) echo
+                        (not holds-attempt) (not budget-spent) flag-set covered
+                        may-have-landed) waiting ())
+     (waiting restored ((not mark-new) mark-none (not syncing)
+                        (not base-mark-stale) (not held) live (not own-write)
+                        echo holds-attempt budget-spent flag-set covered)
+              waiting
+              ())
+     (waiting restored ((not mark-new) mark-none (not syncing)
+                        (not base-mark-stale) (not held) live (not own-write)
+                        echo holds-attempt (not budget-spent) flag-set covered)
+              waiting
+              ())
+     (waiting restored ((not mark-new) mark-none (not syncing)
+                        (not base-mark-stale) (not held) live (not own-write)
+                        echo holds-attempt (not budget-spent) flag-set
+                        (not covered) (not may-have-landed)) waiting ())
+     (waiting restored ((not mark-new) mark-none (not syncing)
+                        (not base-mark-stale) (not held) live (not own-write)
+                        echo (not holds-attempt) flag-set covered) waiting ())
+     (waiting restored ((not mark-new) mark-none (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo holds-attempt budget-spent
+                        flag-set covered may-have-landed) waiting ())
+     (waiting restored ((not mark-new) mark-none (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo holds-attempt (not budget-spent)
+                        flag-set covered) waiting ())
+     (waiting restored ((not mark-new) mark-none (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo (not holds-attempt) budget-spent
+                        flag-set covered may-have-landed) waiting ())
+     (waiting restored ((not mark-new) mark-none (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo (not holds-attempt)
+                        (not budget-spent) flag-set covered) waiting ())
+     (waiting restored ((not mark-new) (not mark-none) (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo holds-attempt (not budget-spent)
+                        flag-set covered) waiting ())
+     (waiting restore-learned (base-mark-stale (not reading) (not held) frozen
                                budget-spent flag-set covered) stalled
               (clear-head clear-outcome set-held set-result set-stage
                write-given-up))
-     (waiting restore-learned (base-mark-stale (not reading) frozen
+     (waiting restore-learned (base-mark-stale (not reading) (not held) frozen
                                (not budget-spent) flag-set) checking
               (clear-head clear-outcome clear-result set-held write-given-up
                write-request-count send-get))
-     (probing save ((not base-mark-stale) (not reading) covered
+     (probing save ((not base-mark-stale) (not reading) (not held) covered
                     (not refused-differs)) probing
               (write-generation write-text))
-     (probing save-title ((not base-mark-stale) (not reading) covered
-                          (not refused-differs)) probing
+     (probing save-title ((not base-mark-stale) (not reading) (not held)
+                          covered (not refused-differs)) probing
               (write-generation write-title))
-     (probing save-tags ((not base-mark-stale) (not reading) covered
+     (probing save-tags ((not base-mark-stale) (not reading) (not held) covered
                          (not refused-differs) (not ack-kept)) probing
               (clear-tag-ack write-generation write-tags))
      (probing flag-set (covered) probing (clear-flag-fresh set-flag))
      (probing recover ((not syncing) (not base-mark-stale) (not reading)
-                       (not given-up-open) frozen (not budget-spent) flag-set
-                       covered) waiting
+                       (not held) (not held-open) (not given-up-open) frozen
+                       (not budget-spent) flag-set covered) waiting
               (clear-flag-fresh clear-result set-covered set-may-have-landed
                write-request-count send-put))
      (probing recover ((not syncing) (not base-mark-stale) (not reading)
-                       (not given-up-open) frozen (not budget-spent)
-                       (not flag-set) covered) probing
+                       (not held) (not held-open) (not given-up-open) frozen
+                       (not budget-spent) (not flag-set) covered) probing
               (clear-result set-may-have-landed write-request-count send-probe))
      (probing applied ((not mark-old) (not mark-new) (not syncing)
                        (not base-mark-stale) (not held) (not live) own
@@ -6702,79 +7182,86 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
      (probing too-large ((not syncing) (not base-mark-stale) (not live)
                          (not own-write) echo holds-attempt (not budget-spent)
                          (not flag-set) covered may-have-landed) probing ())
-     (probing fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not given-up-landed)
+     (probing fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) (not given-up-landed)
                      (not given-up-open) (not budget-spent) budget-left fresh
                      (not flag-set) covered) probing
               (clear-result write-request-count send-probe))
-     (probing fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-landed) (not given-up-open)
-                     (not budget-spent) budget-left (not fresh) flag-set
-                     covered) waiting
+     (probing fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) (not budget-spent) budget-left
+                     (not fresh) flag-set covered) waiting
               (clear-flag-fresh clear-result set-covered write-request-count
                send-put))
-     (probing fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not holds-attempt)
+     (probing fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) (not holds-attempt)
                      (not given-up-landed) (not given-up-open)
                      (not budget-spent) budget-left (not fresh) flag-set
                      covered (not may-have-landed)) waiting
               (clear-flag-fresh clear-result set-covered write-request-count
                send-put))
-     (probing fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-landed) (not given-up-open)
-                     (not budget-spent) (not budget-left) (not fresh)
-                     (not flag-set) covered (not may-have-landed)
+     (probing fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) live (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) (not budget-spent) (not budget-left)
+                     (not fresh) (not flag-set) covered (not may-have-landed)
                      (not may-have-applied)) waiting
               (clear-covered clear-flag-fresh clear-result write-request-count
                send-put))
      (probing fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
-                     (not budget-spent) budget-left fresh (not flag-set)
-                     covered may-have-landed) probing ())
-     (probing fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
-                     (not budget-spent) budget-left (not fresh) flag-set
-                     covered may-have-landed) probing ())
-     (probing fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
-                     (not budget-spent) (not budget-left) (not fresh)
-                     (not flag-set) covered may-have-landed) probing ())
-     (probing fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     (not holds-attempt) (not given-up-landed)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
                      (not given-up-open) (not budget-spent) budget-left fresh
                      (not flag-set) covered may-have-landed) probing ())
-     (probing unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed)
-                            (not budget-spent) covered) stalled
-              (set-result set-stage))
-     (probing unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) flag-set covered
-                            (not may-have-landed)) stalled
-              (set-result set-stage))
-     (probing unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) (not flag-set) covered) stalled
-              (set-result set-stage))
-     (probing unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed)
-                            (not budget-spent) covered may-have-landed) probing
+     (probing fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) (not budget-spent) budget-left
+                     (not fresh) flag-set covered may-have-landed) probing ())
+     (probing fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) (not budget-spent) (not budget-left)
+                     (not fresh) (not flag-set) covered may-have-landed)
+              probing
               ())
+     (probing fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open)
+                     (not budget-spent) budget-left fresh (not flag-set)
+                     covered may-have-landed) probing ())
      (probing unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) (not flag-set) covered
+                            (not held) live (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent) covered)
+              stalled
+              (set-result set-stage))
+     (probing unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent) flag-set
+                            covered (not may-have-landed)) stalled
+              (set-result set-stage))
+     (probing unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent)
+                            (not flag-set) covered) stalled
+              (set-result set-stage))
+     (probing unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent) covered
                             may-have-landed) probing ())
+     (probing unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent)
+                            (not flag-set) covered may-have-landed) probing ())
      (probing not-found ((not mark-new) (not syncing) (not base-mark-stale)
                          (not reading) (not held) live (not own-write)
                          (not landed-covered) (not echo) (not given-up-landed)
@@ -6786,78 +7273,104 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                          (not landed-covered) (not echo) (not given-up-landed)
                          (not budget-spent) (not flag-set) covered
                          may-have-landed) probing ())
-     (probing not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not held-open)
-                          (not given-up-unmarked) live (not own-write)
-                          (not given-up-open) (not given-up-unknown)
-                          (not given-up-none) (not true-base-known)
-                          (not life-changed) (not merge-conflict)
-                          (not merge-kept) (not merge-changes) (not asked)
-                          (not budget-spent) covered) waiting
+     (probing not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not held-open) (not given-up-unmarked) live
+                          (not own-write) (not given-up-open)
+                          (not given-up-unknown) (not given-up-none)
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not merge-changes) (not asked) (not budget-spent)
+                          covered) waiting
               (clear-flag-fresh clear-result set-covered set-flag
                write-request-count send-put))
-     (probing not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not held-open)
-                          (not given-up-unmarked) (not live) (not own-write)
-                          (not given-up-open) (not given-up-unknown)
-                          (not given-up-none) (not true-base-known)
-                          (not life-changed) (not merge-conflict)
-                          (not merge-kept) (not merge-changes) (not asked)
-                          (not budget-spent) covered may-have-landed) probing
-              ())
-     (checking save (base-mark-stale reading flag-set covered
+     (probing not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not held-open) (not given-up-unmarked) (not live)
+                          (not own-write) (not given-up-open)
+                          (not given-up-unknown) (not given-up-none)
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not merge-changes) (not asked) (not budget-spent)
+                          covered may-have-landed) probing ())
+     (checking save (base-mark-stale reading (not held) flag-set covered
                      (not refused-differs)) checking
                (write-generation write-text))
-     (checking save ((not base-mark-stale) (not reading) flag-set
+     (checking save (base-mark-stale (not reading) held flag-set covered
                      (not refused-differs)) checking
                (write-generation write-text))
-     (checking save ((not base-mark-stale) (not reading) (not flag-set)
-                     (not covered) (not refused-differs)) checking
+     (checking save ((not base-mark-stale) (not reading) (not held) flag-set
+                     (not refused-differs)) checking
                (write-generation write-text))
-     (checking save-title (base-mark-stale reading flag-set covered
-                           (not refused-differs)) checking
-               (write-generation write-title))
-     (checking save-title ((not base-mark-stale) (not reading) flag-set
-                           (not refused-differs)) checking
-               (write-generation write-title))
-     (checking save-title ((not base-mark-stale) (not reading) (not flag-set)
-                           (not covered) (not refused-differs)) checking
-               (write-generation write-title))
-     (checking save-tags (base-mark-stale reading flag-set covered
-                          (not refused-differs) (not ack-kept)) checking
-               (clear-tag-ack write-generation write-tags))
-     (checking save-tags ((not base-mark-stale) (not reading) flag-set
-                          (not refused-differs) (not ack-kept)) checking
-               (clear-tag-ack write-generation write-tags))
-     (checking save-tags ((not base-mark-stale) (not reading) (not flag-set)
-                          (not covered) (not refused-differs) (not ack-kept))
+     (checking save ((not base-mark-stale) (not reading) (not held)
+                     (not flag-set) (not covered) (not refused-differs))
                checking
+               (write-generation write-text))
+     (checking save-title (base-mark-stale reading (not held) flag-set covered
+                           (not refused-differs)) checking
+               (write-generation write-title))
+     (checking save-title (base-mark-stale (not reading) held flag-set covered
+                           (not refused-differs)) checking
+               (write-generation write-title))
+     (checking save-title ((not base-mark-stale) (not reading) (not held)
+                           flag-set (not refused-differs)) checking
+               (write-generation write-title))
+     (checking save-title ((not base-mark-stale) (not reading) (not held)
+                           (not flag-set) (not covered) (not refused-differs))
+               checking
+               (write-generation write-title))
+     (checking save-tags (base-mark-stale reading (not held) flag-set covered
+                          (not refused-differs) (not ack-kept)) checking
+               (clear-tag-ack write-generation write-tags))
+     (checking save-tags (base-mark-stale (not reading) held flag-set covered
+                          (not refused-differs) (not ack-kept)) checking
+               (clear-tag-ack write-generation write-tags))
+     (checking save-tags ((not base-mark-stale) (not reading) (not held)
+                          flag-set (not refused-differs) (not ack-kept))
+               checking
+               (clear-tag-ack write-generation write-tags))
+     (checking save-tags ((not base-mark-stale) (not reading) (not held)
+                          (not flag-set) (not covered) (not refused-differs)
+                          (not ack-kept)) checking
                (clear-tag-ack write-generation write-tags))
      (checking flag-set ((not covered)) checking (clear-flag-fresh set-flag))
-     (checking recover ((not syncing) (not base-mark-stale) (not reading)
-                        (not given-up-open) frozen budget-spent flag-set)
-               stalled
-               (set-may-have-landed set-result set-stage))
-     (checking recover ((not syncing) (not base-mark-stale) (not reading)
-                        (not given-up-open) frozen budget-spent (not flag-set)
-                        (not covered)) stalled
-               (set-may-have-landed set-result set-stage))
-     (checking recover (syncing (not base-mark-stale) (not reading)
-                        (not given-up-open) frozen (not budget-spent) flag-set
+     (checking recover (syncing base-mark-stale (not reading) held
+                        (not held-open) (not given-up-open) frozen flag-set
                         covered) checking (set-may-have-landed))
-     (checking recover ((not syncing) base-mark-stale reading
-                        (not given-up-open) frozen (not budget-spent) flag-set
-                        covered) checking
-               (clear-may-have-landed clear-result write-request-count send-get))
+     (checking recover (syncing (not base-mark-stale) (not reading) (not held)
+                        (not held-open) (not given-up-open) frozen
+                        (not budget-spent) flag-set covered) checking
+               (set-may-have-landed))
+     (checking recover ((not syncing) base-mark-stale (not reading) held
+                        (not held-open) (not given-up-open) frozen budget-spent
+                        flag-set covered) stalled
+               (set-may-have-landed set-result set-stage))
      (checking recover ((not syncing) (not base-mark-stale) (not reading)
-                        (not given-up-open) frozen (not budget-spent) flag-set)
-               checking
+                        (not held) (not held-open) (not given-up-open) frozen
+                        budget-spent flag-set) stalled
+               (set-may-have-landed set-result set-stage))
+     (checking recover ((not syncing) (not base-mark-stale) (not reading)
+                        (not held) (not held-open) (not given-up-open) frozen
+                        budget-spent (not flag-set) (not covered)) stalled
+               (set-may-have-landed set-result set-stage))
+     (checking recover ((not syncing) base-mark-stale reading (not held)
+                        (not held-open) (not given-up-open) frozen
+                        (not budget-spent) flag-set covered) checking
+               (clear-may-have-landed clear-result write-request-count send-get))
+     (checking recover ((not syncing) base-mark-stale (not reading) held
+                        (not held-open) (not given-up-open) frozen
+                        (not budget-spent) flag-set covered) checking
                (clear-result set-may-have-landed write-request-count send-get))
      (checking recover ((not syncing) (not base-mark-stale) (not reading)
-                        (not given-up-open) frozen (not budget-spent)
-                        (not flag-set) (not covered)) checking
+                        (not held) (not held-open) (not given-up-open) frozen
+                        (not budget-spent) flag-set) checking
+               (clear-result set-may-have-landed write-request-count send-get))
+     (checking recover ((not syncing) (not base-mark-stale) (not reading)
+                        (not held) (not held-open) (not given-up-open) frozen
+                        (not budget-spent) (not flag-set) (not covered))
+               checking
                (clear-result set-may-have-landed write-request-count send-get))
      (checking applied (mark-old (not mark-new) (not syncing) base-mark-stale
                         held (not live) own (not given-up) (not maker)
@@ -6866,6 +7379,16 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                         (not tags-acknowledged) (not own-write)
                         (not given-up-covered) echo (not given-up-landed)
                         flag-set covered may-have-landed) checking ())
+     (checking applied ((not mark-old) (not mark-new) (not syncing)
+                        base-mark-stale held (not live) own (not given-up)
+                        (not maker) (not no-news) (not at-rest) at-revision
+                        (not refusal-cleared) (not unresolved-review)
+                        (not tags-acknowledged) (not own-write)
+                        (not given-up-covered) echo (not given-up-landed)
+                        flag-set covered may-have-landed) idle
+               (clear-attempt clear-head clear-held clear-refused clear-tag-ack
+                set-outcome write-base write-base-mark write-given-up
+                write-request-count))
      (checking applied ((not mark-old) (not mark-new) (not syncing)
                         (not base-mark-stale) (not held) (not live) own
                         (not given-up) (not maker) no-news (not at-rest)
@@ -7023,283 +7546,349 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
      (checking too-large ((not syncing) (not base-mark-stale) (not live)
                           own-write echo holds-attempt (not budget-spent)
                           flag-set covered (not may-have-landed)) checking ())
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      own-write (not landed-covered) (not given-up-landed)
+     (checking fault (syncing base-mark-stale (not reading) held
+                      (not held-open) live (not own-write) (not landed-covered)
+                      (not given-up-landed) (not given-up-open)
+                      (not budget-left) (not fresh) flag-set covered
+                      may-have-landed) checking ())
+     (checking fault (syncing (not base-mark-stale) (not reading) (not held)
+                      (not held-open) live own-write (not landed-covered)
+                      holds-attempt (not given-up-landed) (not given-up-open)
+                      (not budget-spent) (not budget-left) (not fresh) flag-set
+                      covered may-have-landed) checking ())
+     (checking fault ((not syncing) base-mark-stale (not reading) held
+                      (not held-open) live (not own-write) (not landed-covered)
+                      (not given-up-landed) (not given-up-open) budget-spent
+                      (not budget-left) (not fresh) flag-set covered) stalled
+               (set-result set-stage))
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) live own-write
+                      (not landed-covered) (not given-up-landed)
                       (not given-up-open) budget-spent (not budget-left)
                       (not fresh) flag-set covered may-have-landed) stalled
                (set-result set-stage))
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      (not own-write) (not landed-covered) holds-attempt
-                      (not given-up-landed) (not given-up-open) budget-spent
-                      (not budget-left) (not fresh) (not covered)
-                      may-have-landed) stalled (set-result set-stage))
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      (not own-write) (not landed-covered) (not holds-attempt)
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) live (not own-write)
+                      (not landed-covered) holds-attempt (not given-up-landed)
+                      (not given-up-open) budget-spent (not budget-left)
+                      (not fresh) (not covered) may-have-landed) stalled
+               (set-result set-stage))
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) live (not own-write)
+                      (not landed-covered) (not holds-attempt)
                       (not given-up-landed) (not given-up-open) budget-spent
                       (not budget-left) (not fresh) (not flag-set)
                       (not covered) may-have-landed) stalled
                (set-result set-stage))
-     (checking fault (syncing (not base-mark-stale) (not reading) live
-                      own-write (not landed-covered) holds-attempt
-                      (not given-up-landed) (not given-up-open)
-                      (not budget-spent) (not budget-left) (not fresh) flag-set
-                      covered may-have-landed) checking ())
-     (checking fault ((not syncing) base-mark-stale reading live
-                      (not own-write) (not landed-covered)
+     (checking fault ((not syncing) base-mark-stale reading (not held)
+                      (not held-open) live (not own-write) (not landed-covered)
                       (not given-up-landed) (not given-up-open)
                       (not budget-spent) (not budget-left) (not fresh) flag-set
                       covered (not may-have-landed)) checking
                (clear-result write-request-count send-get))
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      own-write landed-covered holds-attempt given-up-landed
-                      (not budget-spent) (not budget-left) (not fresh) flag-set
-                      covered (not may-have-landed)) checking
-               (clear-result write-request-count send-get))
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      own-write (not landed-covered) holds-attempt
-                      (not given-up-open) (not budget-spent) (not budget-left)
-                      (not fresh) flag-set covered) checking
-               (clear-result write-request-count send-get))
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      own-write (not landed-covered) (not holds-attempt)
-                      given-up-landed (not budget-spent) (not budget-left)
-                      (not fresh) flag-set covered (not may-have-landed))
-               checking
-               (clear-result write-request-count send-get))
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      own-write (not landed-covered) (not holds-attempt)
+     (checking fault ((not syncing) base-mark-stale (not reading) held
+                      (not held-open) live (not own-write) (not landed-covered)
                       (not given-up-landed) (not given-up-open)
                       (not budget-spent) (not budget-left) (not fresh) flag-set
                       covered) checking
                (clear-result write-request-count send-get))
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      own-write (not landed-covered) (not holds-attempt)
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) live own-write landed-covered holds-attempt
+                      given-up-landed (not budget-spent) (not budget-left)
+                      (not fresh) flag-set covered (not may-have-landed))
+               checking
+               (clear-result write-request-count send-get))
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) live own-write
+                      (not landed-covered) holds-attempt (not given-up-open)
+                      (not budget-spent) (not budget-left) (not fresh) flag-set
+                      covered) checking
+               (clear-result write-request-count send-get))
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) live own-write (not landed-covered)
+                      (not holds-attempt) given-up-landed (not budget-spent)
+                      (not budget-left) (not fresh) flag-set covered
+                      (not may-have-landed)) checking
+               (clear-result write-request-count send-get))
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) live own-write
+                      (not landed-covered) (not holds-attempt)
+                      (not given-up-landed) (not given-up-open)
+                      (not budget-spent) (not budget-left) (not fresh) flag-set
+                      covered) checking
+               (clear-result write-request-count send-get))
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) live own-write
+                      (not landed-covered) (not holds-attempt)
                       (not given-up-landed) (not given-up-open)
                       (not budget-spent) (not budget-left) (not fresh)
                       (not flag-set) (not covered) may-have-landed) checking
                (clear-result write-request-count send-get))
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      (not own-write) (not landed-covered) holds-attempt
-                      given-up-landed (not budget-spent) (not budget-left)
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) live (not own-write) (not landed-covered)
+                      holds-attempt given-up-landed (not budget-spent)
+                      (not budget-left) (not fresh) flag-set (not covered))
+               checking
+               (clear-result write-request-count send-get))
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) live (not own-write)
+                      (not landed-covered) holds-attempt (not given-up-landed)
+                      (not given-up-open) (not budget-spent) (not budget-left)
                       (not fresh) flag-set (not covered)) checking
                (clear-result write-request-count send-get))
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      (not own-write) (not landed-covered) holds-attempt
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) live (not own-write)
+                      (not landed-covered) holds-attempt (not given-up-landed)
+                      (not given-up-open) (not budget-spent) (not budget-left)
+                      (not fresh) (not flag-set) (not covered) may-have-landed)
+               checking
+               (clear-result write-request-count send-get))
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) live (not own-write)
+                      (not landed-covered) (not holds-attempt)
                       (not given-up-landed) (not given-up-open)
                       (not budget-spent) (not budget-left) (not fresh) flag-set
                       (not covered)) checking
                (clear-result write-request-count send-get))
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      (not own-write) (not landed-covered) holds-attempt
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) live (not own-write)
+                      (not landed-covered) (not holds-attempt)
                       (not given-up-landed) (not given-up-open)
                       (not budget-spent) (not budget-left) (not fresh)
                       (not flag-set) (not covered) may-have-landed) checking
                (clear-result write-request-count send-get))
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      (not own-write) (not landed-covered) (not holds-attempt)
-                      (not given-up-landed) (not given-up-open)
-                      (not budget-spent) (not budget-left) (not fresh) flag-set
-                      (not covered)) checking
-               (clear-result write-request-count send-get))
-     (checking fault ((not syncing) (not base-mark-stale) (not reading) live
-                      (not own-write) (not landed-covered) (not holds-attempt)
-                      (not given-up-landed) (not given-up-open)
-                      (not budget-spent) (not budget-left) (not fresh)
-                      (not flag-set) (not covered) may-have-landed) checking
-               (clear-result write-request-count send-get))
-     (checking fault (syncing (not base-mark-stale) (not reading) (not live)
-                      own-write (not landed-covered) holds-attempt
-                      (not given-up-landed) (not given-up-open)
+     (checking fault (syncing base-mark-stale (not reading) held
+                      (not held-open) (not live) (not own-write)
+                      (not landed-covered) (not given-up-landed)
+                      (not given-up-open) (not budget-left) (not fresh)
+                      flag-set covered may-have-landed) checking ())
+     (checking fault (syncing (not base-mark-stale) (not reading) (not held)
+                      (not held-open) (not live) own-write (not landed-covered)
+                      holds-attempt (not given-up-landed) (not given-up-open)
                       (not budget-spent) (not budget-left) (not fresh) flag-set
                       covered may-have-landed) checking ())
-     (checking fault ((not syncing) base-mark-stale reading (not live)
-                      (not own-write) (not landed-covered)
-                      (not given-up-landed) (not given-up-open)
-                      (not budget-spent) (not budget-left) (not fresh) flag-set
-                      covered (not may-have-landed)) checking ())
+     (checking fault ((not syncing) base-mark-stale reading (not held)
+                      (not held-open) (not live) (not own-write)
+                      (not landed-covered) (not given-up-landed)
+                      (not given-up-open) (not budget-spent) (not budget-left)
+                      (not fresh) flag-set covered (not may-have-landed))
+               checking
+               ())
+     (checking fault ((not syncing) base-mark-stale (not reading) held
+                      (not held-open) (not live) (not own-write)
+                      (not landed-covered) (not given-up-landed)
+                      (not given-up-open) (not budget-left) (not fresh)
+                      flag-set covered may-have-landed) checking ())
      (checking fault ((not syncing) (not base-mark-stale) (not reading)
-                      (not live) own-write (not landed-covered) holds-attempt
-                      given-up-landed (not budget-spent) (not budget-left)
-                      (not fresh) flag-set covered) checking ())
+                      (not held) (not live) own-write (not landed-covered)
+                      holds-attempt given-up-landed (not budget-spent)
+                      (not budget-left) (not fresh) flag-set covered) checking
+               ())
      (checking fault ((not syncing) (not base-mark-stale) (not reading)
-                      (not live) own-write (not landed-covered) holds-attempt
-                      (not given-up-landed) (not given-up-open) budget-spent
-                      (not budget-left) (not fresh) flag-set covered
-                      may-have-landed) checking ())
-     (checking fault ((not syncing) (not base-mark-stale) (not reading)
-                      (not live) own-write (not landed-covered) holds-attempt
-                      (not given-up-landed) (not given-up-open)
-                      (not budget-spent) (not budget-left) (not fresh) flag-set
-                      covered) checking ())
-     (checking fault ((not syncing) (not base-mark-stale) (not reading)
-                      (not live) own-write (not landed-covered)
-                      (not holds-attempt) (not given-up-landed)
+                      (not held) (not held-open) (not live) own-write
+                      (not landed-covered) holds-attempt (not given-up-landed)
                       (not given-up-open) budget-spent (not budget-left)
                       (not fresh) flag-set covered may-have-landed) checking
                ())
      (checking fault ((not syncing) (not base-mark-stale) (not reading)
-                      (not live) own-write (not landed-covered)
-                      (not holds-attempt) (not given-up-landed)
+                      (not held) (not held-open) (not live) own-write
+                      (not landed-covered) holds-attempt (not given-up-landed)
                       (not given-up-open) (not budget-spent) (not budget-left)
                       (not fresh) flag-set covered) checking ())
      (checking fault ((not syncing) (not base-mark-stale) (not reading)
-                      (not live) (not own-write) (not landed-covered)
-                      holds-attempt (not given-up-landed) (not given-up-open)
-                      budget-spent (not budget-left) (not fresh) (not covered)
+                      (not held) (not held-open) (not live) own-write
+                      (not landed-covered) (not holds-attempt)
+                      (not given-up-landed) (not given-up-open) budget-spent
+                      (not budget-left) (not fresh) flag-set covered
                       may-have-landed) checking ())
      (checking fault ((not syncing) (not base-mark-stale) (not reading)
-                      (not live) (not own-write) (not landed-covered)
-                      holds-attempt (not given-up-landed) (not given-up-open)
+                      (not held) (not held-open) (not live) own-write
+                      (not landed-covered) (not holds-attempt)
+                      (not given-up-landed) (not given-up-open)
                       (not budget-spent) (not budget-left) (not fresh) flag-set
-                      (not covered)) checking ())
+                      covered) checking ())
      (checking fault ((not syncing) (not base-mark-stale) (not reading)
-                      (not live) (not own-write) (not landed-covered)
-                      (not holds-attempt) (not given-up-landed)
+                      (not held) (not held-open) (not live) (not own-write)
+                      (not landed-covered) holds-attempt (not given-up-landed)
                       (not given-up-open) budget-spent (not budget-left)
-                      (not fresh) (not flag-set) (not covered) may-have-landed)
-               checking
-               ())
+                      (not fresh) (not covered) may-have-landed) checking ())
      (checking fault ((not syncing) (not base-mark-stale) (not reading)
-                      (not live) (not own-write) (not landed-covered)
-                      (not holds-attempt) (not given-up-landed)
+                      (not held) (not held-open) (not live) (not own-write)
+                      (not landed-covered) holds-attempt (not given-up-landed)
                       (not given-up-open) (not budget-spent) (not budget-left)
                       (not fresh) flag-set (not covered)) checking ())
-     (checking unauthorized (syncing (not base-mark-stale) (not reading) live
-                             own-write (not landed-covered) holds-attempt
-                             (not given-up-landed) (not budget-spent) flag-set
-                             covered may-have-landed) checking ())
-     (checking unauthorized ((not syncing) base-mark-stale reading live
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) (not live) (not own-write)
+                      (not landed-covered) (not holds-attempt)
+                      (not given-up-landed) (not given-up-open) budget-spent
+                      (not budget-left) (not fresh) (not flag-set)
+                      (not covered) may-have-landed) checking ())
+     (checking fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) (not live) (not own-write)
+                      (not landed-covered) (not holds-attempt)
+                      (not given-up-landed) (not given-up-open)
+                      (not budget-spent) (not budget-left) (not fresh) flag-set
+                      (not covered)) checking ())
+     (checking unauthorized (syncing base-mark-stale (not reading) held live
                              (not own-write) (not landed-covered)
+                             (not given-up-landed) flag-set covered
+                             may-have-landed) checking ())
+     (checking unauthorized (syncing (not base-mark-stale) (not reading)
+                             (not held) live own-write (not landed-covered)
+                             holds-attempt (not given-up-landed)
+                             (not budget-spent) flag-set covered
+                             may-have-landed) checking ())
+     (checking unauthorized ((not syncing) base-mark-stale reading (not held)
+                             live (not own-write) (not landed-covered)
                              (not given-up-landed) (not budget-spent) flag-set
                              covered (not may-have-landed)) stalled
                (set-result set-stage))
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live own-write landed-covered holds-attempt
-                             given-up-landed (not budget-spent) flag-set
-                             covered (not may-have-landed)) stalled
+     (checking unauthorized ((not syncing) base-mark-stale (not reading) held
+                             live (not own-write) (not landed-covered)
+                             (not given-up-landed) flag-set covered) stalled
                (set-result set-stage))
      (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live own-write (not landed-covered) holds-attempt
-                             given-up-landed (not budget-spent) flag-set
-                             covered) stalled (set-result set-stage))
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live own-write (not landed-covered) holds-attempt
-                             (not given-up-landed) budget-spent flag-set
-                             covered may-have-landed) stalled
+                             (not held) live own-write landed-covered
+                             holds-attempt given-up-landed (not budget-spent)
+                             flag-set covered (not may-have-landed)) stalled
                (set-result set-stage))
      (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live own-write (not landed-covered) holds-attempt
-                             (not given-up-landed) (not budget-spent) flag-set
-                             covered) stalled (set-result set-stage))
+                             (not held) live own-write (not landed-covered)
+                             holds-attempt given-up-landed (not budget-spent)
+                             flag-set covered) stalled (set-result set-stage))
      (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live own-write (not landed-covered)
+                             (not held) live own-write (not landed-covered)
+                             holds-attempt (not given-up-landed) budget-spent
+                             flag-set covered may-have-landed) stalled
+               (set-result set-stage))
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) live own-write (not landed-covered)
+                             holds-attempt (not given-up-landed)
+                             (not budget-spent) flag-set covered) stalled
+               (set-result set-stage))
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) live own-write (not landed-covered)
                              (not holds-attempt) given-up-landed
                              (not budget-spent) flag-set covered
                              (not may-have-landed)) stalled
                (set-result set-stage))
      (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live own-write (not landed-covered)
+                             (not held) live own-write (not landed-covered)
                              (not holds-attempt) (not given-up-landed)
                              budget-spent flag-set covered may-have-landed)
                stalled
                (set-result set-stage))
      (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live own-write (not landed-covered)
+                             (not held) live own-write (not landed-covered)
                              (not holds-attempt) (not given-up-landed)
                              (not budget-spent) flag-set covered) stalled
                (set-result set-stage))
      (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live own-write (not landed-covered)
+                             (not held) live own-write (not landed-covered)
                              (not holds-attempt) (not given-up-landed)
                              (not budget-spent) (not flag-set) (not covered)
                              may-have-landed) stalled (set-result set-stage))
      (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live (not own-write) (not landed-covered)
-                             holds-attempt given-up-landed (not budget-spent)
-                             flag-set (not covered)) stalled
+                             (not held) live (not own-write)
+                             (not landed-covered) holds-attempt given-up-landed
+                             (not budget-spent) flag-set (not covered)) stalled
                (set-result set-stage))
      (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live (not own-write) (not landed-covered)
-                             holds-attempt (not given-up-landed) budget-spent
+                             (not held) live (not own-write)
+                             (not landed-covered) holds-attempt
+                             (not given-up-landed) budget-spent (not covered)
+                             may-have-landed) stalled (set-result set-stage))
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) live (not own-write)
+                             (not landed-covered) holds-attempt
+                             (not given-up-landed) (not budget-spent) flag-set
+                             (not covered)) stalled (set-result set-stage))
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) live (not own-write)
+                             (not landed-covered) holds-attempt
+                             (not given-up-landed) (not budget-spent)
+                             (not flag-set) (not covered) may-have-landed)
+               stalled
+               (set-result set-stage))
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) live (not own-write)
+                             (not landed-covered) (not holds-attempt)
+                             (not given-up-landed) budget-spent (not flag-set)
                              (not covered) may-have-landed) stalled
                (set-result set-stage))
      (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live (not own-write) (not landed-covered)
-                             holds-attempt (not given-up-landed)
-                             (not budget-spent) flag-set (not covered)) stalled
+                             (not held) live (not own-write)
+                             (not landed-covered) (not holds-attempt)
+                             (not given-up-landed) (not budget-spent) flag-set
+                             (not covered)) stalled (set-result set-stage))
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) live (not own-write)
+                             (not landed-covered) (not holds-attempt)
+                             (not given-up-landed) (not budget-spent)
+                             (not flag-set) (not covered) may-have-landed)
+               stalled
                (set-result set-stage))
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live (not own-write) (not landed-covered)
-                             holds-attempt (not given-up-landed)
-                             (not budget-spent) (not flag-set) (not covered)
-                             may-have-landed) stalled (set-result set-stage))
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live (not own-write) (not landed-covered)
-                             (not holds-attempt) (not given-up-landed)
-                             budget-spent (not flag-set) (not covered)
-                             may-have-landed) stalled (set-result set-stage))
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live (not own-write) (not landed-covered)
-                             (not holds-attempt) (not given-up-landed)
-                             (not budget-spent) flag-set (not covered)) stalled
-               (set-result set-stage))
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live (not own-write) (not landed-covered)
-                             (not holds-attempt) (not given-up-landed)
-                             (not budget-spent) (not flag-set) (not covered)
-                             may-have-landed) stalled (set-result set-stage))
-     (checking unauthorized (syncing (not base-mark-stale) (not reading)
-                             (not live) own-write (not landed-covered)
-                             holds-attempt (not given-up-landed)
-                             (not budget-spent) flag-set covered
+     (checking unauthorized (syncing base-mark-stale (not reading) held
+                             (not live) (not own-write) (not landed-covered)
+                             (not given-up-landed) flag-set covered
                              may-have-landed) checking ())
-     (checking unauthorized ((not syncing) base-mark-stale reading (not live)
-                             (not own-write) (not landed-covered)
+     (checking unauthorized (syncing (not base-mark-stale) (not reading)
+                             (not held) (not live) own-write
+                             (not landed-covered) holds-attempt
+                             (not given-up-landed) (not budget-spent) flag-set
+                             covered may-have-landed) checking ())
+     (checking unauthorized ((not syncing) base-mark-stale reading (not held)
+                             (not live) (not own-write) (not landed-covered)
                              (not given-up-landed) (not budget-spent) flag-set
                              covered (not may-have-landed)) checking ())
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             (not live) own-write (not landed-covered)
-                             holds-attempt given-up-landed (not budget-spent)
-                             flag-set covered) checking ())
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             (not live) own-write (not landed-covered)
-                             holds-attempt (not given-up-landed) budget-spent
-                             flag-set covered may-have-landed) checking ())
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             (not live) own-write (not landed-covered)
-                             holds-attempt (not given-up-landed)
-                             (not budget-spent) flag-set covered) checking ())
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             (not live) own-write (not landed-covered)
-                             (not holds-attempt) (not given-up-landed)
-                             budget-spent flag-set covered may-have-landed)
-               checking
-               ())
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             (not live) own-write (not landed-covered)
-                             (not holds-attempt) (not given-up-landed)
-                             (not budget-spent) flag-set covered) checking ())
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+     (checking unauthorized ((not syncing) base-mark-stale (not reading) held
                              (not live) (not own-write) (not landed-covered)
-                             holds-attempt (not given-up-landed) budget-spent
-                             (not covered) may-have-landed) checking ())
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             (not live) (not own-write) (not landed-covered)
-                             holds-attempt (not given-up-landed)
-                             (not budget-spent) flag-set (not covered))
-               checking
-               ())
-     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             (not live) (not own-write) (not landed-covered)
-                             (not holds-attempt) (not given-up-landed)
-                             budget-spent (not flag-set) (not covered)
+                             (not given-up-landed) flag-set covered
                              may-have-landed) checking ())
      (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             (not live) (not own-write) (not landed-covered)
-                             (not holds-attempt) (not given-up-landed)
-                             (not budget-spent) flag-set (not covered))
-               checking
-               ())
+                             (not held) (not live) own-write
+                             (not landed-covered) holds-attempt given-up-landed
+                             (not budget-spent) flag-set covered) checking ())
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) (not live) own-write
+                             (not landed-covered) holds-attempt
+                             (not given-up-landed) budget-spent flag-set
+                             covered may-have-landed) checking ())
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) (not live) own-write
+                             (not landed-covered) holds-attempt
+                             (not given-up-landed) (not budget-spent) flag-set
+                             covered) checking ())
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) (not live) own-write
+                             (not landed-covered) (not holds-attempt)
+                             (not given-up-landed) budget-spent flag-set
+                             covered may-have-landed) checking ())
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) (not live) own-write
+                             (not landed-covered) (not holds-attempt)
+                             (not given-up-landed) (not budget-spent) flag-set
+                             covered) checking ())
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) (not live) (not own-write)
+                             (not landed-covered) holds-attempt
+                             (not given-up-landed) budget-spent (not covered)
+                             may-have-landed) checking ())
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) (not live) (not own-write)
+                             (not landed-covered) holds-attempt
+                             (not given-up-landed) (not budget-spent) flag-set
+                             (not covered)) checking ())
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) (not live) (not own-write)
+                             (not landed-covered) (not holds-attempt)
+                             (not given-up-landed) budget-spent (not flag-set)
+                             (not covered) may-have-landed) checking ())
+     (checking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) (not live) (not own-write)
+                             (not landed-covered) (not holds-attempt)
+                             (not given-up-landed) (not budget-spent) flag-set
+                             (not covered)) checking ())
      (checking not-found (mark-new syncing base-mark-stale reading (not held)
                           live (not own-write) (not landed-covered) (not echo)
                           holds-attempt (not given-up-landed)
@@ -7512,1675 +8101,1876 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                           (not landed-covered) (not echo) (not holds-attempt)
                           (not given-up-landed) (not budget-spent) flag-set
                           (not covered) may-have-landed) checking ())
-     (checking head (mark-new syncing base-mark-stale reading (not held)
-                     (not as-it-was) live (not refusal-stands) (not own-write)
+     (checking head ((not mark-old) mark-new syncing base-mark-stale reading
+                     (not held) (not as-it-was) live (not refusal-stands)
+                     (not own-write) (not landed-covered) holds-attempt
+                     given-up-none true-base-known merge-changes
+                     (not adoptable) (not budget-spent) flag-set covered
+                     (not may-have-landed)) checking ())
+     (checking head ((not mark-old) mark-new syncing (not base-mark-stale)
+                     (not reading) (not held) (not as-it-was) live
+                     (not refusal-stands) tags-acknowledged own-write
+                     (not landed-covered) given-up-none true-base-known
+                     merge-changes (not adoptable) budget-spent flag-set
+                     covered may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new syncing (not base-mark-stale)
+                     (not reading) (not held) (not as-it-was) live
+                     (not refusal-stands) (not tags-acknowledged) own-write
+                     (not landed-covered) holds-attempt given-up-none
+                     true-base-known merge-changes (not adoptable) budget-spent
+                     flag-set covered may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new syncing (not base-mark-stale)
+                     (not reading) (not held) (not as-it-was) live
+                     (not refusal-stands) (not tags-acknowledged) own-write
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known merge-changes (not adoptable)
                      (not budget-spent) flag-set covered (not may-have-landed))
                checking
                ())
-     (checking head (mark-new syncing (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     tags-acknowledged own-write (not landed-covered)
+     (checking head ((not mark-old) mark-new syncing (not base-mark-stale)
+                     (not reading) (not held) (not as-it-was) live
+                     (not refusal-stands) (not tags-acknowledged) own-write
+                     (not landed-covered) (not holds-attempt) given-up-none
+                     true-base-known merge-changes (not adoptable) budget-spent
+                     flag-set covered may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                     reading (not held) (not as-it-was) live
+                     (not refusal-stands) (not own-write) (not landed-covered)
                      given-up-none true-base-known merge-changes
-                     (not adoptable) budget-spent flag-set covered
-                     may-have-landed) checking ())
-     (checking head (mark-new syncing (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     (not tags-acknowledged) own-write (not landed-covered)
-                     holds-attempt given-up-none true-base-known merge-changes
-                     (not adoptable) budget-spent flag-set covered
-                     may-have-landed) checking ())
-     (checking head (mark-new syncing (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not adoptable) (not budget-spent) flag-set covered
+                     (not may-have-landed)) checking ())
+     (checking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                     reading (not held) (not as-it-was) (not live)
+                     (not refusal-stands) (not own-write) (not landed-covered)
                      holds-attempt given-up-none true-base-known merge-changes
                      (not adoptable) (not budget-spent) flag-set covered
                      (not may-have-landed)) checking ())
-     (checking head (mark-new syncing (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
+     (checking head ((not mark-old) mark-new (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands) own-write
+                     (not landed-covered) holds-attempt given-up-none
+                     true-base-known merge-changes (not adoptable) budget-spent
+                     flag-set covered may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) (not as-it-was) live
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     given-up-none true-base-known merge-changes
+                     (not adoptable) (not budget-spent) flag-set covered
+                     (not may-have-landed)) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) (not held) (not as-it-was)
+                     live (not refusal-stands) own-write (not landed-covered)
+                     given-up-none true-base-known merge-changes
+                     (not adoptable) flag-set covered may-have-landed) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-changes
+                     (not adoptable) budget-spent flag-set covered) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-changes
+                     (not adoptable) (not budget-spent) flag-set covered)
+               merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-changes
+                     (not adoptable) (not budget-spent) flag-set (not covered)
+                     (not may-have-landed)) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-changes
+                     (not adoptable) (not budget-spent) (not flag-set)
+                     (not covered)) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-changes (not adoptable) budget-spent flag-set
+                     covered) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-changes (not adoptable) (not budget-spent) flag-set)
+               merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-changes (not adoptable) (not budget-spent)
+                     (not flag-set) (not covered)) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-changes
+                     (not adoptable) budget-spent flag-set) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-changes
+                     (not adoptable) budget-spent (not flag-set) (not covered)
+                     (not may-have-landed)) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-changes
+                     (not adoptable) (not budget-spent) flag-set) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-changes
+                     (not adoptable) (not budget-spent) (not flag-set)
+                     (not covered) (not may-have-landed)) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-changes (not adoptable) budget-spent flag-set)
+               merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-changes (not adoptable) (not budget-spent) flag-set)
+               merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-changes (not adoptable) (not budget-spent)
+                     (not flag-set) (not covered) (not may-have-landed))
+               merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-changes
+                     (not adoptable) budget-spent flag-set covered) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-changes
+                     (not adoptable) (not budget-spent) flag-set covered)
+               merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-changes
+                     (not adoptable) (not budget-spent) flag-set (not covered)
+                     (not may-have-landed)) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-changes
+                     (not adoptable) (not budget-spent) (not flag-set)
+                     (not covered)) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
                      (not tags-acknowledged) own-write (not landed-covered)
                      (not holds-attempt) given-up-none true-base-known
                      merge-changes (not adoptable) budget-spent flag-set
-                     covered may-have-landed) checking ())
-     (checking head (mark-new (not syncing) base-mark-stale reading (not held)
-                     (not as-it-was) live (not refusal-stands) (not own-write)
-                     (not landed-covered) given-up-none true-base-known
-                     merge-changes (not adoptable) (not budget-spent) flag-set
-                     covered (not may-have-landed)) checking ())
-     (checking head (mark-new (not syncing) base-mark-stale reading (not held)
-                     (not as-it-was) (not live) (not refusal-stands)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-changes
-                     (not adoptable) (not budget-spent) flag-set covered
-                     (not may-have-landed)) checking ())
-     (checking head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     own-write (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-changes (not adoptable) budget-spent
-                     flag-set covered may-have-landed) checking ())
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     (not own-write) (not landed-covered) given-up-none
-                     true-base-known merge-changes (not adoptable)
-                     (not budget-spent) flag-set covered (not may-have-landed))
+                     covered) merging
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-changes (not adoptable) (not budget-spent) flag-set)
                merging
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     own-write (not landed-covered) given-up-none
-                     true-base-known merge-changes (not adoptable) flag-set
-                     covered may-have-landed) merging
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-changes (not adoptable) (not budget-spent)
+                     (not flag-set) (not covered)) merging
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-changes (not adoptable) budget-spent
-                     flag-set covered) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-changes (not adoptable)
-                     (not budget-spent) flag-set covered) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-changes (not adoptable)
-                     (not budget-spent) flag-set (not covered)
-                     (not may-have-landed)) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-changes (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-changes (not adoptable) budget-spent
-                     flag-set covered) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-changes (not adoptable)
-                     (not budget-spent) flag-set) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-changes (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known merge-changes (not adoptable) budget-spent
                      flag-set) merging
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known merge-changes (not adoptable) budget-spent
                      (not flag-set) (not covered) (not may-have-landed))
                merging
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known merge-changes (not adoptable)
                      (not budget-spent) flag-set) merging
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known merge-changes (not adoptable)
                      (not budget-spent) (not flag-set) (not covered)
                      (not may-have-landed)) merging
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      true-base-known merge-changes (not adoptable) budget-spent
                      flag-set) merging
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      true-base-known merge-changes (not adoptable)
                      (not budget-spent) flag-set) merging
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      true-base-known merge-changes (not adoptable)
                      (not budget-spent) (not flag-set) (not covered)
                      (not may-have-landed)) merging
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-changes (not adoptable) budget-spent
-                     flag-set covered) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-changes (not adoptable)
-                     (not budget-spent) flag-set covered) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-changes (not adoptable)
-                     (not budget-spent) flag-set (not covered)
-                     (not may-have-landed)) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-changes (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-changes (not adoptable) budget-spent
-                     flag-set covered) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-changes (not adoptable)
-                     (not budget-spent) flag-set) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-changes (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-changes
-                     (not adoptable) budget-spent flag-set) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-changes
-                     (not adoptable) budget-spent (not flag-set) (not covered)
-                     (not may-have-landed)) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-changes
-                     (not adoptable) (not budget-spent) flag-set) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-changes
-                     (not adoptable) (not budget-spent) (not flag-set)
-                     (not covered) (not may-have-landed)) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none true-base-known merge-changes
-                     (not adoptable) budget-spent flag-set) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none true-base-known merge-changes
-                     (not adoptable) (not budget-spent) flag-set) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none true-base-known merge-changes
-                     (not adoptable) (not budget-spent) (not flag-set)
-                     (not covered) (not may-have-landed)) merging
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) (not as-it-was) (not live) (not refusal-stands)
-                     (not own-write) (not landed-covered) given-up-none
-                     true-base-known merge-changes (not adoptable)
-                     (not budget-spent) flag-set covered (not may-have-landed))
-               checking
-               ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) own-write (not landed-covered)
-                     given-up-none true-base-known merge-changes
-                     (not adoptable) flag-set covered may-have-landed) checking
-               ())
-     (checking head (mark-new syncing base-mark-stale reading (not held)
-                     (not as-it-was) live (not refusal-stands) (not own-write)
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known life-changed (not adoptable)
-                     (not budget-spent) flag-set covered (not may-have-landed))
-               checking
-               ())
-     (checking head (mark-new syncing (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     (not tags-acknowledged) own-write (not landed-covered)
-                     given-up-none true-base-known life-changed (not adoptable)
-                     budget-spent flag-set covered may-have-landed) checking
-               ())
-     (checking head (mark-new (not syncing) base-mark-stale reading (not held)
-                     (not as-it-was) live (not refusal-stands) (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) (not as-it-was)
+                     (not live) (not refusal-stands) (not own-write)
                      (not landed-covered) given-up-none true-base-known
-                     life-changed (not adoptable) (not budget-spent) flag-set
+                     merge-changes (not adoptable) (not budget-spent) flag-set
                      covered (not may-have-landed)) checking ())
-     (checking head (mark-new (not syncing) base-mark-stale reading (not held)
-                     (not as-it-was) (not live) (not refusal-stands)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands) own-write
+                     (not landed-covered) given-up-none true-base-known
+                     merge-changes (not adoptable) flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new syncing base-mark-stale reading
+                     (not held) (not as-it-was) live (not refusal-stands)
                      (not own-write) (not landed-covered) holds-attempt
                      given-up-none true-base-known life-changed (not adoptable)
                      (not budget-spent) flag-set covered (not may-have-landed))
                checking
                ())
-     (checking head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
+     (checking head ((not mark-old) mark-new syncing (not base-mark-stale)
+                     (not reading) (not held) (not as-it-was) live
+                     (not refusal-stands) (not tags-acknowledged) own-write
+                     (not landed-covered) given-up-none true-base-known
+                     life-changed (not adoptable) budget-spent flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                     reading (not held) (not as-it-was) live
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     given-up-none true-base-known life-changed (not adoptable)
+                     (not budget-spent) flag-set covered (not may-have-landed))
+               checking
+               ())
+     (checking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                     reading (not held) (not as-it-was) (not live)
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
+                     (not adoptable) (not budget-spent) flag-set covered
+                     (not may-have-landed)) checking ())
+     (checking head ((not mark-old) mark-new (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
                      (not tags-acknowledged) own-write (not landed-covered)
                      holds-attempt given-up-none true-base-known life-changed
                      (not adoptable) budget-spent flag-set covered
                      may-have-landed) checking ())
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     (not own-write) (not landed-covered) given-up-none
-                     true-base-known life-changed (not adoptable)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) (not as-it-was) live
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     given-up-none true-base-known life-changed (not adoptable)
                      (not budget-spent) flag-set covered (not may-have-landed))
                handoff
                (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     own-write (not landed-covered) given-up-none
-                     true-base-known life-changed (not adoptable) flag-set
-                     covered may-have-landed) handoff
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) (not held) (not as-it-was)
+                     live (not refusal-stands) own-write (not landed-covered)
+                     given-up-none true-base-known life-changed (not adoptable)
+                     flag-set covered may-have-landed) handoff
                (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known life-changed (not adoptable) budget-spent
-                     flag-set covered) handoff (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known life-changed (not adoptable)
-                     (not budget-spent) flag-set covered) handoff
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
+                     (not adoptable) budget-spent flag-set covered) handoff
                (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known life-changed (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)) handoff
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
+                     (not adoptable) (not budget-spent) flag-set covered)
+               handoff
                (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known life-changed (not adoptable) budget-spent
-                     flag-set covered) handoff (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known life-changed (not adoptable)
-                     (not budget-spent) flag-set covered) handoff
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
+                     (not adoptable) (not budget-spent) (not flag-set)
+                     (not covered)) handoff (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     life-changed (not adoptable) budget-spent flag-set covered)
+               handoff
                (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known life-changed (not adoptable)
-                     (not budget-spent) flag-set (not covered)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     life-changed (not adoptable) (not budget-spent) flag-set
+                     covered) handoff (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     life-changed (not adoptable) (not budget-spent) flag-set
+                     (not covered) (not may-have-landed)) handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     life-changed (not adoptable) (not budget-spent)
+                     (not flag-set) (not covered)) handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
+                     (not adoptable) budget-spent flag-set) handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
+                     (not adoptable) budget-spent (not flag-set) (not covered)
                      (not may-have-landed)) handoff
                (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known life-changed (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)) handoff
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
+                     (not adoptable) (not budget-spent) flag-set) handoff
                (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
+                     (not adoptable) (not budget-spent) (not flag-set)
+                     (not covered) (not may-have-landed)) handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     life-changed (not adoptable) budget-spent flag-set covered
+                     (not may-have-landed)) handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     life-changed (not adoptable) (not budget-spent) flag-set)
+               handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     life-changed (not adoptable) (not budget-spent)
+                     (not flag-set) (not covered) (not may-have-landed))
+               handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
+                     (not adoptable) budget-spent flag-set covered) handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
+                     (not adoptable) (not budget-spent) flag-set covered)
+               handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
+                     (not adoptable) (not budget-spent) flag-set (not covered)
+                     (not may-have-landed)) handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
+                     (not adoptable) (not budget-spent) (not flag-set)
+                     (not covered)) handoff (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     life-changed (not adoptable) budget-spent flag-set covered)
+               handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     life-changed (not adoptable) (not budget-spent) flag-set)
+               handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     life-changed (not adoptable) (not budget-spent)
+                     (not flag-set) (not covered)) handoff
+               (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known life-changed (not adoptable) budget-spent
                      flag-set) handoff (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known life-changed (not adoptable) budget-spent
                      (not flag-set) (not covered) (not may-have-landed))
                handoff
                (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known life-changed (not adoptable)
                      (not budget-spent) flag-set) handoff
                (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known life-changed (not adoptable)
                      (not budget-spent) (not flag-set) (not covered)
                      (not may-have-landed)) handoff
                (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      true-base-known life-changed (not adoptable) budget-spent
-                     flag-set covered (not may-have-landed)) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+                     flag-set) handoff (set-head write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      true-base-known life-changed (not adoptable)
                      (not budget-spent) flag-set) handoff
                (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      true-base-known life-changed (not adoptable)
                      (not budget-spent) (not flag-set) (not covered)
                      (not may-have-landed)) handoff
                (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known life-changed (not adoptable) budget-spent
-                     flag-set covered) handoff (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known life-changed (not adoptable)
-                     (not budget-spent) flag-set covered) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known life-changed (not adoptable)
-                     (not budget-spent) flag-set (not covered)
-                     (not may-have-landed)) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known life-changed (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known life-changed (not adoptable) budget-spent
-                     flag-set covered) handoff (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known life-changed (not adoptable)
-                     (not budget-spent) flag-set) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known life-changed (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) (not as-it-was)
+                     (not live) (not refusal-stands) (not own-write)
+                     (not landed-covered) given-up-none true-base-known
+                     life-changed (not adoptable) (not budget-spent) flag-set
+                     covered (not may-have-landed)) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     given-up-none true-base-known life-changed (not adoptable)
+                     flag-set covered may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new syncing base-mark-stale reading
+                     (not held) (not as-it-was) live (not refusal-stands)
                      (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known life-changed (not adoptable)
-                     budget-spent flag-set) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known life-changed (not adoptable)
-                     budget-spent (not flag-set) (not covered)
-                     (not may-have-landed)) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known life-changed (not adoptable)
-                     (not budget-spent) flag-set) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known life-changed (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)
-                     (not may-have-landed)) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none true-base-known life-changed (not adoptable)
-                     budget-spent flag-set) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none true-base-known life-changed (not adoptable)
-                     (not budget-spent) flag-set) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none true-base-known life-changed (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)
-                     (not may-have-landed)) handoff
-               (set-head write-request-count))
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) (not as-it-was) (not live) (not refusal-stands)
-                     (not own-write) (not landed-covered) given-up-none
-                     true-base-known life-changed (not adoptable)
+                     given-up-none true-base-known merge-kept (not adoptable)
                      (not budget-spent) flag-set covered (not may-have-landed))
                checking
                ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
+     (checking head ((not mark-old) mark-new syncing (not base-mark-stale)
+                     (not reading) (not held) (not as-it-was) live
+                     (not refusal-stands) (not tags-acknowledged) own-write
+                     (not landed-covered) given-up-none true-base-known
+                     merge-kept (not adoptable) flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new syncing (not base-mark-stale)
                      (not reading) (not held) (not as-it-was) (not live)
                      (not refusal-stands) (not tags-acknowledged) own-write
                      (not landed-covered) given-up-none true-base-known
-                     life-changed (not adoptable) flag-set covered
-                     may-have-landed) checking ())
-     (checking head (mark-new syncing base-mark-stale reading (not held)
-                     (not as-it-was) live (not refusal-stands) (not own-write)
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-kept (not adoptable)
-                     (not budget-spent) flag-set covered (not may-have-landed))
-               checking
-               ())
-     (checking head (mark-new syncing (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     (not tags-acknowledged) own-write (not landed-covered)
-                     given-up-none true-base-known merge-kept (not adoptable)
-                     flag-set covered may-have-landed) checking ())
-     (checking head (mark-new syncing (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) (not live) (not refusal-stands)
-                     (not tags-acknowledged) own-write (not landed-covered)
-                     given-up-none true-base-known merge-kept (not adoptable)
-                     (not budget-spent) flag-set covered may-have-landed)
-               checking
-               ())
-     (checking head (mark-new (not syncing) base-mark-stale reading (not held)
-                     (not as-it-was) live (not refusal-stands) (not own-write)
-                     (not landed-covered) given-up-none true-base-known
                      merge-kept (not adoptable) (not budget-spent) flag-set
-                     covered (not may-have-landed)) checking ())
-     (checking head (mark-new (not syncing) base-mark-stale reading (not held)
-                     (not as-it-was) (not live) (not refusal-stands)
-                     (not own-write) (not landed-covered) holds-attempt
+                     covered may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                     reading (not held) (not as-it-was) live
+                     (not refusal-stands) (not own-write) (not landed-covered)
                      given-up-none true-base-known merge-kept (not adoptable)
                      (not budget-spent) flag-set covered (not may-have-landed))
                checking
                ())
-     (checking head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
+     (checking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                     reading (not held) (not as-it-was) (not live)
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-kept
+                     (not adoptable) (not budget-spent) flag-set covered
+                     (not may-have-landed)) checking ())
+     (checking head ((not mark-old) mark-new (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
                      (not tags-acknowledged) own-write (not landed-covered)
                      holds-attempt given-up-none true-base-known merge-kept
                      (not adoptable) flag-set covered) checking ())
-     (checking head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
+     (checking head ((not mark-old) mark-new (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
                      (not tags-acknowledged) own-write (not landed-covered)
                      (not holds-attempt) given-up-none true-base-known
                      merge-kept (not adoptable) budget-spent flag-set covered
                      may-have-landed) checking ())
-     (checking head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
+     (checking head ((not mark-old) mark-new (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
                      (not tags-acknowledged) own-write (not landed-covered)
                      (not holds-attempt) given-up-none true-base-known
                      merge-kept (not adoptable) (not budget-spent) flag-set
                      covered) checking ())
-     (checking head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) (not live) (not refusal-stands)
+     (checking head ((not mark-old) mark-new (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
                      (not tags-acknowledged) own-write (not landed-covered)
                      given-up-none true-base-known merge-kept (not adoptable)
                      flag-set covered may-have-landed) checking ())
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     (not own-write) (not landed-covered) given-up-none
-                     true-base-known merge-kept (not adoptable)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) (not as-it-was) live
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     given-up-none true-base-known merge-kept (not adoptable)
                      (not budget-spent) flag-set covered (not may-have-landed))
                idle
                (clear-attempt clear-head clear-reading clear-refused write-base
                 write-base-mark write-request-count))
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) (not as-it-was) (not live) (not refusal-stands)
-                     (not own-write) (not landed-covered) given-up-none
-                     true-base-known merge-kept (not adoptable)
-                     (not budget-spent) flag-set covered (not may-have-landed))
-               checking
-               ())
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     own-write (not landed-covered) given-up-none
-                     true-base-known merge-kept (not adoptable) flag-set
-                     covered may-have-landed) idle
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) (not as-it-was)
+                     (not live) (not refusal-stands) (not own-write)
+                     (not landed-covered) given-up-none true-base-known
+                     merge-kept (not adoptable) (not budget-spent) flag-set
+                     covered (not may-have-landed)) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) (not held) (not as-it-was)
+                     live (not refusal-stands) own-write (not landed-covered)
+                     given-up-none true-base-known merge-kept (not adoptable)
+                     flag-set covered may-have-landed) idle
                (clear-attempt clear-head clear-refused write-base
                 write-base-mark write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     refusal-stands (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-kept (not adoptable)
-                     (not budget-spent) flag-set (not may-have-landed)) refused
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) held (not as-it-was)
+                     live (not refusal-stands) (not tags-acknowledged)
+                     (not own-write) (not landed-covered) holds-attempt
+                     given-up-none true-base-known merge-kept (not adoptable)
+                     budget-spent flag-set covered (not may-have-landed)) idle
+               (clear-attempt clear-head clear-held clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) held (not as-it-was)
+                     live (not refusal-stands) (not tags-acknowledged)
+                     (not own-write) (not landed-covered) holds-attempt
+                     given-up-none true-base-known merge-kept (not adoptable)
+                     (not budget-spent) flag-set covered) idle
+               (clear-attempt clear-head clear-held clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live refusal-stands
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-kept (not adoptable) (not budget-spent) flag-set
+                     (not may-have-landed)) refused
                (clear-attempt clear-head set-refused write-base
                 write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) given-up-none true-base-known
-                     merge-kept (not adoptable) flag-set covered) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-kept (not adoptable) budget-spent
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     given-up-none true-base-known merge-kept (not adoptable)
                      flag-set covered) idle
                (clear-attempt clear-head clear-refused write-base
                 write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-kept (not adoptable) budget-spent
-                     flag-set (not covered) (not may-have-landed)) idle
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-kept
+                     (not adoptable) budget-spent flag-set covered) idle
                (clear-attempt clear-head clear-refused write-base
                 write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-kept
+                     (not adoptable) budget-spent flag-set (not covered)
+                     (not may-have-landed)) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-kept
+                     (not adoptable) budget-spent (not flag-set) (not covered)
+                     (not may-have-landed)) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-kept
+                     (not adoptable) (not budget-spent) flag-set) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-kept
+                     (not adoptable) (not budget-spent) (not flag-set)
+                     (not covered) (not may-have-landed)) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-kept (not adoptable) budget-spent flag-set covered)
+               idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-kept (not adoptable) budget-spent flag-set
+                     (not covered) (not may-have-landed)) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-kept (not adoptable) (not budget-spent) flag-set
+                     covered) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-kept (not adoptable) (not budget-spent)
+                     (not flag-set) (not covered) (not may-have-landed)) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-kept
+                     (not adoptable) budget-spent flag-set covered) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-kept
+                     (not adoptable) (not budget-spent) flag-set covered) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-kept
+                     (not adoptable) (not budget-spent) flag-set (not covered)
+                     may-have-landed) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-kept
+                     (not adoptable) (not budget-spent) (not flag-set)
+                     (not covered) may-have-landed) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-kept (not adoptable) budget-spent flag-set covered)
+               idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-kept (not adoptable) (not budget-spent) flag-set)
+               idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-kept (not adoptable) (not budget-spent)
+                     (not flag-set) (not covered)) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) holds-attempt given-up-none
+                     true-base-known merge-kept (not adoptable) budget-spent
+                     flag-set) idle
+               (clear-attempt clear-head clear-refused write-base
+                write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known merge-kept (not adoptable) budget-spent
                      (not flag-set) (not covered) (not may-have-landed)) idle
                (clear-attempt clear-head clear-refused write-base
                 write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known merge-kept (not adoptable)
                      (not budget-spent) flag-set) idle
                (clear-attempt clear-head clear-refused write-base
                 write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known merge-kept (not adoptable)
                      (not budget-spent) (not flag-set) (not covered)
                      (not may-have-landed)) idle
                (clear-attempt clear-head clear-refused write-base
                 write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      true-base-known merge-kept (not adoptable) budget-spent
-                     flag-set covered) idle
+                     flag-set) idle
                (clear-attempt clear-head clear-refused write-base
                 write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-kept (not adoptable) budget-spent
-                     flag-set (not covered) (not may-have-landed)) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-kept (not adoptable)
-                     (not budget-spent) flag-set covered) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-kept (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)
-                     (not may-have-landed)) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-kept (not adoptable) budget-spent
-                     flag-set covered) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-kept (not adoptable)
-                     (not budget-spent) flag-set covered) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-kept (not adoptable)
-                     (not budget-spent) flag-set (not covered) may-have-landed)
-               idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-kept (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)
-                     may-have-landed) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-kept (not adoptable) budget-spent
-                     flag-set covered) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      true-base-known merge-kept (not adoptable)
                      (not budget-spent) flag-set) idle
                (clear-attempt clear-head clear-refused write-base
                 write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      true-base-known merge-kept (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-kept (not adoptable)
-                     budget-spent flag-set) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-kept (not adoptable)
-                     budget-spent (not flag-set) (not covered)
-                     (not may-have-landed)) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-kept (not adoptable)
-                     (not budget-spent) flag-set) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-kept (not adoptable)
                      (not budget-spent) (not flag-set) (not covered)
                      (not may-have-landed)) idle
                (clear-attempt clear-head clear-refused write-base
                 write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none true-base-known merge-kept (not adoptable)
-                     budget-spent flag-set) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none true-base-known merge-kept (not adoptable)
-                     (not budget-spent) flag-set) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none true-base-known merge-kept (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)
-                     (not may-have-landed)) idle
-               (clear-attempt clear-head clear-refused write-base
-                write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-kept (not adoptable) flag-set
-                     covered may-have-landed) checking ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-kept (not adoptable) budget-spent
-                     flag-set covered may-have-landed) checking ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-kept (not adoptable)
-                     (not budget-spent) flag-set covered may-have-landed)
-               checking
-               ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-kept (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)
-                     may-have-landed) checking ())
-     (checking head (mark-new syncing base-mark-stale reading (not held)
-                     (not as-it-was) live (not refusal-stands) (not own-write)
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-conflict (not adoptable)
-                     (not budget-spent) flag-set covered (not may-have-landed))
-               checking
-               ())
-     (checking head (mark-new syncing (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
                      (not tags-acknowledged) own-write (not landed-covered)
-                     given-up-none true-base-known merge-conflict
-                     (not adoptable) budget-spent flag-set covered
+                     holds-attempt given-up-none true-base-known merge-kept
+                     (not adoptable) flag-set covered may-have-landed) checking
+               ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-kept (not adoptable) budget-spent flag-set covered
                      may-have-landed) checking ())
-     (checking head (mark-new (not syncing) base-mark-stale reading (not held)
-                     (not as-it-was) live (not refusal-stands) (not own-write)
-                     (not landed-covered) given-up-none true-base-known
-                     merge-conflict (not adoptable) (not budget-spent) flag-set
-                     covered (not may-have-landed)) checking ())
-     (checking head (mark-new (not syncing) (not base-mark-stale) (not reading)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-kept (not adoptable) (not budget-spent) flag-set
+                     covered may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-kept (not adoptable) (not budget-spent)
+                     (not flag-set) (not covered) may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new syncing base-mark-stale reading
                      (not held) (not as-it-was) live (not refusal-stands)
+                     (not own-write) (not landed-covered) holds-attempt
+                     given-up-none true-base-known merge-conflict
+                     (not adoptable) (not budget-spent) flag-set covered
+                     (not may-have-landed)) checking ())
+     (checking head ((not mark-old) mark-new syncing (not base-mark-stale)
+                     (not reading) (not held) (not as-it-was) live
+                     (not refusal-stands) (not tags-acknowledged) own-write
+                     (not landed-covered) given-up-none true-base-known
+                     merge-conflict (not adoptable) budget-spent flag-set
+                     covered may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                     reading (not held) (not as-it-was) live
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     given-up-none true-base-known merge-conflict
+                     (not adoptable) (not budget-spent) flag-set covered
+                     (not may-have-landed)) checking ())
+     (checking head ((not mark-old) mark-new (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
                      (not tags-acknowledged) own-write (not landed-covered)
                      holds-attempt given-up-none true-base-known merge-conflict
                      (not adoptable) budget-spent flag-set covered
                      may-have-landed) checking ())
-     (checking head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
+     (checking head ((not mark-old) mark-new (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
                      (not tags-acknowledged) own-write (not landed-covered)
                      holds-attempt given-up-none true-base-known merge-conflict
                      (not adoptable) (not budget-spent) flag-set covered
                      (not may-have-landed)) checking ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) holds-attempt given-up-none
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     adoptable budget-spent (not flag-set) (not covered)
-                     may-have-landed) idle
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) adoptable budget-spent (not flag-set)
+                     (not covered) may-have-landed) idle
                (clear-attempt clear-head clear-outcome clear-refused
                 set-tag-ack write-base write-given-up write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) holds-attempt given-up-none
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     adoptable (not budget-spent) (not covered) may-have-landed)
-               idle
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) adoptable (not budget-spent)
+                     (not covered) may-have-landed) idle
                (clear-attempt clear-head clear-outcome clear-refused
                 set-tag-ack write-base write-given-up write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none (not true-base-known) (not life-changed)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) holds-attempt given-up-none
+                     (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
                      adoptable (not covered) may-have-landed) idle
                (clear-attempt clear-head clear-outcome clear-refused
                 clear-tag-ack write-base write-given-up write-request-count))
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     (not own-write) (not landed-covered) given-up-none
-                     true-base-known merge-conflict (not adoptable)
-                     (not budget-spent) flag-set covered (not may-have-landed))
-               review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     own-write (not landed-covered) given-up-none
-                     true-base-known merge-conflict (not adoptable) flag-set
-                     covered may-have-landed) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-conflict (not adoptable) flag-set
-                     covered) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-conflict (not adoptable)
-                     budget-spent flag-set covered) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-conflict (not adoptable)
-                     (not budget-spent) flag-set covered) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-conflict (not adoptable)
-                     (not budget-spent) flag-set (not covered)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) (not as-it-was) live
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     given-up-none true-base-known merge-conflict
+                     (not adoptable) (not budget-spent) flag-set covered
                      (not may-have-landed)) review
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-conflict (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)) review
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) (not held) (not as-it-was)
+                     live (not refusal-stands) own-write (not landed-covered)
+                     given-up-none true-base-known merge-conflict
+                     (not adoptable) flag-set covered may-have-landed) review
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-conflict
+                     (not adoptable) flag-set covered) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-conflict (not adoptable) budget-spent flag-set
+                     covered) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-conflict (not adoptable) (not budget-spent) flag-set
+                     covered) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-conflict (not adoptable) (not budget-spent) flag-set
+                     (not covered) (not may-have-landed)) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-conflict (not adoptable) (not budget-spent)
+                     (not flag-set) (not covered)) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-conflict
+                     (not adoptable) budget-spent flag-set) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-conflict
+                     (not adoptable) budget-spent (not flag-set) (not covered)
+                     (not may-have-landed)) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-conflict
+                     (not adoptable) (not budget-spent) flag-set) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-conflict
+                     (not adoptable) (not budget-spent) (not flag-set)
+                     (not covered) (not may-have-landed)) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) budget-spent
+                     (not covered) may-have-landed) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set (not covered) may-have-landed) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     (not flag-set) may-have-landed) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-conflict (not adoptable) budget-spent flag-set
+                     covered (not may-have-landed)) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-conflict (not adoptable) (not budget-spent) flag-set)
+               review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-conflict (not adoptable) (not budget-spent)
+                     (not flag-set) (not covered) (not may-have-landed)) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not covered)
+                     may-have-landed) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-conflict
+                     (not adoptable) flag-set covered) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-conflict (not adoptable) budget-spent flag-set
+                     covered) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-conflict (not adoptable) (not budget-spent) flag-set)
+               review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-conflict (not adoptable) (not budget-spent)
+                     (not flag-set) (not covered)) review
+               (set-head set-result write-request-count))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known merge-conflict (not adoptable)
                      budget-spent flag-set) review
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known merge-conflict (not adoptable)
                      budget-spent (not flag-set) (not covered)
                      (not may-have-landed)) review
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known merge-conflict (not adoptable)
                      (not budget-spent) flag-set) review
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      true-base-known merge-conflict (not adoptable)
                      (not budget-spent) (not flag-set) (not covered)
                      (not may-have-landed)) review
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-none
                      (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) budget-spent (not covered) may-have-landed)
-               review
+                     (not adoptable) (not covered) may-have-landed) review
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) holds-attempt given-up-none
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set (not covered)
-                     may-have-landed) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) holds-attempt given-up-none
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) (not flag-set)
-                     may-have-landed) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      true-base-known merge-conflict (not adoptable)
-                     budget-spent flag-set covered (not may-have-landed))
-               review
+                     budget-spent flag-set) review
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      true-base-known merge-conflict (not adoptable)
                      (not budget-spent) flag-set) review
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      true-base-known merge-conflict (not adoptable)
                      (not budget-spent) (not flag-set) (not covered)
                      (not may-have-landed)) review
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-none
                      (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
                      (not adoptable) (not covered) may-have-landed) review
                (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-conflict (not adoptable) flag-set
-                     covered) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-conflict (not adoptable)
-                     budget-spent flag-set covered) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-conflict (not adoptable)
-                     (not budget-spent) flag-set) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-conflict (not adoptable)
-                     (not budget-spent) (not flag-set) (not covered)) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-conflict
-                     (not adoptable) budget-spent flag-set) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-conflict
-                     (not adoptable) budget-spent (not flag-set) (not covered)
-                     (not may-have-landed)) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-conflict
-                     (not adoptable) (not budget-spent) flag-set) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-conflict
-                     (not adoptable) (not budget-spent) (not flag-set)
-                     (not covered) (not may-have-landed)) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not covered) may-have-landed) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none true-base-known merge-conflict
-                     (not adoptable) budget-spent flag-set) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none true-base-known merge-conflict
-                     (not adoptable) (not budget-spent) flag-set) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none true-base-known merge-conflict
-                     (not adoptable) (not budget-spent) (not flag-set)
-                     (not covered) (not may-have-landed)) review
-               (set-head set-result write-request-count))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not covered) may-have-landed) review
-               (set-head set-result write-request-count))
-     (checking head (mark-new (not syncing) base-mark-stale reading (not held)
-                     (not as-it-was) (not live) (not refusal-stands)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-conflict
+     (checking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                     reading (not held) (not as-it-was) (not live)
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-conflict
                      (not adoptable) (not budget-spent) flag-set covered
                      (not may-have-landed)) checking ())
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) (not as-it-was) (not live) (not refusal-stands)
-                     (not own-write) (not landed-covered) given-up-none
-                     true-base-known merge-conflict (not adoptable)
-                     (not budget-spent) flag-set covered (not may-have-landed))
-               checking
-               ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-conflict (not adoptable) flag-set
-                     covered may-have-landed) checking ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) holds-attempt given-up-none
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) budget-spent (not covered) may-have-landed)
-               checking
-               ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) budget-spent (not flag-set) (not covered)
-                     may-have-landed) checking ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged) own-write
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) (not as-it-was)
+                     (not live) (not refusal-stands) (not own-write)
                      (not landed-covered) given-up-none true-base-known
+                     merge-conflict (not adoptable) (not budget-spent) flag-set
+                     covered (not may-have-landed)) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
                      merge-conflict (not adoptable) flag-set covered
                      may-have-landed) checking ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none (not true-base-known) (not life-changed)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-none (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) budget-spent
+                     (not covered) may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-none (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) budget-spent
+                     (not flag-set) (not covered) may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     given-up-none true-base-known merge-conflict
+                     (not adoptable) flag-set covered may-have-landed) checking
+               ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) holds-attempt given-up-none
+                     (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
                      adoptable budget-spent (not covered) may-have-landed)
                checking
                ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none (not true-base-known) (not life-changed)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) holds-attempt given-up-none
+                     (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
                      (not adoptable) budget-spent (not covered) may-have-landed)
                checking
                ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none (not true-base-known) (not life-changed)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) holds-attempt given-up-none
+                     (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
                      (not adoptable) (not budget-spent) (not flag-set)
                      (not covered) may-have-landed) checking ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-none (not true-base-known) (not life-changed)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) (not holds-attempt) given-up-none
+                     (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
                      (not adoptable) budget-spent (not covered) may-have-landed)
                checking
                ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     landed-covered holds-attempt given-up-landed
-                     (not true-base-known) (not life-changed)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write landed-covered holds-attempt
+                     given-up-landed (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
                      (not adoptable) budget-spent flag-set covered) stalled
                (set-head set-outcome set-result set-stage write-given-up))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-landed
-                     (not true-base-known) (not life-changed)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-landed (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) budget-spent flag-set
+                     covered may-have-landed) stalled
+               (set-head set-outcome set-result set-stage write-given-up))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     given-up-landed (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) budget-spent flag-set covered
+                     (not adoptable) budget-spent flag-set (not covered)
                      may-have-landed) stalled
                (set-head set-outcome set-result set-stage write-given-up))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-landed (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) budget-spent flag-set
+                     covered) stalled
+               (set-head set-outcome set-result set-stage write-given-up))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) given-up-landed (not true-base-known)
                      (not life-changed) (not merge-conflict) (not merge-kept)
                      (not merge-changes) (not adoptable) budget-spent flag-set
                      (not covered) may-have-landed) stalled
                (set-head set-outcome set-result set-stage write-given-up))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-landed
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) budget-spent flag-set covered) stalled
-               (set-head set-outcome set-result set-stage write-given-up))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
+     (checking head (mark-old (not mark-new) (not syncing) base-mark-stale
+                     (not reading) held (not as-it-was) held-open (not live)
                      (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) given-up-landed
+                     (not own-write) (not landed-covered) holds-attempt
                      (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) budget-spent flag-set (not covered)
-                     may-have-landed) stalled
-               (set-head set-outcome set-result set-stage write-given-up))
-     (checking head (mark-new syncing base-mark-stale reading (not held)
-                     as-it-was (not held-open) (not live) (not refusal-stands)
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-landed) (not given-up-open)
+                     (not adoptable) (not budget-spent) flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new syncing base-mark-stale reading
+                     (not held) as-it-was (not held-open) (not live)
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     holds-attempt (not given-up-landed) (not given-up-open)
                      (not given-up-none) (not true-base-known)
                      (not life-changed) (not merge-conflict) (not merge-kept)
                      (not merge-changes) (not adoptable) (not budget-spent)
                      flag-set covered (not may-have-landed)) checking ())
-     (checking head (mark-new (not syncing) base-mark-stale reading (not held)
-                     as-it-was (not held-open) (not live) (not refusal-stands)
-                     (not own-write) (not landed-covered) (not given-up-landed)
-                     (not given-up-open) (not given-up-none)
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set covered
-                     (not may-have-landed)) checking ())
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) as-it-was (not held-open) (not live)
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) (not given-up-landed)
-                     (not given-up-open) (not given-up-none)
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set covered
-                     (not may-have-landed)) checking ())
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) as-it-was (not held-open) (not live)
+     (checking head ((not mark-old) mark-new syncing base-mark-stale
+                     (not reading) held (not as-it-was) held-open (not live)
                      (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     (not given-up-landed) (not given-up-open)
-                     (not given-up-none) (not true-base-known)
+                     (not own-write) (not landed-covered) (not true-base-known)
                      (not life-changed) (not merge-conflict) (not merge-kept)
                      (not merge-changes) (not adoptable) flag-set covered
-                     (not may-have-landed)) checking ())
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) as-it-was (not held-open) (not live)
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                     reading (not held) as-it-was (not held-open) (not live)
+                     (not refusal-stands) (not own-write) (not landed-covered)
                      (not given-up-landed) (not given-up-open)
                      (not given-up-none) (not true-base-known)
                      (not life-changed) (not merge-conflict) (not merge-kept)
                      (not merge-changes) (not adoptable) (not budget-spent)
                      flag-set covered (not may-have-landed)) checking ())
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) (not as-it-was) (not live) (not refusal-stands)
-                     (not own-write) (not landed-covered) given-up-open
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set covered
-                     (not may-have-landed)) checking ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-landed
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set covered
-                     may-have-landed) checking ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-open
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) flag-set covered may-have-landed) checking
-               ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-open
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) flag-set covered may-have-landed) checking
-               ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) holds-attempt given-up-open
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) flag-set (not covered) may-have-landed)
-               checking
-               ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) (not holds-attempt) given-up-open
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set (not covered)
-                     may-have-landed) checking ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-landed
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) flag-set covered may-have-landed) checking
-               ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) holds-attempt given-up-open
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) flag-set covered may-have-landed) checking
-               ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-landed
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set covered
-                     may-have-landed) checking ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-open
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) flag-set covered may-have-landed) checking
-               ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
+     (checking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                     (not reading) held (not as-it-was) held-open (not live)
                      (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) given-up-open
+                     (not own-write) (not landed-covered) (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) syncing base-mark-stale
+                     (not reading) held (not as-it-was) held-open (not live)
+                     (not refusal-stands) (not tags-acknowledged)
+                     (not own-write) (not landed-covered) (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set covered may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) as-it-was
+                     (not held-open) (not live) (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not given-up-landed) (not given-up-open)
+                     (not given-up-none) (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set covered (not may-have-landed)) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) as-it-was
+                     (not held-open) (not live) (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) (not given-up-none)
                      (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) flag-set (not covered) may-have-landed)
+                     (not adoptable) flag-set covered (not may-have-landed))
                checking
                ())
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) as-it-was
+                     (not held-open) (not live) (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open)
+                     (not given-up-none) (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set covered (not may-have-landed)) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) (not as-it-was)
+                     (not live) (not refusal-stands) (not own-write)
+                     (not landed-covered) given-up-open (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set covered (not may-have-landed)) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) held (not as-it-was)
+                     held-open (not live) (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-landed (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set covered may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-open (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-open (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-open (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) flag-set (not covered)
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-open (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set (not covered) may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-landed (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     holds-attempt given-up-open (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-landed (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set covered may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-open (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) given-up-open (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) flag-set (not covered)
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write given-up-landed
+                     (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent) flag-set covered)
+               fetching
+               (clear-result set-head set-outcome write-given-up
+                write-request-count send-getrev))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     given-up-landed (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent) flag-set (not covered))
+               fetching
+               (clear-result set-head set-outcome write-given-up
+                write-request-count send-getrev))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write landed-covered
+                     holds-attempt given-up-landed (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set covered) fetching
+               (clear-result set-head set-outcome write-given-up
+                write-request-count send-getrev))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write landed-covered
+                     holds-attempt given-up-landed (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set (not covered) (not may-have-landed)) fetching
+               (clear-result set-head set-outcome write-given-up
+                write-request-count send-getrev))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write landed-covered
+                     (not holds-attempt) given-up-landed (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set covered) fetching
+               (clear-result set-head set-outcome write-given-up
+                write-request-count send-getrev))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
                      given-up-landed (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
                      (not adoptable) (not budget-spent) flag-set covered)
                fetching
                (clear-result set-head set-outcome write-given-up
                 write-request-count send-getrev))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) given-up-landed (not true-base-known)
                      (not life-changed) (not merge-conflict) (not merge-kept)
                      (not merge-changes) (not adoptable) (not budget-spent)
                      flag-set (not covered)) fetching
                (clear-result set-head set-outcome write-given-up
                 write-request-count send-getrev))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     landed-covered holds-attempt given-up-landed
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set covered)
-               fetching
-               (clear-result set-head set-outcome write-given-up
-                write-request-count send-getrev))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     landed-covered holds-attempt given-up-landed
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set (not covered)
-                     (not may-have-landed)) fetching
-               (clear-result set-head set-outcome write-given-up
-                write-request-count send-getrev))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     landed-covered (not holds-attempt) given-up-landed
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set covered)
-               fetching
-               (clear-result set-head set-outcome write-given-up
-                write-request-count send-getrev))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) given-up-landed (not true-base-known)
-                     (not life-changed) (not merge-conflict) (not merge-kept)
-                     (not merge-changes) (not adoptable) (not budget-spent)
-                     flag-set covered) fetching
-               (clear-result set-head set-outcome write-given-up
-                write-request-count send-getrev))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) given-up-landed
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set (not covered))
-               fetching
-               (clear-result set-head set-outcome write-given-up
-                write-request-count send-getrev))
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) as-it-was (not held-open) live
-                     (not refusal-stands) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
-                     (not given-up-none) (not true-base-known)
-                     (not life-changed) (not merge-conflict) (not merge-kept)
-                     (not merge-changes) (not adoptable) budget-spent flag-set
-                     covered (not may-have-landed)) stalled
-               (set-attempt set-result set-stage write-base write-base-mark))
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     held (not as-it-was) held-open live (not refusal-stands)
-                     tags-acknowledged (not own-write) (not landed-covered)
-                     holds-attempt (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) budget-spent flag-set covered) stalled
-               (set-head set-result set-stage))
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     held (not as-it-was) held-open live (not refusal-stands)
-                     tags-acknowledged (not own-write) (not landed-covered)
-                     (not holds-attempt) (not true-base-known)
-                     (not life-changed) (not merge-conflict) (not merge-kept)
-                     (not merge-changes) (not adoptable) budget-spent flag-set
-                     covered may-have-landed) stalled
-               (set-head set-result set-stage))
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     held (not as-it-was) held-open live (not refusal-stands)
-                     (not tags-acknowledged) (not own-write)
-                     (not landed-covered) (not true-base-known)
-                     (not life-changed) (not merge-conflict) (not merge-kept)
-                     (not merge-changes) (not adoptable) budget-spent flag-set
-                     covered) stalled (set-head set-result set-stage))
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     held (not as-it-was) live (not refusal-stands)
-                     tags-acknowledged (not own-write) (not landed-covered)
-                     holds-attempt given-up-open (not true-base-known)
-                     (not life-changed) (not merge-conflict) (not merge-kept)
-                     (not merge-changes) (not adoptable) budget-spent flag-set
-                     covered may-have-landed) stalled
-               (set-head set-result set-stage))
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     held (not as-it-was) live (not refusal-stands)
-                     (not tags-acknowledged) (not own-write)
-                     (not landed-covered) holds-attempt given-up-open
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) budget-spent flag-set covered) stalled
-               (set-head set-result set-stage))
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     held (not as-it-was) live (not refusal-stands)
-                     (not tags-acknowledged) (not own-write)
-                     (not landed-covered) (not holds-attempt) given-up-open
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) budget-spent flag-set covered
-                     may-have-landed) stalled (set-head set-result set-stage))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) given-up-open (not true-base-known)
-                     (not life-changed) (not merge-conflict) (not merge-kept)
-                     (not merge-changes) (not adoptable) budget-spent flag-set
-                     covered) stalled (set-head set-result set-stage))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
-                     (not landed-covered) holds-attempt given-up-open
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) budget-spent flag-set (not covered)
-                     may-have-landed) stalled (set-head set-result set-stage))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) given-up-open (not true-base-known)
-                     (not life-changed) (not merge-conflict) (not merge-kept)
-                     (not merge-changes) (not adoptable) budget-spent flag-set
-                     covered) stalled (set-head set-result set-stage))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-open (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) budget-spent flag-set (not covered))
-               stalled
-               (set-head set-result set-stage))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-open (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) budget-spent flag-set (not covered)
-                     may-have-landed) stalled (set-head set-result set-stage))
-     (checking head (mark-new syncing base-mark-stale reading (not held)
-                     as-it-was (not held-open) live (not refusal-stands)
-                     (not own-write) (not landed-covered) (not given-up-landed)
-                     (not given-up-open) (not given-up-none)
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set covered
-                     (not may-have-landed)) checking ())
-     (checking head (mark-new syncing (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     (not tags-acknowledged) own-write (not landed-covered)
-                     holds-attempt given-up-open (not true-base-known)
-                     (not life-changed) (not merge-conflict) (not merge-kept)
-                     (not merge-changes) (not adoptable) (not budget-spent)
-                     flag-set covered may-have-landed) checking ())
-     (checking head (mark-new (not syncing) base-mark-stale reading (not held)
-                     as-it-was (not held-open) live (not refusal-stands)
-                     (not own-write) (not landed-covered) (not given-up-landed)
-                     (not given-up-open) (not given-up-none)
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set covered
-                     (not may-have-landed)) checking ())
-     (checking head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     (not tags-acknowledged) own-write (not landed-covered)
-                     given-up-open (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set covered
-                     (not may-have-landed)) checking ())
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
+     (checking head ((not mark-old) mark-new syncing base-mark-stale reading
                      (not held) as-it-was (not held-open) live
                      (not refusal-stands) (not own-write) (not landed-covered)
                      (not given-up-landed) (not given-up-open)
                      (not given-up-none) (not true-base-known)
                      (not life-changed) (not merge-conflict) (not merge-kept)
                      (not merge-changes) (not adoptable) (not budget-spent)
-                     flag-set covered (not may-have-landed)) waiting
+                     flag-set covered (not may-have-landed)) checking ())
+     (checking head ((not mark-old) mark-new syncing base-mark-stale
+                     (not reading) held (not as-it-was) held-open live
+                     (not refusal-stands) (not tags-acknowledged)
+                     (not own-write) (not landed-covered) (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new syncing (not base-mark-stale)
+                     (not reading) (not held) (not as-it-was) live
+                     (not refusal-stands) (not tags-acknowledged) own-write
+                     (not landed-covered) holds-attempt given-up-open
+                     (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent) flag-set covered
+                     may-have-landed) checking ())
+     (checking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                     reading (not held) as-it-was (not held-open) live
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     (not given-up-landed) (not given-up-open)
+                     (not given-up-none) (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set covered (not may-have-landed)) checking ())
+     (checking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                     (not reading) held (not as-it-was) held-open live
+                     (not refusal-stands) (not tags-acknowledged)
+                     (not own-write) (not landed-covered) (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) flag-set covered)
+               checking
+               ())
+     (checking head ((not mark-old) mark-new (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     given-up-open (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent) flag-set covered
+                     (not may-have-landed)) checking ())
+     (checking head ((not mark-old) (not mark-new) syncing base-mark-stale
+                     (not reading) held (not as-it-was) held-open live
+                     (not refusal-stands) (not tags-acknowledged)
+                     (not own-write) (not landed-covered) (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) budget-spent flag-set
+                     covered may-have-landed) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) as-it-was
+                     (not held-open) live (not refusal-stands) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) (not given-up-none)
+                     (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) budget-spent flag-set covered
+                     (not may-have-landed)) stalled
+               (set-attempt set-result set-stage write-base write-base-mark))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) held (not as-it-was)
+                     held-open live (not refusal-stands) tags-acknowledged
+                     (not own-write) (not landed-covered) holds-attempt
+                     (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) budget-spent flag-set covered) stalled
+               (set-head set-result set-stage))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) held (not as-it-was)
+                     held-open live (not refusal-stands) tags-acknowledged
+                     (not own-write) (not landed-covered) (not holds-attempt)
+                     (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) budget-spent flag-set covered
+                     may-have-landed) stalled (set-head set-result set-stage))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) held (not as-it-was)
+                     held-open live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) budget-spent flag-set
+                     covered) stalled (set-head set-result set-stage))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) held (not as-it-was) live
+                     (not refusal-stands) tags-acknowledged (not own-write)
+                     (not landed-covered) holds-attempt given-up-open
+                     (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) budget-spent flag-set covered
+                     may-have-landed) stalled (set-head set-result set-stage))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) held (not as-it-was) live
+                     (not refusal-stands) (not tags-acknowledged)
+                     (not own-write) (not landed-covered) holds-attempt
+                     given-up-open (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) budget-spent flag-set covered) stalled
+               (set-head set-result set-stage))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) held (not as-it-was) live
+                     (not refusal-stands) (not tags-acknowledged)
+                     (not own-write) (not landed-covered) (not holds-attempt)
+                     given-up-open (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) budget-spent flag-set covered
+                     may-have-landed) stalled (set-head set-result set-stage))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     given-up-open (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) budget-spent flag-set covered) stalled
+               (set-head set-result set-stage))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-open (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) budget-spent flag-set
+                     (not covered) may-have-landed) stalled
+               (set-head set-result set-stage))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     given-up-open (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) budget-spent flag-set covered) stalled
+               (set-head set-result set-stage))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) holds-attempt given-up-open
+                     (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) budget-spent flag-set (not covered))
+               stalled
+               (set-head set-result set-stage))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) (not holds-attempt) given-up-open
+                     (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) budget-spent flag-set (not covered)
+                     may-have-landed) stalled (set-head set-result set-stage))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) as-it-was
+                     (not held-open) live (not refusal-stands) (not own-write)
+                     (not landed-covered) (not given-up-landed)
+                     (not given-up-open) (not given-up-none)
+                     (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent) flag-set covered
+                     (not may-have-landed)) waiting
                (clear-flag-fresh clear-reading clear-result set-attempt
                 set-covered write-base write-base-mark write-request-count
                 send-put))
-     (checking head ((not mark-new) (not syncing) base-mark-stale reading
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     (not own-write) (not landed-covered) given-up-open
+     (checking head ((not mark-old) (not mark-new) syncing base-mark-stale
+                     (not reading) held (not as-it-was) held-open live
+                     (not refusal-stands) (not tags-acknowledged)
+                     (not own-write) (not landed-covered) (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set covered may-have-landed) checking ())
+     (checking head (mark-old (not mark-new) (not syncing) base-mark-stale
+                     (not reading) held (not as-it-was) held-open live
+                     (not refusal-stands) (not tags-acknowledged)
+                     (not own-write) (not landed-covered) holds-attempt
                      (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent) flag-set covered
+                     (not may-have-landed)) checking ())
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale reading (not held) (not as-it-was) live
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     given-up-open (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
                      (not adoptable) (not budget-spent) flag-set covered
                      (not may-have-landed)) looking
                (clear-result set-head write-request-count send-lookup))
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     held (not as-it-was) held-open live (not refusal-stands)
-                     (not own-write) (not landed-covered) (not true-base-known)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) held (not as-it-was)
+                     held-open live (not refusal-stands) (not own-write)
+                     (not landed-covered) (not true-base-known)
                      (not life-changed) (not merge-conflict) (not merge-kept)
                      (not merge-changes) (not adoptable) (not budget-spent)
                      flag-set covered) looking
                (clear-result set-head write-request-count send-lookup))
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     held (not as-it-was) live (not refusal-stands)
-                     (not own-write) (not landed-covered) given-up-open
-                     (not true-base-known) (not life-changed)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) held (not as-it-was) live
+                     (not refusal-stands) (not own-write) (not landed-covered)
+                     given-up-open (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
                      (not adoptable) (not budget-spent) flag-set covered)
                looking
                (clear-result set-head write-request-count send-lookup))
-     (checking head ((not mark-new) (not syncing) base-mark-stale (not reading)
-                     (not held) (not as-it-was) live (not refusal-stands)
-                     own-write (not landed-covered) holds-attempt given-up-open
-                     (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set covered
-                     may-have-landed) looking
-               (clear-result set-head write-request-count send-lookup))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) given-up-open (not true-base-known)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     base-mark-stale (not reading) (not held) (not as-it-was)
+                     live (not refusal-stands) own-write (not landed-covered)
+                     holds-attempt given-up-open (not true-base-known)
                      (not life-changed) (not merge-conflict) (not merge-kept)
                      (not merge-changes) (not adoptable) (not budget-spent)
-                     flag-set covered) looking
+                     flag-set covered may-have-landed) looking
                (clear-result set-head write-request-count send-lookup))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     given-up-open (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent) flag-set covered)
+               looking
+               (clear-result set-head write-request-count send-lookup))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     holds-attempt given-up-open (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     (not covered)) looking
+               (clear-result set-head write-request-count send-lookup))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     tags-acknowledged (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-open (not true-base-known)
+                     (not life-changed) (not merge-conflict) (not merge-kept)
+                     (not merge-changes) (not adoptable) (not budget-spent)
+                     flag-set (not covered)) looking
+               (clear-result set-head write-request-count send-lookup))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     given-up-open (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     (not adoptable) (not budget-spent) flag-set covered)
+               looking
+               (clear-result set-head write-request-count send-lookup))
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) holds-attempt given-up-open
                      (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
                      (not adoptable) (not budget-spent) (not covered)) looking
                (clear-result set-head write-request-count send-lookup))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) tags-acknowledged (not own-write)
+     (checking head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) live (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
                      (not landed-covered) (not holds-attempt) given-up-open
                      (not true-base-known) (not life-changed)
                      (not merge-conflict) (not merge-kept) (not merge-changes)
                      (not adoptable) (not budget-spent) flag-set (not covered))
                looking
                (clear-result set-head write-request-count send-lookup))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) given-up-open (not true-base-known)
-                     (not life-changed) (not merge-conflict) (not merge-kept)
-                     (not merge-changes) (not adoptable) (not budget-spent)
-                     flag-set covered) looking
-               (clear-result set-head write-request-count send-lookup))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-open (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) (not covered)) looking
-               (clear-result set-head write-request-count send-lookup))
-     (checking head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) live
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-open (not true-base-known) (not life-changed)
-                     (not merge-conflict) (not merge-kept) (not merge-changes)
-                     (not adoptable) (not budget-spent) flag-set (not covered))
-               looking
-               (clear-result set-head write-request-count send-lookup))
-     (checking revision ((not mark-new) (not base-mark-stale) (not live)
-                         tags-acknowledged own-write holds-attempt
+     (checking revision ((not mark-new) (not base-mark-stale) (not held)
+                         (not live) tags-acknowledged own-write holds-attempt
                          (not budget-spent) flag-set covered may-have-landed)
                checking
                ())
@@ -9208,67 +9998,104 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                       (not life-changed) (not merge-conflict) (not merge-kept)
                       (not merge-changes) asked (not budget-spent) flag-set
                       (not covered) may-have-landed) checking ())
-     (checking not-so-far (base-mark-stale reading (not held) (not asked-held)
-                           (not marked) (not held-never) (not as-it-was)
+     (checking not-so-far (mark-new base-mark-stale (not reading) held
+                           (not asked-held) (not marked) (not held-never)
+                           (not as-it-was) held-open (not given-up-unmarked)
+                           (not live) (not own-write) (not true-base-known)
+                           (not life-changed) (not merge-conflict)
+                           (not merge-kept) (not merge-changes) (not asked)
+                           flag-set covered may-have-landed) checking ())
+     (checking not-so-far ((not mark-new) syncing base-mark-stale (not reading)
+                           held (not asked-held) (not marked) (not held-never)
+                           (not as-it-was) held-open (not given-up-unmarked)
+                           (not live) (not own-write) (not true-base-known)
+                           (not life-changed) (not merge-conflict)
+                           (not merge-kept) (not merge-changes) (not asked)
+                           flag-set covered may-have-landed) checking ())
+     (checking not-so-far ((not mark-new) (not syncing) base-mark-stale reading
+                           (not held) (not asked-held) (not marked)
+                           (not held-never) (not as-it-was)
                            (not given-up-unmarked) (not live) (not own-write)
                            holds-attempt given-up-none (not true-base-known)
                            (not life-changed) (not merge-conflict)
                            (not merge-kept) (not merge-changes) asked
                            (not budget-spent) flag-set covered
                            (not may-have-landed)) checking ())
-     (checking not-so-far ((not base-mark-stale) (not reading) (not held)
-                           (not asked-held) (not marked) (not held-never)
-                           (not as-it-was) (not given-up-unmarked) (not live)
-                           (not own-write) given-up-open (not true-base-known)
+     (checking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                           (not reading) held (not asked-held) (not marked)
+                           (not held-never) (not as-it-was) held-open
+                           (not given-up-unmarked) (not live) (not own-write)
+                           (not true-base-known) (not life-changed)
+                           (not merge-conflict) (not merge-kept)
+                           (not merge-changes) (not asked) flag-set covered
+                           may-have-landed) checking ())
+     (checking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                           (not reading) (not held) (not asked-held)
+                           (not marked) (not held-never) (not as-it-was)
+                           (not given-up-unmarked) (not live) (not own-write)
+                           given-up-open (not true-base-known)
                            (not life-changed) (not merge-conflict)
                            (not merge-kept) (not merge-changes) asked flag-set
                            (not covered) may-have-landed) checking ())
+     (checking restored (mark-new (not mark-none) syncing base-mark-stale held
+                         (not live) (not own-write) echo budget-spent flag-set
+                         covered may-have-landed) checking ())
      (checking restored (mark-new (not mark-none) syncing (not base-mark-stale)
-                         (not live) own-write echo holds-attempt budget-spent
+                         (not held) (not live) own-write echo holds-attempt
+                         budget-spent flag-set covered may-have-landed)
+               checking
+               ())
+     (checking restored (mark-new (not mark-none) (not syncing) base-mark-stale
+                         held (not live) (not own-write) echo budget-spent
                          flag-set covered may-have-landed) checking ())
      (checking restored (mark-new (not mark-none) (not syncing)
-                         (not base-mark-stale) (not live) own-write echo
-                         holds-attempt budget-spent flag-set covered
+                         (not base-mark-stale) (not held) (not live) own-write
+                         echo holds-attempt budget-spent flag-set covered
                          may-have-landed) checking ())
      (checking restored (mark-new (not mark-none) (not syncing)
-                         (not base-mark-stale) (not live) own-write echo
-                         holds-attempt (not budget-spent) flag-set covered)
+                         (not base-mark-stale) (not held) (not live) own-write
+                         echo holds-attempt (not budget-spent) flag-set covered)
                checking
                ())
      (checking restored (mark-new (not mark-none) (not syncing)
-                         (not base-mark-stale) (not live) own-write echo
-                         (not holds-attempt) budget-spent flag-set covered
+                         (not base-mark-stale) (not held) (not live) own-write
+                         echo (not holds-attempt) budget-spent flag-set covered
                          may-have-landed) checking ())
-     (checking restore-learned (base-mark-stale reading frozen
-                                (not budget-spent) flag-set covered) checking
-               (write-given-up))
      (checking restore-learned (base-mark-stale (not reading) frozen
                                 budget-spent flag-set covered) stalled
                (clear-head clear-outcome set-held set-result set-stage
                 write-given-up))
+     (checking restore-learned (base-mark-stale reading (not held) frozen
+                                (not budget-spent) flag-set covered) checking
+               (write-given-up))
      (checking restore-learned (base-mark-stale (not reading) frozen
                                 (not budget-spent) flag-set covered) checking
                (clear-head clear-outcome clear-result set-held write-given-up
                 write-request-count send-get))
-     (fetching save ((not base-mark-stale) (not reading) flag-set covered
-                     refused-differs) fetching
+     (fetching save ((not base-mark-stale) (not reading) (not held) flag-set
+                     covered refused-differs) fetching
                (clear-refused write-generation write-text))
-     (fetching save ((not base-mark-stale) (not reading) flag-set covered
-                     (not refused-differs)) fetching
+     (fetching save ((not base-mark-stale) (not reading) (not held) flag-set
+                     covered (not refused-differs)) fetching
                (write-generation write-text))
-     (fetching save-title ((not base-mark-stale) (not reading) flag-set covered
-                           (not refused-differs)) fetching
+     (fetching save-title ((not base-mark-stale) (not reading) (not held)
+                           flag-set covered (not refused-differs)) fetching
                (write-generation write-title))
-     (fetching save-tags ((not base-mark-stale) (not reading) flag-set covered
-                          (not refused-differs) (not ack-kept)) fetching
+     (fetching save-tags ((not base-mark-stale) (not reading) (not held)
+                          flag-set covered (not refused-differs) (not ack-kept))
+               fetching
                (clear-tag-ack write-generation write-tags))
-     (fetching recover ((not syncing) (not base-mark-stale) (not reading)
-                        (not given-up-open) frozen budget-spent flag-set
-                        covered) stalled
+     (fetching recover ((not syncing) base-mark-stale (not reading) held
+                        (not held-open) (not given-up-open) frozen budget-spent
+                        flag-set covered) stalled
                (set-may-have-landed set-result set-stage))
      (fetching recover ((not syncing) (not base-mark-stale) (not reading)
-                        (not given-up-open) frozen (not budget-spent) flag-set
-                        covered) fetching
+                        (not held) (not held-open) (not given-up-open) frozen
+                        budget-spent flag-set covered) stalled
+               (set-may-have-landed set-result set-stage))
+     (fetching recover ((not syncing) (not base-mark-stale) (not reading)
+                        (not held) (not held-open) (not given-up-open) frozen
+                        (not budget-spent) flag-set covered) fetching
                (clear-result set-may-have-landed write-request-count
                 send-getrev))
      (fetching applied ((not mark-old) (not mark-new) (not syncing)
@@ -9320,39 +10147,53 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                                     flag-set covered (not may-have-landed))
                fetching
                ())
-     (fetching fault ((not syncing) (not base-mark-stale) (not reading) live
-                      own-write (not landed-covered) (not given-up-landed)
+     (fetching fault ((not syncing) base-mark-stale (not reading) held
+                      (not held-open) live (not own-write) (not landed-covered)
+                      holds-attempt (not given-up-landed) (not given-up-open)
+                      budget-spent (not budget-left) (not fresh) flag-set
+                      covered (not may-have-landed) (not may-have-applied))
+               stalled
+               (set-result set-stage))
+     (fetching fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) live own-write
+                      (not landed-covered) (not given-up-landed)
                       (not given-up-open) budget-spent (not budget-left)
                       (not fresh) flag-set covered may-have-landed) stalled
                (set-result set-stage))
-     (fetching fault ((not syncing) (not base-mark-stale) (not reading) live
-                      own-write (not landed-covered) (not given-up-landed)
+     (fetching fault ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) live own-write
+                      (not landed-covered) (not given-up-landed)
                       (not given-up-open) (not budget-spent) (not budget-left)
                       (not fresh) flag-set covered may-have-landed) fetching
                (clear-result write-request-count send-getrev))
      (fetching fault ((not syncing) (not base-mark-stale) (not reading)
-                      (not live) own-write (not landed-covered)
-                      (not given-up-landed) (not given-up-open) budget-spent
-                      (not budget-left) (not fresh) flag-set covered
-                      may-have-landed) fetching ())
+                      (not held) (not held-open) (not live) own-write
+                      (not landed-covered) (not given-up-landed)
+                      (not given-up-open) budget-spent (not budget-left)
+                      (not fresh) flag-set covered may-have-landed) fetching
+               ())
      (fetching fault ((not syncing) (not base-mark-stale) (not reading)
-                      (not live) (not own-write) (not landed-covered)
-                      holds-attempt (not given-up-landed) (not given-up-open)
-                      budget-spent (not budget-left) (not fresh) flag-set
-                      covered (not may-have-landed)) fetching ())
+                      (not held) (not held-open) (not live) (not own-write)
+                      (not landed-covered) holds-attempt (not given-up-landed)
+                      (not given-up-open) budget-spent (not budget-left)
+                      (not fresh) flag-set covered (not may-have-landed))
+               fetching
+               ())
      (fetching unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             live own-write (not landed-covered)
+                             (not held) live own-write (not landed-covered)
                              (not given-up-landed) flag-set covered
                              may-have-landed) stalled (set-result set-stage))
      (fetching unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             (not live) own-write (not landed-covered)
-                             (not given-up-landed) budget-spent flag-set
-                             covered may-have-landed) fetching ())
-     (fetching unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                             (not live) (not own-write) (not landed-covered)
-                             holds-attempt (not given-up-landed) budget-spent
-                             flag-set covered (not may-have-landed)) fetching
+                             (not held) (not live) own-write
+                             (not landed-covered) (not given-up-landed)
+                             budget-spent flag-set covered may-have-landed)
+               fetching
                ())
+     (fetching unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                             (not held) (not live) (not own-write)
+                             (not landed-covered) holds-attempt
+                             (not given-up-landed) budget-spent flag-set
+                             covered (not may-have-landed)) fetching ())
      (fetching not-found (mark-new (not syncing) (not base-mark-stale)
                           (not reading) (not held) live own-write
                           (not landed-covered) (not echo) holds-attempt
@@ -9407,170 +10248,190 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                           budget-spent flag-set covered may-have-landed)
                fetching
                ())
-     (fetching head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known life-changed (not adoptable) budget-spent
-                     flag-set covered may-have-landed) fetching ())
-     (fetching head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-conflict (not adoptable)
-                     budget-spent flag-set covered may-have-landed) fetching
-               ())
-     (fetching head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) holds-attempt given-up-none
-                     true-base-known merge-kept (not adoptable) budget-spent
-                     flag-set covered may-have-landed) fetching ())
-     (fetching head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) tags-acknowledged own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-conflict (not adoptable)
-                     budget-spent flag-set covered may-have-landed) fetching
-               ())
-     (fetching head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-kept (not adoptable) budget-spent
-                     flag-set covered may-have-landed) fetching ())
-     (fetching head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged) own-write
-                     (not landed-covered) (not holds-attempt) given-up-none
-                     true-base-known merge-changes (not adoptable) budget-spent
-                     flag-set covered may-have-landed) fetching ())
-     (fetching head ((not mark-new) (not syncing) (not base-mark-stale)
-                     (not reading) (not held) (not as-it-was) (not live)
-                     (not refusal-stands) (not tags-acknowledged)
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-none true-base-known merge-conflict
+     (fetching head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known life-changed
                      (not adoptable) budget-spent flag-set covered
                      may-have-landed) fetching ())
-     (fetching revision ((not mark-new) base-mark-stale live tags-acknowledged
-                         own-write budget-spent flag-set covered
-                         may-have-landed) stalled
+     (fetching head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-conflict
+                     (not adoptable) budget-spent flag-set covered
+                     may-have-landed) fetching ())
+     (fetching head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     holds-attempt given-up-none true-base-known merge-kept
+                     (not adoptable) budget-spent flag-set covered
+                     may-have-landed) fetching ())
+     (fetching head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     tags-acknowledged own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-conflict (not adoptable) budget-spent flag-set
+                     covered may-have-landed) fetching ())
+     (fetching head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-kept (not adoptable) budget-spent flag-set covered
+                     may-have-landed) fetching ())
+     (fetching head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) own-write (not landed-covered)
+                     (not holds-attempt) given-up-none true-base-known
+                     merge-changes (not adoptable) budget-spent flag-set
+                     covered may-have-landed) fetching ())
+     (fetching head ((not mark-old) (not mark-new) (not syncing)
+                     (not base-mark-stale) (not reading) (not held)
+                     (not as-it-was) (not live) (not refusal-stands)
+                     (not tags-acknowledged) (not own-write)
+                     (not landed-covered) holds-attempt given-up-none
+                     true-base-known merge-conflict (not adoptable)
+                     budget-spent flag-set covered may-have-landed) fetching
+               ())
+     (fetching revision ((not mark-new) base-mark-stale (not held) live
+                         tags-acknowledged own-write budget-spent flag-set
+                         covered may-have-landed) stalled
                (set-result set-stage set-tag-ack write-base write-base-mark))
-     (fetching revision ((not mark-new) base-mark-stale live
+     (fetching revision (mark-new base-mark-stale held live
+                         (not tags-acknowledged) (not own-write) holds-attempt
+                         budget-spent flag-set covered (not may-have-landed))
+               fetching
+               ())
+     (fetching revision ((not mark-new) base-mark-stale (not held) live
                          (not tags-acknowledged) own-write budget-spent
                          flag-set covered may-have-landed) stalled
                (clear-tag-ack set-result set-stage write-base write-base-mark))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision (mark-new (not base-mark-stale) (not held) live
+                         (not tags-acknowledged) (not own-write) holds-attempt
+                         budget-spent flag-set covered (not may-have-landed))
+               fetching
+               ())
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          tags-acknowledged own-write budget-spent flag-set
                          covered may-have-landed) stalled
                (set-result set-stage set-tag-ack write-base))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          (not tags-acknowledged) own-write budget-spent
                          flag-set covered may-have-landed) stalled
                (clear-tag-ack set-result set-stage write-base))
-     (fetching revision ((not mark-new) (not base-mark-stale) (not live)
-                         own-write budget-spent flag-set covered
-                         may-have-landed) fetching ())
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          tags-acknowledged (not own-write) holds-attempt
                          budget-spent flag-set) stalled
                (clear-tag-ack set-result set-stage write-base))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          tags-acknowledged (not own-write) (not holds-attempt)
                          budget-spent flag-set covered) stalled
                (clear-tag-ack set-result set-stage write-base))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          (not tags-acknowledged) (not own-write) budget-spent
                          flag-set) stalled
                (clear-tag-ack set-result set-stage write-base))
-     (fetching revision ((not mark-new) base-mark-stale live tags-acknowledged
-                         own-write (not budget-spent) flag-set covered
-                         may-have-landed) checking
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held)
+                         (not live) own-write budget-spent flag-set covered
+                         may-have-landed) fetching ())
+     (fetching revision ((not mark-new) base-mark-stale (not held) live
+                         tags-acknowledged own-write (not budget-spent)
+                         flag-set covered may-have-landed) checking
                (clear-result set-tag-ack write-base write-base-mark
                 write-request-count send-get))
-     (fetching revision ((not mark-new) base-mark-stale live
+     (fetching revision ((not mark-new) base-mark-stale held live
+                         (not tags-acknowledged) (not own-write) holds-attempt
+                         (not budget-spent) flag-set covered) checking
+               (clear-result clear-tag-ack write-base write-base-mark
+                write-request-count send-get))
+     (fetching revision ((not mark-new) base-mark-stale (not held) live
                          (not tags-acknowledged) own-write (not budget-spent)
                          flag-set covered may-have-landed) checking
                (clear-result clear-tag-ack write-base write-base-mark
                 write-request-count send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          tags-acknowledged own-write holds-attempt
                          (not budget-spent) flag-set covered) checking
                (clear-result set-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          tags-acknowledged own-write (not holds-attempt)
                          (not budget-spent) flag-set covered may-have-landed)
                checking
                (clear-result set-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) (not live)
-                         tags-acknowledged own-write holds-attempt
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held)
+                         (not live) tags-acknowledged own-write holds-attempt
                          (not budget-spent) flag-set covered may-have-landed)
                fetching
                ())
-     (fetching revision (mark-new (not base-mark-stale) live
+     (fetching revision (mark-new (not base-mark-stale) (not held) live
                          (not tags-acknowledged) own-write holds-attempt
                          (not budget-spent) flag-set covered may-have-landed)
                fetching
                ())
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          (not tags-acknowledged) own-write holds-attempt
                          (not budget-spent) flag-set covered) checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          (not tags-acknowledged) own-write holds-attempt
                          (not budget-spent) flag-set (not covered)
                          (not may-have-landed)) checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          (not tags-acknowledged) own-write holds-attempt
                          (not budget-spent) (not flag-set) (not covered)
                          (not may-have-landed)) checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          (not tags-acknowledged) own-write (not holds-attempt)
                          (not budget-spent) flag-set covered) checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          (not tags-acknowledged) own-write (not holds-attempt)
                          (not budget-spent) flag-set (not covered)
                          (not may-have-landed)) checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          (not tags-acknowledged) own-write (not holds-attempt)
                          (not budget-spent) (not flag-set) (not covered)
                          (not may-have-landed)) checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          tags-acknowledged (not own-write) holds-attempt
                          (not budget-spent) flag-set covered) checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          tags-acknowledged (not own-write) holds-attempt
                          (not budget-spent) flag-set (not covered)
                          (not may-have-landed)) checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          tags-acknowledged (not own-write) (not holds-attempt)
                          (not budget-spent) flag-set covered) checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          tags-acknowledged (not own-write) (not holds-attempt)
                          (not budget-spent) flag-set (not covered)
                          (not may-have-landed)) checking
                (clear-result clear-tag-ack write-base write-request-count
                 send-get))
-     (fetching revision ((not mark-new) (not base-mark-stale) live
+     (fetching revision ((not mark-new) (not base-mark-stale) (not held) live
                          (not tags-acknowledged) (not own-write)
                          (not budget-spent) flag-set) checking
                (clear-result clear-tag-ack write-base write-request-count
@@ -9612,37 +10473,62 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                       merge-changes (not asked) budget-spent flag-set
                       (not may-have-landed)) fetching ())
      (fetching restore-learned (base-mark-stale (not reading) frozen
+                                budget-spent flag-set covered) stalled
+               (clear-head clear-outcome set-held set-result set-stage
+                write-given-up))
+     (fetching restore-learned (base-mark-stale (not reading) (not held) frozen
                                 (not budget-spent) flag-set) checking
                (clear-head clear-outcome clear-result set-held write-given-up
                 write-request-count send-get))
-     (looking save (base-mark-stale reading flag-set covered
+     (looking save (base-mark-stale reading (not held) flag-set covered
                     (not refused-differs)) looking
               (write-generation write-text))
-     (looking save ((not base-mark-stale) (not reading) flag-set
+     (looking save (base-mark-stale (not reading) held flag-set covered
                     (not refused-differs)) looking
               (write-generation write-text))
-     (looking save-title (base-mark-stale reading flag-set covered
+     (looking save ((not base-mark-stale) (not reading) (not held) flag-set
+                    (not refused-differs)) looking
+              (write-generation write-text))
+     (looking save-title (base-mark-stale reading (not held) flag-set covered
                           (not refused-differs)) looking
               (write-generation write-title))
-     (looking save-title ((not base-mark-stale) (not reading) flag-set
+     (looking save-title (base-mark-stale (not reading) held flag-set covered
                           (not refused-differs)) looking
               (write-generation write-title))
-     (looking save-tags (base-mark-stale reading flag-set covered
+     (looking save-title ((not base-mark-stale) (not reading) (not held)
+                          flag-set (not refused-differs)) looking
+              (write-generation write-title))
+     (looking save-tags (base-mark-stale reading (not held) flag-set covered
                          (not refused-differs) (not ack-kept)) looking
               (clear-tag-ack write-generation write-tags))
-     (looking save-tags ((not base-mark-stale) (not reading) flag-set
+     (looking save-tags (base-mark-stale (not reading) held flag-set covered
                          (not refused-differs) (not ack-kept)) looking
               (clear-tag-ack write-generation write-tags))
-     (looking recover ((not syncing) (not base-mark-stale) (not reading)
-                       given-up-open frozen budget-spent flag-set) stalled
+     (looking save-tags ((not base-mark-stale) (not reading) (not held)
+                         flag-set (not refused-differs) (not ack-kept)) looking
+              (clear-tag-ack write-generation write-tags))
+     (looking recover ((not syncing) base-mark-stale (not reading) held
+                       held-open frozen budget-spent flag-set covered) stalled
               (set-may-have-landed set-result set-stage))
-     (looking recover ((not syncing) base-mark-stale reading given-up-open
+     (looking recover ((not syncing) (not base-mark-stale) (not reading)
+                       (not held) given-up-open frozen budget-spent flag-set)
+              stalled
+              (set-may-have-landed set-result set-stage))
+     (looking recover (syncing base-mark-stale (not reading) held held-open
                        frozen (not budget-spent) flag-set covered) looking
+              (set-may-have-landed))
+     (looking recover ((not syncing) base-mark-stale reading (not held)
+                       given-up-open frozen (not budget-spent) flag-set covered)
+              looking
               (clear-may-have-landed clear-result write-request-count
                send-lookup))
+     (looking recover ((not syncing) base-mark-stale (not reading) held
+                       held-open frozen (not budget-spent) flag-set covered)
+              checking
+              (clear-result set-may-have-landed write-request-count send-get))
      (looking recover ((not syncing) (not base-mark-stale) (not reading)
-                       given-up-open frozen (not budget-spent) flag-set)
-              looking
+                       (not held) given-up-open frozen (not budget-spent)
+                       flag-set) looking
               (clear-result set-may-have-landed write-request-count send-lookup))
      (looking applied ((not mark-old) (not mark-new) (not syncing)
                        (not base-mark-stale) (not held) (not live) (not own)
@@ -9748,156 +10634,227 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                                    flag-set (not covered) (not may-have-landed))
               looking
               ())
-     (looking fault ((not syncing) (not base-mark-stale) (not reading) live
-                     own-write (not landed-covered) holds-attempt given-up-open
+     (looking fault (syncing base-mark-stale (not reading) held held-open live
+                     (not own-write) (not landed-covered) holds-attempt
                      budget-spent (not budget-left) (not fresh) flag-set
-                     covered may-have-landed) stalled (set-result set-stage))
-     (looking fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) holds-attempt
-                     given-up-open budget-spent (not budget-left) (not fresh)
-                     flag-set (not covered)) stalled (set-result set-stage))
-     (looking fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) (not holds-attempt)
-                     given-up-open budget-spent (not budget-left) (not fresh)
-                     flag-set (not covered) may-have-landed) stalled
+                     covered may-have-landed) looking ())
+     (looking fault ((not syncing) base-mark-stale (not reading) held held-open
+                     live (not own-write) (not landed-covered) budget-spent
+                     (not budget-left) (not fresh) flag-set covered) stalled
               (set-result set-stage))
-     (looking fault ((not syncing) base-mark-stale reading live (not own-write)
-                     (not landed-covered) holds-attempt given-up-open
+     (looking fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) live own-write (not landed-covered)
+                     holds-attempt given-up-open budget-spent (not budget-left)
+                     (not fresh) flag-set covered may-have-landed) stalled
+              (set-result set-stage))
+     (looking fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) live (not own-write) (not landed-covered)
+                     holds-attempt given-up-open budget-spent (not budget-left)
+                     (not fresh) flag-set (not covered)) stalled
+              (set-result set-stage))
+     (looking fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) live (not own-write) (not landed-covered)
+                     (not holds-attempt) given-up-open budget-spent
+                     (not budget-left) (not fresh) flag-set (not covered)
+                     may-have-landed) stalled (set-result set-stage))
+     (looking fault ((not syncing) base-mark-stale (not reading) held held-open
+                     live (not own-write) (not landed-covered)
                      (not budget-spent) (not budget-left) (not fresh) flag-set
-                     covered (not may-have-landed)) looking
-              (clear-result write-request-count send-lookup))
-     (looking fault ((not syncing) (not base-mark-stale) (not reading) live
-                     own-write (not landed-covered) given-up-open
-                     (not budget-spent) (not budget-left) (not fresh) flag-set
-                     covered (not may-have-landed)) looking
-              (clear-result write-request-count send-lookup))
-     (looking fault ((not syncing) (not base-mark-stale) (not reading) live
-                     (not own-write) (not landed-covered) given-up-open
-                     (not budget-spent) (not budget-left) (not fresh) flag-set
-                     (not covered) (not may-have-landed)) looking
-              (clear-result write-request-count send-lookup))
-     (looking fault ((not syncing) base-mark-stale reading (not live)
+                     covered (not may-have-landed)) checking
+              (clear-result write-request-count send-get))
+     (looking fault ((not syncing) base-mark-stale reading (not held) live
                      (not own-write) (not landed-covered) holds-attempt
                      given-up-open (not budget-spent) (not budget-left)
                      (not fresh) flag-set covered (not may-have-landed))
               looking
-              ())
+              (clear-result write-request-count send-lookup))
      (looking fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) own-write (not landed-covered) holds-attempt
-                     given-up-open budget-spent (not budget-left) (not fresh)
-                     flag-set covered may-have-landed) looking ())
-     (looking fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) own-write (not landed-covered) holds-attempt
+                     (not held) live own-write (not landed-covered)
                      given-up-open (not budget-spent) (not budget-left)
                      (not fresh) flag-set covered (not may-have-landed))
               looking
-              ())
+              (clear-result write-request-count send-lookup))
      (looking fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) own-write (not landed-covered)
+                     (not held) live (not own-write) (not landed-covered)
+                     given-up-open (not budget-spent) (not budget-left)
+                     (not fresh) flag-set (not covered) (not may-have-landed))
+              looking
+              (clear-result write-request-count send-lookup))
+     (looking fault (syncing base-mark-stale (not reading) held held-open
+                     (not live) (not own-write) (not landed-covered)
+                     holds-attempt budget-spent (not budget-left) (not fresh)
+                     flag-set covered may-have-landed) looking ())
+     (looking fault ((not syncing) base-mark-stale reading (not held)
+                     (not live) (not own-write) (not landed-covered)
+                     holds-attempt given-up-open (not budget-spent)
+                     (not budget-left) (not fresh) flag-set covered
+                     (not may-have-landed)) looking ())
+     (looking fault ((not syncing) base-mark-stale (not reading) held held-open
+                     (not live) (not own-write) (not landed-covered)
+                     holds-attempt (not budget-left) (not fresh) flag-set
+                     covered may-have-landed) looking ())
+     (looking fault ((not syncing) base-mark-stale (not reading) held held-open
+                     (not live) (not own-write) (not landed-covered)
+                     (not holds-attempt) budget-spent (not budget-left)
+                     (not fresh) flag-set covered may-have-landed) looking ())
+     (looking fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not live) own-write (not landed-covered)
+                     holds-attempt given-up-open budget-spent (not budget-left)
+                     (not fresh) flag-set covered may-have-landed) looking ())
+     (looking fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not live) own-write (not landed-covered)
+                     holds-attempt given-up-open (not budget-spent)
+                     (not budget-left) (not fresh) flag-set covered
+                     (not may-have-landed)) looking ())
+     (looking fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not live) own-write (not landed-covered)
                      (not holds-attempt) given-up-open budget-spent
                      (not budget-left) (not fresh) flag-set covered
                      may-have-landed) looking ())
      (looking fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
+                     (not held) (not live) (not own-write) (not landed-covered)
                      holds-attempt given-up-open budget-spent (not budget-left)
                      (not fresh) flag-set (not covered)) looking ())
      (looking fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
+                     (not held) (not live) (not own-write) (not landed-covered)
                      holds-attempt given-up-open (not budget-spent)
                      (not budget-left) (not fresh) flag-set (not covered)
                      (not may-have-landed)) looking ())
      (looking fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
+                     (not held) (not live) (not own-write) (not landed-covered)
                      (not holds-attempt) given-up-open budget-spent
                      (not budget-left) (not fresh) flag-set (not covered)
                      may-have-landed) looking ())
      (looking fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
+                     (not held) (not live) (not own-write) (not landed-covered)
                      (not holds-attempt) given-up-open (not budget-spent)
                      (not budget-left) (not fresh) flag-set (not covered)
                      (not may-have-landed)) looking ())
-     (looking unauthorized ((not syncing) base-mark-stale reading live
+     (looking unauthorized (syncing base-mark-stale (not reading) held live
                             (not own-write) (not landed-covered) holds-attempt
-                            (not given-up-landed) (not budget-spent) flag-set
-                            covered (not may-have-landed)) stalled
-              (set-result set-stage))
-     (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live own-write (not landed-covered) holds-attempt
                             (not given-up-landed) budget-spent flag-set covered
-                            may-have-landed) stalled (set-result set-stage))
-     (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live own-write (not landed-covered) holds-attempt
-                            (not given-up-landed) (not budget-spent) flag-set
-                            covered (not may-have-landed)) stalled
+                            may-have-landed) looking ())
+     (looking unauthorized ((not syncing) base-mark-stale reading (not held)
+                            live (not own-write) (not landed-covered)
+                            holds-attempt (not given-up-landed)
+                            (not budget-spent) flag-set covered
+                            (not may-have-landed)) stalled
               (set-result set-stage))
-     (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live own-write (not landed-covered)
+     (looking unauthorized ((not syncing) base-mark-stale (not reading) held
+                            live (not own-write) (not landed-covered)
+                            holds-attempt (not given-up-landed) budget-spent
+                            flag-set covered) stalled (set-result set-stage))
+     (looking unauthorized ((not syncing) base-mark-stale (not reading) held
+                            live (not own-write) (not landed-covered)
+                            holds-attempt (not given-up-landed)
+                            (not budget-spent) flag-set covered
+                            (not may-have-landed)) stalled
+              (set-result set-stage))
+     (looking unauthorized ((not syncing) base-mark-stale (not reading) held
+                            live (not own-write) (not landed-covered)
+                            (not holds-attempt) (not given-up-landed)
+                            budget-spent flag-set covered) stalled
+              (set-result set-stage))
+     (looking unauthorized ((not syncing) base-mark-stale (not reading) held
+                            live (not own-write) (not landed-covered)
                             (not holds-attempt) (not given-up-landed)
                             (not budget-spent) flag-set covered
                             (not may-have-landed)) stalled
               (set-result set-stage))
      (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
+                            (not held) live own-write (not landed-covered)
                             holds-attempt (not given-up-landed) budget-spent
-                            flag-set (not covered)) stalled
+                            flag-set covered may-have-landed) stalled
               (set-result set-stage))
      (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
+                            (not held) live own-write (not landed-covered)
                             holds-attempt (not given-up-landed)
-                            (not budget-spent) flag-set (not covered)
+                            (not budget-spent) flag-set covered
                             (not may-have-landed)) stalled
               (set-result set-stage))
      (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
+                            (not held) live own-write (not landed-covered)
                             (not holds-attempt) (not given-up-landed)
-                            budget-spent flag-set (not covered) may-have-landed)
-              stalled
-              (set-result set-stage))
-     (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            live (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) flag-set (not covered)
+                            (not budget-spent) flag-set covered
                             (not may-have-landed)) stalled
               (set-result set-stage))
-     (looking unauthorized ((not syncing) base-mark-stale reading (not live)
-                            (not own-write) (not landed-covered) holds-attempt
+     (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) budget-spent flag-set
+                            (not covered)) stalled (set-result set-stage))
+     (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) holds-attempt
                             (not given-up-landed) (not budget-spent) flag-set
-                            covered (not may-have-landed)) looking ())
+                            (not covered) (not may-have-landed)) stalled
+              (set-result set-stage))
      (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) own-write (not landed-covered)
+                            (not held) live (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) budget-spent flag-set
+                            (not covered) may-have-landed) stalled
+              (set-result set-stage))
+     (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) live (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent) flag-set
+                            (not covered) (not may-have-landed)) stalled
+              (set-result set-stage))
+     (looking unauthorized (syncing base-mark-stale (not reading) held
+                            (not live) (not own-write) (not landed-covered)
                             holds-attempt (not given-up-landed) budget-spent
                             flag-set covered may-have-landed) looking ())
-     (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) own-write (not landed-covered)
+     (looking unauthorized ((not syncing) base-mark-stale reading (not held)
+                            (not live) (not own-write) (not landed-covered)
                             holds-attempt (not given-up-landed)
                             (not budget-spent) flag-set covered
                             (not may-have-landed)) looking ())
-     (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) own-write (not landed-covered)
+     (looking unauthorized ((not syncing) base-mark-stale (not reading) held
+                            (not live) (not own-write) (not landed-covered)
+                            holds-attempt (not given-up-landed) flag-set
+                            covered may-have-landed) looking ())
+     (looking unauthorized ((not syncing) base-mark-stale (not reading) held
+                            (not live) (not own-write) (not landed-covered)
                             (not holds-attempt) (not given-up-landed)
                             budget-spent flag-set covered may-have-landed)
               looking
               ())
      (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed) budget-spent
-                            flag-set (not covered)) looking ())
+                            (not held) (not live) own-write
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) budget-spent flag-set covered
+                            may-have-landed) looking ())
      (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed)
-                            (not budget-spent) flag-set (not covered)
-                            (not may-have-landed)) looking ())
+                            (not held) (not live) own-write
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent) flag-set
+                            covered (not may-have-landed)) looking ())
      (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            budget-spent flag-set (not covered) may-have-landed)
-              looking
-              ())
+                            (not held) (not live) own-write
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) budget-spent flag-set covered
+                            may-have-landed) looking ())
      (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) flag-set (not covered)
-                            (not may-have-landed)) looking ())
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) budget-spent flag-set
+                            (not covered)) looking ())
+     (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent) flag-set
+                            (not covered) (not may-have-landed)) looking ())
+     (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) budget-spent flag-set
+                            (not covered) may-have-landed) looking ())
+     (looking unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent) flag-set
+                            (not covered) (not may-have-landed)) looking ())
      (looking not-found ((not mark-new) (not syncing) (not base-mark-stale)
                          (not reading) (not held) live own-write
                          (not landed-covered) (not echo) holds-attempt
@@ -9937,43 +10894,75 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                          (not landed-covered) (not echo) holds-attempt
                          (not given-up-landed) budget-spent flag-set
                          (not covered) may-have-landed) looking ())
-     (looking head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not own-write) (not landed-covered) given-up-open
+     (looking head ((not mark-old) mark-new syncing base-mark-stale
+                    (not reading) held (not as-it-was) held-open (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) budget-spent flag-set
+                    covered may-have-landed) looking ())
+     (looking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                    (not reading) held (not as-it-was) held-open (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) holds-attempt
                     (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) flag-set covered may-have-landed) looking
+              ())
+     (looking head ((not mark-old) mark-new (not syncing) base-mark-stale
+                    (not reading) held (not as-it-was) held-open (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) (not holds-attempt)
+                    (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) budget-spent flag-set covered
+                    may-have-landed) looking ())
+     (looking head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not own-write) (not landed-covered)
+                    given-up-open (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set covered
                     (not may-have-landed)) looking ())
-     (looking head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged own-write
-                    (not landed-covered) given-up-open (not true-base-known)
-                    (not life-changed) (not merge-conflict) (not merge-kept)
-                    (not merge-changes) (not adoptable) budget-spent flag-set
-                    covered may-have-landed) looking ())
-     (looking head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
-                    (not landed-covered) holds-attempt given-up-open
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) budget-spent flag-set (not covered)
-                    may-have-landed) looking ())
-     (looking head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) given-up-open (not true-base-known)
-                    (not life-changed) (not merge-conflict) (not merge-kept)
-                    (not merge-changes) (not adoptable) budget-spent flag-set
-                    covered may-have-landed) looking ())
-     (looking head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
+     (looking head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    (not reading) held (not as-it-was) held-open (not live)
                     (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) given-up-open
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) budget-spent flag-set (not covered)
+                    (not own-write) (not landed-covered) (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) flag-set covered
                     may-have-landed) looking ())
+     (looking head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged own-write (not landed-covered)
+                    given-up-open (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) budget-spent flag-set covered
+                    may-have-landed) looking ())
+     (looking head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) budget-spent flag-set
+                    (not covered) may-have-landed) looking ())
+     (looking head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    given-up-open (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) budget-spent flag-set covered
+                    may-have-landed) looking ())
+     (looking head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) budget-spent flag-set
+                    (not covered) may-have-landed) looking ())
      (looking found (base-mark-stale held asked-held live (not purged)
                      (not own-write) (not given-up-none) (not true-base-known)
                      (not life-changed) (not merge-conflict) (not merge-kept)
@@ -10073,6 +11062,14 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                      may-have-landed) fetching
               (clear-held clear-result set-flag set-outcome write-given-up
                write-request-count send-getrev))
+     (looking found (base-mark-stale held (not asked-held) live (not purged)
+                     (not own-write) holds-attempt (not given-up-none)
+                     (not true-base-known) (not life-changed)
+                     (not merge-conflict) (not merge-kept) (not merge-changes)
+                     asked (not budget-spent) flag-set covered
+                     (not may-have-landed)) fetching
+              (clear-result set-flag set-outcome write-given-up
+               write-request-count send-getrev))
      (looking found ((not base-mark-stale) (not held) (not asked-held) live
                      (not purged) own-write (not given-up-none)
                      (not true-base-known) (not life-changed)
@@ -10087,148 +11084,205 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                      asked (not budget-spent) flag-set (not covered)) fetching
               (clear-result set-flag set-outcome write-given-up
                write-request-count send-getrev))
-     (looking not-so-far (base-mark-stale reading (not held) (not asked-held)
-                          (not marked) (not held-never) (not as-it-was)
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale reading
+                          (not held) (not asked-held) (not marked)
+                          (not held-never) (not as-it-was)
                           (not given-up-unmarked) live (not own-write)
                           given-up-none true-base-known life-changed asked
                           flag-set covered (not may-have-landed)) handoff
               (set-flag set-head write-given-up write-request-count))
-     (looking not-so-far (base-mark-stale (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          own-write holds-attempt given-up-none true-base-known
-                          life-changed asked budget-spent flag-set covered
-                          may-have-landed) handoff
-              (set-flag set-head write-given-up write-request-count))
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          own-write given-up-none true-base-known life-changed
-                          asked flag-set covered) handoff
-              (set-flag set-head write-given-up write-request-count))
-     (looking not-so-far (base-mark-stale reading (not held) (not asked-held)
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) (not held) (not asked-held)
                           (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live own-write holds-attempt
+                          given-up-none true-base-known life-changed asked
+                          budget-spent flag-set covered may-have-landed)
+              handoff
+              (set-flag set-head write-given-up write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live own-write given-up-none
+                          true-base-known life-changed asked flag-set covered)
+              handoff
+              (set-flag set-head write-given-up write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale reading
+                          (not held) (not asked-held) (not marked)
+                          (not held-never) (not as-it-was)
                           (not given-up-unmarked) (not live) (not own-write)
                           holds-attempt given-up-none true-base-known
                           life-changed asked (not budget-spent) flag-set
                           covered (not may-have-landed)) looking ())
-     (looking not-so-far (base-mark-stale reading (not held) (not asked-held)
-                          (not marked) (not held-never) (not as-it-was)
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale reading
+                          (not held) (not asked-held) (not marked)
+                          (not held-never) (not as-it-was)
                           (not given-up-unmarked) live (not own-write)
                           given-up-none true-base-known merge-conflict asked
                           flag-set covered (not may-have-landed)) review
               (set-flag set-head set-result write-given-up write-request-count))
-     (looking not-so-far (base-mark-stale (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          own-write holds-attempt given-up-none true-base-known
-                          merge-conflict asked budget-spent flag-set covered
-                          may-have-landed) review
-              (set-flag set-head set-result write-given-up write-request-count))
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          own-write given-up-none true-base-known
-                          merge-conflict asked flag-set covered) review
-              (set-flag set-head set-result write-given-up write-request-count))
-     (looking not-so-far (base-mark-stale reading (not held) (not asked-held)
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) (not held) (not asked-held)
                           (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live own-write holds-attempt
+                          given-up-none true-base-known merge-conflict asked
+                          budget-spent flag-set covered may-have-landed) review
+              (set-flag set-head set-result write-given-up write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live own-write given-up-none
+                          true-base-known merge-conflict asked flag-set covered)
+              review
+              (set-flag set-head set-result write-given-up write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale reading
+                          (not held) (not asked-held) (not marked)
+                          (not held-never) (not as-it-was)
                           (not given-up-unmarked) (not live) (not own-write)
                           holds-attempt given-up-none true-base-known
                           merge-conflict asked (not budget-spent) flag-set
                           covered (not may-have-landed)) looking ())
-     (looking not-so-far (base-mark-stale reading (not held) (not asked-held)
-                          (not marked) (not held-never) (not as-it-was)
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale reading
+                          (not held) (not asked-held) (not marked)
+                          (not held-never) (not as-it-was)
                           (not given-up-unmarked) live (not own-write)
                           given-up-none true-base-known merge-kept asked
                           flag-set covered (not may-have-landed)) idle
               (clear-attempt clear-head clear-reading clear-refused set-flag
                write-base write-base-mark write-given-up write-request-count))
-     (looking not-so-far (base-mark-stale reading (not held) (not asked-held)
-                          (not marked) (not held-never) (not as-it-was)
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale reading
+                          (not held) (not asked-held) (not marked)
+                          (not held-never) (not as-it-was)
                           (not given-up-unmarked) (not live) (not own-write)
                           holds-attempt given-up-none true-base-known
                           merge-kept asked (not budget-spent) flag-set covered
                           (not may-have-landed)) looking ())
-     (looking not-so-far (base-mark-stale (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          own-write holds-attempt given-up-none true-base-known
-                          merge-kept asked budget-spent flag-set covered
-                          may-have-landed) idle
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live own-write holds-attempt
+                          given-up-none true-base-known merge-kept asked
+                          budget-spent flag-set covered may-have-landed) idle
               (clear-attempt clear-head clear-refused set-flag write-base
                write-base-mark write-given-up write-request-count))
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          own-write given-up-none true-base-known merge-kept
-                          asked flag-set covered) idle
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live own-write given-up-none
+                          true-base-known merge-kept asked flag-set covered)
+              idle
               (clear-attempt clear-head clear-refused set-flag write-base
                write-given-up write-request-count))
-     (looking not-so-far (base-mark-stale reading (not held) (not asked-held)
-                          (not marked) (not held-never) (not as-it-was)
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale reading
+                          (not held) (not asked-held) (not marked)
+                          (not held-never) (not as-it-was)
                           (not given-up-unmarked) live (not own-write)
                           given-up-none true-base-known merge-changes asked
                           flag-set covered (not may-have-landed)) merging
               (set-flag set-head set-result write-given-up write-request-count))
-     (looking not-so-far (base-mark-stale (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          own-write holds-attempt given-up-none true-base-known
-                          merge-changes asked budget-spent flag-set covered
-                          may-have-landed) merging
-              (set-flag set-head set-result write-given-up write-request-count))
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          own-write given-up-none true-base-known merge-changes
-                          asked flag-set covered) merging
-              (set-flag set-head set-result write-given-up write-request-count))
-     (looking not-so-far (base-mark-stale reading (not held) (not asked-held)
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) (not held) (not asked-held)
                           (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live own-write holds-attempt
+                          given-up-none true-base-known merge-changes asked
+                          budget-spent flag-set covered may-have-landed)
+              merging
+              (set-flag set-head set-result write-given-up write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live own-write given-up-none
+                          true-base-known merge-changes asked flag-set covered)
+              merging
+              (set-flag set-head set-result write-given-up write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale reading
+                          (not held) (not asked-held) (not marked)
+                          (not held-never) (not as-it-was)
                           (not given-up-unmarked) (not live) (not own-write)
                           holds-attempt given-up-none true-base-known
                           merge-changes asked (not budget-spent) flag-set
                           covered (not may-have-landed)) looking ())
-     (looking not-so-far (base-mark-stale (not reading) held asked-held marked
-                          held-never (not as-it-was) (not given-up-unmarked)
-                          live (not own-write) holds-attempt given-up-none
-                          (not true-base-known) merge-conflict (not asked)
-                          budget-spent flag-set covered) review
-              (clear-held set-flag set-head set-outcome set-result write-base
-               write-request-count))
-     (looking not-so-far (base-mark-stale (not reading) held asked-held marked
-                          held-never (not as-it-was) (not given-up-unmarked)
-                          live (not own-write) holds-attempt given-up-none
-                          (not true-base-known) merge-conflict (not asked)
-                          (not budget-spent) flag-set covered) review
-              (clear-held set-flag set-head set-outcome set-result write-base
-               write-request-count))
-     (looking not-so-far (base-mark-stale (not reading) held asked-held marked
-                          held-never (not as-it-was) (not given-up-unmarked)
-                          live (not own-write) holds-attempt given-up-none
-                          (not true-base-known) merge-conflict (not asked)
-                          (not budget-spent) flag-set (not covered)
-                          (not may-have-landed)) review
-              (clear-held set-flag set-head set-outcome set-result write-base
-               write-request-count))
-     (looking not-so-far (base-mark-stale (not reading) held asked-held marked
-                          held-never (not as-it-was) (not given-up-unmarked)
-                          live (not own-write) (not holds-attempt)
-                          given-up-none (not true-base-known) merge-conflict
-                          (not asked) flag-set covered) review
-              (clear-held set-flag set-head set-outcome set-result write-base
-               write-request-count))
-     (looking not-so-far (base-mark-stale (not reading) held asked-held marked
-                          held-never as-it-was (not given-up-unmarked) live
+     (looking not-so-far (mark-new syncing base-mark-stale (not reading) held
+                          asked-held marked held-never as-it-was
+                          (not given-up-unmarked) live (not own-write)
+                          holds-attempt given-up-none (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) (not asked)
+                          flag-set covered may-have-landed) looking ())
+     (looking not-so-far (mark-new syncing base-mark-stale (not reading) held
+                          asked-held marked held-never as-it-was
+                          (not given-up-unmarked) live (not own-write)
+                          (not holds-attempt) given-up-none
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not merge-changes) (not asked) budget-spent flag-set
+                          covered may-have-landed) looking ())
+     (looking not-so-far (mark-new syncing base-mark-stale (not reading) held
+                          asked-held marked held-never as-it-was
+                          (not given-up-unmarked) (not live) (not own-write)
+                          given-up-none (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) (not asked)
+                          budget-spent flag-set covered may-have-landed)
+              looking
+              ())
+     (looking not-so-far (mark-new (not syncing) base-mark-stale (not reading)
+                          held asked-held marked held-never as-it-was
+                          (not given-up-unmarked) live (not own-write)
+                          holds-attempt given-up-none (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) (not asked)
+                          budget-spent flag-set covered) looking ())
+     (looking not-so-far (mark-new (not syncing) base-mark-stale (not reading)
+                          held asked-held marked held-never as-it-was
+                          (not given-up-unmarked) live (not own-write)
+                          holds-attempt given-up-none (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) (not asked)
+                          (not budget-spent) flag-set covered
+                          (not may-have-landed)) looking ())
+     (looking not-so-far (mark-new (not syncing) base-mark-stale (not reading)
+                          held asked-held marked held-never as-it-was
+                          (not given-up-unmarked) live (not own-write)
+                          (not holds-attempt) given-up-none
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not merge-changes) (not asked) budget-spent flag-set
+                          covered) looking ())
+     (looking not-so-far (mark-new (not syncing) base-mark-stale (not reading)
+                          held asked-held marked held-never as-it-was
+                          (not given-up-unmarked) live (not own-write)
+                          (not holds-attempt) given-up-none
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not merge-changes) (not asked) (not budget-spent)
+                          flag-set covered (not may-have-landed)) looking ())
+     (looking not-so-far (mark-new (not syncing) base-mark-stale (not reading)
+                          held asked-held marked held-never as-it-was
+                          (not given-up-unmarked) (not live) (not own-write)
+                          holds-attempt given-up-none (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) (not asked)
+                          flag-set covered may-have-landed) looking ())
+     (looking not-so-far (mark-new (not syncing) base-mark-stale (not reading)
+                          held asked-held marked held-never as-it-was
+                          (not given-up-unmarked) (not live) (not own-write)
+                          (not holds-attempt) given-up-none
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not merge-changes) (not asked) budget-spent flag-set
+                          covered may-have-landed) looking ())
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held asked-held marked held-never
+                          as-it-was (not given-up-unmarked) live
                           (not own-write) given-up-none (not true-base-known)
                           (not life-changed) (not merge-conflict)
                           (not merge-kept) (not merge-changes) (not asked)
                           budget-spent flag-set covered) stalled
               (clear-head clear-held clear-may-have-landed clear-outcome
                set-flag set-result set-stage write-base write-base-mark))
-     (looking not-so-far (base-mark-stale (not reading) held asked-held marked
-                          held-never as-it-was (not given-up-unmarked) live
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held asked-held marked held-never
+                          as-it-was (not given-up-unmarked) live
                           (not own-write) given-up-none (not true-base-known)
                           (not life-changed) (not merge-conflict)
                           (not merge-kept) (not merge-changes) (not asked)
@@ -10236,184 +11290,315 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
               (clear-flag-fresh clear-head clear-held clear-may-have-landed
                clear-outcome clear-result set-covered set-flag write-base
                write-base-mark write-request-count send-put))
-     (looking not-so-far (base-mark-stale (not reading) held asked-held marked
-                          held-never (not as-it-was) (not given-up-unmarked)
-                          live (not own-write) given-up-none
-                          (not true-base-known) life-changed (not asked)
-                          flag-set covered) handoff
-              (clear-held set-flag set-head set-outcome write-base
-               write-request-count))
-     (looking not-so-far (base-mark-stale (not reading) held asked-held marked
-                          held-never (not as-it-was) (not given-up-unmarked)
-                          live (not own-write) given-up-none
-                          (not true-base-known) merge-kept (not asked) flag-set
-                          covered) idle
-              (clear-attempt clear-head clear-held clear-refused set-flag
-               set-outcome write-base write-base-mark write-request-count))
-     (looking not-so-far (base-mark-stale (not reading) held asked-held marked
-                          held-never (not as-it-was) (not given-up-unmarked)
-                          live (not own-write) given-up-none
-                          (not true-base-known) merge-changes (not asked)
-                          flag-set covered) merging
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held asked-held marked held-never
+                          as-it-was (not given-up-unmarked) (not live)
+                          (not own-write) given-up-none (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) (not asked)
+                          flag-set covered may-have-landed) looking ())
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held asked-held marked held-never
+                          (not as-it-was) (not given-up-unmarked) live
+                          (not own-write) holds-attempt given-up-none
+                          (not true-base-known) merge-conflict (not asked)
+                          budget-spent flag-set covered) review
               (clear-held set-flag set-head set-outcome set-result write-base
                write-request-count))
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held asked-held marked held-never
                           (not as-it-was) (not given-up-unmarked) live
-                          (not own-write) given-up-unknown
-                          (not true-base-known) (not life-changed)
-                          (not merge-conflict) (not merge-kept)
-                          (not merge-changes) asked budget-spent flag-set
-                          (not covered) (not may-have-landed)) review
-              (set-flag set-result write-given-up write-request-count))
-     (looking not-so-far (base-mark-stale (not reading) held (not asked-held)
+                          (not own-write) holds-attempt given-up-none
+                          (not true-base-known) merge-conflict (not asked)
+                          (not budget-spent) flag-set covered) review
+              (clear-held set-flag set-head set-outcome set-result write-base
+               write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held asked-held marked held-never
+                          (not as-it-was) (not given-up-unmarked) live
+                          (not own-write) holds-attempt given-up-none
+                          (not true-base-known) merge-conflict (not asked)
+                          (not budget-spent) flag-set (not covered)
+                          (not may-have-landed)) review
+              (clear-held set-flag set-head set-outcome set-result write-base
+               write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held asked-held marked held-never
+                          (not as-it-was) (not given-up-unmarked) live
+                          (not own-write) (not holds-attempt) given-up-none
+                          (not true-base-known) merge-conflict (not asked)
+                          flag-set covered) review
+              (clear-held set-flag set-head set-outcome set-result write-base
+               write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held asked-held marked held-never
+                          (not as-it-was) (not given-up-unmarked) live
+                          (not own-write) given-up-none (not true-base-known)
+                          life-changed (not asked) flag-set covered) handoff
+              (clear-held set-flag set-head set-outcome write-base
+               write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held asked-held marked held-never
+                          (not as-it-was) (not given-up-unmarked) live
+                          (not own-write) given-up-none (not true-base-known)
+                          merge-kept (not asked) flag-set covered) idle
+              (clear-attempt clear-head clear-held clear-refused set-flag
+               set-outcome write-base write-base-mark write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held asked-held marked held-never
+                          (not as-it-was) (not given-up-unmarked) live
+                          (not own-write) given-up-none (not true-base-known)
+                          merge-changes (not asked) flag-set covered) merging
+              (clear-held set-flag set-head set-outcome set-result write-base
+               write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
                           (not marked) (not held-never) (not as-it-was)
-                          held-open (not given-up-unmarked) live
-                          (not own-write) (not true-base-known)
+                          (not given-up-unmarked) live (not own-write)
+                          given-up-unknown (not true-base-known)
                           (not life-changed) (not merge-conflict)
                           (not merge-kept) (not merge-changes) asked
-                          budget-spent flag-set covered) stalled
-              (set-flag set-result set-stage write-given-up))
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          own-write holds-attempt given-up-open
+                          budget-spent flag-set (not covered)
+                          (not may-have-landed)) review
+              (set-flag set-result write-given-up write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held (not asked-held) (not marked)
+                          (not held-never) (not as-it-was) held-open
+                          (not given-up-unmarked) live (not own-write)
                           (not true-base-known) (not life-changed)
                           (not merge-conflict) (not merge-kept)
                           (not merge-changes) asked budget-spent flag-set
                           covered) stalled
               (set-flag set-result set-stage write-given-up))
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          (not own-write) given-up-open (not true-base-known)
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live own-write holds-attempt
+                          given-up-open (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) asked
+                          budget-spent flag-set covered) stalled
+              (set-flag set-result set-stage write-given-up))
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live (not own-write)
+                          given-up-open (not true-base-known)
                           (not life-changed) (not merge-conflict)
                           (not merge-kept) (not merge-changes) asked
                           budget-spent flag-set (not covered)) stalled
               (set-flag set-result set-stage write-given-up))
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) (not live)
-                          (not own-write) given-up-open (not true-base-known)
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          given-up-open (not true-base-known)
                           (not life-changed) (not merge-conflict)
                           (not merge-kept) (not merge-changes) asked
                           budget-spent flag-set (not covered) may-have-landed)
               looking
               ())
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          own-write holds-attempt given-up-unknown
-                          (not true-base-known) (not life-changed)
-                          (not merge-conflict) (not merge-kept)
-                          (not merge-changes) asked (not budget-spent) flag-set
-                          (not covered) (not may-have-landed)) review
-              (set-flag set-result write-given-up write-request-count))
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          (not own-write) given-up-unknown
-                          (not true-base-known) (not life-changed)
-                          (not merge-conflict) (not merge-kept)
-                          (not merge-changes) asked (not budget-spent) flag-set
-                          (not covered)) review
-              (set-flag set-result write-given-up write-request-count))
-     (looking not-so-far (base-mark-stale (not reading) held asked-held
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
                           (not marked) (not held-never) (not as-it-was)
-                          (not held-open) (not given-up-unmarked) live
-                          (not own-write) holds-attempt (not given-up-open)
+                          (not given-up-unmarked) live own-write holds-attempt
+                          given-up-unknown (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) asked
+                          (not budget-spent) flag-set (not covered)
+                          (not may-have-landed)) review
+              (set-flag set-result write-given-up write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live (not own-write)
+                          given-up-unknown (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) asked
+                          (not budget-spent) flag-set (not covered)) review
+              (set-flag set-result write-given-up write-request-count))
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held asked-held (not marked)
+                          (not held-never) (not as-it-was) (not held-open)
+                          (not given-up-unmarked) live (not own-write)
+                          holds-attempt (not given-up-open)
                           (not given-up-unknown) (not given-up-none)
                           (not true-base-known) (not life-changed)
                           (not merge-conflict) (not merge-kept)
                           (not merge-changes) (not asked) (not budget-spent)
                           flag-set (not covered) (not may-have-landed)) review
               (clear-held set-flag set-result write-request-count))
-     (looking not-so-far (base-mark-stale (not reading) held (not asked-held)
-                          (not marked) (not held-never) (not as-it-was)
-                          held-open given-up-unmarked live (not own-write)
-                          holds-attempt (not true-base-known)
-                          (not life-changed) (not merge-conflict)
-                          (not merge-kept) (not merge-changes) asked
-                          (not budget-spent) flag-set (not covered)
-                          (not may-have-landed)) looking
-              (clear-result set-flag write-given-up write-request-count
-               send-lookup))
-     (looking not-so-far (base-mark-stale (not reading) held (not asked-held)
-                          (not marked) (not held-never) (not as-it-was)
-                          held-open (not given-up-unmarked) live
-                          (not own-write) (not true-base-known)
-                          (not life-changed) (not merge-conflict)
-                          (not merge-kept) (not merge-changes) asked
-                          (not budget-spent) flag-set covered) looking
-              (clear-result set-flag write-given-up write-request-count
-               send-lookup))
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          own-write holds-attempt given-up-open
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held (not asked-held) (not marked)
+                          (not held-never) (not as-it-was) held-open
+                          given-up-unmarked live (not own-write) holds-attempt
                           (not true-base-known) (not life-changed)
                           (not merge-conflict) (not merge-kept)
                           (not merge-changes) asked (not budget-spent) flag-set
-                          (not may-have-landed)) looking
+                          (not covered) (not may-have-landed)) looking
               (clear-result set-flag write-given-up write-request-count
                send-lookup))
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          own-write (not holds-attempt) given-up-open
+     (looking not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held (not asked-held) (not marked)
+                          (not held-never) (not as-it-was) held-open
+                          (not given-up-unmarked) live (not own-write)
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not merge-changes) asked (not budget-spent) flag-set
+                          covered) looking
+              (clear-result set-flag write-given-up write-request-count
+               send-lookup))
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live own-write holds-attempt
+                          given-up-open (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) asked
+                          (not budget-spent) flag-set (not may-have-landed))
+              looking
+              (clear-result set-flag write-given-up write-request-count
+               send-lookup))
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live own-write
+                          (not holds-attempt) given-up-open
                           (not true-base-known) (not life-changed)
                           (not merge-conflict) (not merge-kept)
                           (not merge-changes) asked (not budget-spent) flag-set
                           covered (not may-have-landed)) looking
               (clear-result set-flag write-given-up write-request-count
                send-lookup))
-     (looking not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) live
-                          (not own-write) given-up-open (not true-base-known)
+     (looking not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) live (not own-write)
+                          given-up-open (not true-base-known)
                           (not life-changed) (not merge-conflict)
                           (not merge-kept) (not merge-changes) asked
                           (not budget-spent) flag-set (not covered)) looking
               (clear-result set-flag write-given-up write-request-count
                send-lookup))
-     (stalled save (base-mark-stale reading flag-set covered
+     (looking restore-learned (base-mark-stale (not reading) held frozen
+                               budget-spent flag-set covered) stalled
+              (clear-head clear-outcome set-held set-result set-stage
+               write-given-up))
+     (looking restore-learned (base-mark-stale (not reading) held frozen
+                               (not budget-spent) flag-set covered) checking
+              (clear-head clear-outcome clear-result set-held write-given-up
+               write-request-count send-get))
+     (stalled save (base-mark-stale reading (not held) flag-set covered
                     (not refused-differs)) stalled
               (write-generation write-text))
-     (stalled save ((not base-mark-stale) (not reading) (not refused-differs))
-              stalled
+     (stalled save (base-mark-stale (not reading) held flag-set covered
+                    (not refused-differs)) stalled
               (write-generation write-text))
-     (stalled save-title (base-mark-stale reading flag-set covered
+     (stalled save ((not base-mark-stale) (not reading) (not held)
+                    (not refused-differs)) stalled
+              (write-generation write-text))
+     (stalled save-title (base-mark-stale reading (not held) flag-set covered
                           (not refused-differs)) stalled
               (write-generation write-title))
-     (stalled save-title ((not base-mark-stale) (not reading)
+     (stalled save-title (base-mark-stale (not reading) held flag-set covered
                           (not refused-differs)) stalled
               (write-generation write-title))
-     (stalled save-tags (base-mark-stale reading flag-set covered
+     (stalled save-title ((not base-mark-stale) (not reading) (not held)
+                          (not refused-differs)) stalled
+              (write-generation write-title))
+     (stalled save-tags (base-mark-stale reading (not held) flag-set covered
                          (not refused-differs) (not ack-kept)) stalled
               (clear-tag-ack write-generation write-tags))
-     (stalled save-tags ((not base-mark-stale) (not reading)
+     (stalled save-tags (base-mark-stale (not reading) held flag-set covered
+                         (not refused-differs) (not ack-kept)) stalled
+              (clear-tag-ack write-generation write-tags))
+     (stalled save-tags ((not base-mark-stale) (not reading) (not held)
                          (not refused-differs) (not ack-kept)) stalled
               (clear-tag-ack write-generation write-tags))
      (stalled flag-set () stalled (clear-flag-fresh set-flag))
-     (stalled recover ((not syncing) base-mark-stale reading
-                       (not given-up-open) frozen (not budget-spent) flag-set
-                       covered) stalled (clear-may-have-landed))
-     (stalled recover ((not syncing) (not base-mark-stale) (not reading)
-                       (not given-up-open) frozen budget-spent flag-set covered)
-              stalled
-              (set-may-have-landed))
-     (stalled recover ((not syncing) (not base-mark-stale) (not reading)
-                       (not given-up-open) frozen (not budget-spent) flag-set
+     (stalled recover ((not syncing) base-mark-stale reading (not held)
+                       (not held-open) (not given-up-open) frozen
+                       (not budget-spent) flag-set covered) stalled
+              (clear-may-have-landed))
+     (stalled recover ((not syncing) base-mark-stale (not reading) held
+                       (not held-open) (not given-up-open) frozen flag-set
                        covered) stalled (set-may-have-landed))
      (stalled recover ((not syncing) (not base-mark-stale) (not reading)
-                       (not given-up-open) frozen (not budget-spent)
-                       (not flag-set) (not covered)) stalled
+                       (not held) (not held-open) (not given-up-open) frozen
+                       budget-spent flag-set covered) stalled
               (set-may-have-landed))
+     (stalled recover ((not syncing) (not base-mark-stale) (not reading)
+                       (not held) (not held-open) (not given-up-open) frozen
+                       (not budget-spent) flag-set covered) stalled
+              (set-may-have-landed))
+     (stalled recover ((not syncing) (not base-mark-stale) (not reading)
+                       (not held) (not held-open) (not given-up-open) frozen
+                       (not budget-spent) (not flag-set) (not covered)) stalled
+              (set-may-have-landed))
+     (stalled resume (syncing (not base-mark-stale) (not reading) (not held)
+                      (not held-open) (not given-up-landed) (not given-up-open)
+                      flag-set covered stage-waiting) waiting
+              (clear-result write-request-count))
+     (stalled resume ((not syncing) (not base-mark-stale) reading (not held)
+                      (not held-open) (not given-up-landed) (not given-up-open)
+                      flag-set covered stage-waiting) waiting
+              (clear-flag-fresh clear-reading clear-result set-covered
+               write-request-count send-put))
+     (stalled resume ((not syncing) (not reading) (not held) (not held-open)
+                      (not given-up-landed) (not given-up-open) flag-set
+                      covered stage-waiting) waiting
+              (clear-flag-fresh clear-result set-covered write-request-count
+               send-put))
+     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) (not given-up-landed)
+                      (not given-up-open) (not covered) stage-waiting) waiting
+              (clear-covered clear-flag-fresh clear-result write-request-count
+               send-put))
+     (stalled resume ((not syncing) base-mark-stale (not reading)
+                      (not held-open) (not given-up-landed) (not given-up-open)
+                      flag-set covered stage-fetching) fetching
+              (clear-result write-request-count send-getrev))
+     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) (not given-up-landed)
+                      (not given-up-open) flag-set stage-fetching) fetching
+              (clear-result write-request-count send-getrev))
+     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) (not given-up-landed)
+                      (not given-up-open) flag-set covered stage-probing)
+              waiting
+              (clear-flag-fresh clear-result set-covered write-request-count
+               send-put))
+     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) (not held-open) (not given-up-landed)
+                      (not given-up-open) (not flag-set) covered stage-probing)
+              probing
+              (clear-result write-request-count send-probe))
+     (stalled resume ((not syncing) base-mark-stale (not reading) held
+                      given-up-open flag-set covered stage-looking) checking
+              (clear-result write-request-count send-get))
+     (stalled resume ((not syncing) base-mark-stale reading (not held)
+                      given-up-open flag-set covered stage-looking) looking
+              (clear-result write-request-count send-lookup))
+     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) given-up-open flag-set stage-looking) looking
+              (clear-result write-request-count send-lookup))
+     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
+                      (not held) given-up-landed flag-set (not covered)
+                      stage-looking) fetching
+              (clear-result set-outcome write-given-up write-request-count
+               send-getrev))
      (stalled resume ((not syncing) base-mark-stale reading (not held)
                       (not held-open) (not given-up-landed) (not given-up-open)
                       flag-set covered stage-checking) checking
               (clear-result write-request-count send-get))
-     (stalled resume ((not syncing) base-mark-stale (not reading)
+     (stalled resume ((not syncing) base-mark-stale (not reading) held
+                      held-open flag-set covered stage-looking) checking
+              (clear-result write-request-count send-get))
+     (stalled resume ((not syncing) base-mark-stale (not reading) held
+                      (not held-open) (not given-up-landed) (not given-up-open)
+                      flag-set covered stage-checking) checking
+              (clear-result write-request-count send-get))
+     (stalled resume ((not syncing) base-mark-stale (not reading) (not held)
                       (not held-open) (not given-up-landed) (not given-up-open)
                       flag-set covered stage-checking) checking
               (clear-result write-request-count send-get))
@@ -10426,67 +11611,6 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                       (not given-up-open) (not flag-set) (not covered)
                       stage-checking) checking
               (clear-result write-request-count send-get))
-     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
-                      (not held) given-up-landed flag-set (not covered)
-                      stage-looking) fetching
-              (clear-result set-outcome write-given-up write-request-count
-               send-getrev))
-     (stalled resume ((not syncing) base-mark-stale reading (not held)
-                      given-up-open flag-set covered stage-looking) looking
-              (clear-result write-request-count send-lookup))
-     (stalled resume ((not syncing) base-mark-stale (not reading) held
-                      held-open flag-set covered stage-looking) looking
-              (clear-result write-request-count send-lookup))
-     (stalled resume ((not syncing) base-mark-stale (not reading) held
-                      given-up-open flag-set covered stage-looking) looking
-              (clear-result write-request-count send-lookup))
-     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
-                      (not held) given-up-open flag-set stage-looking) looking
-              (clear-result write-request-count send-lookup))
-     (stalled resume ((not syncing) base-mark-stale (not reading) (not held)
-                      (not held-open) (not given-up-landed) (not given-up-open)
-                      flag-set covered stage-fetching) fetching
-              (clear-result write-request-count send-getrev))
-     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
-                      (not held) (not held-open) (not given-up-landed)
-                      (not given-up-open) flag-set stage-fetching) fetching
-              (clear-result write-request-count send-getrev))
-     (stalled resume (syncing (not base-mark-stale) (not reading) (not held)
-                      (not held-open) (not given-up-landed) (not given-up-open)
-                      flag-set covered stage-waiting) waiting
-              (clear-result write-request-count))
-     (stalled resume ((not syncing) (not base-mark-stale) reading (not held)
-                      (not held-open) (not given-up-landed) (not given-up-open)
-                      flag-set covered stage-waiting) waiting
-              (clear-flag-fresh clear-reading clear-result set-covered
-               write-request-count send-put))
-     (stalled resume ((not syncing) base-mark-stale (not reading) (not held)
-                      (not held-open) (not given-up-landed) (not given-up-open)
-                      flag-set covered stage-waiting) waiting
-              (clear-flag-fresh clear-result set-covered write-request-count
-               send-put))
-     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
-                      (not held) (not held-open) (not given-up-landed)
-                      (not given-up-open) flag-set covered stage-waiting)
-              waiting
-              (clear-flag-fresh clear-result set-covered write-request-count
-               send-put))
-     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
-                      (not held) (not held-open) (not given-up-landed)
-                      (not given-up-open) flag-set covered stage-probing)
-              waiting
-              (clear-flag-fresh clear-result set-covered write-request-count
-               send-put))
-     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
-                      (not held) (not held-open) (not given-up-landed)
-                      (not given-up-open) (not flag-set) covered stage-probing)
-              probing
-              (clear-result write-request-count send-probe))
-     (stalled resume ((not syncing) (not base-mark-stale) (not reading)
-                      (not held) (not held-open) (not given-up-landed)
-                      (not given-up-open) (not covered) stage-waiting) waiting
-              (clear-covered clear-flag-fresh clear-result write-request-count
-               send-put))
      (stalled applied ((not mark-old) mark-new (not syncing)
                        (not base-mark-stale) (not held) (not live) own
                        (not given-up) (not maker) (not no-news) (not at-rest)
@@ -10514,6 +11638,16 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                        may-have-landed) idle
               (clear-attempt clear-head clear-refused set-outcome set-tag-ack
                write-base write-given-up write-request-count))
+     (stalled applied ((not mark-old) (not mark-new) (not syncing)
+                       base-mark-stale held (not live) own (not given-up)
+                       (not maker) (not no-news) (not at-rest) at-revision
+                       (not refusal-cleared) (not unresolved-review)
+                       (not tags-acknowledged) (not own-write)
+                       (not given-up-covered) echo (not given-up-landed)
+                       flag-set covered may-have-landed) idle
+              (clear-attempt clear-head clear-held clear-refused clear-tag-ack
+               set-outcome write-base write-base-mark write-given-up
+               write-request-count))
      (stalled applied ((not mark-old) (not mark-new) (not syncing)
                        (not base-mark-stale) (not held) (not live) own
                        (not given-up) (not maker) (not no-news) (not at-rest)
@@ -10847,138 +11981,172 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                          (not budget-spent) (not flag-set) (not covered))
               stalled
               ())
-     (stalled fault ((not syncing) base-mark-stale reading (not live)
-                     (not own-write) (not landed-covered) (not given-up-landed)
+     (stalled fault ((not syncing) base-mark-stale reading (not held)
+                     (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not given-up-landed)
                      (not given-up-open) (not budget-spent) (not budget-left)
                      (not fresh) flag-set covered (not may-have-landed))
               stalled
               ())
+     (stalled fault ((not syncing) base-mark-stale (not reading) held
+                     (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not given-up-landed)
+                     (not given-up-open) (not budget-left) (not fresh) flag-set
+                     covered may-have-landed) stalled ())
      (stalled fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) own-write (not landed-covered) holds-attempt
-                     (not given-up-landed) (not given-up-open) budget-spent
+                     (not held) (not held-open) (not live) own-write
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) budget-spent (not budget-left)
+                     (not fresh) flag-set covered may-have-landed) stalled ())
+     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) own-write
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) (not budget-spent) (not budget-left)
+                     (not fresh) flag-set covered) stalled ())
+     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) own-write
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open)
                      (not budget-left) (not fresh) flag-set covered
                      may-have-landed) stalled ())
      (stalled fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) own-write (not landed-covered) holds-attempt
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) budget-spent (not budget-left)
+                     (not fresh) flag-set covered) stalled ())
+     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) budget-spent (not budget-left)
+                     (not fresh) flag-set (not covered) may-have-landed)
+              stalled
+              ())
+     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) budget-spent (not budget-left)
+                     (not fresh) (not flag-set) (not covered) may-have-landed)
+              stalled
+              ())
+     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) (not budget-spent) (not budget-left)
+                     (not fresh) flag-set) stalled ())
+     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) (not budget-spent) (not budget-left)
+                     (not fresh) (not flag-set) covered may-have-landed)
+              stalled
+              ())
+     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) holds-attempt (not given-up-landed)
+                     (not given-up-open) (not budget-spent) (not budget-left)
+                     (not fresh) (not flag-set) (not covered)) stalled ())
+     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open) budget-spent
+                     (not budget-left) (not fresh) flag-set covered) stalled
+              ())
+     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open) budget-spent
+                     (not budget-left) (not fresh) (not flag-set) (not covered)
+                     may-have-landed) stalled ())
+     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not holds-attempt)
                      (not given-up-landed) (not given-up-open)
                      (not budget-spent) (not budget-left) (not fresh) flag-set
                      covered) stalled ())
      (stalled fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) own-write (not landed-covered)
-                     (not holds-attempt) (not given-up-landed)
-                     (not given-up-open) (not budget-left) (not fresh) flag-set
-                     covered may-have-landed) stalled ())
-     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
-                     budget-spent (not budget-left) (not fresh) flag-set
-                     may-have-landed) stalled ())
-     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
-                     budget-spent (not budget-left) (not fresh) (not flag-set)
-                     (not covered) may-have-landed) stalled ())
-     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
-                     (not budget-spent) (not budget-left) (not fresh) flag-set)
-              stalled
-              ())
-     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open)
                      (not budget-spent) (not budget-left) (not fresh)
-                     (not flag-set) covered may-have-landed) stalled ())
-     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     holds-attempt (not given-up-landed) (not given-up-open)
-                     (not budget-spent) (not budget-left) (not fresh)
-                     (not flag-set) (not covered)) stalled ())
-     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     (not holds-attempt) (not given-up-landed)
-                     (not given-up-open) budget-spent (not budget-left)
-                     (not fresh) flag-set covered may-have-landed) stalled ())
-     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     (not holds-attempt) (not given-up-landed)
-                     (not given-up-open) budget-spent (not budget-left)
-                     (not fresh) (not flag-set) (not covered) may-have-landed)
-              stalled
-              ())
-     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     (not holds-attempt) (not given-up-landed)
-                     (not given-up-open) (not budget-spent) (not budget-left)
-                     (not fresh) flag-set covered) stalled ())
-     (stalled fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     (not holds-attempt) (not given-up-landed)
-                     (not given-up-open) (not budget-spent) (not budget-left)
-                     (not fresh) (not flag-set) (not covered) may-have-landed)
-              stalled
-              ())
-     (stalled unauthorized ((not syncing) base-mark-stale reading (not live)
-                            (not own-write) (not landed-covered)
+                     (not flag-set) (not covered) may-have-landed) stalled ())
+     (stalled unauthorized ((not syncing) base-mark-stale reading (not held)
+                            (not live) (not own-write) (not landed-covered)
                             (not given-up-landed) (not budget-spent) flag-set
                             covered (not may-have-landed)) stalled ())
-     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) own-write (not landed-covered)
-                            holds-attempt (not given-up-landed) budget-spent
-                            flag-set covered may-have-landed) stalled ())
-     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) own-write (not landed-covered)
-                            holds-attempt (not given-up-landed)
-                            (not budget-spent) flag-set covered) stalled ())
-     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) own-write (not landed-covered)
-                            (not holds-attempt) (not given-up-landed) flag-set
-                            covered may-have-landed) stalled ())
-     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+     (stalled unauthorized ((not syncing) base-mark-stale (not reading) held
                             (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed) budget-spent
-                            flag-set may-have-landed) stalled ())
+                            (not given-up-landed) flag-set covered
+                            may-have-landed) stalled ())
      (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed) budget-spent
+                            (not held) (not live) own-write
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) budget-spent flag-set covered
+                            may-have-landed) stalled ())
+     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) own-write
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent) flag-set
+                            covered) stalled ())
+     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) own-write
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) flag-set covered
+                            may-have-landed) stalled ())
+     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) budget-spent flag-set covered)
+              stalled
+              ())
+     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) budget-spent flag-set
+                            (not covered) may-have-landed) stalled ())
+     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) budget-spent (not flag-set)
+                            (not covered) may-have-landed) stalled ())
+     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent) flag-set)
+              stalled
+              ())
+     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent)
+                            (not flag-set) covered may-have-landed) stalled ())
+     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) holds-attempt
+                            (not given-up-landed) (not budget-spent)
+                            (not flag-set) (not covered)) stalled ())
+     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) budget-spent flag-set covered)
+              stalled
+              ())
+     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) budget-spent (not flag-set)
+                            (not covered) may-have-landed) stalled ())
+     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent) flag-set
+                            covered) stalled ())
+     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent)
                             (not flag-set) (not covered) may-have-landed)
               stalled
               ())
-     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed)
-                            (not budget-spent) flag-set) stalled ())
-     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed)
-                            (not budget-spent) (not flag-set) covered
-                            may-have-landed) stalled ())
-     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            holds-attempt (not given-up-landed)
-                            (not budget-spent) (not flag-set) (not covered))
-              stalled
-              ())
-     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            budget-spent flag-set covered may-have-landed)
-              stalled
-              ())
-     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            budget-spent (not flag-set) (not covered)
-                            may-have-landed) stalled ())
-     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) flag-set covered) stalled ())
-     (stalled unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) (not flag-set) (not covered)
-                            may-have-landed) stalled ())
      (stalled not-found (mark-new (not syncing) (not base-mark-stale)
                          (not reading) (not held) (not live) (not own-write)
                          (not landed-covered) echo (not given-up-landed)
@@ -11056,462 +12224,545 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                          (not given-up-landed) (not budget-spent)
                          (not flag-set) (not covered) may-have-landed) stalled
               ())
-     (stalled head (mark-new (not syncing) base-mark-stale reading (not held)
-                    as-it-was (not held-open) (not live) (not refusal-stands)
-                    (not own-write) (not landed-covered) holds-attempt
-                    (not given-up-landed) (not given-up-open)
+     (stalled head ((not mark-old) mark-new (not syncing) base-mark-stale
+                    reading (not held) as-it-was (not held-open) (not live)
+                    (not refusal-stands) (not own-write) (not landed-covered)
+                    holds-attempt (not given-up-landed) (not given-up-open)
                     (not given-up-none) (not true-base-known)
                     (not life-changed) (not merge-conflict) (not merge-kept)
                     (not merge-changes) (not adoptable) (not budget-spent)
                     flag-set covered (not may-have-landed)) stalled ())
-     (stalled head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) own-write (not landed-covered)
+     (stalled head ((not mark-old) mark-new (not syncing) base-mark-stale
+                    (not reading) held (not as-it-was) held-open (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) flag-set covered
+                    may-have-landed) stalled ())
+     (stalled head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
+                    (not reading) (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not tags-acknowledged) own-write
+                    (not landed-covered) given-up-none true-base-known
+                    merge-kept (not adoptable) (not budget-spent) flag-set
+                    covered may-have-landed) stalled ())
+     (stalled head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
+                    (not reading) (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) holds-attempt
                     given-up-none true-base-known merge-kept (not adoptable)
-                    (not budget-spent) flag-set covered may-have-landed)
+                    budget-spent flag-set covered (not may-have-landed))
               stalled
               ())
-     (stalled head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) (not own-write)
-                    (not landed-covered) given-up-none (not true-base-known)
-                    (not life-changed) (not merge-conflict) (not merge-kept)
-                    (not merge-changes) (not adoptable) (not budget-spent)
-                    flag-set covered may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) as-it-was (not held-open) (not live)
+     (stalled head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
+                    (not reading) (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) holds-attempt
+                    given-up-none (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) (not budget-spent) flag-set covered
+                    may-have-landed) stalled ())
+     (stalled head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
+                    (not reading) (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) (not holds-attempt)
+                    given-up-none true-base-known merge-kept (not adoptable)
+                    budget-spent flag-set covered (not may-have-landed))
+              stalled
+              ())
+     (stalled head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
+                    (not reading) (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) (not holds-attempt)
+                    given-up-none (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) (not budget-spent) flag-set covered
+                    may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) as-it-was (not held-open) (not live)
                     (not refusal-stands) (not own-write) (not landed-covered)
                     (not given-up-landed) (not given-up-open)
                     (not given-up-none) (not true-base-known)
                     (not life-changed) (not merge-conflict) (not merge-kept)
                     (not merge-changes) (not adoptable) (not budget-spent)
                     flag-set covered (not may-have-landed)) stalled ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    tags-acknowledged (not own-write) (not landed-covered)
-                    holds-attempt given-up-open (not true-base-known)
-                    (not life-changed) (not merge-conflict) (not merge-kept)
-                    (not merge-changes) (not adoptable) (not budget-spent)
-                    flag-set covered (not may-have-landed)) stalled ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    tags-acknowledged (not own-write) (not landed-covered)
-                    holds-attempt given-up-none true-base-known life-changed
-                    (not adoptable) (not budget-spent) flag-set covered
-                    (not may-have-landed)) stalled ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    tags-acknowledged (not own-write) (not landed-covered)
-                    holds-attempt given-up-none true-base-known merge-conflict
-                    (not adoptable) (not budget-spent) flag-set covered
-                    (not may-have-landed)) stalled ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    tags-acknowledged (not own-write) (not landed-covered)
-                    holds-attempt given-up-none true-base-known merge-kept
-                    (not adoptable) (not budget-spent) flag-set covered
-                    (not may-have-landed)) stalled ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    tags-acknowledged (not own-write) (not landed-covered)
-                    holds-attempt given-up-none true-base-known merge-changes
-                    (not adoptable) (not budget-spent) flag-set covered
-                    (not may-have-landed)) stalled ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    tags-acknowledged (not own-write) (not landed-covered)
-                    (not holds-attempt) given-up-open (not true-base-known)
-                    (not life-changed) (not merge-conflict) (not merge-kept)
-                    (not merge-changes) (not adoptable) (not budget-spent)
-                    flag-set covered (not may-have-landed)) stalled ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) (not own-write)
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) tags-acknowledged (not own-write)
                     (not landed-covered) holds-attempt given-up-open
                     (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set covered
                     (not may-have-landed)) stalled ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) (not own-write)
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) tags-acknowledged (not own-write)
                     (not landed-covered) holds-attempt given-up-none
                     true-base-known life-changed (not adoptable)
                     (not budget-spent) flag-set covered (not may-have-landed))
               stalled
               ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) (not own-write)
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) tags-acknowledged (not own-write)
                     (not landed-covered) holds-attempt given-up-none
                     true-base-known merge-conflict (not adoptable)
                     (not budget-spent) flag-set covered (not may-have-landed))
               stalled
               ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) (not own-write)
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) tags-acknowledged (not own-write)
                     (not landed-covered) holds-attempt given-up-none
                     true-base-known merge-kept (not adoptable)
                     (not budget-spent) flag-set covered (not may-have-landed))
               stalled
               ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) (not own-write)
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) tags-acknowledged (not own-write)
                     (not landed-covered) holds-attempt given-up-none
                     true-base-known merge-changes (not adoptable)
                     (not budget-spent) flag-set covered (not may-have-landed))
               stalled
               ())
-     (stalled head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) (not own-write)
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) tags-acknowledged (not own-write)
                     (not landed-covered) (not holds-attempt) given-up-open
                     (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set covered
                     (not may-have-landed)) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged own-write
-                    (not landed-covered) holds-attempt given-up-open
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set covered
-                    may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged own-write
-                    (not landed-covered) holds-attempt given-up-none
-                    true-base-known life-changed (not adoptable) budget-spent
-                    flag-set covered may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged own-write
-                    (not landed-covered) holds-attempt given-up-none
-                    true-base-known merge-conflict (not adoptable) budget-spent
-                    flag-set covered may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged own-write
-                    (not landed-covered) holds-attempt given-up-none
-                    true-base-known merge-changes (not adoptable) flag-set
-                    covered may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged own-write
-                    (not landed-covered) (not holds-attempt) given-up-open
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set covered
-                    may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged own-write
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    true-base-known merge-conflict (not adoptable)
-                    (not budget-spent) flag-set covered may-have-landed)
-              stalled
-              ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged own-write
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    true-base-known merge-changes (not adoptable) flag-set
-                    covered may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
-                    (not landed-covered) holds-attempt given-up-open
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set may-have-landed)
-              stalled
-              ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
-                    (not landed-covered) holds-attempt given-up-open
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) (not flag-set)
-                    (not covered) may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
-                    (not landed-covered) holds-attempt given-up-none
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) budget-spent (not flag-set) (not covered)
-                    may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
-                    (not landed-covered) holds-attempt given-up-none
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set covered
-                    may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
-                    (not landed-covered) holds-attempt given-up-none
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) (not flag-set)
-                    (not covered) may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
-                    (not landed-covered) (not holds-attempt) given-up-open
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set covered
-                    may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) budget-spent (not flag-set) (not covered)
-                    may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set covered
-                    may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged (not own-write)
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) (not flag-set)
-                    (not covered) may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) holds-attempt given-up-landed
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set covered
-                    may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) holds-attempt given-up-open
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) flag-set covered may-have-landed) stalled
-              ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) holds-attempt given-up-none
-                    true-base-known life-changed (not adoptable) flag-set
-                    covered may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) holds-attempt given-up-none
-                    true-base-known merge-conflict (not adoptable) flag-set
-                    covered may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) holds-attempt given-up-none
-                    true-base-known merge-kept (not adoptable) flag-set covered
-                    may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) holds-attempt given-up-none
-                    true-base-known merge-changes (not adoptable) flag-set
-                    covered may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) (not holds-attempt) given-up-open
-                    (not true-base-known) (not life-changed)
-                    (not merge-conflict) (not merge-kept) (not merge-changes)
-                    (not adoptable) (not budget-spent) flag-set covered
-                    may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    true-base-known life-changed (not adoptable)
-                    (not budget-spent) flag-set covered may-have-landed)
-              stalled
-              ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    true-base-known merge-conflict (not adoptable)
-                    (not budget-spent) flag-set covered may-have-landed)
-              stalled
-              ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    true-base-known merge-kept (not adoptable) flag-set covered
-                    may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    true-base-known merge-changes (not adoptable) flag-set
-                    covered may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
                     (not refusal-stands) (not tags-acknowledged)
                     (not own-write) (not landed-covered) holds-attempt
                     given-up-open (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) (not budget-spent) flag-set covered
+                    (not may-have-landed)) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) holds-attempt
+                    given-up-none true-base-known life-changed (not adoptable)
+                    (not budget-spent) flag-set covered (not may-have-landed))
+              stalled
+              ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) holds-attempt
+                    given-up-none true-base-known merge-conflict
+                    (not adoptable) (not budget-spent) flag-set covered
+                    (not may-have-landed)) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) holds-attempt
+                    given-up-none true-base-known merge-kept (not adoptable)
+                    (not budget-spent) flag-set covered (not may-have-landed))
+              stalled
+              ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) holds-attempt
+                    given-up-none true-base-known merge-changes (not adoptable)
+                    (not budget-spent) flag-set covered (not may-have-landed))
+              stalled
+              ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) (not holds-attempt)
+                    given-up-open (not true-base-known) (not life-changed)
+                    (not merge-conflict) (not merge-kept) (not merge-changes)
+                    (not adoptable) (not budget-spent) flag-set covered
+                    (not may-have-landed)) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    (not reading) held (not as-it-was) held-open (not live)
+                    (not refusal-stands) (not tags-acknowledged)
+                    (not own-write) (not landed-covered) (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) flag-set covered
+                    may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged own-write (not landed-covered)
+                    holds-attempt given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set covered may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged own-write (not landed-covered)
+                    holds-attempt given-up-none true-base-known life-changed
+                    (not adoptable) budget-spent flag-set covered
+                    may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged own-write (not landed-covered)
+                    holds-attempt given-up-none true-base-known merge-conflict
+                    (not adoptable) budget-spent flag-set covered
+                    may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged own-write (not landed-covered)
+                    holds-attempt given-up-none true-base-known merge-changes
+                    (not adoptable) flag-set covered may-have-landed) stalled
+              ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged own-write (not landed-covered)
+                    (not holds-attempt) given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set covered may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged own-write (not landed-covered)
+                    (not holds-attempt) given-up-none true-base-known
+                    merge-conflict (not adoptable) (not budget-spent) flag-set
+                    covered may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged own-write (not landed-covered)
+                    (not holds-attempt) given-up-none true-base-known
+                    merge-changes (not adoptable) flag-set covered
+                    may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    (not flag-set) (not covered) may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-none (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) budget-spent
+                    (not flag-set) (not covered) may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-none (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set covered may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    holds-attempt given-up-none (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    (not flag-set) (not covered) may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    (not holds-attempt) given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set covered may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    (not holds-attempt) given-up-none (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) budget-spent
+                    (not flag-set) (not covered) may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    (not holds-attempt) given-up-none (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set covered may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged (not own-write) (not landed-covered)
+                    (not holds-attempt) given-up-none (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    (not flag-set) (not covered) may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    holds-attempt given-up-landed (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set covered may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    holds-attempt given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) flag-set covered
+                    may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    holds-attempt given-up-none true-base-known life-changed
+                    (not adoptable) flag-set covered may-have-landed) stalled
+              ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    holds-attempt given-up-none true-base-known merge-conflict
+                    (not adoptable) flag-set covered may-have-landed) stalled
+              ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    holds-attempt given-up-none true-base-known merge-kept
+                    (not adoptable) flag-set covered may-have-landed) stalled
+              ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    holds-attempt given-up-none true-base-known merge-changes
+                    (not adoptable) flag-set covered may-have-landed) stalled
+              ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    (not holds-attempt) given-up-open (not true-base-known)
+                    (not life-changed) (not merge-conflict) (not merge-kept)
+                    (not merge-changes) (not adoptable) (not budget-spent)
+                    flag-set covered may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    (not holds-attempt) given-up-none true-base-known
+                    life-changed (not adoptable) (not budget-spent) flag-set
+                    covered may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    (not holds-attempt) given-up-none true-base-known
+                    merge-conflict (not adoptable) (not budget-spent) flag-set
+                    covered may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    (not holds-attempt) given-up-none true-base-known
+                    merge-kept (not adoptable) flag-set covered may-have-landed)
+              stalled
+              ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    (not holds-attempt) given-up-none true-base-known
+                    merge-changes (not adoptable) flag-set covered
+                    may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-open
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set covered)
               stalled
               ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-open (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-open
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set (not covered)
                     may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-open (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-open
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) (not flag-set)
                     (not covered) may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none true-base-known merge-conflict
-                    (not adoptable) budget-spent flag-set covered
-                    may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    true-base-known merge-conflict (not adoptable) budget-spent
+                    flag-set covered may-have-landed) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    true-base-known merge-kept (not adoptable) budget-spent
+                    flag-set covered (not may-have-landed)) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     adoptable budget-spent (not flag-set) (not covered)
                     may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     adoptable (not budget-spent) flag-set covered
                     may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     adoptable (not budget-spent) (not flag-set) (not covered)
                     may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) budget-spent (not covered) may-have-landed)
               stalled
               ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set may-have-landed)
               stalled
               ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) holds-attempt given-up-none
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) (not flag-set)
                     (not covered) may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-open (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) (not holds-attempt) given-up-open
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set may-have-landed)
               stalled
               ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-open (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) (not holds-attempt) given-up-open
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) (not flag-set)
                     (not covered) may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-none (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) (not holds-attempt) given-up-none
+                    true-base-known merge-kept (not adoptable) budget-spent
+                    flag-set covered (not may-have-landed)) stalled ())
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) (not holds-attempt) given-up-none
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) budget-spent (not flag-set) (not covered)
                     may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-none (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) (not holds-attempt) given-up-none
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set covered
                     may-have-landed) stalled ())
-     (stalled head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-none (not true-base-known) (not life-changed)
+     (stalled head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) (not holds-attempt) given-up-none
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) (not flag-set)
                     (not covered) may-have-landed) stalled ())
-     (stalled revision ((not mark-new) (not base-mark-stale) (not live)
-                        tags-acknowledged own-write holds-attempt flag-set
-                        covered may-have-landed) stalled ())
-     (stalled revision ((not mark-new) (not base-mark-stale) (not live)
-                        tags-acknowledged own-write (not holds-attempt)
+     (stalled revision ((not mark-new) (not base-mark-stale) (not held)
+                        (not live) tags-acknowledged own-write holds-attempt
+                        flag-set covered may-have-landed) stalled ())
+     (stalled revision ((not mark-new) (not base-mark-stale) (not held)
+                        (not live) tags-acknowledged own-write
+                        (not holds-attempt) budget-spent flag-set covered
+                        may-have-landed) stalled ())
+     (stalled revision ((not mark-new) (not base-mark-stale) (not held)
+                        (not live) tags-acknowledged (not own-write)
+                        holds-attempt flag-set covered may-have-landed) stalled
+              ())
+     (stalled revision ((not mark-new) (not base-mark-stale) (not held)
+                        (not live) tags-acknowledged (not own-write)
+                        (not holds-attempt) (not budget-spent) flag-set covered
+                        may-have-landed) stalled ())
+     (stalled revision ((not mark-new) (not base-mark-stale) (not held)
+                        (not live) (not tags-acknowledged) own-write
                         budget-spent flag-set covered may-have-landed) stalled
               ())
-     (stalled revision ((not mark-new) (not base-mark-stale) (not live)
-                        tags-acknowledged (not own-write) holds-attempt
-                        flag-set covered may-have-landed) stalled ())
-     (stalled revision ((not mark-new) (not base-mark-stale) (not live)
-                        tags-acknowledged (not own-write) (not holds-attempt)
-                        (not budget-spent) flag-set covered may-have-landed)
-              stalled
-              ())
-     (stalled revision ((not mark-new) (not base-mark-stale) (not live)
-                        (not tags-acknowledged) own-write budget-spent flag-set
-                        covered may-have-landed) stalled ())
-     (stalled revision ((not mark-new) (not base-mark-stale) (not live)
-                        (not tags-acknowledged) (not own-write)
+     (stalled revision ((not mark-new) (not base-mark-stale) (not held)
+                        (not live) (not tags-acknowledged) (not own-write)
                         (not budget-spent) flag-set covered may-have-landed)
               stalled
               ())
@@ -11530,126 +12781,182 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                      (not live) (not purged) (not own-write) holds-attempt
                      given-up-none true-base-known merge-changes (not asked)
                      budget-spent flag-set (not covered)) stalled ())
-     (stalled not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) (not live)
-                          (not own-write) holds-attempt given-up-open
+     (stalled not-so-far (mark-new (not syncing) base-mark-stale (not reading)
+                          held (not asked-held) (not marked) (not held-never)
+                          (not as-it-was) held-open (not given-up-unmarked)
+                          (not live) (not own-write) (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) (not asked)
+                          flag-set covered may-have-landed) stalled ())
+     (stalled not-so-far (mark-new (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          given-up-none (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) (not asked)
+                          budget-spent flag-set covered (not may-have-landed))
+              stalled
+              ())
+     (stalled not-so-far ((not mark-new) (not syncing) base-mark-stale
+                          (not reading) held (not asked-held) (not marked)
+                          (not held-never) (not as-it-was) held-open
+                          (not given-up-unmarked) (not live) (not own-write)
+                          (not true-base-known) (not life-changed)
+                          (not merge-conflict) (not merge-kept)
+                          (not merge-changes) (not asked) flag-set covered
+                          may-have-landed) stalled ())
+     (stalled not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          holds-attempt given-up-open (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) asked flag-set
+                          (not covered) may-have-landed) stalled ())
+     (stalled not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          holds-attempt given-up-unknown (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) asked
+                          budget-spent flag-set (not covered) may-have-landed)
+              stalled
+              ())
+     (stalled not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          holds-attempt given-up-none (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) (not asked)
+                          budget-spent flag-set covered (not may-have-landed))
+              stalled
+              ())
+     (stalled not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          holds-attempt given-up-none (not true-base-known)
+                          (not life-changed) (not merge-conflict)
+                          (not merge-kept) (not merge-changes) (not asked)
+                          (not budget-spent) covered may-have-landed) stalled
+              ())
+     (stalled not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          (not holds-attempt) given-up-open
                           (not true-base-known) (not life-changed)
                           (not merge-conflict) (not merge-kept)
                           (not merge-changes) asked flag-set (not covered)
                           may-have-landed) stalled ())
-     (stalled not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) (not live)
-                          (not own-write) holds-attempt given-up-unknown
+     (stalled not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          (not holds-attempt) given-up-unknown
                           (not true-base-known) (not life-changed)
                           (not merge-conflict) (not merge-kept)
                           (not merge-changes) asked budget-spent flag-set
                           (not covered) may-have-landed) stalled ())
-     (stalled not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) (not live)
-                          (not own-write) holds-attempt given-up-none
+     (stalled not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          (not holds-attempt) given-up-none
                           (not true-base-known) (not life-changed)
                           (not merge-conflict) (not merge-kept)
-                          (not merge-changes) (not asked) (not budget-spent)
-                          covered may-have-landed) stalled ())
-     (stalled not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) (not live)
-                          (not own-write) (not holds-attempt) given-up-open
-                          (not true-base-known) (not life-changed)
-                          (not merge-conflict) (not merge-kept)
-                          (not merge-changes) asked flag-set (not covered)
-                          may-have-landed) stalled ())
-     (stalled not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) (not live)
-                          (not own-write) (not holds-attempt) given-up-unknown
-                          (not true-base-known) (not life-changed)
-                          (not merge-conflict) (not merge-kept)
-                          (not merge-changes) asked budget-spent flag-set
-                          (not covered) may-have-landed) stalled ())
-     (stalled not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) (not live)
-                          (not own-write) (not holds-attempt) given-up-none
+                          (not merge-changes) (not asked) budget-spent flag-set
+                          covered (not may-have-landed)) stalled ())
+     (stalled not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          (not holds-attempt) given-up-none
                           (not true-base-known) (not life-changed)
                           (not merge-conflict) (not merge-kept)
                           (not merge-changes) (not asked) (not budget-spent)
                           (not flag-set) covered may-have-landed) stalled ())
+     (stalled restored (mark-new (not mark-none) (not syncing) base-mark-stale
+                        held (not live) (not own-write) echo budget-spent
+                        flag-set covered may-have-landed) stalled ())
      (stalled restored (mark-new (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) own-write echo
-                        holds-attempt budget-spent flag-set covered
+                        (not base-mark-stale) (not held) (not live) own-write
+                        echo holds-attempt budget-spent flag-set covered
                         may-have-landed) stalled ())
      (stalled restored (mark-new (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        holds-attempt budget-spent flag-set covered
-                        may-have-landed) stalled ())
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo holds-attempt budget-spent
+                        flag-set covered may-have-landed) stalled ())
      (stalled restored (mark-new (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        holds-attempt (not budget-spent) flag-set covered)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo holds-attempt (not budget-spent)
+                        flag-set covered) stalled ())
+     (stalled restored (mark-new (not mark-none) (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo (not holds-attempt) budget-spent
+                        flag-set covered may-have-landed) stalled ())
+     (stalled restored (mark-new (not mark-none) (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo (not holds-attempt)
+                        (not budget-spent) flag-set covered) stalled ())
+     (stalled restored ((not mark-new) mark-none (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo holds-attempt budget-spent
+                        flag-set covered may-have-landed) stalled ())
+     (stalled restored ((not mark-new) mark-none (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo holds-attempt (not budget-spent)
+                        flag-set covered) stalled ())
+     (stalled restored ((not mark-new) mark-none (not syncing)
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo (not holds-attempt)
+                        (not budget-spent) flag-set covered may-have-landed)
               stalled
               ())
-     (stalled restored (mark-new (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        (not holds-attempt) (not budget-spent) flag-set covered)
-              stalled
-              ())
-     (stalled restored ((not mark-new) mark-none (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        holds-attempt budget-spent flag-set covered
-                        may-have-landed) stalled ())
-     (stalled restored ((not mark-new) mark-none (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        holds-attempt (not budget-spent) flag-set covered)
-              stalled
-              ())
-     (stalled restored ((not mark-new) mark-none (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        (not holds-attempt) (not budget-spent) flag-set covered
-                        may-have-landed) stalled ())
      (stalled restored ((not mark-new) (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        holds-attempt budget-spent flag-set covered
-                        may-have-landed) stalled ())
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo holds-attempt budget-spent
+                        flag-set covered may-have-landed) stalled ())
      (stalled restored ((not mark-new) (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) (not own-write) echo
-                        holds-attempt (not budget-spent) flag-set covered)
-              stalled
-              ())
-     (stalled restore-learned (base-mark-stale reading frozen
+                        (not base-mark-stale) (not held) (not live)
+                        (not own-write) echo holds-attempt (not budget-spent)
+                        flag-set covered) stalled ())
+     (stalled restore-learned (base-mark-stale reading (not held) frozen
                                (not budget-spent) flag-set covered) stalled
               (write-given-up))
      (stalled restore-learned (base-mark-stale (not reading) frozen flag-set
                                covered) stalled
               (clear-head clear-outcome set-held set-stage write-given-up))
-     (refused save (base-mark-stale (not reading) flag-set covered
+     (refused save (base-mark-stale (not reading) (not held) flag-set covered
                     refused-differs) idle
               (clear-refused write-generation write-text))
-     (refused save ((not base-mark-stale) (not reading) flag-set
+     (refused save ((not base-mark-stale) (not reading) (not held) flag-set
                     refused-differs) idle
               (clear-refused write-generation write-text))
-     (refused save ((not base-mark-stale) (not reading) (not flag-set)
-                    (not covered) refused-differs) idle
+     (refused save ((not base-mark-stale) (not reading) (not held)
+                    (not flag-set) (not covered) refused-differs) idle
               (clear-refused write-generation write-text))
-     (refused save-title (base-mark-stale (not reading) flag-set covered
-                          refused-differs) idle
+     (refused save-title (base-mark-stale (not reading) (not held) flag-set
+                          covered refused-differs) idle
               (clear-refused write-generation write-title))
-     (refused save-title ((not base-mark-stale) (not reading) flag-set
-                          refused-differs) idle
+     (refused save-title ((not base-mark-stale) (not reading) (not held)
+                          flag-set refused-differs) idle
               (clear-refused write-generation write-title))
-     (refused save-title ((not base-mark-stale) (not reading) (not flag-set)
-                          (not covered) refused-differs) idle
+     (refused save-title ((not base-mark-stale) (not reading) (not held)
+                          (not flag-set) (not covered) refused-differs) idle
               (clear-refused write-generation write-title))
-     (refused save-tags (base-mark-stale (not reading) flag-set covered
-                         refused-differs (not ack-kept)) idle
+     (refused save-tags (base-mark-stale (not reading) (not held) flag-set
+                         covered refused-differs (not ack-kept)) idle
               (clear-refused clear-tag-ack write-generation write-tags))
-     (refused save-tags ((not base-mark-stale) (not reading) flag-set
-                         refused-differs (not ack-kept)) idle
+     (refused save-tags ((not base-mark-stale) (not reading) (not held)
+                         flag-set refused-differs (not ack-kept)) idle
               (clear-refused clear-tag-ack write-generation write-tags))
-     (refused save-tags ((not base-mark-stale) (not reading) (not flag-set)
-                         (not covered) refused-differs (not ack-kept)) idle
+     (refused save-tags ((not base-mark-stale) (not reading) (not held)
+                         (not flag-set) (not covered) refused-differs
+                         (not ack-kept)) idle
               (clear-refused clear-tag-ack write-generation write-tags))
      (refused flag-set ((not covered)) refused (clear-flag-fresh set-flag))
      (refused retry (syncing (not base-unmarked) (not base-mark-stale) flag-set
@@ -11842,55 +13149,61 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
               refused
               ())
      (refused fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     (not holds-attempt) (not given-up-landed)
-                     (not given-up-open) (not budget-spent) (not budget-left)
-                     (not fresh) flag-set covered) refused ())
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open)
+                     (not budget-spent) (not budget-left) (not fresh) flag-set
+                     covered) refused ())
      (refused fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) (not own-write) (not landed-covered)
-                     (not holds-attempt) (not given-up-landed)
-                     (not given-up-open) (not budget-spent) (not budget-left)
-                     (not fresh) (not flag-set) (not covered) may-have-landed)
+                     (not held) (not held-open) (not live) (not own-write)
+                     (not landed-covered) (not holds-attempt)
+                     (not given-up-landed) (not given-up-open)
+                     (not budget-spent) (not budget-left) (not fresh)
+                     (not flag-set) (not covered) may-have-landed) refused ())
+     (refused unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent) flag-set
+                            covered) refused ())
+     (refused unauthorized ((not syncing) (not base-mark-stale) (not reading)
+                            (not held) (not live) (not own-write)
+                            (not landed-covered) (not holds-attempt)
+                            (not given-up-landed) (not budget-spent)
+                            (not flag-set) (not covered) may-have-landed)
               refused
               ())
-     (refused unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) flag-set covered) refused ())
-     (refused unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) (not own-write) (not landed-covered)
-                            (not holds-attempt) (not given-up-landed)
-                            (not budget-spent) (not flag-set) (not covered)
-                            may-have-landed) refused ())
      (refused not-found ((not mark-new) (not syncing) (not base-mark-stale)
                          (not reading) (not held) (not live) (not own-write)
                          (not landed-covered) echo (not holds-attempt)
                          (not given-up-landed) (not budget-spent) flag-set
                          covered) refused ())
-     (refused head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged)
-                    (not own-write) (not landed-covered) (not holds-attempt)
-                    given-up-open (not true-base-known) (not life-changed)
+     (refused head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) (not own-write)
+                    (not landed-covered) (not holds-attempt) given-up-open
+                    (not true-base-known) (not life-changed)
                     (not merge-conflict) (not merge-kept) (not merge-changes)
                     (not adoptable) (not budget-spent) flag-set covered
                     (not may-have-landed)) refused ())
-     (refused not-so-far ((not base-mark-stale) (not reading) (not held)
-                          (not asked-held) (not marked) (not held-never)
-                          (not as-it-was) (not given-up-unmarked) (not live)
-                          (not own-write) (not holds-attempt) given-up-none
+     (refused not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                          (not reading) (not held) (not asked-held)
+                          (not marked) (not held-never) (not as-it-was)
+                          (not given-up-unmarked) (not live) (not own-write)
+                          (not holds-attempt) given-up-none
                           (not true-base-known) (not life-changed)
                           (not merge-conflict) (not merge-kept)
                           (not merge-changes) asked (not budget-spent) flag-set
                           covered may-have-landed) refused ())
-     (merging save ((not base-mark-stale) (not reading) flag-set covered
-                    (not refused-differs)) merging
+     (merging save ((not base-mark-stale) (not reading) (not held) flag-set
+                    covered (not refused-differs)) merging
               (write-generation write-text))
-     (merging save-title ((not base-mark-stale) (not reading) flag-set covered
-                          (not refused-differs)) merging
+     (merging save-title ((not base-mark-stale) (not reading) (not held)
+                          flag-set covered (not refused-differs)) merging
               (write-generation write-title))
-     (merging save-tags ((not base-mark-stale) (not reading) flag-set covered
-                         (not refused-differs) (not ack-kept)) merging
+     (merging save-tags ((not base-mark-stale) (not reading) (not held)
+                         flag-set covered (not refused-differs) (not ack-kept))
+              merging
               (clear-tag-ack write-generation write-tags))
      (merging apply (base-mark-stale reading (not refusal-stands)
                      (not merge-conflict) flag-set covered) idle
@@ -11953,14 +13266,16 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                                    flag-set covered may-have-landed) merging
               ())
      (merging fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) own-write (not landed-covered)
-                     (not given-up-landed) (not given-up-open)
-                     (not budget-spent) (not budget-left) (not fresh) flag-set
-                     covered may-have-landed) merging ())
+                     (not held) (not held-open) (not live) own-write
+                     (not landed-covered) (not given-up-landed)
+                     (not given-up-open) (not budget-spent) (not budget-left)
+                     (not fresh) flag-set covered may-have-landed) merging ())
      (merging unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) own-write (not landed-covered)
-                            (not given-up-landed) (not budget-spent) flag-set
-                            covered may-have-landed) merging ())
+                            (not held) (not live) own-write
+                            (not landed-covered) (not given-up-landed)
+                            (not budget-spent) flag-set covered may-have-landed)
+              merging
+              ())
      (merging not-found ((not mark-new) (not syncing) (not base-mark-stale)
                          (not reading) (not held) (not live) own-write
                          (not landed-covered) echo (not given-up-landed)
@@ -11972,50 +13287,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                          (not landed-covered) (not echo) (not holds-attempt)
                          (not given-up-landed) (not budget-spent) flag-set
                          covered may-have-landed) merging ())
-     (merging head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not tags-acknowledged) own-write (not landed-covered)
-                    (not holds-attempt) given-up-none true-base-known
-                    merge-kept (not adoptable) (not budget-spent) flag-set
-                    covered may-have-landed) merging ())
-     (merging head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not own-write) (not landed-covered) holds-attempt
-                    given-up-none true-base-known merge-changes (not adoptable)
-                    (not budget-spent) flag-set covered (not may-have-landed))
-              merging
-              ())
-     (merging head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) tags-acknowledged own-write
-                    (not landed-covered) given-up-none true-base-known
-                    merge-changes (not adoptable) (not budget-spent) flag-set
-                    covered may-have-landed) merging ())
-     (merging head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) holds-attempt given-up-none
-                    true-base-known merge-changes (not adoptable)
-                    (not budget-spent) flag-set covered may-have-landed)
-              merging
-              ())
-     (merging head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    true-base-known life-changed (not adoptable)
-                    (not budget-spent) flag-set covered may-have-landed)
-              merging
-              ())
-     (merging head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    true-base-known merge-conflict (not adoptable)
-                    (not budget-spent) flag-set covered may-have-landed)
-              merging
-              ())
-     (merging head ((not mark-new) (not syncing) (not base-mark-stale)
+     (merging head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
                     (not reading) (not held) (not as-it-was) (not live)
                     (not refusal-stands) (not tags-acknowledged) own-write
                     (not landed-covered) (not holds-attempt) given-up-none
@@ -12023,46 +13295,87 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not budget-spent) flag-set covered may-have-landed)
               merging
               ())
-     (merging head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) (not holds-attempt) given-up-none
-                    true-base-known merge-changes (not adoptable)
+     (merging head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not own-write) (not landed-covered)
+                    holds-attempt given-up-none true-base-known merge-changes
+                    (not adoptable) (not budget-spent) flag-set covered
+                    (not may-have-landed)) merging ())
+     (merging head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    tags-acknowledged own-write (not landed-covered)
+                    given-up-none true-base-known merge-changes (not adoptable)
                     (not budget-spent) flag-set covered may-have-landed)
               merging
               ())
+     (merging head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    holds-attempt given-up-none true-base-known merge-changes
+                    (not adoptable) (not budget-spent) flag-set covered
+                    may-have-landed) merging ())
+     (merging head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    (not holds-attempt) given-up-none true-base-known
+                    life-changed (not adoptable) (not budget-spent) flag-set
+                    covered may-have-landed) merging ())
+     (merging head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    (not holds-attempt) given-up-none true-base-known
+                    merge-conflict (not adoptable) (not budget-spent) flag-set
+                    covered may-have-landed) merging ())
+     (merging head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    (not holds-attempt) given-up-none true-base-known
+                    merge-kept (not adoptable) (not budget-spent) flag-set
+                    covered may-have-landed) merging ())
+     (merging head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
+                    (not holds-attempt) given-up-none true-base-known
+                    merge-changes (not adoptable) (not budget-spent) flag-set
+                    covered may-have-landed) merging ())
      (merging restored (mark-new (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) own-write echo
-                        (not budget-spent) flag-set covered may-have-landed)
-              merging
-              ())
-     (merging restore-learned (base-mark-stale (not reading) frozen
+                        (not base-mark-stale) (not held) (not live) own-write
+                        echo (not budget-spent) flag-set covered
+                        may-have-landed) merging ())
+     (merging restore-learned (base-mark-stale (not reading) (not held) frozen
                                (not budget-spent) flag-set) checking
               (clear-head clear-outcome clear-result set-held write-given-up
                write-request-count send-get))
-     (review save ((not base-mark-stale) (not reading) flag-set
+     (review save ((not base-mark-stale) (not reading) (not held) flag-set
                    (not refused-differs)) review
              (write-generation write-text))
-     (review save ((not base-mark-stale) (not reading) (not flag-set)
-                   (not covered) (not refused-differs)) review
+     (review save ((not base-mark-stale) (not reading) (not held)
+                   (not flag-set) (not covered) (not refused-differs)) review
              (write-generation write-text))
-     (review save-title ((not base-mark-stale) (not reading) flag-set
-                         (not refused-differs)) review
+     (review save-title ((not base-mark-stale) (not reading) (not held)
+                         flag-set (not refused-differs)) review
              (write-generation write-title))
-     (review save-title ((not base-mark-stale) (not reading) (not flag-set)
-                         (not covered) (not refused-differs)) review
+     (review save-title ((not base-mark-stale) (not reading) (not held)
+                         (not flag-set) (not covered) (not refused-differs))
+             review
              (write-generation write-title))
-     (review save-tags ((not base-mark-stale) (not reading) flag-set
+     (review save-tags ((not base-mark-stale) (not reading) (not held) flag-set
                         (not refused-differs) (not ack-kept)) review
              (clear-tag-ack write-generation write-tags))
-     (review save-tags ((not base-mark-stale) (not reading) (not flag-set)
-                        (not covered) (not refused-differs) (not ack-kept))
-             review
+     (review save-tags ((not base-mark-stale) (not reading) (not held)
+                        (not flag-set) (not covered) (not refused-differs)
+                        (not ack-kept)) review
              (clear-tag-ack write-generation write-tags))
      (review flag-set ((not covered)) review (clear-flag-fresh set-flag))
      (review recover ((not syncing) (not base-mark-stale) (not reading)
-                      (not given-up-open) frozen (not budget-spent)
-                      (not flag-set) (not covered)) review
+                      (not held) (not held-open) (not given-up-open) frozen
+                      (not budget-spent) (not flag-set) (not covered)) review
              (set-may-have-landed))
      (review recheck (base-is-write) checking
              (clear-result write-request-count send-get))
@@ -12160,24 +13473,26 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
              review
              ())
      (review fault ((not syncing) (not base-mark-stale) (not reading)
-                    (not live) own-write (not landed-covered)
-                    (not given-up-landed) (not given-up-open)
-                    (not budget-spent) (not budget-left) (not fresh) flag-set
-                    covered may-have-landed) review ())
+                    (not held) (not held-open) (not live) own-write
+                    (not landed-covered) (not given-up-landed)
+                    (not given-up-open) (not budget-spent) (not budget-left)
+                    (not fresh) flag-set covered may-have-landed) review ())
      (review fault ((not syncing) (not base-mark-stale) (not reading)
-                    (not live) (not own-write) (not landed-covered)
-                    (not given-up-landed) (not given-up-open)
-                    (not budget-spent) (not budget-left) (not fresh)
-                    (not flag-set) (not covered) may-have-landed) review ())
+                    (not held) (not held-open) (not live) (not own-write)
+                    (not landed-covered) (not given-up-landed)
+                    (not given-up-open) (not budget-spent) (not budget-left)
+                    (not fresh) (not flag-set) (not covered) may-have-landed)
+             review
+             ())
      (review unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                           (not live) own-write (not landed-covered)
+                           (not held) (not live) own-write (not landed-covered)
                            (not given-up-landed) (not budget-spent) flag-set
                            covered may-have-landed) review ())
      (review unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                           (not live) (not own-write) (not landed-covered)
-                           (not given-up-landed) (not budget-spent)
-                           (not flag-set) (not covered) may-have-landed) review
-             ())
+                           (not held) (not live) (not own-write)
+                           (not landed-covered) (not given-up-landed)
+                           (not budget-spent) (not flag-set) (not covered)
+                           may-have-landed) review ())
      (review not-found ((not mark-new) (not syncing) (not base-mark-stale)
                         (not reading) (not held) (not live) own-write
                         (not landed-covered) echo (not given-up-landed)
@@ -12194,116 +13509,117 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                         (not landed-covered) (not echo) (not given-up-landed)
                         (not budget-spent) (not flag-set) (not covered)
                         may-have-landed) review ())
-     (review head (mark-new (not syncing) (not base-mark-stale) (not reading)
-                   (not held) (not as-it-was) (not live) (not refusal-stands)
-                   (not tags-acknowledged) own-write (not landed-covered)
-                   given-up-none true-base-known merge-kept (not adoptable)
-                   (not budget-spent) flag-set covered may-have-landed) review
-             ())
-     (review head ((not mark-new) (not syncing) base-mark-stale reading
-                   (not held) (not as-it-was) (not live) (not refusal-stands)
-                   (not own-write) (not landed-covered) holds-attempt
-                   given-up-none true-base-known merge-conflict (not adoptable)
-                   (not budget-spent) flag-set covered (not may-have-landed))
-             review
-             ())
-     (review head ((not mark-new) (not syncing) (not base-mark-stale)
-                   (not reading) (not held) (not as-it-was) (not live)
-                   (not refusal-stands) tags-acknowledged own-write
-                   (not landed-covered) (not holds-attempt) given-up-none
-                   true-base-known merge-conflict (not adoptable)
-                   (not budget-spent) flag-set covered may-have-landed) review
-             ())
-     (review head ((not mark-new) (not syncing) (not base-mark-stale)
-                   (not reading) (not held) (not as-it-was) (not live)
-                   (not refusal-stands) tags-acknowledged (not own-write)
-                   (not landed-covered) given-up-none (not true-base-known)
-                   (not life-changed) (not merge-conflict) (not merge-kept)
-                   (not merge-changes) (not adoptable) (not budget-spent)
-                   (not flag-set) (not covered) may-have-landed) review ())
-     (review head ((not mark-new) (not syncing) (not base-mark-stale)
+     (review head ((not mark-old) mark-new (not syncing) (not base-mark-stale)
                    (not reading) (not held) (not as-it-was) (not live)
                    (not refusal-stands) (not tags-acknowledged) own-write
-                   (not landed-covered) holds-attempt given-up-none
-                   true-base-known merge-conflict (not adoptable)
-                   (not budget-spent) flag-set covered may-have-landed) review
-             ())
-     (review head ((not mark-new) (not syncing) (not base-mark-stale)
-                   (not reading) (not held) (not as-it-was) (not live)
-                   (not refusal-stands) (not tags-acknowledged) own-write
-                   (not landed-covered) (not holds-attempt) given-up-none
-                   true-base-known life-changed (not adoptable)
-                   (not budget-spent) flag-set covered may-have-landed) review
-             ())
-     (review head ((not mark-new) (not syncing) (not base-mark-stale)
-                   (not reading) (not held) (not as-it-was) (not live)
-                   (not refusal-stands) (not tags-acknowledged) own-write
-                   (not landed-covered) (not holds-attempt) given-up-none
-                   true-base-known merge-conflict (not adoptable)
-                   (not budget-spent) flag-set covered may-have-landed) review
-             ())
-     (review head ((not mark-new) (not syncing) (not base-mark-stale)
-                   (not reading) (not held) (not as-it-was) (not live)
-                   (not refusal-stands) (not tags-acknowledged) own-write
-                   (not landed-covered) (not holds-attempt) given-up-none
-                   true-base-known merge-kept (not adoptable)
-                   (not budget-spent) flag-set covered may-have-landed) review
-             ())
-     (review head ((not mark-new) (not syncing) (not base-mark-stale)
-                   (not reading) (not held) (not as-it-was) (not live)
-                   (not refusal-stands) (not tags-acknowledged) own-write
-                   (not landed-covered) (not holds-attempt) given-up-none
-                   true-base-known merge-kept (not adoptable)
-                   (not budget-spent) (not flag-set) (not covered)
-                   may-have-landed) review ())
-     (review head ((not mark-new) (not syncing) (not base-mark-stale)
-                   (not reading) (not held) (not as-it-was) (not live)
-                   (not refusal-stands) (not tags-acknowledged) own-write
-                   (not landed-covered) (not holds-attempt) given-up-none
-                   true-base-known merge-changes (not adoptable)
-                   (not budget-spent) flag-set covered may-have-landed) review
-             ())
-     (review head ((not mark-new) (not syncing) (not base-mark-stale)
-                   (not reading) (not held) (not as-it-was) (not live)
-                   (not refusal-stands) (not tags-acknowledged) (not own-write)
-                   (not landed-covered) holds-attempt given-up-none
-                   (not true-base-known) (not life-changed)
-                   (not merge-conflict) (not merge-kept) (not merge-changes)
-                   adoptable (not budget-spent) (not flag-set) (not covered)
-                   may-have-landed) review ())
-     (review head ((not mark-new) (not syncing) (not base-mark-stale)
-                   (not reading) (not held) (not as-it-was) (not live)
-                   (not refusal-stands) (not tags-acknowledged) (not own-write)
-                   (not landed-covered) holds-attempt given-up-none
-                   (not true-base-known) (not life-changed)
-                   (not merge-conflict) (not merge-kept) (not merge-changes)
-                   (not adoptable) (not budget-spent) (not covered)
-                   may-have-landed) review ())
-     (review head ((not mark-new) (not syncing) (not base-mark-stale)
-                   (not reading) (not held) (not as-it-was) (not live)
-                   (not refusal-stands) (not tags-acknowledged) (not own-write)
-                   (not landed-covered) (not holds-attempt) given-up-none
-                   (not true-base-known) (not life-changed)
+                   (not landed-covered) given-up-none true-base-known
+                   merge-kept (not adoptable) (not budget-spent) flag-set
+                   covered may-have-landed) review ())
+     (review head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                   reading (not held) (not as-it-was) (not live)
+                   (not refusal-stands) (not own-write) (not landed-covered)
+                   holds-attempt given-up-none true-base-known merge-conflict
+                   (not adoptable) (not budget-spent) flag-set covered
+                   (not may-have-landed)) review ())
+     (review head ((not mark-old) (not mark-new) (not syncing)
+                   (not base-mark-stale) (not reading) (not held)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   tags-acknowledged own-write (not landed-covered)
+                   (not holds-attempt) given-up-none true-base-known
+                   merge-conflict (not adoptable) (not budget-spent) flag-set
+                   covered may-have-landed) review ())
+     (review head ((not mark-old) (not mark-new) (not syncing)
+                   (not base-mark-stale) (not reading) (not held)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   tags-acknowledged (not own-write) (not landed-covered)
+                   given-up-none (not true-base-known) (not life-changed)
                    (not merge-conflict) (not merge-kept) (not merge-changes)
                    (not adoptable) (not budget-spent) (not flag-set)
                    (not covered) may-have-landed) review ())
+     (review head ((not mark-old) (not mark-new) (not syncing)
+                   (not base-mark-stale) (not reading) (not held)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) own-write (not landed-covered)
+                   holds-attempt given-up-none true-base-known merge-conflict
+                   (not adoptable) (not budget-spent) flag-set covered
+                   may-have-landed) review ())
+     (review head ((not mark-old) (not mark-new) (not syncing)
+                   (not base-mark-stale) (not reading) (not held)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) own-write (not landed-covered)
+                   (not holds-attempt) given-up-none true-base-known
+                   life-changed (not adoptable) (not budget-spent) flag-set
+                   covered may-have-landed) review ())
+     (review head ((not mark-old) (not mark-new) (not syncing)
+                   (not base-mark-stale) (not reading) (not held)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) own-write (not landed-covered)
+                   (not holds-attempt) given-up-none true-base-known
+                   merge-conflict (not adoptable) (not budget-spent) flag-set
+                   covered may-have-landed) review ())
+     (review head ((not mark-old) (not mark-new) (not syncing)
+                   (not base-mark-stale) (not reading) (not held)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) own-write (not landed-covered)
+                   (not holds-attempt) given-up-none true-base-known merge-kept
+                   (not adoptable) (not budget-spent) flag-set covered
+                   may-have-landed) review ())
+     (review head ((not mark-old) (not mark-new) (not syncing)
+                   (not base-mark-stale) (not reading) (not held)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) own-write (not landed-covered)
+                   (not holds-attempt) given-up-none true-base-known merge-kept
+                   (not adoptable) (not budget-spent) (not flag-set)
+                   (not covered) may-have-landed) review ())
+     (review head ((not mark-old) (not mark-new) (not syncing)
+                   (not base-mark-stale) (not reading) (not held)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) own-write (not landed-covered)
+                   (not holds-attempt) given-up-none true-base-known
+                   merge-changes (not adoptable) (not budget-spent) flag-set
+                   covered may-have-landed) review ())
+     (review head ((not mark-old) (not mark-new) (not syncing)
+                   (not base-mark-stale) (not reading) (not held)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) (not own-write) (not landed-covered)
+                   holds-attempt given-up-none (not true-base-known)
+                   (not life-changed) (not merge-conflict) (not merge-kept)
+                   (not merge-changes) adoptable (not budget-spent)
+                   (not flag-set) (not covered) may-have-landed) review ())
+     (review head ((not mark-old) (not mark-new) (not syncing)
+                   (not base-mark-stale) (not reading) (not held)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) (not own-write) (not landed-covered)
+                   holds-attempt given-up-none (not true-base-known)
+                   (not life-changed) (not merge-conflict) (not merge-kept)
+                   (not merge-changes) (not adoptable) (not budget-spent)
+                   (not covered) may-have-landed) review ())
+     (review head ((not mark-old) (not mark-new) (not syncing)
+                   (not base-mark-stale) (not reading) (not held)
+                   (not as-it-was) (not live) (not refusal-stands)
+                   (not tags-acknowledged) (not own-write) (not landed-covered)
+                   (not holds-attempt) given-up-none (not true-base-known)
+                   (not life-changed) (not merge-conflict) (not merge-kept)
+                   (not merge-changes) (not adoptable) (not budget-spent)
+                   (not flag-set) (not covered) may-have-landed) review ())
      (review restored (mark-new (not mark-none) (not syncing)
-                       (not base-mark-stale) (not live) own-write echo
-                       (not budget-spent) flag-set covered may-have-landed)
+                       (not base-mark-stale) (not held) (not live) own-write
+                       echo (not budget-spent) flag-set covered may-have-landed)
              review
              ())
-     (review restore-learned (base-mark-stale (not reading) frozen
+     (review restore-learned (base-mark-stale (not reading) (not held) frozen
                               (not budget-spent) flag-set covered) checking
              (clear-head clear-outcome clear-result set-held write-given-up
               write-request-count send-get))
-     (handoff save ((not base-mark-stale) (not reading) flag-set covered
-                    (not refused-differs)) handoff
+     (handoff save ((not base-mark-stale) (not reading) (not held) flag-set
+                    covered (not refused-differs)) handoff
               (write-generation write-text))
-     (handoff save-title ((not base-mark-stale) (not reading) flag-set covered
-                          (not refused-differs)) handoff
+     (handoff save-title ((not base-mark-stale) (not reading) (not held)
+                          flag-set covered (not refused-differs)) handoff
               (write-generation write-title))
-     (handoff save-tags ((not base-mark-stale) (not reading) flag-set covered
-                         (not refused-differs) (not ack-kept)) handoff
+     (handoff save-tags ((not base-mark-stale) (not reading) (not held)
+                         flag-set covered (not refused-differs) (not ack-kept))
+              handoff
               (clear-tag-ack write-generation write-tags))
      (handoff applied ((not mark-old) (not mark-new) (not syncing)
                        (not base-mark-stale) (not held) (not live) own
@@ -12330,66 +13646,70 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                                    flag-set covered may-have-landed) handoff
               ())
      (handoff fault ((not syncing) (not base-mark-stale) (not reading)
-                     (not live) own-write (not landed-covered)
-                     (not given-up-landed) (not given-up-open)
-                     (not budget-spent) (not budget-left) (not fresh) flag-set
-                     covered may-have-landed) handoff ())
+                     (not held) (not held-open) (not live) own-write
+                     (not landed-covered) (not given-up-landed)
+                     (not given-up-open) (not budget-spent) (not budget-left)
+                     (not fresh) flag-set covered may-have-landed) handoff ())
      (handoff unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                            (not live) own-write (not landed-covered)
-                            (not given-up-landed) (not budget-spent) flag-set
-                            covered may-have-landed) handoff ())
+                            (not held) (not live) own-write
+                            (not landed-covered) (not given-up-landed)
+                            (not budget-spent) flag-set covered may-have-landed)
+              handoff
+              ())
      (handoff not-found ((not mark-new) (not syncing) (not base-mark-stale)
                          (not reading) (not held) (not live) own-write
                          (not landed-covered) echo (not given-up-landed)
                          (not budget-spent) flag-set covered may-have-landed)
               handoff
               ())
-     (handoff head ((not mark-new) (not syncing) base-mark-stale reading
-                    (not held) (not as-it-was) (not live) (not refusal-stands)
-                    (not own-write) (not landed-covered) holds-attempt
+     (handoff head ((not mark-old) (not mark-new) (not syncing) base-mark-stale
+                    reading (not held) (not as-it-was) (not live)
+                    (not refusal-stands) (not own-write) (not landed-covered)
+                    holds-attempt given-up-none true-base-known life-changed
+                    (not adoptable) (not budget-spent) flag-set covered
+                    (not may-have-landed)) handoff ())
+     (handoff head ((not mark-old) (not mark-new) (not syncing)
+                    (not base-mark-stale) (not reading) (not held)
+                    (not as-it-was) (not live) (not refusal-stands)
+                    (not tags-acknowledged) own-write (not landed-covered)
                     given-up-none true-base-known life-changed (not adoptable)
-                    (not budget-spent) flag-set covered (not may-have-landed))
+                    (not budget-spent) flag-set covered may-have-landed)
               handoff
               ())
-     (handoff head ((not mark-new) (not syncing) (not base-mark-stale)
-                    (not reading) (not held) (not as-it-was) (not live)
-                    (not refusal-stands) (not tags-acknowledged) own-write
-                    (not landed-covered) given-up-none true-base-known
-                    life-changed (not adoptable) (not budget-spent) flag-set
-                    covered may-have-landed) handoff ())
      (handoff restored (mark-new (not mark-none) (not syncing)
-                        (not base-mark-stale) (not live) own-write echo
-                        (not budget-spent) flag-set covered may-have-landed)
-              handoff
-              ())
-     (handoff restore-learned (base-mark-stale (not reading) frozen
+                        (not base-mark-stale) (not held) (not live) own-write
+                        echo (not budget-spent) flag-set covered
+                        may-have-landed) handoff ())
+     (handoff restore-learned (base-mark-stale (not reading) (not held) frozen
                                (not budget-spent) flag-set covered) checking
               (clear-head clear-outcome clear-result set-held write-given-up
                write-request-count send-get))
-     (dead save (base-mark-stale (not reading) flag-set covered
+     (dead save (base-mark-stale (not reading) (not held) flag-set covered
                  (not refused-differs)) dead (write-generation write-text))
-     (dead save ((not base-mark-stale) (not reading) flag-set covered
-                 (not refused-differs)) dead (write-generation write-text))
-     (dead save ((not base-mark-stale) (not reading) (not flag-set)
+     (dead save ((not base-mark-stale) (not reading) (not held) flag-set
+                 covered (not refused-differs)) dead
+           (write-generation write-text))
+     (dead save ((not base-mark-stale) (not reading) (not held) (not flag-set)
                  (not covered) (not refused-differs)) dead
            (write-generation write-text))
-     (dead save-title (base-mark-stale (not reading) flag-set covered
-                       (not refused-differs)) dead
+     (dead save-title (base-mark-stale (not reading) (not held) flag-set
+                       covered (not refused-differs)) dead
            (write-generation write-title))
-     (dead save-title ((not base-mark-stale) (not reading) flag-set covered
-                       (not refused-differs)) dead
+     (dead save-title ((not base-mark-stale) (not reading) (not held) flag-set
+                       covered (not refused-differs)) dead
            (write-generation write-title))
-     (dead save-title ((not base-mark-stale) (not reading) (not flag-set)
-                       (not covered) (not refused-differs)) dead
+     (dead save-title ((not base-mark-stale) (not reading) (not held)
+                       (not flag-set) (not covered) (not refused-differs)) dead
            (write-generation write-title))
-     (dead save-tags (base-mark-stale (not reading) flag-set covered
+     (dead save-tags (base-mark-stale (not reading) (not held) flag-set covered
                       (not refused-differs) (not ack-kept)) dead
            (clear-tag-ack write-generation write-tags))
-     (dead save-tags ((not base-mark-stale) (not reading) flag-set covered
-                      (not refused-differs) (not ack-kept)) dead
+     (dead save-tags ((not base-mark-stale) (not reading) (not held) flag-set
+                      covered (not refused-differs) (not ack-kept)) dead
            (clear-tag-ack write-generation write-tags))
-     (dead save-tags ((not base-mark-stale) (not reading) (not flag-set)
-                      (not covered) (not refused-differs) (not ack-kept)) dead
+     (dead save-tags ((not base-mark-stale) (not reading) (not held)
+                      (not flag-set) (not covered) (not refused-differs)
+                      (not ack-kept)) dead
            (clear-tag-ack write-generation write-tags))
      (dead applied ((not mark-old) (not mark-new) (not syncing)
                     (not base-mark-stale) (not held) (not live) (not own)
@@ -12438,34 +13758,38 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                       (not budget-spent) flag-set covered (not may-have-landed))
            dead
            ())
-     (dead fault ((not syncing) base-mark-stale (not reading) (not live)
-                  (not own-write) (not landed-covered) (not holds-attempt)
+     (dead fault ((not syncing) base-mark-stale (not reading) (not held)
+                  (not held-open) (not live) (not own-write)
+                  (not landed-covered) (not holds-attempt)
                   (not given-up-landed) (not given-up-open) (not budget-spent)
                   (not budget-left) (not fresh) flag-set covered
                   (not may-have-landed)) dead ())
-     (dead fault ((not syncing) (not base-mark-stale) (not reading) (not live)
-                  (not own-write) (not landed-covered) (not holds-attempt)
+     (dead fault ((not syncing) (not base-mark-stale) (not reading) (not held)
+                  (not held-open) (not live) (not own-write)
+                  (not landed-covered) (not holds-attempt)
                   (not given-up-landed) (not given-up-open) (not budget-spent)
                   (not budget-left) (not fresh) flag-set covered) dead ())
-     (dead fault ((not syncing) (not base-mark-stale) (not reading) (not live)
-                  (not own-write) (not landed-covered) (not holds-attempt)
+     (dead fault ((not syncing) (not base-mark-stale) (not reading) (not held)
+                  (not held-open) (not live) (not own-write)
+                  (not landed-covered) (not holds-attempt)
                   (not given-up-landed) (not given-up-open) (not budget-spent)
                   (not budget-left) (not fresh) (not flag-set) (not covered)
                   may-have-landed) dead ())
-     (dead unauthorized ((not syncing) base-mark-stale (not reading) (not live)
-                         (not own-write) (not landed-covered)
+     (dead unauthorized ((not syncing) base-mark-stale (not reading) (not held)
+                         (not live) (not own-write) (not landed-covered)
                          (not holds-attempt) (not given-up-landed)
                          (not budget-spent) flag-set covered
                          (not may-have-landed)) dead ())
      (dead unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                         (not live) (not own-write) (not landed-covered)
-                         (not holds-attempt) (not given-up-landed)
-                         (not budget-spent) flag-set covered) dead ())
+                         (not held) (not live) (not own-write)
+                         (not landed-covered) (not holds-attempt)
+                         (not given-up-landed) (not budget-spent) flag-set
+                         covered) dead ())
      (dead unauthorized ((not syncing) (not base-mark-stale) (not reading)
-                         (not live) (not own-write) (not landed-covered)
-                         (not holds-attempt) (not given-up-landed)
-                         (not budget-spent) (not flag-set) (not covered)
-                         may-have-landed) dead ())
+                         (not held) (not live) (not own-write)
+                         (not landed-covered) (not holds-attempt)
+                         (not given-up-landed) (not budget-spent)
+                         (not flag-set) (not covered) may-have-landed) dead ())
      (dead not-found ((not mark-new) (not syncing) base-mark-stale
                       (not reading) (not held) (not live) (not own-write)
                       (not landed-covered) (not echo) (not holds-attempt)
@@ -12498,21 +13822,22 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                   (not asked) (not budget-spent) flag-set (not may-have-landed))
            dead
            ())
-     (dead not-so-far ((not base-mark-stale) (not reading) (not held)
-                       (not asked-held) (not marked) (not held-never)
-                       (not as-it-was) (not given-up-unmarked) (not live)
-                       (not own-write) (not holds-attempt) given-up-open
-                       (not true-base-known) (not life-changed)
+     (dead not-so-far ((not mark-new) (not syncing) (not base-mark-stale)
+                       (not reading) (not held) (not asked-held) (not marked)
+                       (not held-never) (not as-it-was) (not given-up-unmarked)
+                       (not live) (not own-write) (not holds-attempt)
+                       given-up-open (not true-base-known) (not life-changed)
                        (not merge-conflict) (not merge-kept)
                        (not merge-changes) asked (not budget-spent) flag-set
                        (not covered) may-have-landed) dead ())
      (dead restored (mark-new (not mark-none) (not syncing)
-                     (not base-mark-stale) (not live) (not own-write) echo
-                     (not holds-attempt) (not budget-spent) flag-set covered)
+                     (not base-mark-stale) (not held) (not live)
+                     (not own-write) echo (not holds-attempt)
+                     (not budget-spent) flag-set covered) dead ())
+     (dead restore-learned (base-mark-stale (not reading) (not held)
+                            (not frozen) (not budget-spent) flag-set covered)
            dead
            ())
-     (dead restore-learned (base-mark-stale (not reading) (not frozen)
-                            (not budget-spent) flag-set covered) dead ())
      (stopped applied ((not mark-old) (not mark-new) (not syncing)
                        (not base-mark-stale) (not held) (not live) (not own)
                        given-up (not maker) (not no-news) at-rest at-revision

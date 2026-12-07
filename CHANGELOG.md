@@ -18,7 +18,9 @@ records live in memory only.
 - The restore mark in the shell: `Techo-Mark` is read from every answer
   and sent on every write, and after a server restore a waiting write
   is held, its Note read again and its request looked up before it is
-  sent again. A hold that is interrupted stops the Note for now.
+  sent again. A hold met by a timeout, a server
+  error, a save or a second restore stays held and reads its Note
+  again; when its budget is spent it stalls until resumed.
 - `techo-sync.el`, `techo-http.el`, `techo-note.el`, `techo-store.el`: one
   Note goes round trip against a real server (`make check-e2e`). Sync
   state is kept in memory only. Every package file requires Emacs 30.1.

@@ -915,3 +915,48 @@ rule that avoids it.
 - **Rule:** close a row over every fact a key of its event can hold, and
   check it by turning one fact of every explored key: no row may take the
   result unless a model met it.
+
+## A restart keyed on a flag fires wherever the flag is set
+
+- **Expected:** a fault or a resume during a hold starts the hold again
+  from the read of the node.
+- **Happened:** the restart asked only whether the request was held. It
+  is also held while a given-up write, found landed, has its copy read.
+  There the restart skipped the copy, and the decision merged our own
+  landed write as a peer's: the person's text was overwritten silently.
+- **See it again:** `scripts/guix-env python3 -B
+  .plans/check-tag-mutations.py --only
+  m1r4-review-held-fault-in-fetching-reads-the-head` puts it back, and
+  `test_upload_a_fault_to_a_found_given_up_writes_copy_read_reads_the_copy_again`
+  fails. Reproduced 2026-12-06.
+- **Rule:** scope a restart to its own phases, never to a flag alone.
+
+## A landing kept in one place is lost when a sync clears that place
+
+- **Expected:** after a restore every given-up request is asked again
+  under the new mark.
+- **Happened:** a given-up request found landed left the list of given-up
+  IDs; only the outcome named it. The sync cleared the outcome and asked
+  the list, so that request was never asked, and the write was merged
+  from the old base. On `main` since M1r2.
+- **See it again:** `scripts/guix-env python3 -B
+  .plans/check-tag-mutations.py --only
+  m1r4-review-upload-sync-forgets-a-found-given-up` puts it back, and
+  `test_upload_a_sync_asks_again_a_given_up_write_found_landed_before_it`
+  fails. Reproduced 2026-12-06.
+- **Rule:** a sync asks again every given-up ID the record knows of,
+  wherever it is kept; and a rule checked before a restore is checked
+  after one too.
+
+## A flag set for a hold must be cleared by every way the hold ends
+
+- **Expected:** a held request that is settled is no longer held.
+- **Happened:** the request's own `200`, taken after a crash lost the
+  hold's release, settled it and left it held; a save made meanwhile was
+  then sent while held.
+- **See it again:** `scripts/guix-env python3 -B
+  .plans/check-tag-mutations.py --only
+  m1r4-upload-held-own-answer-keeps-the-hold` puts it back, and
+  `test_upload_a_held_requests_own_answer_showing_the_mark_synced_to_settles_it`
+  fails. Reproduced 2026-12-06.
+- **Rule:** every path that settles a held request clears the hold.

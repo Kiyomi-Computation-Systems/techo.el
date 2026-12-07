@@ -2685,6 +2685,259 @@ class RestoreMarkTests(unittest.TestCase):
         w = self.up("apply", "dispatch", start=w)
         self.assertEqual((w.wire[0].kind, w.wire[0].data.expected, w.wire[0].mark), ("put", 8, 0))
 
+    # M1r4: a hold met by anything but its own answers stays held, and starts again from its read (the node
+    # read again, then the lookup): the hold is idempotent. Each seed is a request held after a restore,
+    # its node's read out (0) or its lookup (1).
+    HELD = UPLOAD["HELD"]
+    CREATE_HELD = CREATE["HELD"]
+
+    def hold(self, seed, *events, start=None):
+        w = start or UPLOAD["held_seeds"]()[seed]
+        for event in events:
+            w = UPLOAD["step"](w, event, self.HELD)
+        return w
+
+    def create_hold(self, seed, *events, start=None):
+        w = start or CREATE["held_seeds"]()[seed]
+        for event in events:
+            w = CREATE["step"](w, event, self.CREATE_HELD)
+        return w
+
+    def settled(self, w):
+        known = set()
+        CREATE["settle"](w, known)
+        return next(v for v in known if not v.wire and v.client.phase in CREATE["ENDS"])
+
+    def test_upload_a_timeout_during_the_hold_reads_the_node_again(self):
+        # The hold's read, or its lookup, gets no answer: the request stays held and the hold starts again
+        # from its read; nothing but the read is sent, and the hold carries on to its end.
+        for seed in (0, 1):
+            before = self.hold(seed)
+            w = self.hold(seed, "recover")
+            c = w.client
+            self.assertEqual((c.phase, c.held, c.attempt, c.synced, w.wire[-1].kind, w.wire[-1].token),
+                             ("checking", True, before.client.attempt, 1, "get", c.token))
+            end = self.drain(w)
+            self.assertEqual((end.client.state, sorted(end.landed)), ("clean", [(8, "r1")]))
+
+    def test_upload_a_fault_during_the_hold_reads_the_node_again(self):
+        for seed, token in ((0, 2), (1, 3)):
+            for fault in ("busy", "crash", "late"):
+                w = self.hold(seed, f"{fault} {token}", f"deliver {token}")
+                self.assertEqual((w.client.phase, w.client.held, [m.kind for m in w.wire]),
+                                 ("checking", True, ["get"]))
+
+    def test_upload_a_hold_out_of_budget_stalls_and_its_resume_reads_the_node_again(self):
+        # Within the attempt budget, then a stall the person sees and resumes; a 401 to the hold's lookup
+        # stalls it as any 401 does. Either resume starts the hold again from its read.
+        w = self.hold(0)
+        for _ in range(UPLOAD["ATTEMPT_BUDGET"]):   # bounded: a hold that never stalls fails, not hangs
+            token = w.wire[0].token if w.wire else None
+            w = self.hold(0, f"busy {token}", f"deliver {token}", start=w) if token else w
+        self.assertEqual((w.client.held, w.client.result, w.client.stage, w.wire), (True, "budget", "checking", ()))
+        w = self.hold(0, "resume", start=w)
+        self.assertEqual((w.client.phase, w.client.held, w.client.sends, [m.kind for m in w.wire]),
+                         ("checking", True, 1, ["get"]))
+        w = self.hold(1, "denied 3", "deliver 3")
+        self.assertEqual((w.client.phase, w.client.held, w.client.result, w.client.stage),
+                         ("stalled", True, "401", "looking"))
+        w = self.hold(1, "resume", start=w)
+        self.assertEqual((w.client.phase, w.client.held, [m.kind for m in w.wire]), ("checking", True, ["get"]))
+        self.assertEqual(self.drain(w).client.state, "clean")
+
+    def test_upload_a_save_during_the_hold_is_kept_and_sent_after_it(self):
+        # The person saves while the hold reads: the save is taken as at any time, the request stays held
+        # and frozen, and nothing is sent until the hold ends; then the held request goes as it was, and
+        # the save after it.
+        seed = self.hold(0)
+        for event in ("save B", "title Mine", "tags home"):
+            w = self.hold(0, event, start=seed)
+            c = w.client
+            self.assertEqual((c.phase, c.held, c.attempt, c.generation, w.wire),
+                             ("checking", True, seed.client.attempt, seed.client.generation + 1, seed.wire))
+        end = self.drain(self.hold(0, "save B", start=seed))
+        self.assertEqual((end.client.state, sorted(end.landed), end.history[-1].text),
+                         ("clean", [(8, "r1"), (9, "r2")], "B"))
+
+    def test_upload_a_late_answer_during_the_hold_is_set_aside_and_the_hold_reads_again(self):
+        # An answer the replaced database made, showing a mark left behind, meets the hold: set aside, it
+        # settles nothing (rule 4). The hold's read goes again on its timer, as after a timeout.
+        w = self.hold(0)
+        c = w.client
+        late = UPLOAD["Message"]("read", c.token, UPLOAD["INITIAL"]._replace(revision=8, text="A"), mark=0)
+        self.assertEqual(c.receive(late), (c, None))
+        w = self.hold(0, "drop 2", "recover", start=w)
+        self.assertEqual((w.client.phase, w.client.held, [m.kind for m in w.wire]), ("checking", True, ["get"]))
+
+    def test_upload_a_hold_whose_read_shows_another_mark_starts_the_sync_again(self):
+        # The guide, "The restore mark", rule 3: "Every read of one sync shows the same mark. If two differ,
+        # start the sync again." The sync's read showed 1, a restore: the request is held and its node read
+        # again. The server is restored again first, and that read shows 2: nothing settles, a sync falls
+        # due. Its read decides: a restore, the request held under 2 and its hold begun again; it carries on.
+        w = self.hold(0, "restore again", "serve 2")
+        before = w.client
+        w = self.hold(0, "deliver 2", start=w)
+        self.assertEqual((w.client, w.wire), (replace(before, suspect=2, sync_round=before.sync_round + 1), ()))
+        w = self.hold(0, "sync", "serve 0", "deliver 0", start=w)
+        c = w.client
+        self.assertEqual((c.synced, c.left, c.held, c.phase, c.suspect, [m.kind for m in w.wire]),
+                         (2, frozenset({0, 1}), True, "checking", None, ["get"]))
+        end = self.drain(w)
+        self.assertEqual((end.client.state, end.client.synced, sorted(end.landed)), ("clean", 2, [(8, "r1")]))
+
+    def test_upload_a_held_requests_own_answer_showing_the_mark_synced_to_settles_it(self):
+        # A crash lost the hold's release after its request went again with the new mark: the request is
+        # held again, and its own 200, showing the mark synced to, arrives. It landed in the database now
+        # serving: no longer held, so the save made meanwhile goes after it, as any save does.
+        w = self.hold(1, "save B", "serve 3", "deliver 3", "crash", "serve 4", "serve 5", "deliver 4")
+        c = w.client
+        self.assertEqual((c.state, c.held, c.base.text, c.outcome), ("pending", False, "A", ("r1", 8)))
+        end = self.drain(w)
+        self.assertEqual((end.client.state, sorted(end.landed)), ("clean", [(8, "r1"), (9, "r2")]))
+
+    def test_create_a_timeout_during_the_hold_reads_the_node_again(self):
+        for seed in (0, 1):
+            w = self.create_hold(seed, "restart/timeout")
+            self.assertEqual((w.client.phase, w.client.held, w.client.live), ("checking", True, None))
+            w = self.create_hold(seed, "dispatch", start=w)
+            self.assertEqual((w.wire[-1].kind, w.client.phase, w.client.held), ("get", "checking", True))
+            self.assertEqual((self.settled(w).client.phase, self.settled(w).maker), ("established", "c1"))
+
+    def test_create_a_fault_during_the_hold_reads_the_node_again(self):
+        for seed, token in ((0, 2), (1, 3)):
+            for fault in ("busy", "crash", "late"):
+                w = self.create_hold(seed, f"{fault} {token}", f"deliver {token}")
+                self.assertEqual((w.client.phase, w.client.held), ("checking", True))
+                w = self.create_hold(seed, "dispatch", start=w)
+                self.assertEqual([m.kind for m in w.wire], ["get"])
+
+    def test_create_a_hold_out_of_budget_stalls_and_its_resume_reads_the_node_again(self):
+        w = self.create_hold(0)
+        for _ in range(2 * CREATE["ATTEMPT_BUDGET"]):   # bounded: a hold that never stalls fails, not hangs
+            if w.client.phase != "stalled":
+                token = w.wire[0].token if w.wire else None
+                w = self.create_hold(0, *((f"busy {token}", f"deliver {token}") if token else ("dispatch",)), start=w)
+        self.assertEqual((w.client.held, w.client.result, w.client.stage, w.wire), (True, "budget", "checking", ()))
+        w = self.create_hold(0, "resume", "dispatch", start=w)
+        self.assertEqual((w.client.phase, w.client.held, w.client.sends, [m.kind for m in w.wire]),
+                         ("checking", True, 1, ["get"]))
+        w = self.create_hold(1, "denied 3", "deliver 3")
+        self.assertEqual((w.client.phase, w.client.held, w.client.result, w.client.stage),
+                         ("stalled", True, "401", "looking"))
+        w = self.create_hold(1, "resume", start=w)
+        self.assertEqual((w.client.phase, w.client.held), ("checking", True))
+        self.assertEqual(self.settled(w).client.phase, "established")
+
+    def test_create_a_save_during_the_hold_is_kept_and_sent_after_it(self):
+        seed = self.create_hold(0)
+        for event in ("save B", "title Mine", "tags home"):
+            w = self.create_hold(0, event, start=seed)
+            c = w.client
+            self.assertEqual((c.phase, c.held, c.frozen, c.rid, w.wire),
+                             ("checking", True, seed.client.frozen, "c1", seed.wire))
+        end = self.settled(self.create_hold(0, "save B", start=seed))
+        self.assertEqual((end.client.phase, end.server.node.payload.body, end.client.local.body, end.maker),
+                         ("established", seed.client.frozen.body, "B", "c1"))
+
+    def test_create_a_late_answer_during_the_hold_is_set_aside_and_the_hold_reads_again(self):
+        w = self.create_hold(1)
+        c = w.client
+        self.assertEqual(c.receive(CREATE["Message"]("unknown", c.live, CREATE["NOTE_ID"], mark=0)), c)
+        w = self.create_hold(1, "drop 3", "restart/timeout", "dispatch", start=w)
+        self.assertEqual((w.client.phase, w.client.held, [m.kind for m in w.wire]), ("checking", True, ["get"]))
+
+    def test_create_a_hold_whose_read_shows_another_mark_starts_the_sync_again(self):
+        # Rule 3, as for upload: the hold's read shows a second restore's mark; a sync, then the hold again.
+        w = self.create_hold(0, "restore again", "serve 2")
+        before = w.client
+        w = self.create_hold(0, "deliver 2", start=w)
+        self.assertEqual(w.client, replace(before, suspect=2, sync_round=before.sync_round + 1))
+        w = self.create_hold(0, "sync", "serve 0", "deliver 0", start=w)
+        c = w.client
+        # Begun again at once: the read set aside is no longer live, so the next read goes now, not on a timer.
+        self.assertEqual((c.synced, c.left, c.held, c.phase, c.suspect, c.live), (2, frozenset({0, 1}), True,
+                                                                                  "checking", None, None))
+        self.assertIn("dispatch", [e for e, _ in CREATE["enabled"](w, self.CREATE_HELD)])
+        end = self.settled(w)
+        self.assertEqual((end.client.phase, end.client.synced, end.maker), ("established", 2, "c1"))
+
+    # The M1r4 review: a given-up write of ours found landed, in a hold or before it. r1, the huge text,
+    # is refused 413 and given up; a proxy's copy of it lands at 8 after a looser deploy, its answer lost;
+    # the backup holds it. The person then puts the text back and titles it Mine: r2, If-Match 7.
+    LANDED = UPLOAD["Bounds"](peers=0, loosen=True, duplicate=True, restores=1)
+    LANDED_AGAIN = UPLOAD["Bounds"](peers=0, loosen=True, duplicate=True, restores=2)
+    GIVEN_UP_LANDED = ("save huge", "dispatch", "serve 1", "deliver 1", "loosen", "duplicate r1", "serve -1",
+                       "drop -1", "backup", "save original", "title Mine", "dispatch")
+    FOUND_IN_THE_HOLD = ("restore", "serve 2", "deliver 2", "sync", "serve 0", "deliver 0", "serve 3", "deliver 3",
+                         "serve 4", "deliver 4")
+
+    def landed(self, *events, start=None, bounds=None):
+        w = start or UPLOAD["World"]()
+        for event in events:
+            w = UPLOAD["step"](w, event, bounds or self.LANDED)
+        return w
+
+    def kept_save(self, w, bounds=None):
+        """Drain W; the person's save, the text put back and the title Mine, is what the node ends with."""
+        settled = set()
+        UPLOAD["check_recovery"](w, settled, bounds or UPLOAD["DRAIN"])
+        end = next(v for v in settled if not v.wire and v.client.state in UPLOAD["ENDS"])
+        self.assertEqual((end.client.state, end.client.local, end.client.title, end.history[-1].text,
+                          end.history[-1].title), ("clean", "original", "Mine", "original", "Mine"))
+
+    def test_upload_a_fault_to_a_found_given_up_writes_copy_read_reads_the_copy_again(self):
+        # The hold's lookup found r1 at 8 under the new mark: its copy is read (fetching), the request still
+        # held, its budget spent. A 503 to that read, or its loss, stalls there; the resume reads the copy
+        # again, not the head: the restart from the hold's read is for its own steps only. Skipping the copy
+        # merged our own write as a peer's and overwrote the person's text with it.
+        w = self.landed(*self.GIVEN_UP_LANDED, *self.FOUND_IN_THE_HOLD)
+        self.assertEqual((w.client.phase, w.client.held, w.client.outcome, [m.kind for m in w.wire]),
+                         ("fetching", True, ("r1", 8), ["getrev"]))
+        for interrupted in (("busy 5", "deliver 5"), ("drop 5", "recover")):
+            stalled = self.landed(*interrupted, start=w)
+            self.assertEqual((stalled.client.phase, stalled.client.stage), ("stalled", "fetching"))
+            resumed = self.landed("resume", start=stalled)
+            self.assertEqual([(m.kind, m.data) for m in resumed.wire], [("getrev", 8)])
+            self.kept_save(resumed)
+
+    def test_upload_a_sync_asks_again_a_given_up_write_found_landed_before_it(self):
+        # Rule 5: a given-up request is held back until the database now serving settles it. r1 was found
+        # landed, its landing kept in `outcome` alone; a sync, then, asks it again under the new mark, so the
+        # backup's r1 at 8 is the base and the person's text is kept. Before a first restore (B), and in a
+        # hold, before a second (A).
+        before = self.landed(*self.GIVEN_UP_LANDED, "serve 2", "deliver 2", "serve 3", "deliver 3", "serve 4",
+                             "deliver 4")
+        self.assertEqual((before.client.phase, before.client.outcome, before.client.given_up),
+                         ("fetching", ("r1", 8), ()))
+        w = self.landed("restore", "serve 5", "deliver 5", "sync", "serve 0", "deliver 0", start=before)
+        self.assertEqual((w.client.held, w.client.outcome, [g[0] for g in w.client.given_up]), (True, None, ["r1"]))
+        self.kept_save(w)
+        held = self.landed(*self.GIVEN_UP_LANDED, *self.FOUND_IN_THE_HOLD, bounds=self.LANDED_AGAIN)
+        w = self.landed("restore again", "serve 5", "deliver 5", "sync", "serve 0", "deliver 0", start=held,
+                        bounds=self.LANDED_AGAIN)
+        self.assertEqual((w.client.held, w.client.outcome, [g[0] for g in w.client.given_up]), (True, None, ["r1"]))
+        self.kept_save(w)
+
+    def test_create_a_sync_asks_again_a_given_up_create_found_landed_before_it(self):
+        # The same for a create: c1, refused for its parent and given up, made the node from a copy; the
+        # backup holds it. c2's echoed 412 sends rule 9 to c1's lookup: found, its revision 1 to be read. A
+        # restore and its sync ask c1 again under the new mark: the node is ours, not another's.
+        w = CREATE["trace"](*REFUSED_CHILD_LANDED, server=CREATE["Server"](parent_valid=False),
+                            bounds=self.CREATE_RESTORE)
+        self.assertEqual((w.client.phase, w.client.outcome, w.client.given_up), ("fetching", ("c1", 1), ()))
+        for event in ("restore", "dispatch", "serve 5", "deliver 5", "sync", "serve 0", "deliver 0"):
+            w = CREATE["step"](w, event, self.CREATE_RESTORE)
+        self.assertEqual((w.client.held, w.client.outcome, [g[0] for g in w.client.given_up]), (True, None, ["c1"]))
+        end = self.settled(w)
+        self.assertEqual((end.client.phase, end.maker, end.client.outcome), ("established", "c1", ("c1", 1)))
+
+
+# c1, a child refused for its parent (409) while a copy was out, given up; the folder made, the copy makes the
+# node; the backup holds it; c2's echoed 412, then c1's lookup: found (the M1r4 review's F2, for a create).
+REFUSED_CHILD_LANDED = ("capture child", "connect", "parent ready", "dispatch", "restart/timeout", "dispatch",
+                        "serve 2", "deliver 2", "save B", "folder made", "serve 1", "drop 1", "backup", "dispatch",
+                        "serve 3", "deliver 3", "dispatch", "serve 4", "deliver 4")
+
 
 if __name__ == "__main__":
     if not __debug__:

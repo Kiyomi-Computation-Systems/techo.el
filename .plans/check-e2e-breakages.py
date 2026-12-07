@@ -17,7 +17,7 @@ from mutation_runner import Check, Mutant, Suite, main
 PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 SERVER = Path(os.environ.get('TECHO_SERVER', ROOT.parent / 'techo')).resolve()
-SYNC, HTTP = 'techo-sync.el', 'techo-http.el'
+SYNC, HTTP, MACHINE = 'techo-sync.el', 'techo-http.el', 'techo-machine.el'
 FILES = ('techo-machine.el', 'techo-store.el', HTTP, 'techo-note.el', SYNC, 'test/techo-e2e.el', 'test/check-e2e.py',
          '.plans/server_pin.py', '.plans/check-incoming-http.py')
 
@@ -64,6 +64,14 @@ BREAKAGES = (
     (SYNC, 'sync-never-stalls', "'dispatch (and (>= (or (plist-get sync :sends) 0)",
      "'dispatch (and nil (>= (or (plist-get sync :sends) 0)"),
     (SYNC, 'stall-words-changed', "showed the restore mark; every \\\n", "showed no mark; every \\\n"),
+    # M1r4: a hold met by a 5xx stays held and reads its node again; without its row the Note stops.
+    (MACHINE, 'held-fault-row-removed',
+     '     (checking fault ((not syncing) base-mark-stale (not reading) held\n'
+     '                      (not held-open) live (not own-write) (not landed-covered)\n'
+     '                      (not given-up-landed) (not given-up-open)\n'
+     '                      (not budget-spent) (not budget-left) (not fresh) flag-set\n'
+     '                      covered) checking\n'
+     '               (clear-result write-request-count send-get))\n', ''),
     (HTTP, 'bearer-not-registered', '(url-register-auth-scheme "bearer" #\'techo-http--url-no-bearer 1)', 'nil'),
     (HTTP, 'url-headers-not-unibyte', '(url-request-extra-headers (plist-get sendable :headers))',
      '(url-request-extra-headers (plist-get request :headers))'),

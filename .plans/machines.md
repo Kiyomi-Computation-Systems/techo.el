@@ -224,7 +224,8 @@ round as a restore that way). Before it, 202 of create's 268 rows, 385 of
 upload's 428 and 203 of the queue's 243 took combinations no key has:
 8,152, 226,807 and 415,711 of them (the sync's none, once its stalled
 reads were explored). After it the tables held 306, 566, 352 and 21 rows;
-closed over each event's facts (M1r3), 793, 1,384, 565 and 21. Each event's
+closed over each event's facts (M1r3), 793, 1,384, 565 and 21; with M1r4's
+hold runs and its review's specs, 839, 1,488, 565 and 21 (the file 1,173,410 bytes). Each event's
 rows then name every fact its keys hold: one free in every row, met both
 ways in each, is split on once, both halves keeping the outcome.
 A combination with two facts of one exclusive group is impossible by
@@ -270,15 +271,14 @@ both has its row. These are outside.
   exactly the facts its keys hold), and that guard is load-bearing. Most
   facts the export and the shell compute per event, so no such key comes
   of them (`adoptable` on `created`); but both compute `held` for every
-  event, and an explored key holds it only with upload's `head`, `found`,
-  `not-found`, `not-so-far`, `applied` and `resume`, and create's
-  `created`, `dispatch`, `head`, `found`, `not-found`, `not-so-far` and
-  `resume`. So a Note holding a request after a restore stops when its
-  read times out (`fault`, create's `restart`), a `5xx` or a `401`
-  answers, the person saves, the feed shows its node changed, or a second
-  restore comes (`restore-learned`, `restored`); and a held upload's
-  resume, a `recover`, stops it again, until the models explore those
-  (the M1r3 review's F1). Closing over every fact of the machine
+  event. Since M1r4 the hold runs (a request held after a restore, met
+  by every fault, a timeout, a save, a crash and a second restore) give
+  explored keys holding it for upload's `fault`, `recover`,
+  `unauthorized`, `save`, `save-title`, `save-tags`, `restore-learned`
+  and `restored` too, and create's `fault`, `restart`, `unauthorized`,
+  `save` and `restore-learned`. Any other event a held Note meets (a
+  late `replayed`, a `412`, a refusal) still stops it there. Closing
+  over every fact of the machine
   instead made the same rows with 145,133 literals, not 40,244, and a file
   of 3.9 MB, not 1.1 MB (measured in M1r3).
 - **The mark's set-aside, twice.** Since the closure over each event's

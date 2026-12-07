@@ -1632,8 +1632,12 @@ revision 1, which this slice does not send."
       (techo-sync-test-read-mark techo-sync-test-m1)
       (techo-sync-test-reply (techo-sync-test-marked
                               techo-sync-test-m1 (techo-sync-test-answer 200 one)))
-      ;; Its budget spent by the read, it stalls before the lookup; resumed:
+      ;; Its budget spent by the read, it stalls before the lookup; resumed,
+      ;; the hold starts again from its read (M1r4):
       (techo-sync-resume "n.org")
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1 (techo-sync-test-answer 200 one)))
       (techo-sync-test-reply (techo-sync-test-marked
                               techo-sync-test-m1 (techo-sync-test-found rid 1 one)))
       (dotimes (_ 2)
@@ -1644,7 +1648,7 @@ revision 1, which this slice does not send."
         (techo-sync-resume "n.org")))))
 
 (ert-deftest techo-sync-test-a-held-create-whose-budget-was-spent-says-so ()
-  "A held create whose budget was spent before the restore says so.
+  "A held create whose budget was spent before the restore says it is spent.
 It stalls at its first read, before sending it, and a resume reads
 its node."
   (techo-sync-test-session
@@ -1658,7 +1662,7 @@ its node."
     (techo-sync-test-read-mark techo-sync-test-m1)
     (let ((record (techo-sync-test-record)))
       (should (eq (plist-get record :state) 'stalled))
-      (should (techo-sync-test-said "budget of 4 requests was spent before the restore; resume"
+      (should (techo-sync-test-said "budget of 4 requests is spent; resume to read its node again"
                                     (plist-get record :stopped)))
       (should-not (techo-sync-test-said "no answer" (plist-get record :stopped))))
     (should-not techo-sync-test-wire)
@@ -1877,6 +1881,218 @@ new mark."
       (should (equal (list (plist-get (techo-sync-test-record) :machine)
                            (plist-get (techo-sync-test-record) :base-mark))
                      (list 'upload techo-sync-test-m1))))))
+
+;;;; A hold met by anything but its own answers (M1r4)
+
+(defun techo-sync-test-held (&optional create)
+  "Hold the Note's PUT after a restore, or with CREATE its create.
+Its node's read is on the wire.  Return the held request's ID."
+  (techo-sync-test-synced techo-sync-test-m0)
+  (if create
+      (progn (techo-sync-test-save (techo-sync-test-text))
+             (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request")))))
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n")))
+  (let ((rid (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id")))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1
+                            (techo-sync-test-echoed 412 '((code . "restored")))))
+    (techo-sync-test-read-mark techo-sync-test-m1)
+    (should (plist-get (techo-sync-test-record) :held))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    rid))
+
+(defun techo-sync-test-hold-goes-on (rid &optional create mark)
+  "Answer the rest of a hold, the node as it was, under MARK (the second).
+The held request RID must go again with MARK and land; CREATE: a held
+create, with no node.  A stall on the way must say so and is resumed.
+Return the requests the hold sent, oldest first, as (METHOD PATH)."
+  (let ((mark (or mark techo-sync-test-m1)) (sent nil) (landed nil))
+    (dotimes (_ 12)
+      (unless landed
+        (let ((record (techo-sync-test-record)))
+          (when (plist-get record :stopped)
+            ;; Only a stall, for the person to see and resume: never a dead end.
+            ;; Every answer here was taken, so its budget is spent, not unanswered.
+            (should (eq (plist-get record :state) 'stalled))
+            (should (techo-sync-test-said "budget of 4 requests is spent; resume"
+                                          (plist-get record :stopped)))
+            (techo-sync-resume "n.org")))
+        (when techo-sync-test-wire
+          (let* ((request (techo-sync-test-request))
+                 (path (url-filename (url-generic-parse-url (plist-get request :url)))))
+            (push (list (plist-get request :method)
+                        (replace-regexp-in-string "[0-9a-f-]\\{36\\}" "ID" path))
+                  sent)
+            (techo-sync-test-reply
+             (techo-sync-test-marked
+              mark
+              (cond ((equal (plist-get request :method) "PUT")
+                     (setq landed request)
+                     (techo-sync-test-echoed
+                      (if create 201 200)
+                      (techo-sync-test-node techo-sync-test-id (if create 1 2)
+                                            (and (not create) '((body . "* one\n"))))))
+                    ((string-search "/v1/requests/" path)
+                     (techo-sync-test-answer 404 '((code . "unknown_request"))))
+                    (create (techo-sync-test-answer 404 '((code . "not_found"))))
+                    (t (techo-sync-test-answer
+                        200 (techo-sync-test-node techo-sync-test-id 1))))))))))
+    (should landed)
+    (should (equal (techo-sync-test-header landed "Techo-Request-Id") rid))
+    (should (equal (techo-sync-test-header landed "Techo-Mark") mark))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :machine) (plist-get record :held)
+                           (plist-get record :stopped))
+                     '(upload nil nil)))
+      ;; At rest, or sending a save made during the hold.
+      (should (memq (plist-get record :state) '(idle waiting))))
+    (reverse sent)))
+
+(defun techo-sync-test-a-hold-p (sent)
+  "Return non-nil when SENT, a hold's requests, start again from its read.
+The node first; only reads of it and lookups, as often as a stall's
+resume starts the hold again; last the lookup and the request again."
+  (and (equal (car sent) '("GET" "/v1/nodes/ID"))
+       (equal (last sent 2) '(("GET" "/v1/requests/ID") ("PUT" "/v1/nodes/ID")))
+       (cl-every (lambda (s) (member s '(("GET" "/v1/nodes/ID") ("GET" "/v1/requests/ID"))))
+                 (butlast sent))))
+
+(ert-deftest techo-sync-test-a-timeout-in-the-hold-reads-the-node-again ()
+  "A hold's read or lookup that gets no answer leaves the Note held.
+The hold starts again from its read, the node read again and then its
+lookup, and the request goes again: an upload's read, its lookup, a
+create's read."
+  (dolist (case '((upload nil) (upload lookup) (create nil)))
+    (techo-sync-test-session
+      (let ((rid (techo-sync-test-held (eq (car case) 'create))))
+        (when (cadr case)
+          (techo-sync-test-reply (techo-sync-test-marked
+                                  techo-sync-test-m1
+                                  (techo-sync-test-answer
+                                   200 (techo-sync-test-node techo-sync-test-id 1))))
+          (should (string-search "/v1/requests/" (car (techo-sync-test-urls)))))
+        (techo-sync-test-reply '(:error timeout))
+        (should (plist-get (techo-sync-test-record) :held))
+        (should-not (plist-get (techo-sync-test-record) :stopped))
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+        (should (techo-sync-test-a-hold-p
+                 (techo-sync-test-hold-goes-on rid (eq (car case) 'create))))))))
+
+(ert-deftest techo-sync-test-a-5xx-in-the-hold-reads-the-node-again ()
+  "A 5xx to a hold's read or lookup leaves the Note held; the node is read again."
+  (dolist (case '((upload nil 503) (upload lookup 500) (create nil 504)))
+    (techo-sync-test-session
+      (let ((rid (techo-sync-test-held (eq (car case) 'create))))
+        (when (cadr case)
+          (techo-sync-test-reply (techo-sync-test-marked
+                                  techo-sync-test-m1
+                                  (techo-sync-test-answer
+                                   200 (techo-sync-test-node techo-sync-test-id 1)))))
+        (techo-sync-test-reply (techo-sync-test-answer (nth 2 case) '((code . "unavailable"))))
+        (should (plist-get (techo-sync-test-record) :held))
+        (should-not (plist-get (techo-sync-test-record) :stopped))
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+        (should (techo-sync-test-a-hold-p
+                 (techo-sync-test-hold-goes-on rid (eq (car case) 'create))))))))
+
+(ert-deftest techo-sync-test-a-save-in-the-hold-is-kept-and-sent-after-it ()
+  "The person saves while the hold reads: the save is taken, nothing more is sent.
+The held request goes again as it was, then the save after it."
+  (dolist (create '(nil t))
+    (techo-sync-test-session
+      (let ((rid (techo-sync-test-held create)))
+        (techo-sync-test-save (techo-sync-test-text "Shopping" "* one\n* more\n"))
+        (should (plist-get (techo-sync-test-record) :held))
+        (should-not (plist-get (techo-sync-test-record) :stopped))
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+        (should (techo-sync-test-a-hold-p (techo-sync-test-hold-goes-on rid create)))
+        ;; The save, after the hold: a new request, its own ID, the saved body.
+        (let ((put (techo-sync-test-request)))
+          (should (equal (plist-get put :method) "PUT"))
+          (should-not (equal (techo-sync-test-header put "Techo-Request-Id") rid))
+          (should (equal (alist-get 'body (techo-sync-test-body put)) "* one\n* more\n")))))))
+
+(ert-deftest techo-sync-test-a-late-answer-in-the-hold-reads-the-node-again ()
+  "A hold's read answered by the database a restore replaced settles nothing.
+After the backoff the node is read again, and the hold goes on."
+  (techo-sync-test-session
+    (let ((rid (techo-sync-test-held)))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m0
+                              (techo-sync-test-answer 200 (techo-sync-test-node
+                                                           techo-sync-test-id 2))))
+      (should (plist-get (techo-sync-test-record) :held))
+      (should-not (plist-get (techo-sync-test-record) :stopped))
+      (techo-sync--pump)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (should (techo-sync-test-a-hold-p (techo-sync-test-hold-goes-on rid))))))
+
+(ert-deftest techo-sync-test-a-resume-in-the-hold-reads-the-node-again ()
+  "A held upload stopped mid-hold, then resumed, reads its node again.
+Its budget spent by the hold's reads, it stalls, saying so; a 401 to
+its lookup stalls it to log in again; either resume reads the node.
+Stopped by the shell, a resume reads it as the timer's retry would."
+  (techo-sync-test-session
+    (let ((rid (techo-sync-test-held)))
+      ;; The PUT and the hold's read spent two of the four; two reads more.
+      (dotimes (_ 3)
+        (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable")))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (plist-get record :held))
+                       '(stalled t)))
+        (should (techo-sync-test-said "no answer after 4 requests" (plist-get record :stopped))))
+      (should-not techo-sync-test-wire)
+      (techo-sync-resume "n.org")
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (should (techo-sync-test-a-hold-p (techo-sync-test-hold-goes-on rid)))))
+  (techo-sync-test-session
+    (let ((rid (techo-sync-test-held)))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1
+                              (techo-sync-test-answer 200 (techo-sync-test-node
+                                                           techo-sync-test-id 1))))
+      (techo-sync-test-reply (techo-sync-test-answer 401 '((code . "unauthorized"))))
+      (should (techo-sync-test-said "log in again" (plist-get (techo-sync-test-record) :stopped)))
+      (techo-sync-resume "n.org")
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (should (techo-sync-test-a-hold-p (techo-sync-test-hold-goes-on rid)))))
+  ;; Stopped by the shell mid-hold: it takes its read's answer and sends
+  ;; nothing; a resume goes as the timer's retry does, from the read.
+  (techo-sync-test-session
+    (let ((rid (techo-sync-test-held)))
+      (techo-sync--stop techo-sync-test-id "an error in the shell")
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1
+                              (techo-sync-test-answer 200 (techo-sync-test-node
+                                                           techo-sync-test-id 1))))
+      (should (eq (plist-get (techo-sync-test-record) :state) 'looking))
+      (should-not techo-sync-test-wire)
+      (dotimes (_ 2) (techo-sync-resume "n.org"))
+      (should-not (plist-get (techo-sync-test-record) :stopped))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (should (techo-sync-test-a-hold-p (techo-sync-test-hold-goes-on rid))))))
+
+(ert-deftest techo-sync-test-a-second-restore-in-the-hold-holds-it-again ()
+  "A second restore during a hold holds the Note again, from its read.
+The guide's rule 3: every read of one sync shows the same mark; if two
+differ, start the sync again.  A held Note's read shows a third mark:
+set aside, a sync falls due, and its read, a restore, holds the Note
+again under the new mark, from its read; the hold goes on."
+  (techo-sync-test-session
+    (let ((rid (techo-sync-test-held)) (m2 "00000000000000a2"))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              m2 (techo-sync-test-answer 200 (techo-sync-test-node
+                                                              techo-sync-test-id 1))))
+      (should (equal (techo-sync-test-sync :suspect) m2))
+      (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))
+      (techo-sync-test-read-mark m2)
+      (should (equal (list (techo-sync-test-sync :synced) (techo-sync-test-sync :left))
+                     (list m2 (list techo-sync-test-m0 techo-sync-test-m1))))
+      (should (plist-get (techo-sync-test-record) :held))
+      (should-not (plist-get (techo-sync-test-record) :stopped))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (should (techo-sync-test-a-hold-p (techo-sync-test-hold-goes-on rid nil m2))))))
 
 (ert-deftest techo-sync-test-a-feed-page-waits-for-the-sync ()
   "A page showing another mark is not applied: the feed waits for the sync.

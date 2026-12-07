@@ -41,6 +41,10 @@ DEFAULTS = {"task": (("status", "TODO"),)}  # props a create answer fills in
 READS = {"checking": "get", "fetching": "getrev", "looking": "lookup", "probing": "lookup"}
 LIVE = ("creating",) + tuple(READS)
 MERGE_REVIEWS = ("prose", "title", "normalization", "tag-cap")  # what a merge itself cannot decide
+# M1r4: the hold's steps (rule 5), the node read again, then the lookup. Whatever meets a hold but its own
+# answers (a timeout, a fault, a resume) leaves the create held and starts the hold again from its read:
+# the hold sends nothing but reads and lookups, so going again is always safe.
+HOLD = ("checking", "looking")
 
 
 @dataclass(frozen=True)
@@ -239,8 +243,13 @@ class Client:
         c = self
         if c.frozen is None or c.rid is None or c.phase not in LIVE + ("stalled",):
             return c         # nothing out: the next create carries the new mark
-        hold = dict(held=True, outcome=None, detail=None, live=None,
-                    given_up=tuple(g[:3] + (None,) for g in c.given_up))
+        # A given-up create found landed, its landing kept in `outcome` alone, is given up again to be asked
+        # under the new mark (rule 5; the M1r4 review); its unknown_request is then not final.
+        given_up = tuple(g[:3] + (None,) for g in c.given_up)
+        if (c.outcome is not None and c.outcome[1] is not None and c.outcome[0] != c.rid
+                and all(g[0] != c.outcome[0] for g in given_up)):
+            given_up += ((c.outcome[0], c.under, False, None),)
+        hold = dict(held=True, outcome=None, detail=None, live=None, given_up=given_up)
         if c.phase == "stalled":
             return replace(c, stage="checking", **hold)
         return replace(c, phase="checking", **hold)
@@ -265,12 +274,17 @@ class Client:
         return c.synced_to()
 
     def restart(self):
-        """Timeout or restart: a send may be out that the durable record does not show."""
-        return replace(self, live=None, unresolved=self.unresolved or self.frozen is not None)
+        """Timeout or restart: a send may be out that the durable record does not show.
+        A hold starts again from its read (M1r4)."""
+        c = replace(self, live=None, unresolved=self.unresolved or self.frozen is not None)
+        if self.held and self.phase in HOLD:
+            return replace(c, phase="checking")
+        return c
 
     def resume(self):
-        """Send again what was out when it stalled: the create, the probe or the read."""
-        return replace(self, phase=self.stage, sends=0, result=None)
+        """Send again what was out when it stalled: the create, the probe or the read.
+        A hold starts again from its read (M1r4)."""
+        return replace(self, phase="checking" if self.held else self.stage, sends=0, result=None)
 
     def landed(self, rid, parent):
         """One of our IDs made the node: no other create of ours can land now."""
@@ -408,7 +422,7 @@ class Client:
     def read(self, msg):
         """An answer to a lookup, to a read of revision 1, or to a read of the head."""
         if msg.kind in FAULTS:
-            return self  # read again
+            return replace(self, phase="checking") if self.held else self  # read again; a hold, from its read (M1r4)
         if self.phase == "looking":
             return self.looked(msg)
         if self.held and self.phase == "checking" and msg.kind in ("404", "read"):
@@ -664,6 +678,7 @@ class World:
     backup: Server | None = None
     restored: bool = False
     strips: str | None = None      # a proxy strips Techo-Mark: from the sync's read ("sync"), or from all ("all")
+    again: bool = False            # M1r4: restored a second time, from the same backup, during a hold
 
     @property
     def unsure(self):
@@ -816,6 +831,11 @@ def enabled(w, bounds=FULL):
         # `techo restore` from it: the backup's data, under a mark it never had.
         back = replace(w.backup, mark=w.server.mark + 1, modern=w.server.modern)
         yield "restore", replace(w, server=back, restored=True, maker=None if w.backup.node is None else w.maker)
+    if bounds.restores > 1 and w.restored and not w.again and c.held:
+        # M1r4: `techo restore` again, from the same backup, while the create is held from the first: a mark
+        # of its own. The hold meets it as any answer showing another mark: a sync, then the hold again.
+        back = replace(w.backup, mark=w.server.mark + 1, modern=w.server.modern)
+        yield "restore again", replace(w, server=back, again=True, maker=None if w.backup.node is None else w.maker)
     if not w.server.modern and not w.upgraded:
         # The server is upgraded to slice 10, once: no downgrade (an older build refuses a migrated database).
         yield "upgrade", replace(w, server=replace(w.server, modern=True), upgraded=True)
@@ -1610,6 +1630,23 @@ def strip_seeds():
     return seeds
 
 
+# M1r4: a hold interrupted (restore-mark.md). A create held after a restore (rule 5), its node's read out,
+# or its lookup, met by what is not one of the hold's own answers: a timeout, every fault (a 401 among
+# them), a save of each field, a crash, and a second restore from the same backup. Each leaves it held and
+# starts the hold again from its read; the drains carry each to its end.
+HOLD_EVENTS = ("capture", "connect", "backup", "dispatch", "restore", "serve 1", "deliver 1", "sync", "serve 0",
+               "deliver 0", "dispatch")
+HELD = Bounds(peers=0, refusable=False, restores=2)
+
+
+def held_seeds():
+    w = looking = trace(*HOLD_EVENTS, bounds=HELD)
+    for event in ("serve 2", "deliver 2", "dispatch"):
+        looking = step(looking, event, HELD)
+    assert [(s.client.phase, s.client.held) for s in (w, looking)] == [("checking", True), ("looking", True)]
+    return [w, looking]
+
+
 EXPLORATIONS = (("with the ID, every peer action, refusal and fault", 7, FULL, PHASES, None),
                 ("without the ID, every peer action, refusal and fault", 6, FULL, OLD_PHASES, old_seeds),
                 ("mid-flight, a refused child saved again, two peer actions and every fault", MIDFLIGHT_DEPTH,
@@ -1619,7 +1656,9 @@ EXPLORATIONS = (("with the ID, every peer action, refusal and fault", 7, FULL, P
                 ("a backup and a restore, one peer action and every fault", 5, RESTORE,
                  PHASES - {"empty", "probing"}, restore_seeds),
                 ("a proxy that strips the mark from the sync's read, or from every answer, across a restore, "
-                 "every fault", 7, STRIPS, {"creating", "established", "stalled"}, strip_seeds))
+                 "every fault", 7, STRIPS, {"creating", "established", "stalled"}, strip_seeds),
+                ("a hold met by a timeout, every fault, a save, a crash or a second restore", 6, HELD,
+                 {"checking", "looking", "stalled", "creating", "established"}, held_seeds))
 
 
 def summary(counter):
@@ -1650,6 +1689,8 @@ if __name__ == "__main__":
           f"2 peer actions to depth {MIDFLIGHT_DEPTH}; {len(late_seeds())} late-answer seeds (a proxy's duplicate "
           f"of a given-up create, the review's f2 trace, the fallback's adopt with given-up IDs held) with "
           f"2 peer actions to depth {LATE_DEPTH}; {len(restore_seeds())} restore seeds with a backup and one "
-          f"`techo restore`, 1 peer action and every fault to depth {EXPLORATIONS[4][1]}; recovery settles in fewer than {RECOVERY_BOUND} steps "
+          f"`techo restore`, 1 peer action and every fault to depth {EXPLORATIONS[4][1]}; 2 seeds of a create held "
+          f"after a restore, its node's read out and its lookup, with every fault, saves, crashes and a second "
+          f"restore from the same backup to depth {EXPLORATIONS[6][1]}; recovery settles in fewer than {RECOVERY_BOUND} steps "
           f"from every state. Attempt budget {ATTEMPT_BUDGET} requests between resumes; a request is sent only "
           f"while fewer than {WIRE} messages, requests and answers together, are on the wire.")
