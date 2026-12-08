@@ -219,6 +219,64 @@ before the failing step and no error; a cursor signals."
                              (techo-store--rows store "SELECT id FROM records WHERE id > 'z'"))
                        '(t sqlite-error nil)))))))
 
+;; A collection between a cursor's opening and its step, as `sqlite-next'
+;; is called: the garbage made before it is freed, and new strings are
+;; written where SQLite was shown a bound string.  Whether they land
+;; there depends on the heap, so the trial runs in an Emacs of its own
+;; that loads the store and nothing else: there a lookup that bound its
+;; ID missed a third to a half of the time.
+(defconst techo-store-test-collection-trial
+  '(progn
+     (require 'cl-lib)
+     (defvar trial-kept nil)
+     (defun trial-collect (&rest _)
+       (garbage-collect)
+       (setq trial-kept (cl-loop repeat 5000 collect (make-string 36 ?x))))
+     (let ((store (techo-store-open nil))
+           (id "019ae000-0000-7000-8000-000000000001") (missed 0))
+       (techo-store-transaction store
+         (techo-store-put-record store id '(:state probing))
+         (techo-store-set-field store :cursor "c0"))
+       (advice-add 'sqlite-next :before #'trial-collect)
+       (dotimes (_ 100)
+         (dotimes (_ 500) (make-string 40 ?j))
+         (unless (and (equal (techo-store-record store (concat id)) '(:state probing))
+                      (equal (techo-store-field store (intern (concat ":cur" "sor")))
+                             "c0"))
+           (setq missed (1+ missed))))
+       (princ (format "missed %d of 100" missed))))
+  "What the child Emacs of the collection test runs.")
+
+(ert-deftest techo-store-test-a-read-is-right-across-a-collection ()
+  "A record and a field are found when garbage is collected inside the read.
+SQLite keeps a pointer to a bound string; Emacs moves the bytes when it
+collects (traps.md)."
+  (with-temp-buffer
+    (let ((status (call-process
+                   (expand-file-name invocation-name invocation-directory) nil t nil
+                   "-Q" "--batch" "-l"
+                   (expand-file-name "../techo-store.el" techo-store-test-directory)
+                   "--eval" (prin1-to-string techo-store-test-collection-trial))))
+      (should (equal (list status (buffer-string)) '(0 "missed 0 of 100"))))))
+
+(ert-deftest techo-store-test-a-read-binds-no-value ()
+  "The store's read refuses a value to bind; a value goes in as its bytes.
+A record is found by an ID that holds quotes and letters beyond ASCII."
+  (techo-store-test-open store nil
+    (techo-store-transaction store
+      (techo-store-put-record store "it's \"ü\" %_" '(:state queued)))
+    (should (equal (list (car (techo-store-test-error
+                               (lambda () (techo-store--rows store "SELECT ?" '("a")))))
+                         (mapcar (lambda (string)
+                                   (caar (techo-store--rows
+                                          store (concat "SELECT "
+                                                        (techo-store--literal string)))))
+                                 '("" "a" "it's" "\"ü\" %_\\" "line\nnext"))
+                         (techo-store-record store "it's \"ü\" %_")
+                         (techo-store-record store "it"))
+                   '(error ("" "a" "it's" "\"ü\" %_\\" "line\nnext")
+                           (:state queued) nil)))))
+
 ;;;; Values and the schema
 
 (defconst techo-store-test-values
@@ -972,6 +1030,64 @@ Each sign-in names it, in the words `techo-sync-sync-stop' gives."
       (should (equal (list (member (concat "Techo: " stall) first)
                            (member (concat "Techo: " stall) second))
                      (list (list (concat "Techo: " stall)) (list (concat "Techo: " stall))))))))
+
+(ert-deftest techo-store-test-a-probe-stalled-offline-stays-stalled-in-a-later-session ()
+  "A new Note whose probes got no answer stays stalled in a later session.
+Its first save, offline: four probes lost, and it stalls, saying so.
+The next session keeps the stall: nothing was out, so the restart takes
+nothing for it, and a save says the Note is stopped.  Or the fourth
+probe was out when the session ended: the restart takes it as lost,
+and the Note stalls at the sign-in, saying so.  Either way a resume
+sends the probe and the create: one node."
+  (dolist (out '(nil t))
+    (techo-store-test-trip
+      (techo-store-test-act-login) (techo-store-test-settle)
+      (let ((lost 0) (deadline (+ (float-time) 10)))
+        (let ((techo-http-transport
+               (lambda (request callback)
+                 (push request techo-store-test-sent)
+                 (cl-incf lost)
+                 ;; With OUT the last probe is never answered: the session ends first.
+                 (unless (and out (= lost techo-sync-attempt-budget))
+                   (push (run-at-time 0 nil callback '(:error timeout))
+                         techo-store-test-timers)))))
+          (techo-store-test-act-enrol)
+          (while (and (< lost techo-sync-attempt-budget) (< (float-time) deadline))
+            (accept-process-output nil 0.001))
+          (unless out (techo-store-test-settle)))
+        (let ((record (techo-sync-record (car (techo-store-ids techo-sync--store)))))
+          (should (equal (list lost (plist-get record :state) (plist-get record :stopped)
+                               (and (plist-get record :in-flight) t))
+                         (if out (list 4 'probing nil t)
+                           (list 4 'stalled "no answer after 4 requests; resume to try again"
+                                 nil))))))
+      (techo-store-test-crash default-directory)
+      (let* ((shown (techo-store-test-shown
+                      (techo-store-test-act-login) (techo-store-test-settle)
+                      ;; A save of the same bytes: the Note is stopped, and says so.
+                      (techo-store-test-in-buffer (lambda ()
+                                                    (set-buffer-modified-p t)
+                                                    (save-buffer)))
+                      (techo-store-test-settle)))
+             (id (car (techo-store-ids techo-sync--store)))
+             (record (techo-sync-record id)))
+        (should (equal (list (plist-get record :state) (plist-get record :stage)
+                             (plist-get record :stopped)
+                             (and (member "Techo: n.org: no answer after 4 requests; resume \
+to try again" shown) t)
+                             (and (member "Techo: n.org is stopped; the save was not sent" shown)
+                                  t)
+                             (hash-table-count (techo-store-test-get :nodes)))
+                       (list 'stalled 'probing "no answer after 4 requests; resume to try again"
+                             out t 0)))
+        (techo-sync-resume (expand-file-name "n.org")) (techo-store-test-settle)
+        (setq record (techo-sync-record id))
+        (should (equal (list (hash-table-count (techo-store-test-get :nodes))
+                             (techo-store-test-get :creates)
+                             (alist-get 'body (gethash id (techo-store-test-get :nodes)))
+                             (plist-get record :machine) (plist-get record :state)
+                             (plist-get record :stopped))
+                       '(1 1 "* apples\n" upload idle nil)))))))
 
 (ert-deftest techo-store-test-a-save-cut-before-its-commit-is-named-at-restart ()
   "A file whose bytes are not those its record last took is named at restart.

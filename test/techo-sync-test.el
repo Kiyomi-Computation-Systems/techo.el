@@ -900,6 +900,60 @@ the table stalls it, its budget spent: the shell's cap is a backstop."
       (should-not techo-sync-test-wire)
       (should (> (plist-get (techo-sync-test-record) :retry-at) (+ (float-time) 20))))))
 
+(ert-deftest techo-sync-test-a-probe-with-no-answer-stalls-and-a-resume-asks-again ()
+  "A new Note whose probe gets no answer four times stalls, saying so.
+An offline first save: each lost probe is asked again until the
+budget is spent, then the Note stalls and nothing more is sent.  A
+resume asks again from a new count: the probe, then one create,
+covered.  A lost answer is a timeout or a request the transport could
+not send; the client holds the mark or none yet (no answer showed
+one)."
+  (dolist (lost '((:error timeout) (:error not-sent :detail "Connection refused")))
+    (dolist (mark (list techo-sync-test-m0 nil))
+      (techo-sync-test-session
+        (when mark (techo-sync-test-synced mark))
+        (techo-sync-test-save (techo-sync-test-text))
+        (dotimes (_ techo-sync-attempt-budget)
+          (should (string-search "/v1/requests/" (plist-get (techo-sync-test-request) :url)))
+          (techo-sync-test-reply lost))
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list (plist-get record :state) (plist-get record :stage)
+                               (plist-get record :stopped) techo-sync-test-wire
+                               (techo-sync-busy-p))
+                         (list 'stalled 'probing
+                               "no answer after 4 requests; resume to try again"
+                               nil nil)))
+          (should (techo-sync-test-said "n.org: no answer after 4 requests"
+                                        (techo-sync-test-logged "no answer"))))
+        (techo-sync-resume "n.org")
+        (should (string-search "/v1/requests/" (plist-get (techo-sync-test-request) :url)))
+        (unless mark
+          ;; The first answer shows the first mark: set aside, the sync reads
+          ;; it, and the probe goes again.
+          (techo-sync-test-reply (techo-sync-test-marked
+                                  techo-sync-test-m0
+                                  (techo-sync-test-answer 404 '((code . "unknown_request")))))
+          (techo-sync-test-read-mark techo-sync-test-m0))
+        (techo-sync-test-reply (techo-sync-test-marked
+                                techo-sync-test-m0
+                                (techo-sync-test-answer 404 '((code . "unknown_request")))))
+        (should (equal (list (plist-get (techo-sync-test-record) :state)
+                             (plist-get (techo-sync-test-record) :covered))
+                       '(creating t)))
+        (let ((create (techo-sync-test-reply
+                       (techo-sync-test-marked
+                        techo-sync-test-m0
+                        (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                     techo-sync-test-id 1)))))
+              (record (techo-sync-test-record)))
+          (should (equal (list (plist-get create :method)
+                               (techo-sync-test-header create "If-None-Match")
+                               (seq-count (lambda (r) (equal (plist-get r :method) "PUT"))
+                                          techo-sync-test-sent)
+                               (plist-get record :machine) (plist-get record :state)
+                               (plist-get record :stopped) techo-sync-test-wire)
+                         '("PUT" "*" 1 upload idle nil nil))))))))
+
 (ert-deftest techo-sync-test-faults-resend-until-the-budget ()
   "503s resend the same PUT; once the budget is spent the Note stalls and stops."
   (techo-sync-test-session

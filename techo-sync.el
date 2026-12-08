@@ -1509,6 +1509,13 @@ was not read" said))
                             (eq (plist-get record :stage) 'creating))
                        (format "the create got no answer after %d sends; \
 resume to try again" (or (plist-get record :create-sends) 0)))
+                      ((and (eq (plist-get record :machine) 'create)
+                            (eq (plist-get record :stage) 'probing))
+                       ;; A probe stalls only once its budget went unanswered,
+                       ;; at the dispatch after: a fault with one request left
+                       ;; sends the create instead.
+                       (format "no answer after %d requests; resume to try again"
+                               techo-sync-attempt-budget))
                       ((eq (plist-get record :stage) 'fetching)
                        (techo-sync--landed record))
                       ((or (null answer)

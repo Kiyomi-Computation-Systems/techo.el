@@ -1675,6 +1675,39 @@ class OutgoingTests(unittest.TestCase):
             w = CREATE["step"](CREATE["step"](w, "restart/timeout"), "dispatch")
         self.assertEqual((w.client.phase, w.client.result, w.client.covered, w.client.sends),
                          ("stalled", "budget", False, CREATE["ATTEMPT_BUDGET"]))
+
+    def test_create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again(self):
+        # The shell's own case (techo-sync-test-a-probe-with-no-answer-stalls-and-a-resume-asks-again): a fresh
+        # client's first save, offline. Each lost probe is asked again until the budget is spent; the next dispatch
+        # stalls it in the probe, and a resume asks again from a new count, so the create goes covered, once. No
+        # exploration went this deep: the tables had no row, and the shell stopped the Note in probing, a stop the
+        # store made outlive a restart (the M1a review). A client holding the mark (a poll came first), and one
+        # holding none yet.
+        for client in (CREATE["Client"](keeps=False, fresh=True), CREATE["Client"](keeps=False, fresh=True, synced=None)):
+            w = CREATE["trace"]("capture", "connect", client=client)
+            for _ in range(CREATE["ATTEMPT_BUDGET"]):
+                w = CREATE["step"](w, "dispatch")
+                self.assertEqual([m.kind for m in w.wire], ["lookup"])
+                w = CREATE["step"](CREATE["step"](w, f"drop {w.wire[0].token}"), "restart/timeout")
+            self.assertEqual((w.client.phase, w.client.sends, w.client.fresh, w.client.unresolved),
+                             ("probing", CREATE["ATTEMPT_BUDGET"], True, True))
+            w = CREATE["step"](w, "dispatch")
+            self.assertEqual((w.client.phase, w.client.stage, w.client.result, w.wire),
+                             ("stalled", "probing", "budget", ()))
+            w = CREATE["step"](w, "resume")
+            self.assertEqual((w.client.phase, w.client.sends), ("probing", 0))
+            w = CREATE["step"](w, "dispatch")
+            if client.synced is None:
+                # Its answer shows the first mark: set aside, and the sync's read takes it.
+                token = w.wire[0].token
+                for event in (f"serve {token}", f"deliver {token}", "sync", "serve 0", "deliver 0"):
+                    w = CREATE["step"](w, event)
+                self.assertEqual((w.client.phase, w.client.synced, w.client.suspect), ("probing", 0, None))
+            w = self.drain_create(w)
+            self.assertEqual((w.client.phase, w.client.base, w.client.keeps, w.server.stamps),
+                             ("established", w.server.node, True, frozenset({("c1", 1)})))
+            self.assertEqual([kind for kind, _ in self.requests if kind == "create"], ["create"])
+
     def test_create_late_replay_at_rest_reads_revision_1(self):
         # E4: a late replay of a given-up c1 while Refused: the node is ours. No create is sent
         # again; revision 1 is read, then the head, judged against the latest save.

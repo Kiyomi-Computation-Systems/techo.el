@@ -135,7 +135,9 @@ mark since `6c2d7a1` ("The restore mark").
   a model met, so every bound of a model is a Note that stops. That
   found two shell faults and it made the interrupted hold. Look at how
   often it bites outside restores, and whether to keep it for writes
-  only.
+  only. **Evidence so far:** M1a2 fixed one such stop and counted the
+  rest
+  ([progress.md](progress.md#m1-slice-m1a2-a-lost-probe-stalls-and-resumes-2026-12-07)).
 - Items 44, 45 (the mark and the pin). Closes I4's window.
 
 ### M1a. The store

@@ -141,6 +141,81 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py OutgoingTests.test_create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again #1",
+   "steps": [
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again #2",
+   "steps": [
+    {
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [
+      "mark-first"
+     ],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py OutgoingTests.test_create_a_review_learning_its_own_201_takes_the_acknowledgment",
    "steps": [
     {

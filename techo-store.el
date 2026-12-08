@@ -104,7 +104,15 @@ editor can afford.")
 A cursor signals on any step that fails.  `sqlite-select' as a list
 returns no rows and no error when a step finds the database busy, and
 `sqlite-execute' returns the rows read before a failing step, or a
-change count for a query with no rows (traps.md)."
+change count for a query with no rows (traps.md).
+
+VALUES must be nil.  SQLite keeps a pointer to a bound string and
+Emacs moves a string's bytes when it collects garbage: a collection
+between the cursor's opening and a step of it makes `WHERE id = ?'
+compare with other bytes, and the row is not found (traps.md).  A
+value goes in SQL as `techo-store--literal' writes it."
+  (when values
+    (error "Techo: a read through a cursor binds no value: %S" values))
   (let ((set (sqlite-select (techo-store--db store) sql values 'set))
         rows row)
     (unwind-protect
@@ -112,6 +120,14 @@ change count for a query with no rows (traps.md)."
           (push row rows))
       (sqlite-finalize set))
     (nreverse rows)))
+
+(defun techo-store--literal (string)
+  "Return SQL that is STRING as a TEXT value, for a read (`techo-store--rows').
+The bytes are written in hexadecimal, so no character of STRING is SQL."
+  (concat "CAST(X'"
+          (mapconcat (lambda (byte) (format "%02x" byte))
+                     (encode-coding-string string 'utf-8 t) "")
+          "' AS TEXT)"))
 
 (defconst techo-store--not-a-write-re
   (concat "\\`[ \t\n]*\\(?:select\\|values\\|explain\\|pragma\\|with\\|begin"
@@ -337,8 +353,9 @@ ORDER BY rowid")
 
 (defun techo-store-field (store name)
   "Return the server field NAME of STORE, or nil."
-  (let ((text (caar (techo-store--rows store "SELECT value FROM fields WHERE name = ?"
-                                       (list (symbol-name name))))))
+  (let ((text (caar (techo-store--rows
+                     store (concat "SELECT value FROM fields WHERE name = "
+                                   (techo-store--literal (symbol-name name)))))))
     (and text (techo-store--read text))))
 
 (defun techo-store--put-field (store name value)
@@ -366,8 +383,9 @@ ON CONFLICT (name) DO UPDATE SET value = excluded.value"
 
 (defun techo-store-record (store id)
   "Return the record of node ID in STORE, a fresh copy, or nil."
-  (let ((text (caar (techo-store--rows store "SELECT record FROM records WHERE id = ?"
-                                       (list id)))))
+  (let ((text (caar (techo-store--rows
+                     store (concat "SELECT record FROM records WHERE id = "
+                                   (techo-store--literal id))))))
     (and text (techo-store--read text))))
 
 (defun techo-store-put-record (store id record)

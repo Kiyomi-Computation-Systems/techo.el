@@ -103,7 +103,7 @@ stateDiagram-v2
     Queued --> Queued: Edit offline or wait for parent
     Queued --> Creating: Online and parent ready; freeze with a new ID
     Queued --> Probing: The same, on a fresh flag
-    Probing --> Probing: 503, 500, 504, timeout or restart, ask again
+    Probing --> Probing: 503, 500, 504, timeout or restart, ask again within the budget
     Probing --> Creating: unknown_request or a plain 404; or one request left
     Creating --> Creating: 503, 500, 504, timeout or restart, the same create again
     Creating --> Established: 201, or a replay at revision 1
@@ -145,7 +145,7 @@ stateDiagram-v2
     Merging --> Established: Apply, base is the head
     Merging --> Review: Apply meets a conflict
     Creating --> Stalled: Budget spent, or 401
-    Probing --> Stalled: 401
+    Probing --> Stalled: Budget spent by lost probes, or 401
     Fetching --> Stalled: Budget spent, or 401
     Checking --> Stalled: Budget spent, or 401
     Looking --> Stalled: Budget spent, or 401
@@ -215,6 +215,7 @@ The upload gives IDs up the same way
 | Save while queued, creating, reading, asking, stalled, refused, merging or review | Keep the latest save under the same ID. A save that differs from a refused create in any sent field (body, title, parent, tags as a set) queues a new one. |
 | Dispatch | Freeze the create with a new ID, covered while the flag is set; clear the last refusal. On a fresh flag, probe first. Send `PUT /v1/nodes/{id}` with `If-None-Match: *`, the ID, and the parent when assigned. A child of a local Project or Journal waits for its parent. |
 | Probe answered | `unknown_request` sets the flag, a plain 404 clears it; send the create. A fault asks again while more than one request is left; else the create goes, uncovered. |
+| Probe lost (timeout, restart) | Ask again, the same question, within the budget. Spent, which only lost probes reach (a fault with one request left sends the create), the next dispatch stalls in the probe; a resume asks again from a new count, so no create goes uncovered for want of an answer (M1a2). |
 | Retry, while refused | A user command: queue a new create, with a new ID, from the latest save. |
 | 201 | Trust it without comparing: the base is the answer, with the server's tags and props. Drop the given-up IDs. |
 | Replay, node at revision 1 | The node is ours and unchanged: adopt the node shown, with the body we sent. Drop the given-up IDs. |

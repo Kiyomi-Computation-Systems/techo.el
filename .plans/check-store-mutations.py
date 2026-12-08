@@ -72,6 +72,24 @@ MUTANTS = (
      "      (sqlite-finalize set))\n"
      "    (nreverse rows)))",
      '  (sqlite-select (techo-store--db store) sql values))', 'a-read-that-fails-partway-signals'),
+    (STORE, 'rows-binds-a-value',
+     "  (when values\n"
+     '    (error "Techo: a read through a cursor binds no value: %S" values))\n', '',
+     'a-read-binds-no-value'),
+    (STORE, 'record-read-binds-its-id',
+     '  (let ((text (caar (techo-store--rows\n'
+     '                     store (concat "SELECT record FROM records WHERE id = "\n'
+     '                                   (techo-store--literal id))))))\n',
+     '  (let ((text (let* ((set (sqlite-select (techo-store--db store)\n'
+     '                                         "SELECT record FROM records WHERE id = ?"\n'
+     "                                         (list id) 'set))\n"
+     '                     (row (sqlite-next set)))\n'
+     '                (sqlite-finalize set)\n'
+     '                (car row))))\n',
+     'a-read-is-right-across-a-collection'),
+    (STORE, 'literal-in-another-coding',
+     "(encode-coding-string string 'utf-8 t)", "(encode-coding-string string 'iso-8859-1 t)",
+     'a-read-binds-no-value'),
     (STORE, 'sqlite-outside-the-helpers',
      '(mapcar #\'car (techo-store--rows store "SELECT id FROM records ORDER BY id")))',
      '(mapcar #\'car (sqlite-select (techo-store--db store) "SELECT id FROM records ORDER BY id")))',
