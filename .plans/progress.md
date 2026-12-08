@@ -114,7 +114,9 @@ close-out under **Close-outs**, newest first.
   the dispatch that stalls it. The stall says "no answer after 4
   requests; resume to try again". A shell spec and a store spec: the
   stall, the resume to one node, and the same in a later session.
-- **Evidence:** `make check-all` in the container; on the host
+- **Evidence:** in the container, `make check-all` up to the store's
+  mutants, then `make check-mutations` and `make check-records` once a
+  mutant was added (the models were not run again); on the host
   `make check-e2e` and `make check-e2e-kills`. Three mutants, each
   killed by a new spec ([tag](tag-model-mutations.md),
   [shell](shell-mutations.md)). The M1a review's probe now ends with one
