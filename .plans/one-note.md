@@ -34,6 +34,14 @@ refuses to send what url.el would leak.
 (body, title, tags) are worked out first and kept together; if any has no
 row, none is kept. A stop changes nothing in the record but its own mark.
 
+**One request is on the wire at a time.** The pump gives the wire to a
+Note owed a request, then to a Note due a send, in the store's order,
+then to the feed. A Note whose turn sends nothing (it stalled or stopped)
+leaves the wire to the next in the same pump (M1a3). **The flag is the
+server's**, one for every Note: one Note's probe can set it while it is
+still fresh, and the next Note to freeze sends its create covered, with
+no probe of its own (M1a3).
+
 **A local edit** is the file's projection now against the projection
 recorded at the last agreement with the server: one function on both
 sides. So a server value that only normalises differently (a body with no
@@ -177,7 +185,10 @@ after a restore, a `401` and a resume's `dispatch` in `waiting` with a
 base read before the last sync, where the Note stops instead of
 stalling to log in again (a known gap the round trip prints). No row either for `restore-learned` in upload's
 `probing`, `refused` and `stopped`, nor create's `probing`, `checking`,
-`merging` and `review`: a Note resting there at a restore stops. Every
+`merging` and `review`: a Note resting there at a restore stops. Nor
+for a `dispatch` in `probing` with `fresh` and `flag-set` (M1a3, not
+explored): a Note resumed from a stalled probe while another Note's
+probe is out stops when that probe sets the flag, still fresh. Every
 row of a state the shell carries on from, or reads in for the mark, for
 an event it feeds, reads only facts the shell computes and writes only
 effects it handles (a spec checks the tables).
@@ -424,10 +435,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 131 shell ERT specifications: the shell with a fake
+- `make test` runs 133 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 163 mutants: 161 killed, 2
+- [The mutation record](shell-mutations.md): 167 mutants: 165 killed, 2
   survived (each equivalent: one orders Notes no rule orders; the other
   drops the shell's create cap, which the table's budget row now reaches
   first). Every spec is failed by some mutant. M1r3 dropped one (the
@@ -447,7 +458,9 @@ decide each Note's step; around them:
   held Note stands on (a timeout, a create's timeout, a `5xx`, a save,
   a second restore). M1a2 added 2: a new Note's probes lost until its
   budget is spent, its stall's words and the regenerated row it stands
-  on.
+  on. M1a3 added 4: a turn on the wire that sends nothing, passed on to
+  the next Note due and to the feed's page, and the two regenerated rows
+  a Note freezing on a flag another Note's probe set stands on.
 - `make check-e2e` (host): the round trip with url.el and with curl, 266
   checks each (two more since M1a: the store's files hold no key), three `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4), and two known gaps

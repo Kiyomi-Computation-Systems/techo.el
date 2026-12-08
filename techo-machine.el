@@ -95,7 +95,7 @@
      (queued save ((not held) (not refused-differs)) queued (set-save))
      (queued flag-set () queued (clear-flag-fresh set-flag))
      (queued dispatch (mark-unheld (not syncing) (not held) (not frozen)
-                       (not budget-spent) (not fresh) flag-set (not covered)
+                       (not budget-spent) flag-set (not covered)
                        (not may-have-landed)) creating
              (clear-flag-fresh clear-may-have-landed clear-outcome
               clear-refusal-code clear-result set-covered set-frozen
@@ -104,6 +104,13 @@
      (queued dispatch ((not mark-unheld) syncing (not held) (not frozen)
                        (not budget-spent) (not fresh) flag-set covered
                        may-have-landed) queued ())
+     (queued dispatch ((not mark-unheld) (not syncing) (not held) (not frozen)
+                       (not budget-spent) fresh flag-set (not covered)
+                       (not may-have-landed)) creating
+             (clear-flag-fresh clear-may-have-landed clear-outcome
+              clear-refusal-code clear-result set-covered set-frozen
+              set-request-id write-maker-parent write-request-count
+              write-request-ids send-create))
      (queued dispatch ((not mark-unheld) (not syncing) (not held) (not frozen)
                        (not budget-spent) (not fresh) flag-set) creating
              (clear-flag-fresh clear-may-have-landed clear-outcome

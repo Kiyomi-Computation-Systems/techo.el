@@ -672,7 +672,7 @@ ROUND5 = (
      '            if not self.keeps:\n                kind = "probe"\n'
      '        if kind == "probe" and client.keeps:\n'),
     ('create-probes-on-every-clear-flag', C,
-     'phase="probing" if self.fresh else "creating")\n        if c.phase == "probing" and not c.fresh:',
+     'phase="probing" if self.fresh and not self.keeps else "creating")\n        if c.phase == "probing" and not c.fresh:',
      'phase="creating" if self.keeps else "probing")\n        if c.phase == "probing" and c.keeps:'),
     ('upload-send-leaves-the-flag-fresh', U,
      'covered=client.covered and client.keeps, fresh=False,\n', 'covered=client.covered and client.keeps,\n'),
@@ -1272,6 +1272,15 @@ PROBE_LOST = (
      'create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again'),
 )
 
+# Slice M1a3: a flag another Note's probe set is learnt, though still fresh: the next freeze sends its create
+# covered, with no probe of its own.
+SHARED_FLAG = (
+    ('m1a3-create-probes-a-flag-another-note-set', C,
+     '                        phase="probing" if self.fresh and not self.keeps else "creating")',
+     '                        phase="probing" if self.fresh else "creating")',
+     'create_a_flag_another_notes_probe_set_needs_no_probe'),
+)
+
 
 def script(name, timeout):
     return Check(name, 'script', (sys.executable, '-B', '{dir}/' + name), timeout=timeout)
@@ -1294,7 +1303,7 @@ SUITE = Suite(
             script('check-note-create.py', 1500), script('check-note-upload.py', 2400)),
     mutants=tuple(Mutant(m.name, m.file, m.old, m.new, m.tests) for m in MUTATIONS)
     + tuple(Mutant(*row) for row in REVIEW + SECOND + OUTGOING + SHOWN + REVIEW2 + OUTGOING2 + REVIEW3 + OUTGOING3 + REVIEW4 + OUTGOING4 + ROUND5 + ZERO_G + REVIEW_0G + MARK)
-    + tuple(Mutant(name, file, old, new, tests) for name, file, old, new, *tests in HOLD_MET + PROBE_LOST),
+    + tuple(Mutant(name, file, old, new, tests) for name, file, old, new, *tests in HOLD_MET + PROBE_LOST + SHARED_FLAG),
     expected_survivors=SURVIVORS,
 )
 

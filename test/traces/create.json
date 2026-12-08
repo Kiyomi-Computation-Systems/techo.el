@@ -833,6 +833,329 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py OutgoingTests.test_create_a_flag_another_notes_probe_set_needs_no_probe #1",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "fresh"
+     ],
+     "next": "probing",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "set-flag"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "creating",
+     "state": "probing"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_create_a_flag_another_notes_probe_set_needs_no_probe #2",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "fresh"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "clear-tag-ack",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended"
+     ],
+     "next": "established",
+     "state": "creating"
+    },
+    {
+     "restore": "creating",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "clear-tag-ack",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_create_a_flag_another_notes_probe_set_needs_no_probe #3",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "fresh",
+      "mark-unheld"
+     ],
+     "next": "probing",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "set-flag"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "creating",
+     "state": "probing"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_create_a_flag_another_notes_probe_set_needs_no_probe #4",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "set-sent-unmarked",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "fresh",
+      "mark-unheld"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "clear-tag-ack",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "bare",
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended"
+     ],
+     "next": "established",
+     "state": "creating"
+    },
+    {
+     "restore": "creating",
+     "why": "set by hand"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "set-sent-unmarked",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "mark-unheld"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "clear-tag-ack",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "bare",
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py OutgoingTests.test_create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again #1",
    "steps": [
     {

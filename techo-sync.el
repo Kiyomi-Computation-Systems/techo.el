@@ -1734,29 +1734,40 @@ Note due a send, then a page of the feed."
         (techo-sync--pump-work)))))
 
 (defun techo-sync--pump-work ()
-  "Put the next request of the work on the wire: an owed one, a due one, a page."
-  (let* ((ids (techo-store-ids techo-sync--store))
-         (owed (cl-find-if (lambda (id)
-                             (let ((record (techo-sync-record id)))
-                               (and (plist-get record :owed)
-                                    (not (plist-get record :stopped)))))
-                           ids))
-         (id (and (not owed)
-                  (cl-find-if (lambda (id) (techo-sync--due-p (techo-sync-record id)))
-                              ids))))
-    (cond ((or owed id)
-           (condition-case problem
-               (if owed (techo-sync--send-owed owed)
-                 (techo-sync--step id (techo-sync--due-event (techo-sync-record id))
-                                   (list :rid-new (techo-sync-uuid))))
-             (error (techo-sync--stop
-                     (or owed id) (format "an error in the shell: %s"
-                                          (error-message-string problem))
-                     :in-flight nil))))
-          ((and (plist-get techo-sync--feed :wanted)
-                (not (plist-get techo-sync--feed :stop))
-                (not (plist-get techo-sync--feed :page)))
-           (techo-sync--send-page)))))
+  "Put the next request of the work on the wire: an owed one, a due one, a page.
+A Note whose turn sends nothing, because its step stopped or stalled
+it, leaves the wire to the next: each Note takes one turn, until a
+request is out."
+  (let ((taken nil) (id nil))
+    (while (and (not techo-sync--out)
+                (setq id (techo-sync--next-work taken)))
+      (push id taken)
+      (condition-case problem
+          (if (plist-get (techo-sync-record id) :owed)
+              (techo-sync--send-owed id)
+            (techo-sync--step id (techo-sync--due-event (techo-sync-record id))
+                              (list :rid-new (techo-sync-uuid))))
+        (error (techo-sync--stop
+                id (format "an error in the shell: %s" (error-message-string problem))
+                :in-flight nil))))
+    (when (and (not techo-sync--out)
+               (plist-get techo-sync--feed :wanted)
+               (not (plist-get techo-sync--feed :stop))
+               (not (plist-get techo-sync--feed :page)))
+      (techo-sync--send-page))))
+
+(defun techo-sync--next-work (taken)
+  "Return the next Note to take a turn on the wire, none of TAKEN; or nil.
+A Note owed a request first, then a Note due a send, in the store's
+order."
+  (let ((ids (seq-difference (techo-store-ids techo-sync--store) taken)))
+    (or (cl-find-if (lambda (id)
+                      (let ((record (techo-sync-record id)))
+                        (and (plist-get record :owed)
+                             (not (plist-get record :stopped)))))
+                    ids)
+        (cl-find-if (lambda (id) (techo-sync--due-p (techo-sync-record id)))
+                    ids))))
 
 (defun techo-sync--due-event (record)
   "Return the event RECORD is due now, `dispatch' or `recover'; or nil.

@@ -1708,6 +1708,36 @@ class OutgoingTests(unittest.TestCase):
                              ("established", w.server.node, True, frozenset({("c1", 1)})))
             self.assertEqual([kind for kind, _ in self.requests if kind == "create"], ["create"])
 
+    def test_create_a_flag_another_notes_probe_set_needs_no_probe(self):
+        # M1a3, the shell's own case (techo-sync-test-two-new-notes-sharing-the-flag-are-created): two new Notes
+        # in a new store. The flag and whether it is fresh are the client's, per server, so the Notes share them:
+        # what one Note's step writes there, the other holds (`share`). Note A's probe is answered
+        # unknown_request: the flag is set and still fresh, since only a create's send clears that. Note B,
+        # queued, freezes its create on a flag that is set: no probe, the create goes covered and clears fresh.
+        # A's create then goes, covered too: one create and one node each. The model's step for another Note,
+        # `elsewhere`, is a write's echo, which clears fresh as it sets the flag; the pair at a freeze was met by
+        # no model, the table had no row and the shell stopped B. A server showing the mark to a client holding
+        # it; one showing none to a client holding none.
+        def share(src, dst):
+            return replace(dst, client=replace(dst.client, keeps=src.client.keeps, fresh=src.client.fresh),
+                           flagged=src.flagged)
+        for server, client in ((CREATE["Server"](), CREATE["Client"](keeps=False, fresh=True)),
+                               (CREATE["Server"](mark=None), CREATE["Client"](keeps=False, fresh=True, synced=None))):
+            a = CREATE["trace"]("capture", "connect", "dispatch", "serve 1", "deliver 1", server=server, client=client)
+            self.assertEqual((a.client.phase, a.client.keeps, a.client.fresh, a.wire), ("creating", True, True, ()))
+            b = CREATE["step"](share(a, CREATE["trace"]("capture", "connect", server=server, client=client)),
+                               "dispatch")
+            self.assertEqual(([(m.kind, m.rid) for m in b.wire], b.client.covered, b.client.fresh),
+                             ([("create", "c1")], True, False))
+            b = self.drain_create(b)
+            self.assertEqual((b.client.phase, b.client.base, b.server.stamps),
+                             ("established", b.server.node, frozenset({("c1", 1)})))
+            a = CREATE["step"](share(b, a), "dispatch")
+            self.assertEqual(([(m.kind, m.rid) for m in a.wire], a.client.covered), ([("create", "c1")], True))
+            a = self.drain_create(a)
+            self.assertEqual((a.client.phase, a.client.base, a.server.stamps, self.requests),
+                             ("established", a.server.node, frozenset({("c1", 1)}), []))
+
     def test_create_late_replay_at_rest_reads_revision_1(self):
         # E4: a late replay of a given-up c1 while Refused: the node is ours. No create is sent
         # again; revision 1 is read, then the head, judged against the latest save.
