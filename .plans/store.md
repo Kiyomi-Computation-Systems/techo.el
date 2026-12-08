@@ -55,7 +55,11 @@ Emacs's own error, before this message.
 - **One write path**, `techo-store--exec`. A read or a transaction statement
   through it signals.
 - **Reads through a cursor**, `techo-store--rows`: a step that fails partway
-  signals, where a list read returns the rows before it.
+  signals, where a list read returns the rows before it. It binds no value:
+  SQLite keeps a pointer to a bound string, and Emacs moves the bytes when
+  it collects garbage, so a lookup by ID could miss
+  ([traps.md](traps.md)). A value is written into the SQL in hexadecimal,
+  `techo-store--literal`.
 - **Settings read back:** WAL, `synchronous=FULL`, a 100 ms busy wait. A store
   in memory has no WAL (SQLite keeps its journal in memory) and takes the
   other two.
@@ -115,7 +119,11 @@ file. A store an earlier session left takes the restart first:
   (upload). That clears `:in-flight`; the request goes again, or is looked up.
   It counts against the Note's budget of 4 requests, as a timeout does: a
   Note in the middle of a restore's reads can stop saying its budget is spent,
-  for the person to resume.
+  for the person to resume. A new Note whose fourth probe was out stalls at
+  the sign-in, "no answer after 4 requests; resume to try again" (M1a2).
+- **A stalled Note stays stalled**, its words in its record: nothing of it was
+  out, so the restart takes nothing for it. A save says it is stopped; a
+  resume sends again.
 - A wait for a backoff, a Note's or the sync's, is over: no timer of the
   earlier session runs.
 - Saves of the enrolled files are taken again (the save hook).
@@ -136,13 +144,14 @@ file. A store an earlier session left takes the restart first:
 
 ## Verification
 
-- `make test`: 20 store ERT specifications
+- `make test`: 23 store ERT specifications
   ([techo-store-test.el](../test/techo-store-test.el)): the floors, the
   settings, the wrapper, the write path, the cursor, every kind of value a
   record holds, the schema, SQLite only in the helpers; then the shell on a
   fake server: one transaction per event and the send after it, an event that
   does not commit, the restore's one commit, a later session, a stalled sync
-  shown at each sign-in, a cut save named, every backoff ended at a restart,
+  shown at each sign-in, a new Note's probes lost offline stalled across a
+  restart (M1a2), a cut save named, every backoff ended at a restart,
   and **the round trip killed at each of its 19 commits**, right after and
   just before, each finished by a new session. It fails if no commit was
   covered, or one skipped.
@@ -153,7 +162,7 @@ file. A store an earlier session left takes the restart first:
   trip killed with SIGKILL after each of its 19 commits, with url.el and with
   curl; a new Emacs on the same files finishes it. One node, created once; the
   final text on the server and in the file; the record at rest.
-- [store-mutations.md](store-mutations.md): 32 mutants: 32 killed, 0 survived.
+- [store-mutations.md](store-mutations.md): 35 mutants: 35 killed, 0 survived.
   `make check-e2e-breakages` adds three the kill sweep must fail.
 
 ## What is claimed about power loss
@@ -185,10 +194,6 @@ copies; macOS, where nothing asks for `F_FULLFSYNC`.
 - **A multibyte string holding raw bytes** reads back unibyte. No record holds
   one: Note text is strict UTF-8, and JSON strings are Unicode.
 - **Known, not done here:**
-  - A new Note whose first save meets four lost answers while `probing`
-    stops with "no row", and only a forget and a new enrol carry it on: a
-    gap of the create table older than M1a, which M1a makes outlive a
-    restart.
   - A forget shows its message and drops the save hook before its event
     commits: a failed commit leaves the file enrolled, its hook gone.
   - A quit (`C-g`) inside the transport's call, after the commit that records

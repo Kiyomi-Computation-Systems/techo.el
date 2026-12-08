@@ -67,19 +67,20 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **Proposed next, before M1b:** a new Note whose first request meets
-  four lost answers stops with "no row" in `probing`, and only forget
-  and enrol recovers it; since M1a the stop outlives a restart. It
-  needs a row in the create model
-  ([store.md](store.md#bounds-and-not-done)). With the owner.
-- **Then M1b,** scope, owner and keys.
+- **M1b,** scope, owner and keys, is next.
+- **With the owner, from M1a2's inventory:** two new Notes in a new
+  store, the second enrolled saved first: the first stops with "no
+  row" for `queued` and `dispatch` (`fresh flag-set`). The shell
+  shares the server's flag between Notes; no one-Note model meets it.
+  Reproduced. Likely too, not reproduced: a create's lookup lost on
+  its fourth request during a hold.
 - **For M2b:** the shell's `techo-sync--given-up` on `restore-learned`
   does not put a found given-up ID back to be asked again, as the
   models do since M1r4. It cannot matter until the shell reads a
   landed write's revision back.
 - **Revisit the strict tables, now due** (the owner, 2026-12-06;
-  [milestones.md](milestones.md)). The `probing` stop above is a case
-  of it outside restores.
+  [milestones.md](milestones.md)). M1a2's inventory, in its close-out
+  below, is the evidence gathered for it.
 - **Decisions:** all made. M0's ten, F1 to F10, G1 to G5, H1 to H4, I1 to
   I14 and J1 to J12, each as recommended; the transport, url.el; incoming
   left out of 0j; an edit sends Org's form; a failed directory sync agreed
@@ -99,6 +100,56 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1a2: a lost probe stalls and resumes (2026-12-07)
+
+- **The fault:** a new Note whose first request, the probe, got no
+  answer four times stopped with "no row"; a resume stopped again; only
+  forget and enrol carried it on. An offline first save did it.
+- **The cause:** the create model already stalls there and resumes. No
+  trace or exploration went that deep, so the strict table had no row.
+  The shell's facts and events matched the model's.
+- **Delivers:** a named spec in the create model, and from it three
+  rows (create 839 to 842): the lost probe with the budget spent, and
+  the dispatch that stalls it. The stall says "no answer after 4
+  requests; resume to try again". A shell spec and a store spec: the
+  stall, the resume to one node, and the same in a later session.
+- **Evidence:** in the container, `make check-all` up to the store's
+  mutants, then `make check-mutations` and `make check-records` once a
+  mutant was added (the models were not run again); on the host
+  `make check-e2e` and `make check-e2e-kills`. Three mutants, each
+  killed by a new spec ([tag](tag-model-mutations.md),
+  [shell](shell-mutations.md)). The M1a review's probe now ends with one
+  node.
+- **A second fault, in M1a's store, found by a check that failed:** a
+  record read by its ID could come back as absent, about once in a
+  thousand reads. The store read through an SQLite cursor with the ID
+  bound; SQLite keeps a pointer to a bound string, and Emacs moves the
+  bytes when it collects garbage between the cursor's opening and its
+  step. A Note then stopped with "no row", or its state read as nil.
+  `make check-all` failed on it twice, at
+  `techo-sync-test-a-copy-of-a-note-blocks-both`. The store's read now
+  binds no value and refuses one; an ID goes into the SQL in
+  hexadecimal. Two store specs (one in a child Emacs, where the old
+  read misses 2 lookups in 100, every run) and three mutants, killed
+  ([store](store-mutations.md)). A [trap](traps.md).
+- **No review agent was run:** one rule, three rows; checked by the
+  M1a reviewer's probe and by hand.
+- **The inventory, for the strict-tables question.** For each state and
+  each event a restart or a resume raises, the fact combinations the
+  shell can compute that have no row, filtered by what the code, one
+  Note and the contract allow (`inventory.el`, in the slice's scratch).
+  Under the contract with one Note, what is left that a person can
+  reach:
+  - **Reproduced:** two new Notes sharing the flag (under **Next**).
+  - **Known:** a write whose base's mark is stale at `waiting`, the
+    round trip's printed gap, and its neighbour at a resume.
+  - **Likely, not reproduced:** a create's lookup lost on its fourth
+    request during a hold.
+  - **Not judged:** the upload's `looking` on `recover` (91
+    combinations) and most resumes of a stalled upload (299).
+  - Every other pair needs a server from before request IDs or the
+    mark, or cannot be reached.
 
 ### M1 slice M1a: the store (2026-12-07)
 
@@ -129,8 +180,8 @@ close-out under **Close-outs**, newest first.
 - **One build, one review, one fix round.** The review found three
   wrong results. Fixed: a stalled sync not shown again after a restart;
   a save cut before its commit never noticed (now named to the person,
-  not sent: M1c decides). Not fixed, with the owner: the `probing` stop
-  under **Next**.
+  not sent: M1c decides). Not fixed here: the `probing` stop, fixed in
+  M1a2.
 - **Not done, and where it goes:**
   - A kill between a file write and its acknowledgement (M1c).
   - The store's place, the scope and locks, a busy store in a save
@@ -452,7 +503,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 130 shell ERT specifications (84 at the time); the
+- **Evidence:** 131 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,
@@ -728,8 +779,8 @@ close-out under **Close-outs**, newest first.
   more named specs in `check-tag-nodes.py` (64 to 231); the
   two survivors listed for this slice killed and new mutants of both
   models added ([record](tag-model-mutations.md): 310 of 311
-  killed at the time, the survivor equivalent; 393 mutants: 392 killed,
-  1 survived since M1r4); two traps.
+  killed at the time, the survivor equivalent; 394 mutants: 393 killed,
+  1 survived since M1a2); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
   refusal and oracle scripts were rerun against the old models first and

@@ -833,6 +833,536 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py OutgoingTests.test_create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again #1",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "fresh"
+     ],
+     "next": "probing",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "budget-spent",
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "budget-spent",
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "stalled",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count"
+     ],
+     "event": "resume",
+     "facts": [
+      "stage-probing"
+     ],
+     "next": "probing",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-flag"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "clear-tag-ack",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "may-have-landed",
+      "own",
+      "parent-intended"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again #2",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "fresh",
+      "mark-unheld"
+     ],
+     "next": "probing",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "budget-spent",
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "budget-spent",
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "stalled",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count"
+     ],
+     "event": "resume",
+     "facts": [
+      "stage-probing"
+     ],
+     "next": "probing",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [],
+     "event": "not-so-far",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live",
+      "mark-new",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-flag"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "clear-tag-ack",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "may-have-landed",
+      "own",
+      "parent-intended"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py OutgoingTests.test_create_a_review_learning_its_own_201_takes_the_acknowledgment",
    "steps": [
     {

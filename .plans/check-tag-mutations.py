@@ -1263,6 +1263,15 @@ HOLD_MET = (
      'create_a_sync_asks_again_a_given_up_create_found_landed_before_it'),
 )
 
+# Slice M1a2: a probe lost until its budget is spent stalls in the probe, and the resume asks again; it never
+# sends the create, uncovered, in its place.
+PROBE_LOST = (
+    ('m1a2-create-probe-stall-resumes-as-a-create', C,
+     '            stage = self.phase if self.phase in LIVE else "creating"',
+     '            stage = self.phase if self.phase in LIVE and self.phase != "probing" else "creating"',
+     'create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again'),
+)
+
 
 def script(name, timeout):
     return Check(name, 'script', (sys.executable, '-B', '{dir}/' + name), timeout=timeout)
@@ -1285,7 +1294,7 @@ SUITE = Suite(
             script('check-note-create.py', 1500), script('check-note-upload.py', 2400)),
     mutants=tuple(Mutant(m.name, m.file, m.old, m.new, m.tests) for m in MUTATIONS)
     + tuple(Mutant(*row) for row in REVIEW + SECOND + OUTGOING + SHOWN + REVIEW2 + OUTGOING2 + REVIEW3 + OUTGOING3 + REVIEW4 + OUTGOING4 + ROUND5 + ZERO_G + REVIEW_0G + MARK)
-    + tuple(Mutant(name, file, old, new, tests) for name, file, old, new, *tests in HOLD_MET),
+    + tuple(Mutant(name, file, old, new, tests) for name, file, old, new, *tests in HOLD_MET + PROBE_LOST),
     expected_survivors=SURVIVORS,
 )
 

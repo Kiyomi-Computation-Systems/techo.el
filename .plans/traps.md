@@ -997,3 +997,39 @@ rule that avoids it.
   2026-12-07.
 - **Rule:** before a state becomes durable, check that every stop it can
   hold has a way out that the person is told.
+
+## A flag the Notes share makes a combination no one-Note model meets
+
+- **Expected:** a table generated from one Note's model has a row for
+  whatever one Note's shell computes.
+- **Happened:** two new Notes in a new store; the second enrolled is
+  saved first, and its probe's answer sets the server's flag while the
+  first is still queued. The flag is set and still `fresh`, since only a
+  create's dispatch clears `fresh`. The model's other-Note step sets the
+  one and clears the other together. The first Note stops: no row for
+  `queued` and `dispatch` (`fresh flag-set mark-unheld`).
+- **See it again:** `scripts/guix-env sh -c 'cd
+  .plans/reviews/2026-11-29/work/m1a2 && emacs -Q --batch -l
+  ../../../../../test/techo-sync-test.el -l p-two-notes.el -f
+  p-two-notes'` prints the stop. Reproduced 2026-12-07.
+- **Rule:** a fact two Notes share needs a spec with two Notes before
+  the shell runs two.
+
+## SQLite keeps a pointer to a bound string, and Emacs moves the string
+
+- **Expected:** `(sqlite-select db "... WHERE id = ?" (list id) 'set)`
+  and then `sqlite-next` finds the row whose ID is `id`.
+- **Happened:** about once in a thousand reads the row was not found,
+  and the Note's record read as absent: a Note stopped with "no row for
+  state `creating' and event `nil'", or with its state nil. Emacs binds
+  the string's bytes without a copy. A garbage collection between
+  `sqlite-select` and `sqlite-next` moves or frees them, and SQLite
+  compares with whatever is there. A list read (`sqlite-select` with no
+  `'set`) and `sqlite-execute` bind and step in one call, with no
+  collection between.
+- **See it again:** `scripts/guix-env sh -c 'emacs -Q --batch -l
+  .plans/reviews/2026-11-29/work/m1a2/p-gc2.el'` prints up to `176 of
+  300 missed`. Reproduced 2026-12-07, Emacs 30.2.
+- **Rule:** bind no string to a statement that outlives the call that
+  made it. The store's read refuses one
+  (`techo-store-test-a-read-binds-no-value`).

@@ -7,13 +7,13 @@ against a fake server, the round trip killed at every commit among them. Each mu
 the spec written to kill it ([store.md](store.md)). The end-to-end kill sweep and its breakages
 are [one-note.md](one-note.md)'s.
 
-32 mutants: 32 killed, 0 survived.
+35 mutants: 35 killed, 0 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `store-ert` 20 tests.
+Baseline: `store-ert` 23 tests.
 
 ## Killed
 
@@ -28,6 +28,9 @@ Baseline: `store-ert` 20 tests.
 | `commit-unchecked` | `techo-store.el` | killed | store-ert: `a-failed-commit-signals-and-rolls-back`, `an-event-that-does-not-commit-frees-the-wire` |
 | `write-path-takes-a-read` | `techo-store.el` | killed | store-ert: `the-write-path-takes-only-writes` |
 | `rows-read-as-a-list` | `techo-store.el` | killed | store-ert: `a-read-that-fails-partway-signals` |
+| `rows-binds-a-value` | `techo-store.el` | killed | store-ert: `a-read-binds-no-value` |
+| `record-read-binds-its-id` | `techo-store.el` | killed | store-ert: `a-read-is-right-across-a-collection`, `only-the-stores-helpers-touch-sqlite` |
+| `literal-in-another-coding` | `techo-store.el` | killed | store-ert: `a-read-binds-no-value` |
 | `sqlite-outside-the-helpers` | `techo-store.el` | killed | store-ert: `only-the-stores-helpers-touch-sqlite` |
 | `floats-printed-as-the-caller-prints` | `techo-store.el` | killed | store-ert: `every-value-a-record-holds-comes-back-as-it-was` |
 | `fresh-sync-shared` | `techo-store.el` | killed | store-ert: `records-fields-and-the-sync-record` |
@@ -35,7 +38,7 @@ Baseline: `store-ert` 20 tests.
 | `sent-before-the-commit` | `techo-sync.el` | killed | store-ert: `an-event-that-does-not-commit-frees-the-wire`, `each-event-is-one-transaction-and-sends-after-it`, `the-round-trip-survives-a-kill-at-every-commit` |
 | `an-answer-not-one-event` | `techo-sync.el` | killed | store-ert: `each-event-is-one-transaction-and-sends-after-it`, `the-round-trip-survives-a-kill-at-every-commit` |
 | `holds-after-the-sync` | `techo-sync.el` | killed | store-ert: `a-restore-commits-the-sync-and-every-hold-together` |
-| `in-flight-kept-across-a-restart` | `techo-sync.el` | killed | store-ert: `the-round-trip-survives-a-kill-at-every-commit` |
+| `in-flight-kept-across-a-restart` | `techo-sync.el` | killed | store-ert: `a-probe-stalled-offline-stays-stalled-in-a-later-session`, `the-round-trip-survives-a-kill-at-every-commit` |
 | `cursor-replaced-at-login` | `techo-sync.el` | killed | store-ert: `a-later-session-keeps-the-store`, `a-save-cut-before-its-commit-is-named-at-restart`, `the-round-trip-survives-a-kill-at-every-commit` |
 | `cursor-before-the-items` | `techo-sync.el` | killed | store-ert: `the-round-trip-survives-a-kill-at-every-commit` |
 | `key-kept-in-the-store` | `techo-sync.el` | killed | store-ert: `the-round-trip-survives-a-kill-at-every-commit` |

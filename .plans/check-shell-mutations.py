@@ -355,6 +355,14 @@ MUTANTS = (
      '                                (not budget-spent) flag-set covered) checking\n'
      '               (clear-head clear-outcome clear-result set-held write-given-up\n'
      '                write-request-count send-get))\n', ''),
+    # M1a2: a new Note whose probes are lost until its budget is spent stalls, saying so, and resumes; the
+    # regenerated row the lost probe stands on.
+    (SYNC, 'probe-stall-said-as-a-spent-budget', "                            (eq (plist-get record :stage) 'probing))",
+     "                            (eq (plist-get record :stage) 'never))"),
+    (MACHINE, 'probe-lost-row-removed',
+     '     (probing restart (mark-unheld (not held) frozen budget-spent fresh\n'
+     '                       (not flag-set) covered may-have-landed) probing\n'
+     '              (set-may-have-landed))\n', ''),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',

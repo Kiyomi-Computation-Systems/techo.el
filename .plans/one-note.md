@@ -123,6 +123,7 @@ carries it on):
 | An answer no event names | e.g. `415`, `428`, `502` |
 | A `201` or `200` with no revision | not taken |
 | A request the transport refuses | a URL or header that is not ASCII, a body that is not UTF-8 bytes; url.el while `url-debug` is on |
+| A new Note's probe with no answer, 4 requests | the create table's budget row (M1a2): it stalls in the probe, "no answer after 4 requests; resume to try again", and a resume asks again from a new count. Before M1a2 no row took a lost probe's budget spent, and the Note stopped in `probing`, a stop the store kept across restarts |
 | A create with no answer, 7 sends | the shell's own cap, as before M1r2. Resends wait twice as long each time (1 s, then 2, 4… at most 60). The create stalls there by the create table's budget row (since M1r2): the shell counts that budget, for a create being sent, in its own sends; the cap is a backstop |
 | An error in the shell while taking an answer | the request is cleared |
 | A change of `TECHO_AT` or the content type after the create | the upload machine sends no props |
@@ -423,10 +424,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 130 shell ERT specifications: the shell with a fake
+- `make test` runs 131 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 161 mutants: 159 killed, 2
+- [The mutation record](shell-mutations.md): 163 mutants: 161 killed, 2
   survived (each equivalent: one orders Notes no rule orders; the other
   drops the shell's create cap, which the table's budget row now reaches
   first). Every spec is failed by some mutant. M1r3 dropped one (the
@@ -444,7 +445,9 @@ decide each Note's step; around them:
   upload's read with nothing out going again as `recover`, the budget's
   words after an answer was taken, and five of the regenerated rows a
   held Note stands on (a timeout, a create's timeout, a `5xx`, a save,
-  a second restore).
+  a second restore). M1a2 added 2: a new Note's probes lost until its
+  budget is spent, its stall's words and the regenerated row it stands
+  on.
 - `make check-e2e` (host): the round trip with url.el and with curl, 266
   checks each (two more since M1a: the store's files hold no key), three `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4), and two known gaps

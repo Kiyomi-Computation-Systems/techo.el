@@ -5,13 +5,13 @@ specifications in [check-tag-nodes.py](check-tag-nodes.py), then the four explor
 `check-bootstrap.py` are historical models of a superseded design; their mutants
 show those models are checked, not that the design is current.
 
-393 mutants: 392 killed, 1 survived.
+394 mutants: 393 killed, 1 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `check-tag-nodes.py` 326 tests; `check-bootstrap.py` passes; `check-incoming.py` passes; `check-request-traces.py` passes; `check-note-create.py` passes; `check-note-upload.py` passes.
+Baseline: `check-tag-nodes.py` 327 tests; `check-bootstrap.py` passes; `check-incoming.py` passes; `check-request-traces.py` passes; `check-note-create.py` passes; `check-note-upload.py` passes.
 
 ## Survivors
 
@@ -99,7 +99,7 @@ Baseline: `check-tag-nodes.py` 326 tests; `check-bootstrap.py` passes; `check-in
 | `upload-merge-keeps-local` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_node_not_as_it_was_merges_as_after_a_412`, `old_server_412_with_every_send_answered_merges_on_e`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own` and 14 more |
 | `raw-tags-compare-order` | `tag_model.py` | killed | check-tag-nodes.py: `create_reordered_tags_keep_the_acknowledgment`, `upload_reordered_tags_are_not_an_edit` |
 | `create-refuses-503` | `check-note-create.py` | killed | check-note-create.py: `(assertion)` |
-| `create-budget-off-by-one` | `check-note-create.py` | killed | check-tag-nodes.py: `create_an_uncovered_create_with_no_answer_stalls_its_budget_spent`, `create_second_given_up_id_is_found_after_the_first_is_unknown` |
+| `create-budget-off-by-one` | `check-note-create.py` | killed | check-tag-nodes.py: `create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again`, `create_an_uncovered_create_with_no_answer_stalls_its_budget_spent`, `create_second_given_up_id_is_found_after_the_first_is_unknown` |
 | `create-server-forgets-prop-defaults` | `check-note-create.py` | killed | check-tag-nodes.py: `create_201_trusts_server_filled_props` |
 | `create-preview-forgets-prop-defaults` | `check-note-create.py` | killed | check-tag-nodes.py: `old_server_adopts_only_revision_1_exactly_as_the_create_stores` |
 | `upload-kept-against-base-tags` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_omitted_tags_keep_a_peer_tag_change` |
@@ -164,9 +164,9 @@ Baseline: `check-tag-nodes.py` 326 tests; `check-bootstrap.py` passes; `check-in
 | `create-401-refuses` | `check-note-create.py` | killed | check-tag-nodes.py: `create_401_keeps_the_create_frozen_and_resume_resends`, `create_a_hold_out_of_budget_stalls_and_its_resume_reads_the_node_again` |
 | `create-faulted-read-sends-the-create` | `check-note-create.py` | killed | check-tag-nodes.py: `create_faulted_lookup_is_asked_again`, `create_faulted_read_is_read_again` |
 | `create-412-leaves-it-unresolved` | `check-note-create.py` | killed | check-tag-nodes.py: `create_faulted_lookup_is_asked_again`, `create_given_up_create_under_an_earlier_parent_hands_off_as_a_move`, `create_given_up_id_is_asked_never_sent_again` and 11 more |
-| `create-restart-keeps-it-resolved` | `check-note-create.py` | killed | check-tag-nodes.py: `create_normalized_recovery_establishes`, `create_unknown_recovery_requires_review`, `create_a_review_learning_its_own_201_takes_the_acknowledgment` and 47 more |
-| `create-resume-sends-the-create-again` | `check-note-create.py` | killed | check-tag-nodes.py: `create_second_given_up_id_is_found_after_the_first_is_unknown` |
-| `create-resume-keeps-count` | `check-note-create.py` | killed | check-tag-nodes.py: `create_401_keeps_the_create_frozen_and_resume_resends`, `create_second_given_up_id_is_found_after_the_first_is_unknown`, `create_a_hold_out_of_budget_stalls_and_its_resume_reads_the_node_again` and 5 more |
+| `create-restart-keeps-it-resolved` | `check-note-create.py` | killed | check-tag-nodes.py: `create_normalized_recovery_establishes`, `create_unknown_recovery_requires_review`, `create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again` and 48 more |
+| `create-resume-sends-the-create-again` | `check-note-create.py` | killed | check-tag-nodes.py: `create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again`, `create_second_given_up_id_is_found_after_the_first_is_unknown` |
+| `create-resume-keeps-count` | `check-note-create.py` | killed | check-tag-nodes.py: `create_401_keeps_the_create_frozen_and_resume_resends`, `create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again`, `create_second_given_up_id_is_found_after_the_first_is_unknown` and 6 more |
 | `create-base-keeps-the-copy-parent` | `check-note-create.py` | killed | check-tag-nodes.py: `create_child_handoff_carries_its_parent`, `create_given_up_create_under_an_earlier_parent_hands_off_as_a_move`, `create_given_up_id_is_asked_never_sent_again` and 11 more |
 | `create-new-freeze-keeps-unresolved` | `check-note-create.py` | killed | check-tag-nodes.py: `create_faulted_lookup_is_asked_again`, `create_given_up_create_under_an_earlier_parent_hands_off_as_a_move`, `create_given_up_id_is_asked_never_sent_again` and 14 more |
 | `v1-upload-lookup-after-the-precondition` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_lost_reply_keeps_newer_clear_pending`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_a_save_that_differs_frees_the_node_during_a_recovery` and 22 more |
@@ -179,7 +179,7 @@ Baseline: `check-tag-nodes.py` 326 tests; `check-bootstrap.py` passes; `check-in
 | `v5-create-sends-a-given-up-id-again` | `check-note-create.py` | killed | check-tag-nodes.py: `create_faulted_lookup_is_asked_again`, `create_given_up_create_under_an_earlier_parent_hands_off_as_a_move`, `create_given_up_id_is_asked_never_sent_again` and 19 more |
 | `v6-upload-id-kept-on-no-change` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_lost_reply_keeps_newer_clear_pending`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_a_save_that_differs_frees_the_node_during_a_recovery` and 28 more |
 | `v6-upload-id-kept-on-the-wrong-change` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_lost_reply_keeps_newer_clear_pending`, `upload_400_retires_request_and_sends_the_fix`, `upload_413_retires_request_and_sends_the_fix` and 58 more |
-| `v6-create-id-kept-on-no-change` | `check-note-create.py` | killed | check-tag-nodes.py: `create_normalized_recovery_establishes`, `create_apply_keeps_an_omitted_tags_property_omitted`, `create_child_handoff_carries_its_parent` and 28 more |
+| `v6-create-id-kept-on-no-change` | `check-note-create.py` | killed | check-tag-nodes.py: `create_normalized_recovery_establishes`, `create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again`, `create_apply_keeps_an_omitted_tags_property_omitted` and 29 more |
 | `upload-expects-the-next-revision` | `check-note-upload.py` | killed | check-tag-nodes.py: `canonical_write_finishes_without_upload`, `saving_new_raw_tags_retires_ack`, `saving_same_raw_tags_preserves_ack` and 120 more |
 | `upload-replay-later-adopts-the-head` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_late_replay_at_rest_recovers_that_write`, `upload_a_recovery_from_refused_never_sends_the_refused_content_on_its_own`, `upload_a_save_that_differs_frees_the_node_during_a_recovery` and 11 more |
 | `upload-replay-null-is-refused` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_late_null_replay_is_a_dead_id`, `upload_replay_with_node_null_kills_the_id` |
@@ -366,7 +366,7 @@ Baseline: `check-tag-nodes.py` 326 tests; `check-bootstrap.py` passes; `check-in
 | `m1r2-upload-unmarked-base-written-unread` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_base_held_from_before_the_mark_is_read_again_before_it_is_written`, `upload_base_held_from_before_the_mark_meets_a_peer_write_as_after_a_412` |
 | `m1r2-upload-read-first-sends-on-any-head` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_base_held_from_before_the_mark_meets_a_peer_write_as_after_a_412` |
 | `m1r2-upload-stripped-restored-dropped` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_restored_showing_no_mark_to_a_base_from_before_the_sync_holds_it` |
-| `m1r2-create-another-mark-taken-at-once` | `check-note-create.py` | killed | check-tag-nodes.py: `create_a_fault_during_the_hold_reads_the_node_again`, `create_a_hold_out_of_budget_stalls_and_its_resume_reads_the_node_again`, `create_a_hold_whose_read_shows_another_mark_starts_the_sync_again` and 11 more |
+| `m1r2-create-another-mark-taken-at-once` | `check-note-create.py` | killed | check-tag-nodes.py: `create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again`, `create_a_fault_during_the_hold_reads_the_node_again`, `create_a_hold_out_of_budget_stalls_and_its_resume_reads_the_node_again` and 12 more |
 | `m1r2-create-late-mark-taken-as-a-restore` | `check-note-create.py` | killed | check-tag-nodes.py: `create_first_mark_either_order_ends_on_the_mark_the_syncs_read_shows`, `create_restored_showing_no_mark_brings_a_sync` |
 | `m1r2-create-sent-unmarked-taken-as-final` | `check-note-create.py` | killed | check-tag-nodes.py: `create_given_up_sent_with_no_mark_is_not_final_after_a_sync` |
 | `m1r2-create-held-sent-unmarked-taken-as-final` | `check-note-create.py` | killed | check-tag-nodes.py: `create_sent_with_no_mark_is_not_final_after_a_sync` |
@@ -415,3 +415,4 @@ Baseline: `check-tag-nodes.py` 326 tests; `check-bootstrap.py` passes; `check-in
 | `m1r4-review-held-resume-in-fetching-reads-the-head` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_fault_to_a_found_given_up_writes_copy_read_reads_the_copy_again` |
 | `m1r4-review-upload-sync-forgets-a-found-given-up` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_sync_asks_again_a_given_up_write_found_landed_before_it` |
 | `m1r4-review-create-sync-forgets-a-found-given-up` | `check-note-create.py` | killed | check-tag-nodes.py: `create_a_sync_asks_again_a_given_up_create_found_landed_before_it` |
+| `m1a2-create-probe-stall-resumes-as-a-create` | `check-note-create.py` | killed | check-tag-nodes.py: `create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again` |

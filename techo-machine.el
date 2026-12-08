@@ -192,6 +192,9 @@
      (queued restore-learned ((not held) (not frozen)) queued ())
      (probing save ((not held) (not refused-differs)) probing (set-save))
      (probing flag-set () probing (clear-flag-fresh set-flag))
+     (probing dispatch ((not syncing) (not held) frozen budget-spent fresh
+                        (not flag-set) covered may-have-landed) stalled
+              (set-result set-stage))
      (probing dispatch (mark-unheld syncing (not held) frozen
                         (not budget-spent) fresh (not flag-set) covered
                         may-have-landed) probing ())
@@ -208,10 +211,16 @@
                         may-have-landed) creating
               (clear-flag-fresh clear-result set-covered write-request-count
                send-create))
+     (probing restart (mark-unheld (not held) frozen budget-spent fresh
+                       (not flag-set) covered may-have-landed) probing
+              (set-may-have-landed))
      (probing restart (mark-unheld (not held) frozen (not budget-spent) fresh
                        (not flag-set) covered) probing (set-may-have-landed))
      (probing restart (mark-unheld (not held) frozen (not budget-spent)
                        (not fresh) flag-set covered) probing
+              (set-may-have-landed))
+     (probing restart ((not mark-unheld) (not held) frozen budget-spent fresh
+                       (not flag-set) covered may-have-landed) probing
               (set-may-have-landed))
      (probing restart ((not mark-unheld) (not held) frozen (not budget-spent)
                        fresh (not flag-set) covered) probing
