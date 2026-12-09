@@ -67,15 +67,7 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **With the owner: a dead end waiting does not clear.** A new store,
-  two Notes saved while the first one's probe is out, a server whose
-  first answer shows its mark. One Note is created; the other meets
-  `dispatch` in `probing` with `(frozen flag-set covered)`, which no
-  model met. It waits, its facts never change, and a resume waits
-  again; only forget and enrol recovers it. It stopped there before
-  M1a4. Reproduced (M1a4's scratch, `p-first-mark.el`). The fix is a
-  named model spec, as M1a3's was. Proposed before M1b.
-- **M1b,** scope, owner and keys, follows.
+- **M1b,** scope, owner and keys, is next.
 - **For M2b:** the shell's `techo-sync--given-up` on `restore-learned`
   does not put a found given-up ID back to be asked again, as the
   models do since M1r4. It cannot matter until the shell reads a
@@ -99,6 +91,29 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1a5: a probe not settled meets a flag another Note set (2026-12-08)
+
+- **The fault:** a new store, two Notes saved while the first one's
+  probe is out, a server whose first answer shows its mark. The first
+  Note's probe was set aside for the sync; the second Note was created
+  and cleared fresh; the first then met `dispatch` in `probing` with the
+  mark held, the flag set, not fresh and nothing in doubt. No model met
+  that, so it waited for good (it stopped before M1a4). The same facts
+  follow a probe answered `503`.
+- **Delivers:** a named model spec of the `503` path
+  (`test_create_a_probe_not_settled_meets_a_flag_another_note_set`); the
+  create model already sent the create there, so only the table moved:
+  one row no longer asks for a send in doubt (843 rows still). A shell
+  spec of both paths, watched failing first. One tag mutant and one
+  shell mutant.
+- **A difference left as it is:** after an answer set aside, the model
+  keeps the request out until a timeout; the shell sends it again once
+  the sync is done. Both end at the same row here.
+- **Evidence:** `make check-all` in the container; on the host
+  `make check-e2e`, `make check-e2e-kills` and
+  `make check-e2e-breakages`.
+- **No review round:** one row widened, no shell code changed.
 
 ### M1 slice M1a4: wait instead of stop (2026-12-08)
 
@@ -567,7 +582,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 140 shell ERT specifications (84 at the time); the
+- **Evidence:** 141 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,
@@ -843,7 +858,7 @@ close-out under **Close-outs**, newest first.
   more named specs in `check-tag-nodes.py` (64 to 231); the
   two survivors listed for this slice killed and new mutants of both
   models added ([record](tag-model-mutations.md): 310 of 311
-  killed at the time, the survivor equivalent; 395 mutants: 394 killed,
+  killed at the time, the survivor equivalent; 396 mutants: 395 killed,
   1 survived since M1a3); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,

@@ -203,6 +203,25 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py OutgoingTests.test_create_a_probe_not_settled_meets_a_flag_another_note_set",
+   "steps": [
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py OutgoingTests.test_create_a_probe_with_no_answer_stalls_its_budget_spent_and_a_resume_asks_again #1",
    "steps": [
     {

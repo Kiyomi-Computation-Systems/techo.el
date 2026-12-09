@@ -999,6 +999,57 @@ too.  With the mark held and every answer showing it, and with none."
         (should (equal (list (techo-sync-field :fresh) (techo-sync-field :keeps)) '(nil t)))
         (should-not techo-sync-test-wire)))))
 
+(ert-deftest techo-sync-test-a-probe-not-settled-meets-a-flag-another-note-set ()
+  "A Note whose probe settled nothing is created on a flag another Note set.
+Two new Notes.  The other Note's probe goes first and settles nothing:
+its answer shows the server's first mark and is set aside for the
+sync's read, or it is a 503.  The Note, first in the store's order,
+then has the wire: its probe sets the flag and its create clears
+fresh.  The other Note, still probing, meets a flag that is set and no
+longer fresh: no second probe, its create goes covered.  Each Note is
+created, one node each; neither waits or stops."
+  (dolist (first-mark '(t nil))
+    (techo-sync-test-session
+      (unless first-mark (techo-sync-test-synced techo-sync-test-m0))
+      (cl-flet ((marked (answer) (techo-sync-test-marked techo-sync-test-m0 answer)))
+        (techo-sync-test-save (techo-sync-test-other-text) "o.org")
+        (techo-sync-test-save (techo-sync-test-text) "n.org")
+        (if first-mark
+            (progn
+              (techo-sync-test-reply
+               (marked (techo-sync-test-answer 404 '((code . "unknown_request")))))
+              (techo-sync-test-read-mark techo-sync-test-m0))
+          (techo-sync-test-reply
+           (marked (techo-sync-test-answer 503 '((code . "unavailable"))))))
+        (should (equal (plist-get (techo-sync-record techo-sync-test-other-id) :state)
+                       'probing))
+        ;; The Note's probe, then its create.
+        (let ((probe (techo-sync-test-reply
+                      (marked (techo-sync-test-answer 404 '((code . "unknown_request")))))))
+          (should (string-search "/v1/requests/" (plist-get probe :url))))
+        (techo-sync-test-reply
+         (marked (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1))))
+        (should (equal (list (techo-sync-field :fresh) (techo-sync-field :keeps)) '(nil t)))
+        ;; The other Note: no probe of its own again, its create, covered.
+        (let ((record (techo-sync-record techo-sync-test-other-id))
+              (create (techo-sync-test-request)))
+          (should (equal (list (plist-get create :method) (plist-get create :url)
+                               (plist-get record :state) (plist-get record :covered)
+                               (plist-get record :waiting) (plist-get record :stopped))
+                         (list "PUT" (concat "http://techo.test/v1/nodes/"
+                                             techo-sync-test-other-id)
+                               'creating t nil nil)))
+          (techo-sync-test-reply
+           (marked (techo-sync-test-echoed
+                    201 (techo-sync-test-node techo-sync-test-other-id 1)))))
+        (dolist (id (list techo-sync-test-id techo-sync-test-other-id))
+          (let ((record (techo-sync-record id)))
+            (should (equal (list id (plist-get record :machine) (plist-get record :state)
+                                 (plist-get (plist-get record :base) :revision)
+                                 (plist-get record :waiting) (plist-get record :stopped))
+                           (list id 'upload 'idle 1 nil nil)))))
+        (should-not techo-sync-test-wire)))))
+
 (ert-deftest techo-sync-test-a-note-that-sends-nothing-leaves-the-wire-to-the-next ()
   "A Note whose turn sends nothing leaves the wire to the next, in that pump.
 The Note, first in the store's order, loses its probes until its budget

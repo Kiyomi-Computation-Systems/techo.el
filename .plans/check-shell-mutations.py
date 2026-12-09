@@ -421,6 +421,15 @@ MUTANTS = (
      '       (not (plist-get record :stopped))))'),
     (SYNC, 'wait-kept-by-a-resume', '                                            (plist-put :waiting nil)))',
      '                                            (plist-put :waiting (plist-get record :waiting))))'),
+    # M1a5: a Note still probing, its probe not settled and nothing in doubt, meets a flag another Note set;
+    # the regenerated row no longer asks for a send in doubt.
+    (MACHINE, 'unsettled-probe-row-asks-for-doubt',
+     '     (probing dispatch ((not mark-unheld) (not syncing) (not held) frozen\n'
+     '                        (not budget-spent) (not fresh) flag-set covered)\n'
+     '              creating\n',
+     '     (probing dispatch ((not mark-unheld) (not syncing) (not held) frozen\n'
+     '                        (not budget-spent) (not fresh) flag-set covered\n'
+     '                        may-have-landed) creating\n'),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',

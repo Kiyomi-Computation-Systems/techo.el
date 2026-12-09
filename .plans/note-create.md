@@ -176,7 +176,9 @@ A 412 that is not final reads the head instead: see
 Per server: **the flag**, set, clear or fresh. Every Note shares it. It
 stays fresh until a create is sent, so a probe's answer sets it while it is
 still fresh: a Note that freezes then sends its create covered, with no
-probe of its own (M1a3). Per Note: the latest save; at
+probe of its own (M1a3); nor does a Note still probing, its probe not
+settled and nothing in doubt, send a second one once the flag is set
+and no longer fresh (M1a5). Per Note: the latest save; at
 most one frozen create **with its request ID and its covered mark**, written
 before the first send, and its request count; whether a send of it **may
 have landed** (no answer, a 500, a 504, or any restart); the refused create
