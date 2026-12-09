@@ -71,7 +71,8 @@ Emacs's own error, before this message.
 ## One transaction per event
 
 Each event of the shell is one transaction (`techo-sync--event`): a save with
-all its events, an answer with its step, a dispatch, a resume, a forget.
+all its events, an answer with its step, a pump (each Note's turn on the wire
+until one sends, M1a3), a resume, a forget.
 Everything it changes commits together, or none of it: the Note's record, the
 server's fields, the sync record.
 

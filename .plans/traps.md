@@ -1033,3 +1033,19 @@ rule that avoids it.
 - **Rule:** bind no string to a statement that outlives the call that
   made it. The store's read refuses one
   (`techo-store-test-a-read-binds-no-value`).
+
+## A turn on the wire that sends nothing ended the pump
+
+- **Expected:** when a Note's turn sends nothing (it stalls or stops),
+  the next Note due goes.
+- **Happened:** the pump gave one Note one turn. The wire stayed idle
+  while a Note was due, `techo-sync-busy-p` said t, and nothing ran the
+  pump again until a save, a resume or a poll; the poll is off by
+  default.
+- **See it again:** `scripts/guix-env sh -c 'cd
+  .plans/reviews/2026-11-29/work/m1a3 && emacs -Q --batch -L
+  ../../../../.. -l techo-sync-main.el -l
+  ../../../../../test/techo-sync-test.el -l p-pump.el -f p-pump'` prints
+  `n.org stalled, o.org queued, requests on the wire 0, busy t`.
+  Reproduced 2026-12-08.
+- **Rule:** a pump runs until a request is out or nothing is due.

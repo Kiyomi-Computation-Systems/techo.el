@@ -231,17 +231,26 @@ upload's 428 and 203 of the queue's 243 took combinations no key has:
 reads were explored). After it the tables held 306, 566, 352 and 21 rows;
 closed over each event's facts (M1r3), 793, 1,384, 565 and 21; with M1r4's
 hold runs and its review's specs, 839, 1,488, 565 and 21 (the file 1,173,410
-bytes); with M1a2's lost probes, 842, 1,488, 565 and 21 (1,173,961). Each
+bytes); with M1a2's lost probes, 842, 1,488, 565 and 21 (1,173,961); with
+M1a3's two Notes, 843, 1,488, 565 and 21 (1,174,404). Each
 event's rows then name every fact its keys hold: one free in every row, met both
 ways in each, is split on once, both halves keeping the outcome.
 A combination with two facts of one exclusive group is impossible by
 construction: the export asserts no key holds one. The rest may be
 reachable; each one met is a combination to explore, never a row to add
-by hand. The shell met two, each now a named spec: an uncovered create's
-budget spent; and (M1a2) a new Note's probes lost until its budget was
+by hand. The shell met three, each now a named spec: an uncovered create's
+budget spent; (M1a2) a new Note's probes lost until its budget was
 spent, which stopped the Note in `probing` (a `restart`, then the
 resume's `dispatch`), a stop the store kept across restarts. The model
 stalls there and a resume asks again; no exploration went that deep.
+And (M1a3) two new Notes: the flag is the server's, so the Notes share
+it, and one Note's probe sets it while it is still fresh, since only a
+create's send clears that. A queued Note's `dispatch` then met `fresh`
+with `flag-set`, a pair the model met only in `creating`, after its
+own probe: its step for another Note, `flag-set`, is a write's echo,
+which clears fresh as it sets the flag. A Note freezing on a flag
+another's probe set sends its create covered, with no probe of its
+own: one row more, and one row's `(not fresh)` dropped.
 `python3 -B machine_tables.py --unmet` lists each
 row the tree gave and how many combinations it took that no key has. The
 specs hold it: no row of any table takes a combination its keys lack

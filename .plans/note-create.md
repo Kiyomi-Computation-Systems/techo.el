@@ -102,7 +102,7 @@ stateDiagram-v2
     [*] --> Queued: First local save
     Queued --> Queued: Edit offline or wait for parent
     Queued --> Creating: Online and parent ready; freeze with a new ID
-    Queued --> Probing: The same, on a fresh flag
+    Queued --> Probing: The same, on a fresh flag no probe has set
     Probing --> Probing: 503, 500, 504, timeout or restart, ask again within the budget
     Probing --> Creating: unknown_request or a plain 404; or one request left
     Creating --> Creating: 503, 500, 504, timeout or restart, the same create again
@@ -173,7 +173,10 @@ A 412 that is not final reads the head instead: see
 
 ## Durable state
 
-Per server: **the flag**, set, clear or fresh. Per Note: the latest save; at
+Per server: **the flag**, set, clear or fresh. Every Note shares it. It
+stays fresh until a create is sent, so a probe's answer sets it while it is
+still fresh: a Note that freezes then sends its create covered, with no
+probe of its own (M1a3). Per Note: the latest save; at
 most one frozen create **with its request ID and its covered mark**, written
 before the first send, and its request count; whether a send of it **may
 have landed** (no answer, a 500, a 504, or any restart); the refused create
@@ -213,7 +216,7 @@ The upload gives IDs up the same way
 | Event | Durable effect and next action |
 |---|---|
 | Save while queued, creating, reading, asking, stalled, refused, merging or review | Keep the latest save under the same ID. A save that differs from a refused create in any sent field (body, title, parent, tags as a set) queues a new one. |
-| Dispatch | Freeze the create with a new ID, covered while the flag is set; clear the last refusal. On a fresh flag, probe first. Send `PUT /v1/nodes/{id}` with `If-None-Match: *`, the ID, and the parent when assigned. A child of a local Project or Journal waits for its parent. |
+| Dispatch | Freeze the create with a new ID, covered while the flag is set; clear the last refusal. On a fresh flag, probe first, unless another Note's probe has set it since: it is learnt, though nothing is sent yet (M1a3). Send `PUT /v1/nodes/{id}` with `If-None-Match: *`, the ID, and the parent when assigned. A child of a local Project or Journal waits for its parent. |
 | Probe answered | `unknown_request` sets the flag, a plain 404 clears it; send the create. A fault asks again while more than one request is left; else the create goes, uncovered. |
 | Probe lost (timeout, restart) | Ask again, the same question, within the budget. Spent, which only lost probes reach (a fault with one request left sends the create), the next dispatch stalls in the probe; a resume asks again from a new count, so no create goes uncovered for want of an answer (M1a2). |
 | Retry, while refused | A user command: queue a new create, with a new ID, from the latest save. |

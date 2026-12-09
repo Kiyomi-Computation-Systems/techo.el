@@ -138,6 +138,10 @@ mark since `6c2d7a1` ("The restore mark").
   only. **Evidence so far:** M1a2 fixed one such stop and counted the
   rest
   ([progress.md](progress.md#m1-slice-m1a2-a-lost-probe-stalls-and-resumes-2026-12-07)).
+  **Decided (the owner, 2026-12-08):** the tables stay strict; where an
+  event the client raises itself has no row, the Note waits and is
+  tried again, instead of stopping (M1a4,
+  [progress.md](progress.md#next)). M1a3 fixed a second such stop.
 - Items 44, 45 (the mark and the pin). Closes I4's window.
 
 ### M1a. The store

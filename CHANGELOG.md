@@ -30,6 +30,8 @@ Note round trip against a disposable server (`make check-e2e`).
   stalls and says so, and `techo-sync-resume` sends it again.
 - A sync record is no longer read as absent when Emacs collects garbage
   in the middle of the read.
+- Two new Notes saved before either has synced are both created; a Note
+  that stalls or stops no longer holds up the Note behind it.
 - The build: a Makefile whose `make help` lists every target, and a pinned
   Guix container (Emacs 30.2, Python 3.12) reached through
   `scripts/guix-env`.

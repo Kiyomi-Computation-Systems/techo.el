@@ -187,10 +187,11 @@ class Client:
         c = self
         if self.frozen is None:
             # A new freeze takes a new ID (rule 8), recorded with the create before it is
-            # sent; on a fresh flag, a probe first: does this server keep the contract?
+            # sent; on a fresh flag, a probe first: does this server keep the contract? Not on
+            # one another Note's probe has set, though nothing is sent yet (M1a3).
             c = replace(self, frozen=self.local, rid=f"c{self.ids + 1}", ids=self.ids + 1, error=None,
                         unresolved=False, outcome=None, under=None, covered=True,
-                        phase="probing" if self.fresh else "creating")
+                        phase="probing" if self.fresh and not self.keeps else "creating")
         if c.phase == "probing" and not c.fresh:
             c = replace(c, phase="creating")  # the flag was learnt meanwhile, from another Note's answer
         if c.phase in READS:

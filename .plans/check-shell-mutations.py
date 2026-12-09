@@ -363,6 +363,27 @@ MUTANTS = (
      '     (probing restart (mark-unheld (not held) frozen budget-spent fresh\n'
      '                       (not flag-set) covered may-have-landed) probing\n'
      '              (set-may-have-landed))\n', ''),
+    # M1a3: a Note whose turn on the wire sends nothing leaves it to the next Note due, then to the feed's
+    # page, in the same pump.
+    (SYNC, 'pump-one-turn', '    (while (and (not techo-sync--out)\n',
+     '    (while (and (null taken) (not techo-sync--out)\n'),
+    (SYNC, 'pump-page-waits-behind-a-turn', '    (when (and (not techo-sync--out)\n',
+     '    (when (and (null taken) (not techo-sync--out)\n'),
+    # M1a3: two new Notes share the flag; the regenerated rows a Note freezing on a flag another Note's probe
+    # set, still fresh, stands on: no mark held, and the mark held.
+    (MACHINE, 'shared-flag-unmarked-row-not-fresh',
+     '     (queued dispatch (mark-unheld (not syncing) (not held) (not frozen)\n'
+     '                       (not budget-spent) flag-set (not covered)\n',
+     '     (queued dispatch (mark-unheld (not syncing) (not held) (not frozen)\n'
+     '                       (not budget-spent) (not fresh) flag-set (not covered)\n'),
+    (MACHINE, 'shared-flag-marked-row-removed',
+     '     (queued dispatch ((not mark-unheld) (not syncing) (not held) (not frozen)\n'
+     '                       (not budget-spent) fresh flag-set (not covered)\n'
+     '                       (not may-have-landed)) creating\n'
+     '             (clear-flag-fresh clear-may-have-landed clear-outcome\n'
+     '              clear-refusal-code clear-result set-covered set-frozen\n'
+     '              set-request-id write-maker-parent write-request-count\n'
+     '              write-request-ids send-create))\n', ''),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',

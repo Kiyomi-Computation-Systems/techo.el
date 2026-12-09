@@ -954,6 +954,76 @@ one)."
                                (plist-get record :stopped) techo-sync-test-wire)
                          '("PUT" "*" 1 upload idle nil nil))))))))
 
+(defconst techo-sync-test-other-id "019ae000-0000-7000-8000-000000000002"
+  "A second Note's ID, after `techo-sync-test-id' in the store's order.")
+
+(defun techo-sync-test-other-text ()
+  "Return the second Note's file text: the Note's, under the other ID."
+  (string-replace techo-sync-test-id techo-sync-test-other-id (techo-sync-test-text)))
+
+(ert-deftest techo-sync-test-two-new-notes-sharing-the-flag-are-created ()
+  "Two new Notes in a new store: each is created, one node each, no stop.
+The flag, and whether it is fresh, are the server's: the Notes share
+them.  The other Note is saved first and its probe sets the flag,
+still fresh, since only a create's send clears that.  The Note, first
+in the store's order, then freezes its create on a flag that is set:
+no probe, the create goes covered.  Then the other's create, covered
+too.  With the mark held and every answer showing it, and with none."
+  (dolist (mark (list nil techo-sync-test-m0))
+    (techo-sync-test-session
+      (when mark (techo-sync-test-synced mark))
+      (cl-flet ((marked (answer) (if mark (techo-sync-test-marked mark answer) answer)))
+        (techo-sync-test-save (techo-sync-test-other-text) "o.org")
+        (techo-sync-test-save (techo-sync-test-text) "n.org")
+        (let ((probe (techo-sync-test-reply
+                      (marked (techo-sync-test-answer 404 '((code . "unknown_request")))))))
+          (should (string-search "/v1/requests/" (plist-get probe :url))))
+        (dolist (id (list techo-sync-test-id techo-sync-test-other-id))
+          (let ((record (techo-sync-record id)) (create (techo-sync-test-request)))
+            (should (equal (list (plist-get create :method) (plist-get create :url)
+                                 (techo-sync-test-header create "If-None-Match")
+                                 (plist-get record :state) (plist-get record :covered)
+                                 (plist-get record :stopped))
+                           (list "PUT" (concat "http://techo.test/v1/nodes/" id) "*"
+                                 'creating t nil)))
+            (techo-sync-test-reply (marked (techo-sync-test-echoed
+                                            201 (techo-sync-test-node id 1))))))
+        (dolist (id (list techo-sync-test-id techo-sync-test-other-id))
+          (let ((record (techo-sync-record id)))
+            (should (equal (list id (plist-get record :machine) (plist-get record :state)
+                                 (plist-get (plist-get record :base) :revision)
+                                 (plist-get record :stopped))
+                           (list id 'upload 'idle 1 nil)))))
+        (should (equal (mapcar (lambda (r) (plist-get r :method)) techo-sync-test-sent)
+                       '("GET" "PUT" "PUT")))
+        (should (equal (list (techo-sync-field :fresh) (techo-sync-field :keeps)) '(nil t)))
+        (should-not techo-sync-test-wire)))))
+
+(ert-deftest techo-sync-test-a-note-that-sends-nothing-leaves-the-wire-to-the-next ()
+  "A Note whose turn sends nothing leaves the wire to the next, in that pump.
+The Note, first in the store's order, loses its probes until its budget
+is spent: the dispatch after stalls it and sends nothing.  The other
+Note's probe goes then, with nothing else to set the pump going; with
+no other Note, a page of the feed asked for meanwhile."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (techo-sync-test-save (techo-sync-test-other-text) "o.org")
+    (dotimes (_ techo-sync-attempt-budget)
+      (techo-sync-test-reply '(:error timeout)))
+    (should (equal (list (plist-get (techo-sync-test-record) :state)
+                         (plist-get (techo-sync-record techo-sync-test-other-id) :state)
+                         (length techo-sync-test-wire))
+                   '(stalled probing 1)))
+    (should (string-search "/v1/requests/" (plist-get (techo-sync-test-request) :url))))
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (techo-sync-poll)
+    (dotimes (_ techo-sync-attempt-budget)
+      (techo-sync-test-reply '(:error timeout)))
+    (should (equal (list (plist-get (techo-sync-test-record) :state) (length techo-sync-test-wire))
+                   '(stalled 1)))
+    (should (string-search "/v1/changes?after=c0" (plist-get (techo-sync-test-request) :url)))))
+
 (ert-deftest techo-sync-test-faults-resend-until-the-budget ()
   "503s resend the same PUT; once the budget is spent the Note stalls and stops."
   (techo-sync-test-session
