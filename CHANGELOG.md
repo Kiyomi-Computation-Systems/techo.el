@@ -39,6 +39,8 @@ Note round trip against a disposable server (`make check-e2e`).
   login revokes it and carries on what was waiting.
   `techo-sync-logout`, `techo-sync-keys`, `techo-sync-revoke-key` and
   `techo-sync-rotate-key`.
+- `techo-data-directory`. After too many login tries the wait the
+  server gives is kept there, so a restart does not forget it.
 - On first use, two Notes saved together no longer leave one waiting
   for good.
 - Two new Notes saved before either has synced are both created; a Note

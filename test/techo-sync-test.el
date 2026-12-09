@@ -135,6 +135,7 @@ In a temporary directory, removed after.  The store is in memory."
          (techo-sync-server "http://techo.test")
          (techo-sync-allow-plain-http t)
          (techo-sync-store-file nil)
+         (techo-data-directory nil)
          (techo-sync-backoff 0)
          (techo-http-timeout 1)
          (techo-sync-test-wire nil)
@@ -2983,6 +2984,177 @@ name and ID, to revoke it by hand."
         (should (eq (not (techo-sync-test-logged (concat "Emacs on .*" key-id ".*still works")))
                     (eql (nth 1 case) 200)))
         (should-not (string-search techo-sync-test-key (format "%S" techo-sync-log)))))))
+
+;;;; The data directory and the login's wait (M1b3)
+
+(ert-deftest techo-sync-test-login-waits-are-read-strictly ()
+  "Only waits still running, and no further off than the guide's 900 s.
+Text of any other form holds none, and nothing in it is evaluated."
+  (should (equal (techo-sync-login-waits "((\"a:443\" . 1100) (\"b:80\" . 1900))" 1000)
+                 '(("a:443" . 1100) ("b:80" . 1900))))
+  ;; Passed, at the second itself, and further off than any answer gave.
+  (should (equal (techo-sync-login-waits
+                  "((\"a:443\" . 999) (\"b:80\" . 1000) (\"c:80\" . 1901) (\"d:80\" . 1001))"
+                  1000)
+                 '(("d:80" . 1001))))
+  (dolist (text '("" "(" "nil" "7" "\"a\"" "((\"a:443\" . 1100.5))" "((a . 1100))"
+                  "((\"a:443\" . 1100) . 3)" "((\"a:443\" . 1100) 5)"
+                  "#s(hash-table data (a 1))" "((\"a:443\" . #.(+ 1100 0)))"))
+    (should-not (condition-case nil (techo-sync-login-waits text 1000)
+                  (error 'signalled)))))
+
+(ert-deftest techo-sync-test-retry-after-is-a-whole-number-of-seconds ()
+  "A whole number above zero; more than the guide's most is the most."
+  (should (eql (techo-sync-retry-after "1") 1))
+  (should (eql (techo-sync-retry-after "900") 900))
+  (should (eql (techo-sync-retry-after "901") 900))
+  (should (eql (techo-sync-retry-after "86400") 900))
+  (dolist (value '(nil "" "0" "-5" "1.5" "5 " "soon" "Wed, 09 Dec 2026 10:00:00 GMT"
+                       "99999999999999999999"))
+    (should-not (techo-sync-retry-after value))))
+
+(ert-deftest techo-sync-test-a-synced-or-remote-data-directory-is-refused ()
+  "Remote by its name; synced by a tool's marker in it or above it."
+  (let* ((top (file-name-as-directory (make-temp-file "techo-data" t)))
+         (data (expand-file-name "a/b/techo" top)))
+    (unwind-protect
+        (progn
+          (make-directory data t)
+          (should-not (techo-sync-data-dir-refusal data))
+          ;; A directory not made yet is judged by where it would be.
+          (should-not (techo-sync-data-dir-refusal (expand-file-name "new" data)))
+          (should (eq (condition-case nil
+                          (techo-sync-data-dir-refusal "/ssh:host.invalid:/techo")
+                        (error 'signalled))
+                      'remote))
+          (dolist (marker '(".stfolder" ".dropbox"))
+            (dolist (at (list data (expand-file-name "a" top)))
+              (let ((file (expand-file-name marker at)))
+                (write-region "" nil file nil 'silent)
+                (should (eq (techo-sync-data-dir-refusal data) 'synced))
+                (delete-file file)
+                (should-not (techo-sync-data-dir-refusal data))))))
+      (delete-directory top t))))
+
+(defun techo-sync-test-429 (retry-after)
+  "Return a script of one login refused with 429 and RETRY-AFTER, or no header."
+  (list (lambda (_)
+          (apply #'techo-sync-test-answer 429 '((code . "rate_limited")) nil
+                 (and retry-after (list (cons "retry-after" retry-after)))))))
+
+(ert-deftest techo-sync-test-a-429s-wait-is-kept-across-a-restart ()
+  "Rule `login-wait': after a 429, no login until Retry-After has passed.
+The wait is in the data directory's file, for this server's address, so
+a new session keeps it; the person is told how long.  The file and its
+directory are the user's alone."
+  (techo-sync-test-session
+    (setq techo-sync--key nil)
+    (let* ((techo-data-directory (expand-file-name "data/techo"))
+           (file (expand-file-name "login-wait" techo-data-directory))
+           (auth-sources (list (expand-file-name "authinfo")))
+           (techo-sync-test-script (techo-sync-test-429 "600"))
+           (before (truncate (float-time))))
+      (should (eq (techo-sync-login "ada@example.com" "wrong") 'rate-limited))
+      (should (equal (techo-sync-test-paths) '("/v1/login")))
+      (should (techo-sync-test-logged "wait \\(600\\|599\\) seconds"))
+      (let ((kept (with-temp-buffer (insert-file-contents file)
+                                    (car (read-from-string (buffer-string))))))
+        (should (equal (mapcar #'car kept) '("techo.test:80")))
+        (should (<= (+ before 600) (cdar kept) (+ (truncate (float-time)) 600))))
+      (should (eql (file-modes file) #o600))
+      (should (eql (file-modes techo-data-directory) #o700))
+      (should (equal (directory-files techo-data-directory nil "\\`[^.]")
+                     '("login-wait")))
+      ;; The same session, then a new one: nothing is sent.
+      (dotimes (_ 2)
+        (setq techo-sync-log nil)
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'waiting))
+        (should (equal (techo-sync-test-paths) '("/v1/login")))
+        (should (techo-sync-test-logged "wait [0-9]+ seconds"))
+        (techo-sync-reset))
+      ;; Another server's address has no wait.
+      (let ((techo-sync-server "http://other.test")
+            (techo-sync-test-script (techo-sync-test-429 nil)))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'rate-limited))
+        (should (equal (techo-sync-test-paths) '("/v1/login" "/v1/login")))))))
+
+(ert-deftest techo-sync-test-a-wait-that-has-passed-lets-the-login-go ()
+  "A wait in the file that has passed, or that no answer gave, stops nothing."
+  (dolist (until (list (- (truncate (float-time)) 1)
+                       (+ (truncate (float-time)) 5000)))
+    (techo-sync-test-session
+      (setq techo-sync--key nil)
+      (techo-store-set-field techo-sync--store :cursor nil)
+      (let* ((techo-data-directory (expand-file-name "data"))
+             (auth-sources (list (expand-file-name "authinfo")))
+             (auth-source-save-behavior t)
+             (techo-sync-test-script (techo-sync-test-login-script
+                                      "0193a5c0-8000-7000-8000-000000000001"
+                                      techo-sync-test-key)))
+        (make-directory techo-data-directory)
+        (write-region (format "((\"techo.test:80\" . %d))\n" until) nil
+                      (expand-file-name "login-wait" techo-data-directory)
+                      nil 'silent)
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))))))
+
+(ert-deftest techo-sync-test-a-wait-with-no-file-holds-for-the-session ()
+  "No data directory, a refused one, or one that cannot be written.
+The wait still holds until the session ends, and but for no directory
+the person is told it is not kept.  A 429 with no wait keeps none."
+  (dolist (case '(none synced unwritable))
+    (techo-sync-test-session
+      (setq techo-sync--key nil)
+      (let* ((techo-data-directory
+              (pcase case
+                ('none nil)
+                ('synced (make-directory "synced")
+                         (write-region "" nil "synced/.stfolder" nil 'silent)
+                         (expand-file-name "synced/techo"))
+                ('unwritable (write-region "" nil "plain-file" nil 'silent)
+                             (expand-file-name "plain-file/techo"))))
+             (auth-sources (list (expand-file-name "authinfo")))
+             (techo-sync-test-script (techo-sync-test-429 "30")))
+        (should (eq (condition-case nil (techo-sync-login "ada@example.com" "wrong")
+                      (error 'signalled))
+                    'rate-limited))
+        (should (eq (not (techo-sync-test-logged "kept for this session only"))
+                    (eq case 'none)))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'waiting))
+        (should (equal (techo-sync-test-paths) '("/v1/login")))
+        (should-not (file-exists-p "synced/techo"))
+        ;; A new session has no file to read: the login goes.
+        (techo-sync-reset)
+        (let ((techo-sync-test-script (techo-sync-test-429 nil)))
+          (should (eq (techo-sync-login "ada@example.com" "pass word") 'rate-limited))
+          (should (equal (techo-sync-test-paths) '("/v1/login" "/v1/login")))
+          (should (techo-sync-test-logged "Too many login tries: wait, then"))
+          ;; No Retry-After, no wait.
+          (setq techo-sync-test-script (techo-sync-test-429 "soon"))
+          (should (eq (techo-sync-login "ada@example.com" "pass word") 'rate-limited))
+          (should (equal (length techo-sync-test-sent) 3)))))))
+
+(ert-deftest techo-sync-test-the-longest-wait-wins-and-other-servers-stay ()
+  "A new wait is joined to the file's: other addresses' waits are kept."
+  (techo-sync-test-session
+    (setq techo-sync--key nil)
+    (let* ((techo-data-directory (expand-file-name "data"))
+           (file (expand-file-name "login-wait" techo-data-directory))
+           (auth-sources (list (expand-file-name "authinfo")))
+           (other (+ (truncate (float-time)) 700))
+           (techo-sync-test-script (techo-sync-test-429 "40")))
+      (make-directory techo-data-directory)
+      (write-region (format "((\"other.test:443\" . %d) (\"gone.test:443\" . 5))\n" other)
+                    nil file nil 'silent)
+      (should (eq (techo-sync-login "ada@example.com" "wrong") 'rate-limited))
+      (let ((kept (with-temp-buffer (insert-file-contents file)
+                                    (car (read-from-string (buffer-string))))))
+        (should (equal (sort (mapcar #'car kept) #'string<)
+                       '("other.test:443" "techo.test:80")))
+        (should (eql (cdr (assoc "other.test:443" kept)) other)))
+      ;; The file's longer wait wins over this session's shorter one.
+      (setq techo-sync--login-waits
+            (list (cons "other.test:443" (+ (truncate (float-time)) 10))))
+      (should (> (techo-sync--login-wait '("other.test" . "443")) 600)))))
 
 ;;;; The key's life (M1b2)
 

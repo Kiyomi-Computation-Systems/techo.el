@@ -197,9 +197,13 @@ mark since `6c2d7a1` ("The restore mark").
     A `401` drops the key for good (I12);
     logout (I4); `techo-keys`; `techo-rotate-key` (I7); the login-wait
     file; a late login answer's key revoked.
-  - **M1b3, the scope on disk.** `techo-data-directory`; the store at
+  - **M1b3a, the data directory and the login's wait. Done**
+    ([progress.md](progress.md#m1-slice-m1b3a-the-data-directory-and-the-logins-wait-2026-12-09)).
+    `techo-data-directory`, its refusals, the login-wait file.
+  - **M1b3b, the scope on disk.** The store at
     `DATA/scopes/ACCOUNT/`; the scope lock; a busy store never fails a
-    save; the move from `user-emacs-directory`.
+    save; the move from `user-emacs-directory`. Waits on the owner:
+    what names the scope at start while there is no Techo directory.
   - **Open, with the owner:** the tree lock, `.techo-account`,
     `techo-adopt` and the overlap check need a Techo directory.
     Production enrols single files until M5a's scan of a tree.

@@ -685,6 +685,7 @@ The commits are counted, and a run can be killed at one."
   `(let* ((dir (file-name-as-directory (make-temp-file "techo-store-trip" t)))
           (default-directory dir)
           (techo-sync-store-file (expand-file-name "store.sqlite" dir))
+          (techo-data-directory (expand-file-name "data" dir))
           (techo-http-transport #'techo-store-test-transport)
           (techo-note-sync-function #'ignore)
           (techo-sync-server "http://techo.test")

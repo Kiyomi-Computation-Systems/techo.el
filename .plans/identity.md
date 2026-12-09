@@ -795,8 +795,8 @@ byte-compile with no warning.
   database swapped in by hand is outside what the guide promises.
 - **0k and M1:** 0k built the transport's logging (`key-never-logged`).
   The rest has a slice in [milestones.md](milestones.md): plain `http:`
-  (decision I9), `techo-keys`, the refusal message's details and the
-  `DATA/login-wait` file's form (M1b), and a network-filesystem check
+  (decision I9), `techo-keys`, the refusal message's details (M1b),
+  and a network-filesystem check
   (M5a; Linux's `/proc/self/mountinfo` could tell; nothing portable can).
 - **Production differs** still, though less since M1b1: its shell
   revokes or names a fresh key it does not keep (I5), sends the key to
@@ -804,8 +804,11 @@ byte-compile with no warning.
   refuses a login for another account than its store's. Since M1b2 a
   `401` ends the key for good (I12), and it has logout (I4), the keys
   listed and revoked, and rotation (I7), with no rotation record: its
-  login waits, so the `401` rule covers a crash mid-rotation. It has no
-  scope directory, lock, marker or login-wait file
+  login waits, so the `401` rule covers a crash mid-rotation. Since
+  M1b3a it has the data directory and the login-wait file: one printed
+  alist of (`"HOST:PORT"` . until, in seconds since the epoch),
+  written beside its name and renamed. It has no
+  scope directory, lock or marker
   ([one-note.md](one-note.md#production-differs), M1b3). Its floor,
   Emacs 30.1, is in the package headers since slice 0l; the check at
   start-up is M1a's.

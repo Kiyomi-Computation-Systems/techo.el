@@ -1127,6 +1127,7 @@ the Note stops"
         auth-sources (list (expand-file-name "authinfo" (techo-e2e-getenv "DIR")))
         auth-source-save-behavior t
         techo-sync-store-file (expand-file-name "store.sqlite" (techo-e2e-getenv "DIR"))
+        techo-data-directory (expand-file-name "data" (techo-e2e-getenv "DIR"))
         techo-sync-log-size 5000))
 
 (defun techo-e2e-run ()
