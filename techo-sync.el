@@ -25,11 +25,18 @@
 ;; next event (`techo-sync-answer-event').
 ;;
 ;; A step is taken whole or not at all.  When the tables have no row
-;; for a state and event, or a row asks for a value this slice cannot
-;; work out, the Note stops with a message and its record is as it was.
-;; When a row asks for a read this slice does not send (a merge, a
-;; recovery), the step is taken, the read is not sent, and the Note
-;; stops with a message.  `techo-sync-resume' carries a stopped Note on.
+;; for an answer, or a row asks for a value this slice cannot work out,
+;; the Note stops with a message and its record is as it was.  When a
+;; row asks for a read this slice does not send (a merge, a recovery),
+;; the step is taken, the read is not sent, and the Note stops with a
+;; message.  `techo-sync-resume' carries a stopped Note on.
+;;
+;; Waiting (slice M1a4).  When no row takes an event the client raises
+;; itself (a send falling due, a read due again, a lost answer, a
+;; resume), the Note waits instead: nothing is sent, and its record
+;; keeps only a mark of the wait, with the event and the facts it was
+;; judged on (`techo-sync--wait').  Each pump works those facts out
+;; again and takes the event once they differ; a resume tries it now.
 ;;
 ;; A Note is "locally edited" when its file's projection differs from
 ;; the projection recorded at the last agreement with the server: the
@@ -153,6 +160,13 @@ request back after a restore (`:held') or reads its node before a
 first write under a mark (`:reading'): the node read again, then the
 lookup.  Any other read in them is M2b's, and the Note stops there.")
 
+(defconst techo-sync--client-events '(dispatch recover restart resume)
+  "The events the client raises itself, not an answer of the server's.
+A send falling due (`dispatch'), an upload's read due again or its lost
+answer (`recover'), a create's lost answer (`restart'), each also at a
+restart of the session, and a resume.  No row for one of these makes
+the Note wait (`techo-sync--wait'); no row for any other stops it.")
+
 (define-error 'techo-sync-outside-slice "Not in slice 0k")
 
 ;;;; The session
@@ -252,13 +266,15 @@ A store with no fields is new: its flag is fresh.  Each Note whose
 request was out takes the event a lost answer gives it, `restart' for
 the create machine and `recover' for the upload machine, through its
 table, as an answer would (`techo-sync--note-answer'); that clears its
-`:in-flight'.  A wait for a backoff is over, since no timer of the
-earlier session runs.  Saves of the enrolled files are taken again.
-An enrolled file whose bytes are not those its record last took is
-named to the person, to save again: a kill may have cut its save
-before the save's commit.  It is not sent by itself (M1c's recovery
-decides such a file, with a worker's write cut before its
-acknowledgement, which looks the same).  One event."
+`:in-flight'.  If no row takes that event, the Note waits on it
+\(`techo-sync--wait'), as does a Note an earlier session left waiting:
+the pump takes the event again once its facts change.  A wait for a
+backoff is over, since no timer of the earlier session runs.  Saves of
+the enrolled files are taken again.  An enrolled file whose bytes are
+not those its record last took is named to the person, to save again:
+a kill may have cut its save before the save's commit.  It is not sent
+by itself (M1c's recovery decides such a file, with a worker's write
+cut before its acknowledgement, which looks the same).  One event."
   (techo-sync--event
    (lambda ()
      (unless (techo-store-fields techo-sync--store)
@@ -290,12 +306,13 @@ ended" (techo-sync--name record))
 
 (defun techo-sync--log (level format-string &rest args)
   "Log FORMAT-STRING with ARGS at LEVEL; show it when LEVEL is for the user.
-Return the text."
+The levels shown are `stop', `wait', `refused' and `user'.  Return the
+text."
   (let ((text (apply #'format-message format-string args)))
     (setq techo-sync-log
           (techo-sync--bounded (cons (list (float-time) level text)
                                      techo-sync-log)))
-    (when (memq level '(stop refused user))
+    (when (memq level '(stop wait refused user))
       (message "Techo: %s" text))
     text))
 
@@ -1394,17 +1411,21 @@ t for an event no row takes: the table judges none of its facts."
                   (puthash machine by techo-sync--event-facts-cache)))))
     (gethash event by t)))
 
+(defun techo-sync--with-sync (context)
+  "Return CONTEXT with `:sync', the store's sync record when it has none."
+  (if (plist-member context :sync) context
+    (append (list :sync (techo-store-sync techo-sync--store)) context)))
+
 (defun techo-sync--take (record server event context)
   "Take EVENT, with CONTEXT, on RECORD and SERVER, changing nothing.
 Return (:record R :server S :sends SENDS :next STATE), or (:stop WHY)
-when no row takes it or its values are beyond this slice.  CONTEXT's
-`:sync' is the sync record the facts are judged with, the store's own
-when it has none."
+when no row takes it or its values are beyond this slice.  When no row
+takes it, the stop also holds `:no-row', why in words of their own, and
+`:facts', the facts it was judged on.  CONTEXT's `:sync' is the sync
+record the facts are judged with, the store's own when it has none."
   (let* ((machine (techo-sync--machine record))
          (state (plist-get record :state))
-         (context (if (plist-member context :sync) context
-                    (append (list :sync (techo-store-sync techo-sync--store))
-                            context)))
+         (context (techo-sync--with-sync context))
          (facts (techo-sync-facts record server event context))
          (known (techo-sync--event-facts machine event))
          (stray (and (listp known)
@@ -1423,13 +1444,14 @@ and nothing was changed" event state)))
       ;; with it, whether no exploration reached the case or the shell
       ;; computes a fact no model computes for the event.  No row could
       ;; judge it.
-      (list :stop (format "the Note stopped: no model has met `%s' with %s yet, so \
-this case is not handled; nothing was changed"
-                          event (mapconcat (lambda (f) (format "`%s'" f)) stray ", "))))
+      (let ((why (format "no model has met `%s' with %s yet, so this case is not handled"
+                         event (mapconcat (lambda (f) (format "`%s'" f)) stray ", "))))
+        (list :stop (format "the Note stopped: %s; nothing was changed" why)
+              :no-row why :facts facts)))
      ((not step)
-      (list :stop (format "the %s table has no row for state `%s' and \
-event `%s' %S; nothing was changed"
-                          (plist-get machine :name) state event facts)))
+      (let ((why (format "the %s table has no row for state `%s' and event `%s' %S"
+                         (plist-get machine :name) state event facts)))
+        (list :stop (concat why "; nothing was changed") :no-row why :facts facts)))
      (t
       (condition-case problem
           (let ((result (techo-sync-apply-effects
@@ -1471,16 +1493,53 @@ Nothing else of the record changes."
 
 (defun techo-sync--step (id event &optional context)
   "Feed EVENT, with CONTEXT, to node ID's machine and take the step it picks.
-With no row, or values this slice cannot compute, stop the Note and
-change nothing."
+With no row for an event the client raises itself
+\(`techo-sync--client-events') the Note waits (`techo-sync--wait');
+with no row for any other, or values this slice cannot compute, it
+stops.  Either way nothing changes but its mark.  Any step a waiting
+Note takes ends the wait."
   (let* ((record (techo-sync-record id))
          (taken (techo-sync--take record (techo-sync--server-fields)
                                   event context)))
-    (if (plist-get taken :stop)
-        (techo-sync--stop id (plist-get taken :stop))
+    (cond
+     ((and (plist-get taken :no-row) (memq event techo-sync--client-events))
+      (techo-sync--wait id event context taken))
+     ((plist-get taken :stop)
+      (techo-sync--stop id (plist-get taken :stop)))
+     (t
+      ;; Any step ends a wait, not only the step of the event waited on:
+      ;; the Note is in another state now, and is due what that state says.
+      (when (plist-get record :waiting)
+        (setq taken (plist-put taken :record
+                               (plist-put (plist-get taken :record) :waiting nil))))
       (techo-sync--commit id taken)
       (techo-sync--after-step id (plist-get taken :next)
-                              (plist-get taken :sends) context))))
+                              (plist-get taken :sends) context)))))
+
+(defun techo-sync--wait (id event context taken)
+  "Make node ID wait: no row takes EVENT, which the client raised, with CONTEXT.
+TAKEN is what `techo-sync--take' gave: the facts EVENT was judged on and
+why no row takes them.  Nothing is sent, and nothing of the record
+changes but its mark, `:waiting': the event, its CONTEXT less the sync
+record (read again at each try), the facts and the words.  A lost
+answer's request is no longer out: the mark holds its event, and its
+context the request's token.  Each pump works the facts out again and
+takes the event once they differ (`techo-sync--try-again'); a resume
+clears the mark.  The person is told when the Note starts to wait;
+tried again on new facts that no row takes either, it waits again,
+quietly."
+  (let* ((record (techo-sync-record id))
+         (again (eq (plist-get (plist-get record :waiting) :event) event))
+         (why (plist-get taken :no-row)))
+    (techo-store-put-record
+     techo-sync--store id
+     (plist-put record :waiting
+                (list :event event :facts (plist-get taken :facts) :why why
+                      :context (cl-loop for (key value) on context by #'cddr
+                                        unless (eq key :sync) append (list key value)))))
+    (techo-sync--log (if again 'step 'wait) "%s waits: %s.  Nothing was sent; it is \
+tried again when something changes, and M-x techo-sync-resume tries it now"
+                     (techo-sync--name record) why)))
 
 (defun techo-sync--landed (record)
   "Return why RECORD stops with its write landed, to be read back: M2b's.
@@ -1567,12 +1626,13 @@ only as the restore mark's reads of RECORD: any other is M2b's."
 (defun techo-sync--owe (id kind)
   "Owe node ID a request of KIND, and send it now if nothing stands in the way.
 The wire takes one request at a time, a sync due sends only its own
-read, a stopped Note sends nothing until it is resumed, and nothing is
-sent before the session signs in (a restart's steps come first): the
-pump sends what is owed once it can."
+read, a stopped or waiting Note sends nothing until it goes on, and
+nothing is sent before the session signs in (a restart's steps come
+first): the pump sends what is owed once it can."
   (let ((record (plist-put (techo-sync-record id) :owed kind)))
     (techo-store-put-record techo-sync--store id record)
-    (unless (or techo-sync--out (plist-get record :stopped) (null techo-sync--key)
+    (unless (or techo-sync--out (plist-get record :stopped) (plist-get record :waiting)
+                (null techo-sync--key)
                 (plist-get (techo-store-sync techo-sync--store) :suspect))
       (techo-sync--send-owed id))))
 
@@ -1736,17 +1796,20 @@ Note due a send, then a page of the feed."
 (defun techo-sync--pump-work ()
   "Put the next request of the work on the wire: an owed one, a due one, a page.
 A Note whose turn sends nothing, because its step stopped or stalled
-it, leaves the wire to the next: each Note takes one turn, until a
-request is out."
+it or made it wait, leaves the wire to the next: each Note takes one
+turn, until a request is out.  A waiting Note whose facts changed
+takes the event it waits on again first, then its turn, if it is due
+one."
   (let ((taken nil) (id nil))
     (while (and (not techo-sync--out)
                 (setq id (techo-sync--next-work taken)))
       (push id taken)
       (condition-case problem
-          (if (plist-get (techo-sync-record id) :owed)
-              (techo-sync--send-owed id)
-            (techo-sync--step id (techo-sync--due-event (techo-sync-record id))
-                              (list :rid-new (techo-sync-uuid))))
+          (progn
+            (when (plist-get (techo-sync-record id) :waiting)
+              (techo-sync--try-again id))
+            (unless techo-sync--out
+              (techo-sync--turn id)))
         (error (techo-sync--stop
                 id (format "an error in the shell: %s" (error-message-string problem))
                 :in-flight nil))))
@@ -1758,27 +1821,68 @@ request is out."
 
 (defun techo-sync--next-work (taken)
   "Return the next Note to take a turn on the wire, none of TAKEN; or nil.
-A Note owed a request first, then a Note due a send, in the store's
-order."
+A Note owed a request first, then a Note due a send or waiting on
+facts that changed, in the store's order."
   (let ((ids (seq-difference (techo-store-ids techo-sync--store) taken)))
-    (or (cl-find-if (lambda (id)
+    (or (cl-find-if (lambda (id) (techo-sync--owes-p (techo-sync-record id))) ids)
+        (cl-find-if (lambda (id)
                       (let ((record (techo-sync-record id)))
-                        (and (plist-get record :owed)
-                             (not (plist-get record :stopped)))))
-                    ids)
-        (cl-find-if (lambda (id) (techo-sync--due-p (techo-sync-record id)))
+                        (or (techo-sync--due-p record) (techo-sync--tried-again record))))
                     ids))))
+
+(defun techo-sync--turn (id)
+  "Take node ID's turn on the wire: send what it is owed, or step as due."
+  (let* ((record (techo-sync-record id))
+         (event (techo-sync--due-event record)))
+    (cond ((techo-sync--owes-p record) (techo-sync--send-owed id))
+          (event (techo-sync--step id event (list :rid-new (techo-sync-uuid)))))))
+
+(defun techo-sync--owes-p (record)
+  "Return non-nil when RECORD is owed a request, not stopped and not waiting."
+  (and (plist-get record :owed)
+       (not (plist-get record :stopped)) (not (plist-get record :waiting))))
+
+(defun techo-sync--may-step-p (record)
+  "Return non-nil when RECORD may take an event of the client's own now.
+Nothing holds it back: it is not stopped, its ID is in no other file,
+nothing of it is out or owed, and no backoff of it runs."
+  (and record
+       (not (plist-get record :stopped)) (not (plist-get record :conflict))
+       (not (plist-get record :in-flight)) (not (plist-get record :owed))
+       (not (and (plist-get record :retry-at)
+                 (> (plist-get record :retry-at) (float-time))))))
+
+(defun techo-sync--tried-again (record)
+  "Return the event RECORD waits on, once its facts are not those it waited on.
+Return nil while they are, or while RECORD may not step.  The facts are
+worked out again for the event and its context, with the server's
+fields and the sync record as they are now: no timer, and nothing tried
+again on the same facts."
+  (let ((waiting (plist-get record :waiting)))
+    (and waiting (techo-sync--may-step-p record)
+         (not (equal (techo-sync-facts record (techo-sync--server-fields)
+                                       (plist-get waiting :event)
+                                       (techo-sync--with-sync (plist-get waiting :context)))
+                     (plist-get waiting :facts)))
+         (plist-get waiting :event))))
+
+(defun techo-sync--try-again (id)
+  "Take again the event node ID waits on, with the context it was raised with.
+A request ID made for it and never sent is made anew."
+  (let* ((waiting (plist-get (techo-sync-record id) :waiting))
+         (context (plist-get waiting :context)))
+    (techo-sync--step id (plist-get waiting :event)
+                      (if (plist-member context :rid-new)
+                          (plist-put (copy-sequence context) :rid-new (techo-sync-uuid))
+                        context))))
 
 (defun techo-sync--due-event (record)
   "Return the event RECORD is due now, `dispatch' or `recover'; or nil.
 A create's reads after a restore are dispatched as its sends are; an
 upload's, its node read again and its lookup, go again as after a
-timeout, the models' `recover'."
-  (and record
-       (not (plist-get record :stopped)) (not (plist-get record :conflict))
-       (not (plist-get record :in-flight)) (not (plist-get record :owed))
-       (not (and (plist-get record :retry-at)
-                 (> (plist-get record :retry-at) (float-time))))
+timeout, the models' `recover'.  A waiting Note is due nothing: the
+event it waits on goes again only on new facts (`techo-sync--tried-again')."
+  (and (techo-sync--may-step-p record) (not (plist-get record :waiting))
        (pcase (cons (plist-get record :machine) (plist-get record :state))
          ((or '(create . queued) '(create . probing) '(create . creating)) 'dispatch)
          ((or '(create . checking) '(create . looking))
@@ -1797,7 +1901,9 @@ timeout, the models' `recover'."
 (defun techo-sync-busy-p ()
   "Return non-nil while a request is out or work waits for the wire now.
 A stalled sync waits for the person, and the work behind it with it.
-With no store open, only a request out counts: no store is opened."
+A waiting Note does not count: it waits for its facts to change, or
+for the person.  With no store open, only a request out counts: no
+store is opened."
   (let ((sync (and techo-sync--store (techo-store-sync techo-sync--store))))
     (or techo-sync--out
         (and techo-sync--key techo-sync--store
@@ -1806,8 +1912,7 @@ With no store open, only a request out counts: no store is opened."
                (or (cl-some (lambda (id)
                               (let ((record (techo-sync-record id)))
                                 (or (techo-sync--due-p record)
-                                    (and (plist-get record :owed)
-                                         (not (plist-get record :stopped))))))
+                                    (techo-sync--owes-p record))))
                             (techo-store-ids techo-sync--store))
                    (and (plist-get techo-sync--feed :wanted)
                         (not (plist-get techo-sync--feed :stop)))))))))
@@ -2262,8 +2367,10 @@ in this slice" :hash hash))
 
 ;;;###autoload
 (defun techo-sync-resume (file)
-  "Carry on FILE's stopped Note: clear its stop and send what is due.
-A stalled Note takes the table's `resume'.  A stalled sync of the
+  "Carry on FILE's stopped or waiting Note: clear its stop and send what is due.
+A stalled Note takes the table's `resume'.  A waiting Note's wait is
+cleared and its turn taken now, as a stopped Note's is: if no row
+takes it still, it waits again, and says so.  A stalled sync of the
 restore mark, which every Note waits for, is resumed first: its read
 goes again, with a new budget, and a Note stopped while holding its
 request after a restore keeps its own stop and reason.  A Note in a
@@ -2274,7 +2381,8 @@ event, with what it sends."
   (techo-sync--event (lambda () (techo-sync--resume-1 file))))
 
 (defun techo-sync--resume-1 (file)
-  "Carry on FILE's stopped Note, in the event open; see `techo-sync-resume'."
+  "Carry on FILE's stopped or waiting Note, in the event open.
+See `techo-sync-resume'."
   (let ((record (techo-sync--record-of-file file)) (own nil))
     (unless record (user-error "Techo: %s is not synced" file))
     (when (plist-get (techo-store-sync techo-sync--store) :stalled)
@@ -2295,7 +2403,8 @@ event, with what it sends."
                                             (plist-put :stopped nil)
                                             (plist-put :in-flight nil)
                                             (plist-put :retry-at nil)
-                                            (plist-put :create-sends 0)))
+                                            (plist-put :create-sends 0)
+                                            (plist-put :waiting nil)))
       (when (eq (plist-get record :state) 'stalled)
         (techo-sync--step (plist-get record :id) 'resume))))
     (techo-sync--pump)))

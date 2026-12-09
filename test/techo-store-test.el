@@ -1089,6 +1089,54 @@ to try again" shown) t)
                              (plist-get record :stopped))
                        '(1 1 "* apples\n" upload idle nil)))))))
 
+(ert-deftest techo-store-test-a-waiting-note-waits-in-a-later-session-till-its-facts-change ()
+  "A Note that waits still waits in a later session, till its facts change.
+Its first save meets a spec's create table, which has no row for a
+queued Note's dispatch while no mark is held: the Note waits, sends
+nothing, says so, and the shell settles.  The next session has the real table,
+and the Note still waits, its wait in its record: its facts are as they
+were, so it is not tried, and nothing is sent for it.  A poll: the
+feed's page shows the server's mark, which the sync reads, the first
+the client holds.  The Note's facts change, it is tried, and created."
+  (techo-store-test-trip
+    (techo-store-test-act-login) (techo-store-test-settle)
+    (let* ((real (symbol-function 'techo-machine-step))
+           (shown (cl-letf (((symbol-function 'techo-machine-step)
+                             (lambda (machine state input)
+                               (if (and (eq machine techo-machine-create) (eq state 'queued)
+                                        (eq (car input) 'dispatch)
+                                        (memq 'mark-unheld (cdr input)))
+                                   (signal 'techo-machine-no-transition
+                                           (list 'create state input))
+                                 (funcall real machine state input)))))
+                    (techo-store-test-shown
+                      (techo-store-test-act-enrol) (techo-store-test-settle))))
+           (id (car (techo-store-ids techo-sync--store))) (record (techo-sync-record id))
+           (sent nil))
+      (should (equal (list (plist-get record :state) (plist-get record :stopped)
+                           (plist-get (plist-get record :waiting) :event)
+                           (plist-get (plist-get record :waiting) :facts)
+                           (hash-table-count (techo-store-test-get :nodes))
+                           (seq-filter (lambda (line) (string-search " waits: " line)) shown))
+                     (list 'queued nil 'dispatch '(fresh mark-unheld) 0
+                           (list (concat "Techo: n.org waits: the create table has no row for \
+state `queued' and event `dispatch' (fresh mark-unheld).  Nothing was sent; it is tried again \
+when something changes, and M-x techo-sync-resume tries it now")))))
+      (techo-store-test-crash default-directory)
+      (setq sent (length techo-store-test-sent))
+      (techo-store-test-act-login) (techo-store-test-settle)
+      (should (equal (list (techo-store-test-paths-since sent) (techo-sync-record id))
+                     (list '("/v1/account") record)))
+      (techo-sync-poll) (techo-store-test-settle)
+      (setq record (techo-sync-record id))
+      (should (equal (list (hash-table-count (techo-store-test-get :nodes))
+                           (techo-store-test-get :creates)
+                           (plist-get (techo-store-sync techo-sync--store) :synced)
+                           (plist-get record :machine) (plist-get record :state)
+                           (plist-get record :stopped) (plist-get record :waiting)
+                           (techo-sync-feed-stop))
+                     (list 1 1 techo-store-test-m0 'upload 'idle nil nil nil))))))
+
 (ert-deftest techo-store-test-a-save-cut-before-its-commit-is-named-at-restart ()
   "A file whose bytes are not those its record last took is named at restart.
 A kill can cut a save after the file is written and before its event

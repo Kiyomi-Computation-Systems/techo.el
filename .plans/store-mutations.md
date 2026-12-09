@@ -7,13 +7,13 @@ against a fake server, the round trip killed at every commit among them. Each mu
 the spec written to kill it ([store.md](store.md)). The end-to-end kill sweep and its breakages
 are [one-note.md](one-note.md)'s.
 
-35 mutants: 35 killed, 0 survived.
+38 mutants: 38 killed, 0 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `store-ert` 23 tests.
+Baseline: `store-ert` 24 tests.
 
 ## Killed
 
@@ -39,7 +39,7 @@ Baseline: `store-ert` 23 tests.
 | `an-answer-not-one-event` | `techo-sync.el` | killed | store-ert: `each-event-is-one-transaction-and-sends-after-it`, `the-round-trip-survives-a-kill-at-every-commit` |
 | `holds-after-the-sync` | `techo-sync.el` | killed | store-ert: `a-restore-commits-the-sync-and-every-hold-together` |
 | `in-flight-kept-across-a-restart` | `techo-sync.el` | killed | store-ert: `a-probe-stalled-offline-stays-stalled-in-a-later-session`, `the-round-trip-survives-a-kill-at-every-commit` |
-| `cursor-replaced-at-login` | `techo-sync.el` | killed | store-ert: `a-later-session-keeps-the-store`, `a-save-cut-before-its-commit-is-named-at-restart`, `the-round-trip-survives-a-kill-at-every-commit` |
+| `cursor-replaced-at-login` | `techo-sync.el` | killed | store-ert: `a-later-session-keeps-the-store`, `a-save-cut-before-its-commit-is-named-at-restart`, `a-waiting-note-waits-in-a-later-session-till-its-facts-change` and 1 more |
 | `cursor-before-the-items` | `techo-sync.el` | killed | store-ert: `the-round-trip-survives-a-kill-at-every-commit` |
 | `key-kept-in-the-store` | `techo-sync.el` | killed | store-ert: `the-round-trip-survives-a-kill-at-every-commit` |
 | `out-not-restored-on-rollback` | `techo-sync.el` | killed | store-ert: `an-event-that-does-not-commit-frees-the-wire` |
@@ -49,6 +49,9 @@ Baseline: `store-ert` 23 tests.
 | `sync-retry-at-kept-at-restart` | `techo-sync.el` | killed | store-ert: `a-restart-ends-every-backoff` |
 | `resume-not-one-event` | `techo-sync.el` | killed | store-ert: `each-event-is-one-transaction-and-sends-after-it` |
 | `forget-not-one-event` | `techo-sync.el` | killed | store-ert: `each-event-is-one-transaction-and-sends-after-it` |
+| `waiting-not-shown` | `techo-sync.el` | killed | store-ert: `a-waiting-note-waits-in-a-later-session-till-its-facts-change` |
+| `waiting-tried-at-each-sign-in` | `techo-sync.el` | killed | store-ert: `a-waiting-note-waits-in-a-later-session-till-its-facts-change` |
+| `waiting-stops-instead` | `techo-sync.el` | killed | store-ert: `a-waiting-note-waits-in-a-later-session-till-its-facts-change` |
 | `tables-made-by-a-batch` | `techo-store.el` | killed | store-ert: `only-the-stores-helpers-touch-sqlite` |
 | `extra-table-accepted` | `techo-store.el` | killed | store-ert: `a-store-of-another-schema-is-refused-by-name` |
 | `wal-set-before-the-schema` | `techo-store.el` | killed | store-ert: `a-store-of-another-schema-is-refused-by-name` |

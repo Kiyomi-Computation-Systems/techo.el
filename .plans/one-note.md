@@ -20,6 +20,8 @@ A Note file goes to the server and back:
   the file is closed and has no local edit.
 - **Stop with a message** on a 412, a refusal, or anything else this
   slice does not handle.
+- **Wait**, sending nothing, when no row takes an event the client
+  raises itself; it is tried again when its facts change ([below](#waiting)).
 
 For each event the shell works out the facts, asks `techo-machine-step`
 for the next state and effects, writes the effects into the Note's
@@ -32,12 +34,13 @@ refuses to send what url.el would leak.
 
 **A step is taken whole or not at all.** All the events of one save
 (body, title, tags) are worked out first and kept together; if any has no
-row, none is kept. A stop changes nothing in the record but its own mark.
+row, none is kept. A stop, or a wait, changes nothing in the record but
+its own mark.
 
 **One request is on the wire at a time.** The pump gives the wire to a
 Note owed a request, then to a Note due a send, in the store's order,
-then to the feed. A Note whose turn sends nothing (it stalled or stopped)
-leaves the wire to the next in the same pump (M1a3). **The flag is the
+then to the feed. A Note whose turn sends nothing (it stalled, stopped
+or waits) leaves the wire to the next in the same pump (M1a3). **The flag is the
 server's**, one for every Note: one Note's probe can set it while it is
 still fresh, and the next Note to freeze sends its create covered, with
 no probe of its own (M1a3).
@@ -123,7 +126,7 @@ carries it on):
 
 | What | Why it stops |
 |---|---|
-| No row for the state and event | `techo-machine-no-transition`; the message names machine, state, event and facts |
+| No row for an answer, a save or a restore learned | `techo-machine-no-transition`; the message names machine, state, event and facts. For an event the client raises itself the Note [waits](#waiting) instead (M1a4) |
 | A row whose value the slice cannot work out | a base, an outcome, a tag acknowledgment, given-up IDs or a refusal from any answer but our latest request's own |
 | A row asking for a read this slice does not send | a final `412` → `checking` and `send-get`: the step is taken, the read is not sent |
 | A state the slice does not carry on from | `stalled` (a `401`, or a budget of 4 requests spent), `dead`, `stopped`, `review`, `handoff`, `merging`, `fetching`; `checking` and `looking` but for the restore mark's reads |
@@ -182,16 +185,62 @@ The round trip meets three, each a combination to explore in the
 upload model: `restore-learned` in `looking` (no model met a second
 restore there), where a Note already stopped there stops again; and,
 after a restore, a `401` and a resume's `dispatch` in `waiting` with a
-base read before the last sync, where the Note stops instead of
-stalling to log in again (a known gap the round trip prints). No row either for `restore-learned` in upload's
+base read before the last sync, where the Note stops at the `401`
+instead of stalling to log in again (a known gap the round trip
+prints); a resume's `dispatch` there has no row either, so since M1a4
+it waits (by the rule; the round trip does not resume it). No row either for `restore-learned` in upload's
 `probing`, `refused` and `stopped`, nor create's `probing`, `checking`,
 `merging` and `review`: a Note resting there at a restore stops. Nor
 for a `dispatch` in `probing` with `fresh` and `flag-set` (M1a3, not
 explored): a Note resumed from a stalled probe while another Note's
-probe is out stops when that probe sets the flag, still fresh. Every
+probe is out waits when that probe sets the flag, still fresh, and
+goes on once the other's create clears fresh (M1a4, a spec). Nor
+(M1a4) for a create's `restart` in `looking` with `budget-spent`: its
+lookup lost on its fourth request during a hold waits; a resume stalls
+it, saying its budget is spent, and a second reads its node again.
+**Found in M1a4, not explored:** two new Notes in a new store, the first
+answer showing the server's first mark. The second Note's probe is set
+aside for the sync; the first's probe sets the flag and its create
+clears fresh; the second's `dispatch` in `probing` then meets
+`flag-set` with neither `fresh` nor `may-have-landed`. It stopped
+before M1a4 and waits now, on facts that never change: a resume waits
+again (`p-first-mark.el` in M1a4's scratch). Every
 row of a state the shell carries on from, or reads in for the mark, for
 an event it feeds, reads only facts the shell computes and writes only
 effects it handles (a spec checks the tables).
+
+## Waiting
+
+Slice M1a4. The tables stay strict: a row takes only facts a model met.
+When no row takes an event the client raises itself (a send falling
+due, `dispatch`; a read due again or a lost answer, `recover` and
+`restart`, a restart's too; a resume), the Note **waits**:
+
+- **Nothing is sent**, and its record changes only by `:waiting`: the
+  event, its context, the facts it was judged on and the words. A lost
+  answer's request is no longer out (`:in-flight` clears, as for any
+  answer); the mark keeps its event and its token, so the same event is
+  taken again.
+- **Tried again on new facts only.** Each pump works the facts out
+  again, with the server's fields and the sync record as they are then,
+  and takes the event only when they differ. No timer. On new facts no
+  row takes either, it waits again, quietly.
+- **The person** is told once: "n.org waits: … Nothing was sent; it is
+  tried again when something changes, and M-x techo-sync-resume tries it
+  now". A resume clears the wait and the Note takes its turn, as after a
+  stop; with no row still, it waits again and says so.
+- **Not busy**, and no hold on other Notes: the turn passes on. A
+  waiting Note sends no request it is owed.
+- **Kept**: the wait is in the record, so a later session keeps it and
+  tries it again once its facts change.
+- **Any step ends it.** A waiting Note that another event moves on (a
+  restore learned, a save) waits no more: it is in another state, and
+  is due, or owes, what that state says.
+
+An answer of the server's with no row still stops the Note, as do a
+save and `restore-learned` with no row, and every other stop above.
+Neither a stopped nor a waiting Note is listed at sign-in; the sync's
+stall alone is.
 
 ## The feed's wire facts, through HTTP
 
@@ -435,10 +484,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 133 shell ERT specifications: the shell with a fake
+- `make test` runs 140 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 167 mutants: 165 killed, 2
+- [The mutation record](shell-mutations.md): 183 mutants: 181 killed, 2
   survived (each equivalent: one orders Notes no rule orders; the other
   drops the shell's create cap, which the table's budget row now reaches
   first). Every spec is failed by some mutant. M1r3 dropped one (the
@@ -460,7 +509,16 @@ decide each Note's step; around them:
   budget is spent, its stall's words and the regenerated row it stands
   on. M1a3 added 4: a turn on the wire that sends nothing, passed on to
   the next Note due and to the feed's page, and the two regenerated rows
-  a Note freezing on a flag another Note's probe set stands on.
+  a Note freezing on a flag another Note's probe set stands on. M1a4
+  added 15, each killed by one of its five specs (a send and a lost
+  answer with no row, the Note resumed in `probing`, an answer with no
+  row, a Note behind a waiting one): a wait where it stopped, a stray
+  fact's too, and an answer's that waits; the mark, kept after its step
+  or by a resume; its words said each time or never; tried again on
+  the same facts, never, or with the sync record it was judged with,
+  and no turn after; due as before; an owed request sent. One spec's
+  check widened: during a stalled sync a Note is neither stopped nor
+  waiting (`mark-notes-send-while-stalled` now made it wait).
 - `make check-e2e` (host): the round trip with url.el and with curl, 266
   checks each (two more since M1a: the store's files hold no key), three `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4), and two known gaps

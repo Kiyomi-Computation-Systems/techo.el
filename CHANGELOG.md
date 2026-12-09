@@ -32,6 +32,9 @@ Note round trip against a disposable server (`make check-e2e`).
   in the middle of the read.
 - Two new Notes saved before either has synced are both created; a Note
   that stalls or stops no longer holds up the Note behind it.
+- A Note in a case the client has no rule for waits, says so once, and
+  is tried again when something changes; `techo-sync-resume` tries it
+  at once. It used to stop.
 - The build: a Makefile whose `make help` lists every target, and a pinned
   Guix container (Emacs 30.2, Python 3.12) reached through
   `scripts/guix-env`.
