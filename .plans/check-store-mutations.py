@@ -147,6 +147,16 @@ MUTANTS = (
      '  (techo-sync--open) (techo-sync--resume-1 file))', 'each-event-is-one-transaction-and-sends-after-it'),
     (SYNC, 'forget-not-one-event', '  (techo-sync--event (lambda () (techo-sync--forget-1 file))))',
      '  (techo-sync--open) (techo-sync--forget-1 file))', 'each-event-is-one-transaction-and-sends-after-it'),
+    # M1a4: a waiting Note, kept in its record, waits in a later session till its facts change; it says so.
+    (SYNC, 'waiting-not-shown', "(when (memq level '(stop wait refused user))",
+     "(when (memq level '(stop refused user))", 'a-waiting-note-waits-in-a-later-session-till-its-facts-change'),
+    (SYNC, 'waiting-tried-at-each-sign-in', '    (and waiting (techo-sync--may-step-p record)\n         (not (equal',
+     '    (and waiting (techo-sync--may-step-p record)\n         (or t (equal',
+     'a-waiting-note-waits-in-a-later-session-till-its-facts-change'),
+    (SYNC, 'waiting-stops-instead',
+     '     ((and (plist-get taken :no-row) (memq event techo-sync--client-events))\n',
+     '     ((and nil (plist-get taken :no-row) (memq event techo-sync--client-events))\n',
+     'a-waiting-note-waits-in-a-later-session-till-its-facts-change'),
     (STORE, 'tables-made-by-a-batch',
      '        (techo-store--exec store "CREATE TABLE meta (name TEXT PRIMARY KEY, value)")\n'
      '        (techo-store--exec store "CREATE TABLE fields (name TEXT PRIMARY KEY, value TEXT NOT NULL)")\n'

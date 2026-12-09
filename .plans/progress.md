@@ -67,15 +67,14 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1a4, wait instead of stop, is next** (the owner, 2026-12-08; the
-  strict-tables revisit's outcome). The tables stay strict. When an
-  event the client raises itself (a send falling due, a recovery, a
-  resume, a restart) has no row, the Note waits, visibly, sends nothing,
-  and is tried again when its facts change or the person resumes it. An
-  answer with no row still stops. Its first cases: a Note resumed in
-  `probing` while another Note's probe has set the flag (reproduced,
-  M1a3's scratch `p-resume.el`), and, not reproduced, a create's lookup
-  lost on its fourth request during a hold.
+- **With the owner: a dead end waiting does not clear.** A new store,
+  two Notes saved while the first one's probe is out, a server whose
+  first answer shows its mark. One Note is created; the other meets
+  `dispatch` in `probing` with `(frozen flag-set covered)`, which no
+  model met. It waits, its facts never change, and a resume waits
+  again; only forget and enrol recovers it. It stopped there before
+  M1a4. Reproduced (M1a4's scratch, `p-first-mark.el`). The fix is a
+  named model spec, as M1a3's was. Proposed before M1b.
 - **M1b,** scope, owner and keys, follows.
 - **For M2b:** the shell's `techo-sync--given-up` on `restore-learned`
   does not put a found given-up ID back to be asked again, as the
@@ -100,6 +99,41 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1a4: wait instead of stop (2026-12-08)
+
+- **The decision** (the owner, 2026-12-08): the tables stay strict.
+  What changed is what the shell does with no row.
+- **Delivers:** when no row takes an event the client raises itself (a
+  send falling due, a read due again, a lost answer, a resume), the Note
+  waits ([one-note.md](one-note.md#waiting)): nothing is sent, the
+  record gains only `:waiting`, and each pump works its facts out again
+  and takes the event once they differ. No timer. The person is told
+  once; a resume tries it now. A waiting Note is not busy, holds up no
+  other Note, and waits still in a later session. An answer with no row
+  stops, as before; so do a save and `restore-learned`.
+- **Two choices in the build:** a timeout in a session waits as a
+  restart does, since the tables cannot tell them apart. A resume
+  clears the wait and gives the Note its turn, and does not replay the
+  stored event: a spent budget never changes by itself.
+- **What it clears:** a Note resumed in `probing` while another Note's
+  probe has set the flag is now created with nobody involved. A
+  create's lookup lost on its fourth request during a hold, reproduced
+  in this slice, waits where it stopped; two resumes carry it on, as
+  before.
+- **One review, two wrong results, one cause, fixed:** the wait ended
+  only at the step of its own event. A waiting Note that a second
+  restore moved on kept its wait: a read it owed was never sent, and a
+  stall was never said. Any step now ends the wait. Two specs on the
+  tables as they are, from the reviewer's probes, each watched failing.
+- **Evidence:** `make check-all` in the container; on the host
+  `make check-e2e`, `make check-e2e-kills` and
+  `make check-e2e-breakages`. The records:
+  [shell](shell-mutations.md), [store](store-mutations.md).
+- **Not done:** the dead end under **Next**. Neither a stopped nor a
+  waiting Note is listed at sign-in; there is no status command yet.
+  The resume's neighbour of the round trip's second known gap now
+  waits by the rule and is not run end to end.
 
 ### M1 slice M1a3: two new Notes share the flag (2026-12-08)
 
@@ -533,7 +567,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 133 shell ERT specifications (84 at the time); the
+- **Evidence:** 140 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

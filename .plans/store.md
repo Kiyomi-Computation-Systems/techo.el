@@ -125,6 +125,10 @@ file. A store an earlier session left takes the restart first:
 - **A stalled Note stays stalled**, its words in its record: nothing of it was
   out, so the restart takes nothing for it. A save says it is stopped; a
   resume sends again.
+- **A waiting Note stays waiting** (M1a4, [one-note.md](one-note.md#waiting)):
+  its wait is in its record, so the restart takes nothing for it, and the
+  pump tries its event again once its facts change. A lost answer no row
+  takes, at the restart, waits the same way.
 - A wait for a backoff, a Note's or the sync's, is over: no timer of the
   earlier session runs.
 - Saves of the enrolled files are taken again (the save hook).
@@ -145,14 +149,15 @@ file. A store an earlier session left takes the restart first:
 
 ## Verification
 
-- `make test`: 23 store ERT specifications
+- `make test`: 24 store ERT specifications
   ([techo-store-test.el](../test/techo-store-test.el)): the floors, the
   settings, the wrapper, the write path, the cursor, every kind of value a
   record holds, the schema, SQLite only in the helpers; then the shell on a
   fake server: one transaction per event and the send after it, an event that
   does not commit, the restore's one commit, a later session, a stalled sync
   shown at each sign-in, a new Note's probes lost offline stalled across a
-  restart (M1a2), a cut save named, every backoff ended at a restart,
+  restart (M1a2), a waiting Note still waiting in a later session till
+  its facts change (M1a4), a cut save named, every backoff ended at a restart,
   and **the round trip killed at each of its 19 commits**, right after and
   just before, each finished by a new session. It fails if no commit was
   covered, or one skipped.
@@ -163,7 +168,7 @@ file. A store an earlier session left takes the restart first:
   trip killed with SIGKILL after each of its 19 commits, with url.el and with
   curl; a new Emacs on the same files finishes it. One node, created once; the
   final text on the server and in the file; the record at rest.
-- [store-mutations.md](store-mutations.md): 35 mutants: 35 killed, 0 survived.
+- [store-mutations.md](store-mutations.md): 38 mutants: 38 killed, 0 survived.
   `make check-e2e-breakages` adds three the kill sweep must fail.
 
 ## What is claimed about power loss

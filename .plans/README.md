@@ -17,7 +17,8 @@ closed and which slice owns what is left. M1r, the restore mark, is under
 way: M1r1 moved the pin; M1r2 put the mark in the models
 ([restore-mark.md](restore-mark.md)); M1r3 put it in the shell; M1r4 made an
 interrupted hold stay held. M1a, the store, puts the records in SQLite
-([store.md](store.md)).
+([store.md](store.md)); M1a4 makes a Note wait, not stop, when no row
+takes an event the client raises itself ([one-note.md](one-note.md#waiting)).
 
 1. Read the contract for what you will change: the
    [Org contract](body-contract.md), [the operation queue](operations.md),
@@ -59,7 +60,7 @@ This index describes existing files; update it when adding new ones.
 | [identity.md](identity.md) | Identity, credentials and ownership: the account scope, explicit login, the key in `auth-source`, the owner locks, the store's place and busy timeout, and the supervisor table |
 | [operations.md](operations.md) | The operation queue: every outgoing step class, the per-node order, dependencies across nodes, cancel, links and bulk tag commands |
 | [incoming.md](incoming.md) | The incoming machine (slice 0h, proposed): cursor, pages, heads, links fences, the 410 rebuild and settle, rollback proofs, 404 and purge, re-key, applying a node by state, and the durable records |
-| [one-note.md](one-note.md) | One Note end to end (slice 0k, proposed): the shell around the tables, the round trip, the stops, the transports measured, what a crash loses, where production differs from a decision, which later slices replace what |
+| [one-note.md](one-note.md) | One Note end to end (slice 0k, proposed): the shell around the tables, the round trip, the stops and the waits, the transports measured, what a crash loses, where production differs from a decision, which later slices replace what |
 | [restore-mark.md](restore-mark.md) | The restore mark (slice M1r2, proposed): the guide's five rules as each machine applies them, the node as it was, how a restore is learned and which 0h proofs stay, a server that shows no mark, bounds, the questions for the guide, and what M1r3 implements |
 | [store.md](store.md) | The store (slice M1a, proposed): what is kept and where, the floors, the rules, one transaction per event, the feed's commits, restart, what is claimed about power loss, bounds |
 | [machines.md](machines.md) | Machines as data (slice 0j, proposed): the create, upload and queue transition tables in `../techo-machine.el`, the first production module; the facts and effects they abstract; trace export and replay; what is not covered; incoming, not tabled (decided 2026-12-03; ported in M2a) |
@@ -156,8 +157,8 @@ Read their bounds before extending a claim.
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
 | [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 157 mutants: 151 killed, 6 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 133 shell ERT specifications; 167 mutants: 165 killed, 2 survived (each equivalent); twenty-four breakages the round trip fails |
-| [store.md](store.md), [store-mutations.md](store-mutations.md) | 23 store ERT specifications, the round trip killed at each of its 19 commits (in ERT, and against a real server with both transports), a two-case SIGKILL probe; 35 mutants: 35 killed, 0 survived |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 140 shell ERT specifications; 183 mutants: 181 killed, 2 survived (each equivalent); twenty-four breakages the round trip fails |
+| [store.md](store.md), [store-mutations.md](store-mutations.md) | 24 store ERT specifications, the round trip killed at each of its 19 commits (in ERT, and against a real server with both transports), a two-case SIGKILL probe; 38 mutants: 38 killed, 0 survived |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
 | [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 128 named incoming specifications and thirteen explorations, each state drained; 194 mutants: 194 killed, 0 survived |

@@ -238,7 +238,11 @@ ways in each, is split on once, both halves keeping the outcome.
 A combination with two facts of one exclusive group is impossible by
 construction: the export asserts no key holds one. The rest may be
 reachable; each one met is a combination to explore, never a row to add
-by hand. The shell met three, each now a named spec: an uncovered create's
+by hand. Since M1a4 a Note waits, sending nothing, where no row takes
+an event the client raises itself, and is tried again when its facts
+change; an answer with no row still stops it
+([one-note.md](one-note.md#waiting), which lists the combinations met
+since). The shell met three, each now a named spec: an uncovered create's
 budget spent; (M1a2) a new Note's probes lost until its budget was
 spent, which stopped the Note in `probing` (a `restart`, then the
 resume's `dispatch`), a stop the store kept across restarts. The model
@@ -285,8 +289,10 @@ both has its row. These are outside.
   fact is invisible here (machine-mutations.md lists the survivors).
 - **A fact no key of its event holds.** The closure is over each event's
   facts, not every fact of the machine: a key holding a fact no key of its
-  event holds still matches a row. The shell stops such a step instead
-  (`techo-sync--event-facts`; the specs hold that each event's rows name
+  event holds still matches a row. The shell does not take such a step
+  (`techo-sync--event-facts`): the Note stops, or since M1a4 waits when
+  the client raised the event, as for no row
+  ([one-note.md](one-note.md#waiting)); the specs hold that each event's rows name
   exactly the facts its keys hold), and that guard is load-bearing. Most
   facts the export and the shell compute per event, so no such key comes
   of them (`adoptable` on `created`); but both compute `held` for every

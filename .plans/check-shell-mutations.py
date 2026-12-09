@@ -384,6 +384,43 @@ MUTANTS = (
      '              clear-refusal-code clear-result set-covered set-frozen\n'
      '              set-request-id write-maker-parent write-request-count\n'
      '              write-request-ids send-create))\n', ''),
+    # M1a4: an event the client raises itself with no row makes the Note wait, visibly, sending nothing;
+    # each pump tries it again on new facts only; a resume clears the wait. An answer with no row stops.
+    (SYNC, 'wait-every-no-row-stops',
+     '     ((and (plist-get taken :no-row) (memq event techo-sync--client-events))\n',
+     '     ((and nil (plist-get taken :no-row) (memq event techo-sync--client-events))\n'),
+    (SYNC, 'wait-on-an-answer-too', '(memq event techo-sync--client-events))\n      (techo-sync--wait',
+     't)\n      (techo-sync--wait'),
+    (SYNC, 'wait-stray-fact-stops', '\n              :no-row why :facts facts)))', '\n              :facts facts)))'),
+    (SYNC, 'wait-kept-after-its-step', '      (when (plist-get record :waiting)\n',
+     '      (when nil\n'),
+    (SYNC, 'wait-ends-only-at-its-own-event', '      (when (plist-get record :waiting)\n',
+     '      (when (eq event (plist-get (plist-get record :waiting) :event))\n'),
+    (SYNC, 'wait-said-every-time', "(techo-sync--log (if again 'step 'wait)", "(techo-sync--log (if nil 'step 'wait)"),
+    (SYNC, 'wait-never-said', "(techo-sync--log (if again 'step 'wait)", "(techo-sync--log (if t 'step 'wait)"),
+    (SYNC, 'wait-unmarked', '     (plist-put record :waiting\n', '     (plist-put record :not-waiting\n'),
+    (SYNC, 'wait-context-keeps-the-sync', 'unless (eq key :sync) append (list key value)',
+     'unless nil append (list key value)'),
+    (SYNC, 'wait-tried-on-the-same-facts', '    (and waiting (techo-sync--may-step-p record)\n         (not (equal',
+     '    (and waiting (techo-sync--may-step-p record)\n         (or t (equal'),
+    (SYNC, 'wait-never-tried-again', '    (and waiting (techo-sync--may-step-p record)\n         (not (equal',
+     '    (and nil waiting (techo-sync--may-step-p record)\n         (not (equal'),
+    (SYNC, 'wait-due-as-before', '  (and (techo-sync--may-step-p record) (not (plist-get record :waiting))\n',
+     '  (and (techo-sync--may-step-p record)\n'),
+    (SYNC, 'wait-takes-no-turn-after-a-try',
+     '            (when (plist-get (techo-sync-record id) :waiting)\n'
+     '              (techo-sync--try-again id))\n'
+     '            (unless techo-sync--out\n'
+     '              (techo-sync--turn id)))',
+     '            (if (plist-get (techo-sync-record id) :waiting)\n'
+     '                (techo-sync--try-again id)\n'
+     '              (techo-sync--turn id)))'),
+    (SYNC, 'wait-owe-sends-at-once', '(plist-get record :stopped) (plist-get record :waiting)\n                (null techo-sync--key)',
+     '(plist-get record :stopped)\n                (null techo-sync--key)'),
+    (SYNC, 'wait-owed-sent-by-the-pump', '       (not (plist-get record :stopped)) (not (plist-get record :waiting))))',
+     '       (not (plist-get record :stopped))))'),
+    (SYNC, 'wait-kept-by-a-resume', '                                            (plist-put :waiting nil)))',
+     '                                            (plist-put :waiting (plist-get record :waiting))))'),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',
