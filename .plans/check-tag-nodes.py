@@ -1738,6 +1738,25 @@ class OutgoingTests(unittest.TestCase):
             self.assertEqual((a.client.phase, a.client.base, a.server.stamps, self.requests),
                              ("established", a.server.node, frozenset({("c1", 1)}), []))
 
+    def test_create_a_probe_not_settled_meets_a_flag_another_note_set(self):
+        # M1a5, the shell's own case (techo-sync-test-a-probe-not-settled-meets-a-flag-another-note-set): a Note
+        # whose probe settled nothing (a 503 here; in the shell also an answer set aside for the first mark's
+        # sync) is still probing, with the mark held and nothing in doubt, when another Note's write sets the
+        # flag and clears fresh (`elsewhere`). Its next dispatch sends no second probe: the create goes,
+        # covered, and one node is made. No model met these facts at that dispatch, the table had no row, and
+        # the shell's Note waited for good.
+        w = CREATE["trace"]("capture", "connect", "dispatch", "busy 1", "deliver 1", "elsewhere",
+                            client=CREATE["Client"](keeps=False, fresh=True))
+        c = w.client
+        self.assertEqual((c.phase, c.keeps, c.fresh, c.unresolved, c.live, c.synced is None, w.wire),
+                         ("probing", True, False, False, None, False, ()))
+        w = CREATE["step"](w, "dispatch")
+        self.assertEqual(([(m.kind, m.rid) for m in w.wire], w.client.phase, w.client.covered),
+                         ([("create", "c1")], "creating", True))
+        w = self.drain_create(w)
+        self.assertEqual((w.client.phase, w.client.base, w.server.stamps),
+                         ("established", w.server.node, frozenset({("c1", 1)})))
+
     def test_create_late_replay_at_rest_reads_revision_1(self):
         # E4: a late replay of a given-up c1 while Refused: the node is ours. No create is sent
         # again; revision 1 is read, then the head, judged against the latest save.

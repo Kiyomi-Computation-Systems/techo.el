@@ -30,6 +30,8 @@ Note round trip against a disposable server (`make check-e2e`).
   stalls and says so, and `techo-sync-resume` sends it again.
 - A sync record is no longer read as absent when Emacs collects garbage
   in the middle of the read.
+- On first use, two Notes saved together no longer leave one waiting
+  for good.
 - Two new Notes saved before either has synced are both created; a Note
   that stalls or stops no longer holds up the Note behind it.
 - A Note in a case the client has no rule for waits, says so once, and

@@ -43,7 +43,10 @@ then to the feed. A Note whose turn sends nothing (it stalled, stopped
 or waits) leaves the wire to the next in the same pump (M1a3). **The flag is the
 server's**, one for every Note: one Note's probe can set it while it is
 still fresh, and the next Note to freeze sends its create covered, with
-no probe of its own (M1a3).
+no probe of its own (M1a3). A Note still probing, its probe not
+settled (a `503`, or an answer set aside for the first mark's sync),
+that then finds the flag set and no longer fresh sends its create,
+with no second probe (M1a5).
 
 **A local edit** is the file's projection now against the projection
 recorded at the last agreement with the server: one function on both
@@ -484,10 +487,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 140 shell ERT specifications: the shell with a fake
+- `make test` runs 141 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 183 mutants: 181 killed, 2
+- [The mutation record](shell-mutations.md): 184 mutants: 182 killed, 2
   survived (each equivalent: one orders Notes no rule orders; the other
   drops the shell's create cap, which the table's budget row now reaches
   first). Every spec is failed by some mutant. M1r3 dropped one (the
@@ -518,7 +521,9 @@ decide each Note's step; around them:
   the same facts, never, or with the sync record it was judged with,
   and no turn after; due as before; an owed request sent. One spec's
   check widened: during a stalled sync a Note is neither stopped nor
-  waiting (`mark-notes-send-while-stalled` now made it wait).
+  waiting (`mark-notes-send-while-stalled` now made it wait). M1a5
+  added 1: the regenerated row a Note still probing stands on when
+  another Note has set the flag and nothing is in doubt.
 - `make check-e2e` (host): the round trip with url.el and with curl, 266
   checks each (two more since M1a: the store's files hold no key), three `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4), and two known gaps

@@ -232,7 +232,8 @@ reads were explored). After it the tables held 306, 566, 352 and 21 rows;
 closed over each event's facts (M1r3), 793, 1,384, 565 and 21; with M1r4's
 hold runs and its review's specs, 839, 1,488, 565 and 21 (the file 1,173,410
 bytes); with M1a2's lost probes, 842, 1,488, 565 and 21 (1,173,961); with
-M1a3's two Notes, 843, 1,488, 565 and 21 (1,174,404). Each
+M1a3's two Notes, 843, 1,488, 565 and 21 (1,174,404); with M1a5's
+probe not settled, the same counts, one create row wider (1,174,378). Each
 event's rows then name every fact its keys hold: one free in every row, met both
 ways in each, is split on once, both halves keeping the outcome.
 A combination with two facts of one exclusive group is impossible by

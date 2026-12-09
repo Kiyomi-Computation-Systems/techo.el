@@ -214,8 +214,8 @@
               (clear-flag-fresh clear-result set-covered set-sent-unmarked
                write-request-count send-create))
      (probing dispatch ((not mark-unheld) (not syncing) (not held) frozen
-                        (not budget-spent) (not fresh) flag-set covered
-                        may-have-landed) creating
+                        (not budget-spent) (not fresh) flag-set covered)
+              creating
               (clear-flag-fresh clear-result set-covered write-request-count
                send-create))
      (probing restart (mark-unheld (not held) frozen budget-spent fresh

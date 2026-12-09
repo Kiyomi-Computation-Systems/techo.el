@@ -1281,6 +1281,15 @@ SHARED_FLAG = (
      'create_a_flag_another_notes_probe_set_needs_no_probe'),
 )
 
+# Slice M1a5: a Note still probing meets a flag another Note set, no longer fresh, with nothing in doubt: no
+# second probe, its create goes.
+PROBE_UNSETTLED = (
+    ('m1a5-create-probes-again-with-nothing-in-doubt', C,
+     '        if c.phase == "probing" and not c.fresh:\n            c = replace(c, phase="creating")',
+     '        if c.phase == "probing" and not c.fresh and c.unresolved:\n            c = replace(c, phase="creating")',
+     'create_a_probe_not_settled_meets_a_flag_another_note_set'),
+)
+
 
 def script(name, timeout):
     return Check(name, 'script', (sys.executable, '-B', '{dir}/' + name), timeout=timeout)
@@ -1303,7 +1312,7 @@ SUITE = Suite(
             script('check-note-create.py', 1500), script('check-note-upload.py', 2400)),
     mutants=tuple(Mutant(m.name, m.file, m.old, m.new, m.tests) for m in MUTATIONS)
     + tuple(Mutant(*row) for row in REVIEW + SECOND + OUTGOING + SHOWN + REVIEW2 + OUTGOING2 + REVIEW3 + OUTGOING3 + REVIEW4 + OUTGOING4 + ROUND5 + ZERO_G + REVIEW_0G + MARK)
-    + tuple(Mutant(name, file, old, new, tests) for name, file, old, new, *tests in HOLD_MET + PROBE_LOST + SHARED_FLAG),
+    + tuple(Mutant(name, file, old, new, tests) for name, file, old, new, *tests in HOLD_MET + PROBE_LOST + SHARED_FLAG + PROBE_UNSETTLED),
     expected_survivors=SURVIVORS,
 )
 

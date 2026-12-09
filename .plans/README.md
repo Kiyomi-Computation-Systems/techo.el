@@ -145,8 +145,8 @@ Read their bounds before extending a claim.
 
 | Record | Evidence |
 |---|---|
-| [tag-verification.md](tag-verification.md) | 328 named tag specifications and four bounded model explorations |
-| [tag-model-mutations.md](tag-model-mutations.md) | 395 mutants: 394 killed, 1 survived (it is equivalent) |
+| [tag-verification.md](tag-verification.md) | 329 named tag specifications and four bounded model explorations |
+| [tag-model-mutations.md](tag-model-mutations.md) | 396 mutants: 395 killed, 1 survived (it is equivalent) |
 | [tags.md](tags.md), [tag-bulk-mutations.md](tag-bulk-mutations.md) | 33 named bulk specifications and five explorations run to a fixpoint; 41 mutants: 41 killed, 0 survived |
 | [operations.md](operations.md), [operations-mutations.md](operations-mutations.md) | 144 named operations specifications and twenty-six explorations run to a fixpoint; 141 mutants: 141 killed, 0 survived |
 | [body-contract.md](body-contract.md), [body-contract-mutations.md](body-contract-mutations.md) | 75 body-contract ERT specifications, a seeded fuzz with Org as oracle; 158 mutants: 158 killed, 0 survived |
@@ -157,7 +157,7 @@ Read their bounds before extending a claim.
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
 | [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 157 mutants: 151 killed, 6 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 140 shell ERT specifications; 183 mutants: 181 killed, 2 survived (each equivalent); twenty-four breakages the round trip fails |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 141 shell ERT specifications; 184 mutants: 182 killed, 2 survived (each equivalent); twenty-four breakages the round trip fails |
 | [store.md](store.md), [store-mutations.md](store-mutations.md) | 24 store ERT specifications, the round trip killed at each of its 19 commits (in ERT, and against a real server with both transports), a two-case SIGKILL probe; 38 mutants: 38 killed, 0 survived |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
