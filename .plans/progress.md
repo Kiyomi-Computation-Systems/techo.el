@@ -67,7 +67,12 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1b,** scope, owner and keys, is next.
+- **M1b2, the key's life, is next** ([milestones.md](milestones.md#m1b-scope-owner-and-keys)):
+  a `401` drops the key, logout, `techo-keys`, rotation, the login-wait
+  file. Then M1b3, the scope on disk.
+- **With the owner:** M1b's cut in three; the tree lock and
+  `.techo-account` moved to M5a, where a Techo directory first
+  exists; the Bearer registration kept global (recommended).
 - **For M2b:** the shell's `techo-sync--given-up` on `restore-learned`
   does not put a found given-up ID back to be asked again, as the
   models do since M1r4. It cannot matter until the shell reads a
@@ -91,6 +96,32 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1b1: the login's checks (2026-12-09)
+
+- **Delivers,** in the shell's login, four of the rows where production
+  differed from the owner's decisions
+  ([one-note.md](one-note.md#production-differs)):
+  - **I9:** a login to plain `http:` is refused unless the server is this
+    machine or `techo-sync-allow-plain-http` is set. Nothing is sent.
+  - **The store is one account's.** A login, or a stored key, that
+    answers for another account is refused; the cursor and the records
+    are neither sent nor changed.
+  - **I5:** a fresh key that is not kept (auth-source cannot store it,
+    the server does not say whose it is, or it is another account's) is
+    revoked with itself. If the revoke does not answer `200`, the person
+    is told the key's name and ID.
+  - **I6:** the key is bound to the `techo-sync-server` it signed in to.
+    On another address nothing is sent, the key leaves memory, and the
+    person is told to log in; the work is kept.
+- **Not done:** the scope directory, the locks and the marker (M1b3,
+  M5a); a `401` dropping the key, logout, `techo-keys`, rotation, the
+  login-wait file, a late login answer (M1b2). The identity machine is
+  not ported: the login is still one command that waits.
+- **Evidence:** `make check-all` in the container; on the host
+  `make check-e2e`, `make check-e2e-kills` and
+  `make check-e2e-breakages`.
+- **No agents, no review round.**
 
 ### M1 slice M1a5: a probe not settled meets a flag another Note set (2026-12-08)
 
@@ -582,7 +613,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 141 shell ERT specifications (84 at the time); the
+- **Evidence:** 146 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

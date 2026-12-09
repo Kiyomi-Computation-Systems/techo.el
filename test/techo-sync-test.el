@@ -133,6 +133,7 @@ In a temporary directory, removed after.  The store is in memory."
          (techo-http-transport #'techo-sync-test-transport)
          (techo-note-sync-function #'ignore)
          (techo-sync-server "http://techo.test")
+         (techo-sync-allow-plain-http t)
          (techo-sync-store-file nil)
          (techo-sync-backoff 0)
          (techo-http-timeout 1)
@@ -141,7 +142,8 @@ In a temporary directory, removed after.  The store is in memory."
          (techo-sync-test-sent nil))
      (techo-sync-reset)
      (techo-sync--open)
-     (setq techo-sync--key "techo_k")
+     (setq techo-sync--key "techo_k"
+           techo-sync--key-server techo-sync-server)
      (techo-store-set-field techo-sync--store :cursor "c0")
      (techo-store-set-field techo-sync--store :seq 0)
      (unwind-protect (progn ,@body)
@@ -2817,9 +2819,10 @@ It is stored under its ID, from the command, and nowhere else."
                                            (buffer-string))))))))
 
 (ert-deftest techo-sync-test-a-later-session-uses-the-stored-key ()
-  "With a key in auth-source, a login asks only whose it is: no new key."
+  "With a key in auth-source, a login asks only whose it is: no new key.
+The key is held for the address it signed in to, so it stays held."
   (techo-sync-test-session
-    (setq techo-sync--key nil)
+    (setq techo-sync--key nil techo-sync--key-server nil)
     (let ((auth-sources (list (expand-file-name "authinfo")))
           (auth-source-save-behavior t))
       (techo-sync--key-save "techo.test" "80" "0193a5c0-8000-7000-8000-000000000001"
@@ -2861,6 +2864,133 @@ It is stored under its ID, from the command, and nowhere else."
       (should (eq (techo-sync-login "ada@example.com" "wrong") 'credentials))
       (should-not (file-exists-p "authinfo"))
       (should-not techo-sync--key))))
+
+(defconst techo-sync-test-other-account "0193a5c0-7b1e-7000-8000-00000000000b"
+  "Another account than the login script's.")
+
+(defun techo-sync-test-paths ()
+  "Return the path of every request sent, oldest first."
+  (mapcar (lambda (r) (url-filename (url-generic-parse-url (plist-get r :url))))
+          techo-sync-test-sent))
+
+(ert-deftest techo-sync-test-plain-http-is-refused-off-loopback ()
+  "Decision I9: plain http: only to this machine, unless the person opts in.
+A login to such an address sends nothing, the password least of all."
+  (should-not (techo-sync-server-problem "https://techo.example.com" nil))
+  (dolist (local '("http://127.0.0.1:8080" "http://localhost:8080" "http://[::1]:8080"
+                   "http://127.8.9.10"))
+    (should-not (techo-sync-server-problem local nil)))
+  (dolist (far '("http://techo.example.com" "http://127.0.0.1.example.com"
+                 "http://localhost.example.com" "http://1270.0.0.1" "ftp://localhost"))
+    (should (stringp (techo-sync-server-problem far nil))))
+  (should-not (techo-sync-server-problem "http://techo.example.com" t))
+  (should (stringp (techo-sync-server-problem "ftp://techo.example.com" t)))
+  (should (stringp (techo-sync-server-problem nil t)))
+  (techo-sync-test-session
+    (setq techo-sync--key nil)
+    (let ((techo-sync-allow-plain-http nil)
+          (auth-sources (list (expand-file-name "authinfo"))))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'plain-http))
+      (should-not techo-sync-test-sent)
+      (should-not techo-sync--key)
+      (should (techo-sync-test-logged "plain http")))))
+
+(ert-deftest techo-sync-test-a-login-for-another-account-is-refused ()
+  "The store is one account's: a login that answers for another is refused.
+Its fresh key is revoked with itself and stored nowhere; the cursor and
+the records stay as they were, and nothing of them is sent."
+  (techo-sync-test-session
+    (setq techo-sync--key nil)
+    (techo-store-set-field techo-sync--store :account techo-sync-test-other-account)
+    (let ((auth-sources (list (expand-file-name "authinfo")))
+          (auth-source-save-behavior t)
+          (techo-sync-test-script
+           (list (lambda (_) (techo-sync-test-answer
+                              201 `((id . "0193a5c0-8000-7000-8000-000000000001")
+                                    (key . ,techo-sync-test-key))))
+                 (lambda (_) (techo-sync-test-answer
+                              200 '((id . "0193a5c0-7b1e-7000-8000-0123456789ab"))))
+                 (lambda (_) (techo-sync-test-answer 200 '((revoked . 1)))))))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'other-account))
+      (should (equal (techo-sync-test-paths)
+                     '("/v1/login" "/v1/account"
+                       "/v1/keys/0193a5c0-8000-7000-8000-000000000001/revoke")))
+      (let ((revoke (nth 2 techo-sync-test-sent)))
+        (should (equal (list (plist-get revoke :method) (plist-get revoke :body)
+                             (techo-sync-test-header revoke "Authorization"))
+                       (list "POST" nil (concat "Bearer " techo-sync-test-key)))))
+      (should-not (file-exists-p "authinfo"))
+      (should-not techo-sync--key)
+      (should (equal (list (techo-sync-field :account) (techo-sync-field :cursor))
+                     (list techo-sync-test-other-account "c0")))
+      (should (techo-sync-test-logged "another account")))))
+
+(ert-deftest techo-sync-test-a-stored-key-of-another-account-is-not-used ()
+  "A stored key that answers for another account than the store's signs nobody in."
+  (techo-sync-test-session
+    (setq techo-sync--key nil)
+    (techo-store-set-field techo-sync--store :account techo-sync-test-other-account)
+    (let ((auth-sources (list (expand-file-name "authinfo")))
+          (auth-source-save-behavior t))
+      (techo-sync--key-save "techo.test" "80" "0193a5c0-8000-7000-8000-000000000001"
+                            techo-sync-test-key)
+      (let ((techo-sync-test-script (cdr (techo-sync-test-login-script nil nil))))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'other-account)))
+      (should (equal (techo-sync-test-paths) '("/v1/account")))
+      (should-not techo-sync--key)
+      (should (equal (techo-sync-field :account) techo-sync-test-other-account)))))
+
+(ert-deftest techo-sync-test-a-key-that-cannot-be-kept-is-revoked-or-named ()
+  "Decision I5: a fresh key that is not kept is revoked with itself.
+When auth-source cannot store it, and when the server does not say whose
+it is.  If the revoke does not answer, the person is told the key's
+name and ID, to revoke it by hand."
+  (dolist (case '((not-stored 200) (not-stored 503) (account 200)))
+    (techo-sync-test-session
+      (setq techo-sync--key nil)
+      (let* ((key-id "0193a5c0-8000-7000-8000-000000000001")
+             (auth-sources (and (eq (car case) 'account)
+                                (list (expand-file-name "authinfo"))))
+             (auth-source-save-behavior t)
+             (techo-sync-test-script
+              (list (lambda (_) (techo-sync-test-answer
+                                 201 `((id . ,key-id) (key . ,techo-sync-test-key))))
+                    (lambda (_) (if (eq (car case) 'account)
+                                    (techo-sync-test-answer 503 '((code . "unavailable")))
+                                  (techo-sync-test-answer
+                                   200 '((id . "0193a5c0-7b1e-7000-8000-0123456789ab")))))
+                    (lambda (_) (techo-sync-test-answer (nth 1 case) '((revoked . 1)))))))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") (car case)))
+        (should (equal (techo-sync-test-paths)
+                       (list "/v1/login" "/v1/account"
+                             (format "/v1/keys/%s/revoke" key-id))))
+        (should (equal (techo-sync-test-header (nth 2 techo-sync-test-sent) "Authorization")
+                       (concat "Bearer " techo-sync-test-key)))
+        (should-not techo-sync--key)
+        (should-not (file-exists-p "authinfo"))
+        (should (eq (not (techo-sync-test-logged (concat "Emacs on .*" key-id ".*still works")))
+                    (eql (nth 1 case) 200)))
+        (should-not (string-search techo-sync-test-key (format "%S" techo-sync-log)))))))
+
+(ert-deftest techo-sync-test-a-changed-server-address-signs-out ()
+  "Decision I6: the key never goes to another address than it signed in to.
+Change `techo-sync-server' and the next turn sends nothing, drops the
+key from memory and says to log in; the work is kept."
+  (techo-sync-test-session
+    (setq techo-sync-server "http://other.test")
+    (techo-sync-test-save (techo-sync-test-text))
+    (should-not techo-sync-test-sent)
+    (should-not techo-sync--key)
+    (should (techo-sync-test-logged "address changed"))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'queued)))
+  ;; Whatever asks for a send, the key does not ride along.
+  (techo-sync-test-session
+    (setq techo-sync-server "http://other.test")
+    (techo-sync--send (techo-http-make-request "GET" (techo-sync--url "/v1/account") nil nil)
+                      "probe" #'ignore)
+    (should (equal (plist-get (car techo-sync-test-sent) :url)
+                   "http://other.test/v1/account"))
+    (should-not (techo-sync-test-header (car techo-sync-test-sent) "Authorization"))))
 
 (ert-deftest techo-sync-test-enrolment-adds-a-drawer-and-a-save-sends ()
   "Enrol puts a drawer with a new v7 ID into the buffer; a save sends it.

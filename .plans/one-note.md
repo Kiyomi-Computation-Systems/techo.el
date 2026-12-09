@@ -388,10 +388,8 @@ the slice named ([milestones.md](milestones.md)).
 | Decision | This slice | Slice |
 |---|---|---|
 | The store's place: under `(xdg-data-home)`, never `user-emacs-directory` ([identity.md](identity.md#location)) | `techo-sync-store-file` defaults to `techo/store.sqlite` under `user-emacs-directory` (slice M1a, until the store has a scope) | M1b |
-| I5, a key that cannot be stored is revoked, or named to the person | `techo-sync--login-1` answers `not-stored` or `account` and leaves the key live on the server, unnamed | M1b |
-| I6, the stored key never goes to another host | The key in memory is not bound to `techo-sync-server`: change the setting and the next request carries the key to the new address | M1b |
-| The scope is the account ([identity.md](identity.md#scope)) | A login does not compare the account; the cursor and the records in the store carry over to another account | M1b |
-| I9, plain `http:` refused off loopback | Not checked | M1b |
+| The scope is the account, as a directory, locks and a marker ([identity.md](identity.md#scope)) | One store file is one account's: a login for another account is refused (M1b1). No scope directory, no lock, no `.techo-account` | M1b3; the tree's lock and marker with the tree |
+| Every key a login makes is settled; a `401` drops the key for good; logout, `techo-keys`, rotation, the login-wait file ([identity.md](identity.md#credentials)) | A fresh key not kept is revoked or named (M1b1). A login whose answer is lost says a key may have been made; a late answer's key is not revoked. A `401` stalls the Note and keeps the key | M1b2 |
 | Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | `techo-note-write` refuses a hard link only; an unwritable file or directory is an error that stops the feed, and a file another user owns is replaced as this user's | M1c |
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Agreed at once when the sync fails (decided 2026-12-03, while the store was in memory) | M1c |
 | The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
@@ -475,6 +473,9 @@ decide each Note's step; around them:
 - **Login waits in its command** for the server's answers, so the
   `auth-source` calls (a prompt, gpg) happen there, never in a callback.
 - **The Bearer registration is global** to url.el in that Emacs.
+  Recommended to the owner (M1b1): keep it. It is added only when
+  none is registered and gives no credentials; without it url.el
+  never calls the callback of a `401` with no key sent.
 - **Tags compare as sets, with no preview:** a raw tag the server folds
   costs one needless replace before its acknowledgment. The guide at the
   pin, `748a236`, has the server's own fold ("Ask what a tag would be
@@ -487,10 +488,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 141 shell ERT specifications: the shell with a fake
+- `make test` runs 146 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 184 mutants: 182 killed, 2
+- [The mutation record](shell-mutations.md): 198 mutants: 196 killed, 2
   survived (each equivalent: one orders Notes no rule orders; the other
   drops the shell's create cap, which the table's budget row now reaches
   first). Every spec is failed by some mutant. M1r3 dropped one (the
@@ -523,7 +524,10 @@ decide each Note's step; around them:
   check widened: during a stalled sync a Note is neither stopped nor
   waiting (`mark-notes-send-while-stalled` now made it wait). M1a5
   added 1: the regenerated row a Note still probing stands on when
-  another Note has set the flag and nothing is in doubt.
+  another Note has set the flag and nothing is in doubt. M1b1
+  added 14, each killed by one of its five login specs: plain `http:`
+  off this machine, another account's login and stored key, a fresh
+  key not kept, and a changed server address.
 - `make check-e2e` (host): the round trip with url.el and with curl, 266
   checks each (two more since M1a: the store's files hold no key), three `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4), and two known gaps
