@@ -185,6 +185,9 @@ the Note wait (`techo-sync--wait'); no row for any other stops it.")
   "The `techo-sync-server' the session's key signed in to.
 The key goes to no other address (`techo-sync--session-key').")
 
+(defvar techo-sync--hold nil
+  "Non-nil while a command waits for the server: the pump sends nothing.")
+
 (defvar techo-sync--key nil
   "The API key while signed in.  Never logged, never in the store.")
 
@@ -223,6 +226,7 @@ Nothing is opened."
   (when techo-sync--store (techo-store-close techo-sync--store))
   (setq techo-sync--store nil
         techo-sync--key nil techo-sync--key-server nil
+        techo-sync--hold nil
         techo-sync--out nil techo-sync--feed nil
         techo-sync--timer nil techo-sync-log nil techo-sync-requests nil))
 
@@ -1640,11 +1644,12 @@ only as the restore mark's reads of RECORD: any other is M2b's."
 The wire takes one request at a time, a sync due sends only its own
 read, a stopped or waiting Note sends nothing until it goes on, and
 nothing is sent before the session signs in (a restart's steps come
-first): the pump sends what is owed once it can."
+first) or while a command waits for the server: the pump sends what is
+owed once it can."
   (let ((record (plist-put (techo-sync-record id) :owed kind)))
     (techo-store-put-record techo-sync--store id record)
     (unless (or techo-sync--out (plist-get record :stopped) (plist-get record :waiting)
-                (null techo-sync--key)
+                (null techo-sync--key) techo-sync--hold
                 (plist-get (techo-store-sync techo-sync--store) :suspect))
       (techo-sync--send-owed id))))
 
@@ -1758,7 +1763,8 @@ token."
                                    :detail (techo-http--redact
                                             (error-message-string problem)
                                             authorized)))))))))
-    (setq techo-sync--out (list :token token :label label :id id))
+    (setq techo-sync--out (list :token token :label label :id id
+                                :session (and (null key) (techo-sync--session-key) t)))
     (if techo-sync--in-event
         (push send techo-sync--event-sends)
       (funcall send))
@@ -1769,8 +1775,12 @@ token."
 An error in HANDLER stops the Note the request was for, or the feed,
 and clears the request: the person can resume."
   (when (eql token (plist-get techo-sync--out :token))
-    (let ((id (plist-get techo-sync--out :id)) (start (float-time)))
+    (let ((id (plist-get techo-sync--out :id)) (start (float-time))
+          (session (plist-get techo-sync--out :session)))
       (setq techo-sync--out nil)
+      ;; Decision I12: a 401 to the session's key ends that key for good.
+      (when (and session (eql (plist-get answer :status) 401))
+        (techo-sync--key-refused))
       (unwind-protect
           (condition-case problem
               (funcall handler answer token)
@@ -1804,7 +1814,7 @@ and clears the request: the person can resume."
 One event (`techo-sync--pump-1').  Before a sign-in nothing is asked
 of the store, so a timer left by an ended session opens none."
   (techo-sync--address-changed)
-  (when (and techo-sync--key (not techo-sync--out))
+  (when (and techo-sync--key (not techo-sync--out) (not techo-sync--hold))
     (techo-sync--event #'techo-sync--pump-1)))
 
 (defun techo-sync--pump-1 ()
@@ -2425,17 +2435,21 @@ See `techo-sync-resume'."
                (techo-sync--carries-on-p record (plist-get record :state))))
       (techo-sync--stop (plist-get record :id)
                         (techo-sync--why record (plist-get record :state) nil)))
-     (t
-      (techo-store-put-record techo-sync--store (plist-get record :id)
-                              (thread-first record
-                                            (plist-put :stopped nil)
-                                            (plist-put :in-flight nil)
-                                            (plist-put :retry-at nil)
-                                            (plist-put :create-sends 0)
-                                            (plist-put :waiting nil)))
-      (when (eq (plist-get record :state) 'stalled)
-        (techo-sync--step (plist-get record :id) 'resume))))
+     (t (techo-sync--carry-on record)))
     (techo-sync--pump)))
+
+(defun techo-sync--carry-on (record)
+  "Clear RECORD's stop and its wait; a stalled Note takes `resume'.
+In the event open."
+  (techo-store-put-record techo-sync--store (plist-get record :id)
+                          (thread-first record
+                                        (plist-put :stopped nil)
+                                        (plist-put :in-flight nil)
+                                        (plist-put :retry-at nil)
+                                        (plist-put :create-sends 0)
+                                        (plist-put :waiting nil)))
+  (when (eq (plist-get record :state) 'stalled)
+    (techo-sync--step (plist-get record :id) 'resume)))
 
 ;;;; Login and the key
 
@@ -2581,16 +2595,22 @@ open: a timer's event would nest in it."
            (let ((id (alist-get 'id (techo-sync--json answer))))
              (and (techo-sync-account-id-p id) id))))))
 
-(defun techo-sync--signed-in (key key-id account)
-  "Hold KEY, of KEY-ID, for ACCOUNT; take the feed's end if none is kept.
+(defun techo-sync--signed-in (key user account)
+  "Hold KEY, stored under USER, for ACCOUNT; take the feed's end if none is kept.
 A cursor kept from an earlier session stays: the feed goes on from it.
-A stalled sync of the restore mark, from this session or an earlier
-one, is shown again.
+A key this one replaces is left for revoking, and every key so left is
+revoked with KEY.  A Note or a sync that a 401 stalled is resumed.  A
+sync stalled for another reason, in this session or an earlier one, is
+shown again.
 Return `signed-in', or `lost' when the feed's end cannot be read."
   (techo-sync--event
    (lambda ()
+     (let ((old (techo-sync--key-user)))
+       (when (and old (not (equal old user)))
+         (techo-sync--leave-for-revoking old)))
      (techo-store-set-field techo-sync--store :account account)
-     (techo-store-set-field techo-sync--store :key-id key-id)))
+     (techo-store-set-field techo-sync--store :key-id (techo-sync--key-id-of user))
+     (techo-store-set-field techo-sync--store :key-user user)))
   (let ((outcome 'signed-in))
     (unless (techo-sync-field :cursor)
       (let* ((answer (techo-sync--call
@@ -2606,6 +2626,8 @@ Return `signed-in', or `lost' when the feed's end cannot be read."
                (techo-store-set-field techo-sync--store :seq (alist-get 'seq json))))
           (setq outcome 'lost))))
     (when (eq outcome 'signed-in)
+      (techo-sync--revoke-left key)
+      (techo-sync--event #'techo-sync--resume-refused)
       (setq techo-sync--key key techo-sync--key-server techo-sync-server)
       (when (and techo-sync-poll-interval (not techo-sync--timer))
         (setq techo-sync--timer (run-at-time techo-sync-poll-interval
@@ -2632,10 +2654,15 @@ is sent."
   (interactive)
   (let ((problem (techo-sync-server-problem techo-sync-server
                                             techo-sync-allow-plain-http)))
-    (if problem
-        (progn (techo-sync--log 'user "Not logged in: %s." problem)
-               'plain-http)
-      (techo-sync--login email password (called-interactively-p 'any)))))
+    (techo-sync--address-changed)
+    (cond (problem (techo-sync--log 'user "Not logged in: %s." problem)
+                   'plain-http)
+          ;; identity.md, step 1.  A login sent with the session's key
+          ;; would end that key on a wrong password.
+          ((techo-sync--session-key)
+           (techo-sync--log 'user "Already logged in.")
+           'already)
+          (t (techo-sync--login email password (called-interactively-p 'any))))))
 
 (defun techo-sync--other-account-p (account)
   "Return non-nil when the store is another account's than ACCOUNT.
@@ -2664,7 +2691,12 @@ INTERACTIVE non-nil asks before a key goes to an unencrypted file, and
 clears the password read."
   (techo-sync--open)
   (let* ((address (techo-sync--server-address))
-         (stored (techo-sync--key-read (car address) (cdr address)))
+         (stored (techo-sync--key-read (car address) (cdr address)
+                                       (techo-sync--key-user)))
+         ;; Decision I12: a key the server refused is never sent again.
+         (stored (and stored
+                      (not (member (car stored) (techo-sync-field :dead)))
+                      stored))
          (account (and stored (techo-sync--account (cdr stored)))))
     (cond
      ((and stored (stringp account) (techo-sync--other-account-p account))
@@ -2677,6 +2709,12 @@ clears the password read."
       'lost)
      (t
       (when stored
+        (techo-sync--event
+         (lambda ()
+           (techo-sync--leave-for-revoking (car stored))
+           (when (equal (car stored) (techo-sync--key-user))
+             (techo-store-set-field techo-sync--store :key-id nil)
+             (techo-store-set-field techo-sync--store :key-user nil))))
         (techo-sync--log 'user "%s" (alist-get 'refused techo-sync--login-messages)))
       (let ((file (techo-sync--plaintext-target auth-sources)))
         (when (and file interactive
@@ -2716,6 +2754,308 @@ Return the outcome."
               ((not (techo-sync--key-save (car address) (cdr address) key-id key))
                (techo-sync--settle-key key key-id name) 'not-stored)
               (t (techo-sync--signed-in key key-id account)))))))
+
+;;;; The key's life
+
+(defun techo-sync--key-id-of (user)
+  "Return the key ID in USER, an auth-source user: KEY-ID, or KEY-ID/N."
+  (car (split-string user "/")))
+
+(defun techo-sync--key-user ()
+  "Return the auth-source user the store's key is kept under, or nil."
+  (or (techo-sync-field :key-user) (techo-sync-field :key-id)))
+
+(defun techo-sync--leave-for-revoking (user)
+  "Leave the key stored under USER for the next key to revoke.
+USER is also kept as dead, for good: a backend that cannot delete its
+entry still holds it, and no login reads it again.  In the event open."
+  (techo-store-set-field techo-sync--store :dead
+                         (cons user (remove user (techo-sync-field :dead))))
+  (techo-store-set-field techo-sync--store :revoke
+                         (cons user (remove user (techo-sync-field :revoke)))))
+
+(defun techo-sync--key-dead ()
+  "Drop the store's key and leave it for revoking.  In the event open."
+  (let ((user (techo-sync--key-user)))
+    (when user (techo-sync--leave-for-revoking user))
+    (techo-store-set-field techo-sync--store :key-id nil)
+    (techo-store-set-field techo-sync--store :key-user nil)))
+
+(defun techo-sync--key-refused ()
+  "Take a 401 to the session's key: the key is dead for good.
+Decision I12.  It is forgotten, dropped from the store and left for the
+next key to revoke; no later login sends it.  The work is kept."
+  (when techo-sync--key
+    (setq techo-sync--key nil techo-sync--key-server nil)
+    (techo-sync--event #'techo-sync--key-dead)
+    (techo-sync--log 'user "The server refused the key: log in again.  \
+Edits are kept.")))
+
+(defun techo-sync--revoke-request (key-id)
+  "Return the request that revokes the key KEY-ID."
+  (techo-http-make-request
+   "POST" (techo-sync--url (format "/v1/keys/%s/revoke" key-id)) nil nil))
+
+(defun techo-sync--key-drop (user)
+  "Delete the auth-source entry of USER at the server; return non-nil if it stays.
+A netrc file cannot delete a line, so the entry is read again."
+  (let ((address (techo-sync--server-address)))
+    (techo-sync--quietly
+      (condition-case nil
+          (auth-source-delete :host (car address) :port (cdr address) :user user)
+        (error nil)))
+    (and (techo-sync--key-read (car address) (cdr address) user) t)))
+
+(defun techo-sync--revoke-left (key)
+  "Revoke, with KEY, each key left for revoking; drop its auth-source entry.
+A key the server revoked, or does not know (a 404), is left no more.
+The store's own key is never revoked here."
+  (dolist (user (techo-sync-field :revoke))
+    (let* ((id (techo-sync--key-id-of user))
+           (own (equal id (techo-sync-field :key-id)))
+           (status (and (not own) (techo-sync-account-id-p id)
+                        (plist-get (techo-sync--call (techo-sync--revoke-request id)
+                                                     "revoke" key)
+                                   :status))))
+      (techo-sync--key-drop user)
+      (when (or own (memq status '(200 404)) (not (techo-sync-account-id-p id)))
+        (techo-sync--event
+         (lambda ()
+           (techo-store-set-field techo-sync--store :revoke
+                                  (remove user (techo-sync-field :revoke)))))))))
+
+(defun techo-sync--resume-refused ()
+  "Resume the sync and each Note a 401 stalled.  In the event open.
+A login is what they waited for."
+  (when (equal (plist-get (techo-store-sync techo-sync--store) :stalled) "401")
+    (techo-sync--sync-take 'resume nil))
+  (dolist (id (techo-store-ids techo-sync--store))
+    (let ((record (techo-sync-record id)))
+      (when (and (eq (plist-get record :state) 'stalled)
+                 (eq (plist-get record :result) 'unauthorized))
+        (condition-case problem
+            (techo-sync--carry-on record)
+          (error (techo-sync--stop id (format "an error in the shell: %s"
+                                              (error-message-string problem)))))))))
+
+(defun techo-sync--ask (request label &optional key)
+  "Send REQUEST, logged as LABEL, for a command, and wait for its answer.
+The pump is held meanwhile, and a request already out is waited for
+first.  KEY overrides the session's key.  If the wire stays taken, the
+answer is (:error busy) and nothing is sent; if the session's key was
+refused meanwhile, (:error signed-out), and nothing is sent."
+  (let ((techo-sync--hold t)
+        (deadline (+ (float-time) techo-http-timeout 10)))
+    (while (and techo-sync--out (< (float-time) deadline))
+      (accept-process-output nil 0.05))
+    (cond (techo-sync--out '(:error busy))
+          ((not (or key (techo-sync--session-key))) '(:error signed-out))
+          (t (techo-sync--call request label key)))))
+
+;;;###autoload
+(defun techo-sync-logout ()
+  "Sign out: revoke the key with itself and forget it; keep the work.
+Decision I4.  Nothing more is sent.  If the server does not answer, the
+key is left for the next login's key to revoke.  The key is dropped
+from auth-source where the backend can; where it cannot, the person is
+told it is still there.  Return `signed-out', or `not-signed-in'."
+  (interactive)
+  (techo-sync--address-changed)
+  (let ((key techo-sync--key) (user (and techo-sync--store (techo-sync--key-user))))
+    (if (not key)
+        (progn (techo-sync--log 'user "Not logged in.") 'not-signed-in)
+      ;; First, so that nothing more is sent with it.
+      (setq techo-sync--key nil techo-sync--key-server nil)
+      (when techo-sync--timer
+        (cancel-timer techo-sync--timer)
+        (setq techo-sync--timer nil))
+      (let* ((id (and user (techo-sync--key-id-of user)))
+             (revoked (and id (techo-sync-account-id-p id)
+                           (eql (plist-get (techo-sync--ask
+                                            (techo-sync--revoke-request id)
+                                            "revoke" key)
+                                           :status)
+                                200)))
+             (left (and user (techo-sync--key-drop user))))
+        (techo-sync--event
+         (lambda ()
+           (techo-sync--key-dead)
+           (when revoked
+             (techo-store-set-field techo-sync--store :revoke
+                                    (remove user (techo-sync-field :revoke))))))
+        (techo-sync--log
+         'user "Signed out.  Edits are kept.%s%s"
+         (if revoked "" "  The key could not be revoked: the next login revokes it.")
+         (if left (format "  The key is still in auth-source (login %s): \
+remove its line." user)
+           ""))
+        'signed-out))))
+
+(defun techo-sync--keys ()
+  "Return the account's keys, a list of alists; or `failed'.
+Every page of `GET /v1/keys', asked with the session's key."
+  (let ((keys nil) (after nil) (more t) (pages 0))
+    (while (and more (not (eq keys 'failed)))
+      (let* ((answer (techo-sync--ask
+                      (techo-http-make-request
+                       "GET" (techo-sync--url "/v1/keys"
+                                              (and after `(("after" ,after))))
+                       nil nil)
+                      "keys"))
+             (json (techo-sync--json answer))
+             (items (alist-get 'items json)))
+        (if (not (and (eql (plist-get answer :status) 200) (vectorp items)))
+            (setq keys 'failed)
+          (setq keys (append keys (append items nil))
+                after (techo-sync--null (alist-get 'next json))
+                pages (1+ pages)
+                ;; 100 active keys at most; revoked ones are listed too.
+                more (and (stringp after) (< pages 100))))))
+    keys))
+
+(defun techo-sync--key-line (key)
+  "Return a line that describes KEY, an alist of a key's fields."
+  (let ((day (lambda (ms) (if (numberp ms)
+                              (format-time-string "%F" (/ ms 1000))
+                            "never"))))
+    (format "%s  %-30s made %s  last write %s  %s%s"
+            (alist-get 'id key) (alist-get 'name key)
+            (funcall day (alist-get 'created key))
+            (funcall day (techo-sync--null (alist-get 'last_used key)))
+            (if (techo-sync--null (alist-get 'revoked key)) "revoked" "works")
+            (if (equal (alist-get 'id key) (techo-sync-field :key-id))
+                "  (this Emacs)" ""))))
+
+;;;###autoload
+(defun techo-sync-keys ()
+  "List the account's keys in a buffer; return the keys, or `failed'.
+A key's last use counts writes only: a device that only reads looks
+unused."
+  (interactive)
+  (if (not (techo-sync--session-key))
+      (progn (techo-sync--log 'user "Not logged in.") 'failed)
+    (let ((keys (techo-sync--keys)))
+      (if (eq keys 'failed)
+          (techo-sync--log 'user "The keys could not be read.")
+        (with-current-buffer (get-buffer-create "*Techo keys*")
+          (let ((inhibit-read-only t))
+            (erase-buffer)
+            (dolist (key keys) (insert (techo-sync--key-line key) "\n")))
+          (special-mode)
+          (when (called-interactively-p 'any) (display-buffer (current-buffer)))))
+      (techo-sync--pump)
+      keys)))
+
+;;;###autoload
+(defun techo-sync-revoke-key (key-id)
+  "Revoke KEY-ID, another key of the account; return non-nil when it is revoked.
+This Emacs's own key is revoked by `techo-sync-logout'."
+  (interactive
+   (let* ((keys (techo-sync-keys))
+          (lines (and (listp keys)
+                      (mapcar (lambda (key)
+                                (cons (techo-sync--key-line key) (alist-get 'id key)))
+                              (seq-remove (lambda (key)
+                                            (techo-sync--null (alist-get 'revoked key)))
+                                          keys)))))
+     (unless lines (user-error "Techo: no key to revoke"))
+     (list (cdr (assoc (completing-read "Revoke key: " lines nil t) lines)))))
+  (cond ((not (techo-sync--session-key))
+         (techo-sync--log 'user "Not logged in.") nil)
+        ((not (techo-sync-account-id-p key-id))
+         (techo-sync--log 'user "That is no key ID.") nil)
+        ((equal key-id (techo-sync-field :key-id))
+         (techo-sync--log 'user "That is this Emacs's key: M-x techo-sync-logout \
+revokes it.")
+         nil)
+        (t
+         (let ((status (plist-get (techo-sync--ask (techo-sync--revoke-request key-id)
+                                                   "revoke")
+                                  :status)))
+           (techo-sync--log 'user (pcase status
+                                    (200 "The key %s was revoked.")
+                                    (404 "The account has no key %s.")
+                                    (_ "The key %s could not be revoked."))
+                            key-id)
+           (techo-sync--pump)
+           (eql status 200)))))
+
+(defun techo-sync--next-user (user)
+  "Return the auth-source user for the secret after USER's: KEY-ID/N.
+A netrc file cannot replace a secret, so each secret has its own user."
+  (let ((parts (split-string user "/")))
+    (format "%s/%d" (car parts)
+            (1+ (max 1 (string-to-number (or (cadr parts) "1")))))))
+
+;;;###autoload
+(defun techo-sync-rotate-key ()
+  "Swap the key's secret for a new one, kept in auth-source.
+Decision I7.  The old secret stops working at once.  If no answer comes
+the old secret is tried once, as the guide says: if the server refuses
+it, the key is gone and the person logs in again.  Return `rotated',
+`not-stored', `unchanged', `signed-out', `unknown', `busy', `refused'
+or `not-signed-in'."
+  (interactive)
+  (techo-sync--address-changed)
+  (let* ((user (and techo-sync--key (techo-sync--key-user)))
+         (id (and user (techo-sync--key-id-of user))))
+    (if (not (and id (techo-sync-account-id-p id)))
+        (progn (techo-sync--log 'user "Not logged in.") 'not-signed-in)
+      (let* ((answer (techo-sync--ask
+                      (techo-http-make-request
+                       "POST" (techo-sync--url (format "/v1/keys/%s/regenerate" id))
+                       nil nil)
+                      "regenerate"))
+             (status (plist-get answer :status))
+             (secret (alist-get 'key (techo-sync--json answer)))
+             (outcome
+              (cond
+               ((and (eql status 200) (stringp secret))
+                (techo-sync--rotated user secret))
+               ((memq status '(400 403 404 409)) 'refused)
+               ((eq (plist-get answer :error) 'busy) 'busy)
+               (t (techo-sync--try-old-secret)))))
+        (techo-sync--log
+         'user "%s"
+         (pcase outcome
+           ('rotated "The key has a new secret.")
+           ('not-stored "The key has a new secret, but auth-source could not \
+store it: this session goes on, and the next needs a login.")
+           ('unchanged "No answer to the rotation; the old secret still works.")
+           ('signed-out "The key no longer works: log in again.  Edits are kept.")
+           ('unknown "No answer to the rotation, nor to a try of the old secret: \
+if the server refuses the key later, log in again.")
+           ('busy "Another request did not end in time; nothing was sent.  \
+Rotate the key again.")
+           (_ "The server refused to rotate the key.")))
+        (techo-sync--pump)
+        outcome))))
+
+(defun techo-sync--rotated (user secret)
+  "Hold SECRET, the new secret of the key stored under USER, and store it.
+Return `rotated', or `not-stored'."
+  (setq techo-sync--key secret)
+  (let ((address (techo-sync--server-address))
+        (new (techo-sync--next-user user)))
+    (if (not (techo-sync--key-save (car address) (cdr address) new secret))
+        'not-stored
+      (techo-sync--event
+       (lambda () (techo-store-set-field techo-sync--store :key-user new)))
+      (techo-sync--key-drop user)
+      'rotated)))
+
+(defun techo-sync--try-old-secret ()
+  "Try the old secret once, after a rotation with no answer.
+Return `unchanged' when it works, `signed-out' when the server refused
+it, else `unknown'."
+  (let ((status (plist-get (techo-sync--ask
+                            (techo-http-make-request
+                             "GET" (techo-sync--url "/v1/account") nil nil)
+                            "account")
+                           :status)))
+    (cond ((null techo-sync--key) 'signed-out)
+          ((eql status 200) 'unchanged)
+          (t 'unknown))))
 
 ;;;; The feed
 

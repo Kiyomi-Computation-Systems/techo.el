@@ -125,8 +125,8 @@ MUTANTS = (
      "             (techo-store-set-field techo-sync--store :cursor (alist-get 'cursor json))\n"
      "             (techo-sync--feed-next)))))",
      'the-round-trip-survives-a-kill-at-every-commit'),
-    (SYNC, 'key-kept-in-the-store', '(techo-store-set-field techo-sync--store :key-id key-id)))',
-     '(techo-store-set-field techo-sync--store :key-id key)))',
+    (SYNC, 'key-kept-in-the-store', '(techo-store-set-field techo-sync--store :key-user user)))',
+     '(techo-store-set-field techo-sync--store :key-user key)))',
      'the-round-trip-survives-a-kill-at-every-commit'),
     # The M1a review's fix round.
     (SYNC, 'out-not-restored-on-rollback',

@@ -289,6 +289,20 @@ rule that avoids it.
   key counts as stored only when a fresh search returns it
   ([identity.md](identity.md), `key-by-id`, `key-read-back`).
 
+## The netrc backend puts a new entry first
+
+- **Expected:** with two entries for one host and port, a search with no
+  user returns the older, the first one saved.
+- **Happened:** `auth-source-search :max 1` returned the newest. The
+  saver writes a new line at the top of the file.
+- **See it again:** `.plans/reviews/2026-11-29/work/m1b2/p-read.el`
+  (git-ignored scratch): save `u1` then `u2` for one host and port in a
+  temporary netrc file; the file lists `u2` first and a search with no
+  user returns `u2`. Reproduced 2026-12-09 on Emacs 30.2.
+- **Rule:** read a key by the user the store recorded; a read for any
+  user is whatever was saved last, another store's key included
+  (`techo-sync-test-a-login-reads-the-stores-own-key`).
+
 ## Deleting a held lock file lets a second process own it
 
 - **Expected:** a lock database in `locking_mode=EXCLUSIVE` refuses

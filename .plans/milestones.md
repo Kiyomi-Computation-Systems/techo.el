@@ -191,7 +191,10 @@ mark since `6c2d7a1` ("The restore mark").
     refused (I9); a login for another account than the store's refused;
     a fresh key not kept revoked with itself, or named (I5); the key
     sent to no other address (I6).
-  - **M1b2, the key's life.** A `401` drops the key for good (I12);
+  - **M1b2, the key's life. Done,** but for the login-wait file, moved
+    to M1b3 with the data directory
+    ([progress.md](progress.md#m1-slice-m1b2-the-keys-life-2026-12-09)).
+    A `401` drops the key for good (I12);
     logout (I4); `techo-keys`; `techo-rotate-key` (I7); the login-wait
     file; a late login answer's key revoked.
   - **M1b3, the scope on disk.** `techo-data-directory`; the store at

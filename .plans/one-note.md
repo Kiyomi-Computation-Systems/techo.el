@@ -389,7 +389,8 @@ the slice named ([milestones.md](milestones.md)).
 |---|---|---|
 | The store's place: under `(xdg-data-home)`, never `user-emacs-directory` ([identity.md](identity.md#location)) | `techo-sync-store-file` defaults to `techo/store.sqlite` under `user-emacs-directory` (slice M1a, until the store has a scope) | M1b |
 | The scope is the account, as a directory, locks and a marker ([identity.md](identity.md#scope)) | One store file is one account's: a login for another account is refused (M1b1). No scope directory, no lock, no `.techo-account` | M1b3; the tree's lock and marker with the tree |
-| Every key a login makes is settled; a `401` drops the key for good; logout, `techo-keys`, rotation, the login-wait file ([identity.md](identity.md#credentials)) | A fresh key not kept is revoked or named (M1b1). A login whose answer is lost says a key may have been made; a late answer's key is not revoked. A `401` stalls the Note and keeps the key | M1b2 |
+| A `429`'s wait is kept across restarts, in `DATA/login-wait` ([identity.md](identity.md#credentials)) | Not kept: the person is told to wait, and a login sent sooner is the server's to refuse. The file's place is the data directory | M1b3 |
+| A key is dropped from `auth-source` where the backend can ([identity.md](identity.md#logout-and-a-key-that-is-dead)) | Done, and said truthfully when it cannot (M1b2); checked only against a netrc file, which cannot delete | A backend that deletes, when one is in the container |
 | Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | `techo-note-write` refuses a hard link only; an unwritable file or directory is an error that stops the feed, and a file another user owns is replaced as this user's | M1c |
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Agreed at once when the sync fails (decided 2026-12-03, while the store was in memory) | M1c |
 | The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
@@ -488,10 +489,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 146 shell ERT specifications: the shell with a fake
+- `make test` runs 157 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 198 mutants: 196 killed, 2
+- [The mutation record](shell-mutations.md): 236 mutants: 234 killed, 2
   survived (each equivalent: one orders Notes no rule orders; the other
   drops the shell's create cap, which the table's budget row now reaches
   first). Every spec is failed by some mutant. M1r3 dropped one (the

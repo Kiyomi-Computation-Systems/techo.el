@@ -736,9 +736,11 @@ connection closes."
   "The other device's title and body.")
 
 (defun techo-store-test-act-login ()
-  "Sign in: with the password the first time, then with the stored key."
-  (should (eq (techo-sync-login techo-store-test-email techo-store-test-password)
-              'signed-in)))
+  "Sign in: with the password the first time, then with the stored key.
+After a kill the person has signed in again already, and the login cut
+is done again: it is refused as `already'."
+  (should (memq (techo-sync-login techo-store-test-email techo-store-test-password)
+                '(signed-in already))))
 
 (defun techo-store-test-in-buffer (function)
   "Call FUNCTION in a buffer visiting n.org, killed after."
