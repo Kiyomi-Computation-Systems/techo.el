@@ -801,9 +801,12 @@ byte-compile with no warning.
 - **Production differs** still, though less since M1b1: its shell
   revokes or names a fresh key it does not keep (I5), sends the key to
   no other address (I6), refuses plain `http:` off this machine (I9) and
-  refuses a login for another account than its store's. It has no scope
-  directory, lock or marker, and no logout, `techo-keys` or rotation
-  ([one-note.md](one-note.md#production-differs), M1b2 and M1b3). Its floor,
+  refuses a login for another account than its store's. Since M1b2 a
+  `401` ends the key for good (I12), and it has logout (I4), the keys
+  listed and revoked, and rotation (I7), with no rotation record: its
+  login waits, so the `401` rule covers a crash mid-rotation. It has no
+  scope directory, lock, marker or login-wait file
+  ([one-note.md](one-note.md#production-differs), M1b3). Its floor,
   Emacs 30.1, is in the package headers since slice 0l; the check at
   start-up is M1a's.
 - **Capture files across machines:** they carry no marker. A capture file

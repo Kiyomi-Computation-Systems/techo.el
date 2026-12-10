@@ -67,9 +67,9 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1b2, the key's life, is next** ([milestones.md](milestones.md#m1b-scope-owner-and-keys)):
-  a `401` drops the key, logout, `techo-keys`, rotation, the login-wait
-  file. Then M1b3, the scope on disk.
+- **M1b3, the scope on disk, is next** ([milestones.md](milestones.md#m1b-scope-owner-and-keys)):
+  the data directory, the store at `DATA/scopes/ACCOUNT/`, the scope
+  lock, a busy store that never fails a save, the login-wait file.
 - **With the owner:** M1b's cut in three; the tree lock and
   `.techo-account` moved to M5a, where a Techo directory first
   exists; the Bearer registration kept global (recommended).
@@ -96,6 +96,58 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1b2: the key's life (2026-12-09)
+
+- **Delivers,** in the shell:
+  - **I12: a `401` ends the key for good.** A `401` to a request sent
+    with the session's key forgets the key, drops it from the store and
+    leaves it for the next key to revoke. The store keeps its
+    `auth-source` login as dead, so no login reads it again, revoked or
+    not: a netrc file cannot delete the line.
+  - **The next login** reads only the store's own key, revokes each key
+    left (a `200` or a `404` clears it; the store's own key ID is never
+    revoked), and resumes the sync and every Note a `401` stalled.
+  - **A login while signed in is refused,** as identity.md's step 1 says.
+  - **I4: `techo-sync-logout`** revokes the key with itself, forgets it
+    and keeps the work. It says when the revoke got no answer and when
+    the key's line is still in `auth-source`.
+  - **`techo-sync-keys` and `techo-sync-revoke-key`:** the account's
+    keys, every page; another key revoked by its ID.
+  - **I7: `techo-sync-rotate-key`.** The new secret is held at once and
+    stored as `KEY-ID/2`, `/3`. With no answer the old secret is tried
+    once; a `401` to it ends the key.
+  - **A command's request** waits for the request out and holds the pump
+    and any owed request; if the wire stays taken or the key was refused
+    meanwhile, nothing is sent and the person is told.
+- **Simpler than identity.md, and why:**
+  - **No rotation record.** One request is on the wire at a time and the
+    rotation waits, so no other request can meet a `401` during it. A
+    crash mid-rotation leaves the old secret stored; the next login's
+    account check is the guide's one try, and a `401` there ends the key.
+  - **A late login answer has no path.** Both transports end a request
+    at `techo-http-timeout`, before the login stops waiting. A login
+    whose answer is lost still says a key may have been made;
+    `techo-sync-keys` lists it.
+- **Not done:** the login-wait file (M1b3: its place is the data
+  directory). A backend that can delete an entry is not in the
+  container, so the delete itself is unchecked; what the person is told
+  is checked both ways. Two stores on one server: a login reads the
+  newest `auth-source` line while its store has no key, which can be
+  the other account's, and is then refused as another account's without
+  asking for the password (M1b3, where the store is the account's).
+- **Evidence:** `make check-all` in the container; on the host
+  `make check-e2e`, `make check-e2e-kills` and
+  `make check-e2e-breakages`. The tests were written with the code;
+  the [mutation record](shell-mutations.md) shows each can fail.
+- **One review round,** read-only, on Opus (212k tokens, 14 minutes).
+  Four wrong results, all fixed and pinned: a wrong password at a login
+  while signed in ended the live key; a logout then a login sent the
+  revoked secret again; an owed request went past a command's hold, so
+  a rotation reported a try it never made; a command sent with no key
+  after a `401` during its wait.
+- **Trap:** the netrc backend puts a new entry first, so a read for any
+  login returns the newest key ([traps.md](traps.md)).
 
 ### M1 slice M1b1: the login's checks (2026-12-09)
 
@@ -613,7 +665,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 146 shell ERT specifications (84 at the time); the
+- **Evidence:** 157 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

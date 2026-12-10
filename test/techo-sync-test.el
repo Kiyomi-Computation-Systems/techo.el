@@ -150,6 +150,10 @@ In a temporary directory, removed after.  The store is in memory."
        (techo-sync-reset)
        (delete-directory default-directory t))))
 
+(defun techo-sync-test-key-again ()
+  "Hold a key again, as after a login: a 401 ended the session's key."
+  (setq techo-sync--key "techo_k" techo-sync--key-server techo-sync-server))
+
 (defun techo-sync-test-save (text &optional file)
   "Write TEXT to the Note's FILE, n.org by default; hand the save to the shell."
   (let ((coding-system-for-write 'utf-8-unix))
@@ -1303,6 +1307,7 @@ node: the read is sent."
         (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1 page))))
     (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
     (techo-sync-test-reply (techo-sync-test-answer 401 '((code . "unauthorized"))))
+    (techo-sync-test-key-again)
     (techo-sync-resume "n.org")
     (should (equal (list (plist-get (plist-get (techo-sync-test-record) :waiting) :event)
                          techo-sync-test-wire)
@@ -2498,6 +2503,7 @@ Stopped by the shell, a resume reads it as the timer's retry would."
                                                            techo-sync-test-id 1))))
       (techo-sync-test-reply (techo-sync-test-answer 401 '((code . "unauthorized"))))
       (should (techo-sync-test-said "log in again" (plist-get (techo-sync-test-record) :stopped)))
+      (techo-sync-test-key-again)
       (techo-sync-resume "n.org")
       (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
       (should (techo-sync-test-a-hold-p (techo-sync-test-hold-goes-on rid)))))
@@ -2844,14 +2850,20 @@ The key is held for the address it signed in to, so it stays held."
       (techo-sync--key-save "techo.test" "80" "0193a5c0-8000-7000-8000-000000000001"
                             "techo_old")
       (let ((techo-sync-test-script
-             (cons (lambda (_) (techo-sync-test-answer 401 '((code . "unauthorized"))))
-                   (techo-sync-test-login-script "0193a5c0-8000-7000-8000-000000000002"
-                                                 techo-sync-test-key))))
+             (append
+              (list (lambda (_) (techo-sync-test-answer 401 '((code . "unauthorized")))))
+              (seq-take (techo-sync-test-login-script
+                         "0193a5c0-8000-7000-8000-000000000002" techo-sync-test-key)
+                        2)
+              (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
         (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
-      (should (equal (mapcar (lambda (r) (url-filename (url-generic-parse-url
-                                                        (plist-get r :url))))
-                             techo-sync-test-sent)
-                     '("/v1/account" "/v1/login" "/v1/account")))
+      ;; Decision I12: the refused key is revoked with the new one.
+      (should (equal (techo-sync-test-paths)
+                     '("/v1/account" "/v1/login" "/v1/account"
+                       "/v1/keys/0193a5c0-8000-7000-8000-000000000001/revoke")))
+      (should (equal (techo-sync-test-header (nth 3 techo-sync-test-sent) "Authorization")
+                     (concat "Bearer " techo-sync-test-key)))
+      (should-not (techo-sync-field :revoke))
       (should (equal techo-sync--key techo-sync-test-key)))))
 
 (ert-deftest techo-sync-test-a-wrong-password-is-told ()
@@ -2971,6 +2983,391 @@ name and ID, to revoke it by hand."
         (should (eq (not (techo-sync-test-logged (concat "Emacs on .*" key-id ".*still works")))
                     (eql (nth 1 case) 200)))
         (should-not (string-search techo-sync-test-key (format "%S" techo-sync-log)))))))
+
+;;;; The key's life (M1b2)
+
+(defconst techo-sync-test-k1 "0193a5c0-8000-7000-8000-000000000001" "A key's ID.")
+(defconst techo-sync-test-k2 "0193a5c0-8000-7000-8000-000000000002" "Another key's ID.")
+
+(defun techo-sync-test-keyed (&optional secret)
+  "Make the session's key the stored key K1, with SECRET in a netrc file."
+  (techo-store-set-field techo-sync--store :key-id techo-sync-test-k1)
+  (techo-store-set-field techo-sync--store :account
+                         "0193a5c0-7b1e-7000-8000-0123456789ab")
+  (when secret
+    (setq techo-sync--key secret)
+    (techo-sync--key-save "techo.test" "80" techo-sync-test-k1 secret)))
+
+(defun techo-sync-test-authorization (n)
+  "Return the Authorization header of the Nth request sent."
+  (techo-sync-test-header (nth n techo-sync-test-sent) "Authorization"))
+
+(ert-deftest techo-sync-test-a-401-ends-the-key-for-good ()
+  "Decision I12: a key the server refused is forgotten and never sent again.
+It is dropped from the store and left for the next key to revoke; the
+work is kept and nothing is sent.  The next login does not try it,
+though auth-source still holds it: it makes a new key, revokes the old
+one with it, and the Note the 401 stalled goes on."
+  (dolist (revoke '(200 404 503))
+    (techo-sync-test-session
+      (let ((auth-sources (list (expand-file-name "authinfo")))
+            (auth-source-save-behavior t))
+        (techo-sync-test-keyed "techo_old")
+        (techo-sync-test-save (techo-sync-test-text))
+        (techo-sync-test-reply (techo-sync-test-answer 401 '((code . "unauthorized"))))
+        (should-not techo-sync--key)
+        (should-not (techo-sync-field :key-id))
+        (should (equal (techo-sync-field :revoke) (list techo-sync-test-k1)))
+        (should (techo-sync-test-logged "refused the key: log in again"))
+        ;; Another Note, not stalled by the 401, sends nothing either.
+        (techo-sync-test-save (string-replace techo-sync-test-id
+                                              "019ae000-0000-7000-8000-0000000000ff"
+                                              (techo-sync-test-text))
+                              "m.org")
+        (should (equal (length techo-sync-test-sent) 1))
+        (should (techo-sync-test-record))
+        (setq techo-sync-test-sent nil)
+        (let ((techo-sync-test-script
+               (append (seq-take (techo-sync-test-login-script techo-sync-test-k2
+                                                               techo-sync-test-key)
+                                 2)
+                       (list (lambda (_) (techo-sync-test-answer revoke))))))
+          (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+        (should (equal (seq-take (techo-sync-test-paths) 3)
+                       (list "/v1/login" "/v1/account"
+                             (format "/v1/keys/%s/revoke" techo-sync-test-k1))))
+        (should (equal (techo-sync-test-authorization 2)
+                       (concat "Bearer " techo-sync-test-key)))
+        (should-not (string-search "techo_old" (format "%S" techo-sync-test-sent)))
+        (should (equal (techo-sync-field :revoke)
+                       (and (eql revoke 503) (list techo-sync-test-k1))))
+        (should (equal (techo-sync-field :key-id) techo-sync-test-k2))
+        ;; The Note the 401 stalled is resumed by the login.
+        (should-not (plist-get (techo-sync-test-record) :stopped))
+        (should (equal (length techo-sync-test-wire) 1))
+        (should (equal (techo-sync-test-header (techo-sync-test-request) "Authorization")
+                       (concat "Bearer " techo-sync-test-key)))))))
+
+(ert-deftest techo-sync-test-a-login-resumes-a-sync-a-401-stalled ()
+  "A sync of the restore mark that a 401 stalled reads again after a login."
+  (techo-sync-test-session
+    (let ((auth-sources (list (expand-file-name "authinfo")))
+          (auth-source-save-behavior t))
+      (techo-sync-test-synced techo-sync-test-m0)
+      (techo-sync-test-created)
+      (techo-sync-test-save (techo-sync-test-text nil "* x\n"))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1
+                              (techo-sync-test-echoed 412 '((code . "restored")))))
+      (techo-sync-test-reply (techo-sync-test-answer 401 '((code . "unauthorized"))))
+      (should (equal (techo-sync-test-sync :stalled) "401"))
+      (should-not techo-sync--key)
+      (let ((techo-sync-test-script
+             (seq-take (techo-sync-test-login-script techo-sync-test-k2
+                                                     techo-sync-test-key)
+                       2)))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+      (should-not (techo-sync-test-sync :stalled))
+      (should (equal (plist-get (techo-sync-test-request) :url) techo-sync-test-latest)))))
+
+(ert-deftest techo-sync-test-a-key-a-login-replaces-is-revoked ()
+  "A key the store held, replaced by a login's new key, is revoked with it.
+The store's own key is never revoked by a login."
+  (techo-sync-test-session
+    (setq techo-sync--key nil)
+    (let ((auth-sources (list (expand-file-name "authinfo")))
+          (auth-source-save-behavior t))
+      (techo-sync-test-keyed)
+      (let ((techo-sync-test-script
+             (append (seq-take (techo-sync-test-login-script techo-sync-test-k2
+                                                             techo-sync-test-key)
+                               2)
+                     (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+      (should (equal (techo-sync-test-paths)
+                     (list "/v1/login" "/v1/account"
+                           (format "/v1/keys/%s/revoke" techo-sync-test-k1))))
+      (should-not (techo-sync-field :revoke))
+      ;; A later session: the stored key signs in; nothing is revoked.
+      (setq techo-sync--key nil techo-sync--key-server nil techo-sync-test-sent nil)
+      ;; Another secret of the store's own key, left over: dropped, not revoked.
+      (techo-store-set-field techo-sync--store :revoke
+                             (list (concat techo-sync-test-k2 "/9")))
+      (let ((techo-sync-test-script (cdr (techo-sync-test-login-script nil nil))))
+        (should (eq (techo-sync-login) 'signed-in)))
+      (should (equal (techo-sync-test-paths) '("/v1/account")))
+      (should-not (techo-sync-field :revoke)))))
+
+(ert-deftest techo-sync-test-a-login-reads-the-stores-own-key ()
+  "Of several keys in auth-source for the server, the store's is the one read."
+  (techo-sync-test-session
+    (let ((auth-sources (list (expand-file-name "authinfo")))
+          (auth-source-save-behavior t))
+      ;; The netrc backend puts a new entry first: the other key is the
+      ;; one a read for any login would return.
+      (techo-sync-test-keyed "techo_mine")
+      (techo-sync--key-save "techo.test" "80" techo-sync-test-k2 "techo_other")
+      (setq techo-sync--key nil techo-sync--key-server nil)
+      (let ((techo-sync-test-script (cdr (techo-sync-test-login-script nil nil))))
+        (should (eq (techo-sync-login) 'signed-in)))
+      (should (equal (techo-sync-test-authorization 0) "Bearer techo_mine"))
+      (should (equal techo-sync--key "techo_mine")))))
+
+(ert-deftest techo-sync-test-a-login-while-signed-in-sends-nothing ()
+  "A login while signed in is refused here: the session's key is kept.
+Sent with the session's key, a wrong password's 401 would end that key."
+  (techo-sync-test-session
+    (techo-sync-test-keyed)
+    (should (eq (techo-sync-login "ada@example.com" "wrong") 'already))
+    (should-not techo-sync-test-sent)
+    (should (equal techo-sync--key "techo_k"))
+    (should (equal (techo-sync-field :key-id) techo-sync-test-k1))
+    (should (techo-sync-test-logged "Already logged in"))))
+
+(ert-deftest techo-sync-test-a-command-waits-for-the-wire-and-holds-it ()
+  "A command's request goes after the request out, and before any other.
+A Note's request answered 503 meanwhile is owed, and sent after the
+command.  A 401 meanwhile ends the key: the command sends nothing.  A
+wire that stays taken: the command sends nothing and says so."
+  (techo-sync-test-session
+    (techo-sync-test-keyed)
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (should (equal (length techo-sync-test-wire) 1))
+    (let ((sent (length techo-sync-test-sent)))
+      (run-at-time 0 nil (lambda ()
+                           (let ((techo-sync-test-script nil))
+                             (techo-sync-test-reply
+                              (techo-sync-test-answer 503 '((code . "unavailable")))))))
+      (let ((techo-sync-test-script
+             (list (lambda (_)
+                     (techo-sync-test-answer
+                      200 `((items . [,(techo-sync-test-key-item techo-sync-test-k1 "laptop")])
+                            (next . :null)))))))
+        (should (equal (condition-case nil (length (techo-sync-keys)) (error 'error))
+                       1)))
+      (should (equal (seq-drop (techo-sync-test-paths) sent)
+                     (list "/v1/keys" (concat "/v1/nodes/" techo-sync-test-id))))))
+  (techo-sync-test-session
+    (techo-sync-test-keyed)
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (let ((sent (length techo-sync-test-sent)))
+      (run-at-time 0 nil (lambda ()
+                           (techo-sync-test-reply
+                            (techo-sync-test-answer 401 '((code . "unauthorized"))))))
+      (should-not (techo-sync-revoke-key techo-sync-test-k2))
+      (should (equal (length techo-sync-test-sent) sent))
+      (should-not techo-sync--key)))
+  (techo-sync-test-session
+    (techo-sync-test-keyed)
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (let ((sent (length techo-sync-test-sent))
+          (techo-http-timeout -9.9))
+      (should (eq (techo-sync-rotate-key) 'busy))
+      (should (equal (length techo-sync-test-sent) sent))
+      (should (equal techo-sync--key "techo_k"))
+      (should (techo-sync-test-logged "nothing was sent")))))
+
+(ert-deftest techo-sync-test-logout-revokes-the-key-and-keeps-the-work ()
+  "Decision I4: logout revokes the key with itself, forgets it, sends no more.
+The store drops the key.  A netrc file cannot delete a line, and the
+person is told the key is still there.  If the revoke does not answer,
+the key is left for the next login's key."
+  (dolist (revoke '(200 503))
+    (techo-sync-test-session
+      (let ((auth-sources (list (expand-file-name "authinfo")))
+            (auth-source-save-behavior t))
+        (techo-sync-test-keyed "techo_old")
+        (let ((techo-sync-test-script
+               (list (lambda (_) (techo-sync-test-answer revoke '((revoked . 1)))))))
+          (should (eq (techo-sync-logout) 'signed-out)))
+        (should (equal (techo-sync-test-paths)
+                       (list (format "/v1/keys/%s/revoke" techo-sync-test-k1))))
+        (should (equal (techo-sync-test-authorization 0) "Bearer techo_old"))
+        (should-not techo-sync--key)
+        (should-not (techo-sync-field :key-id))
+        (should (equal (techo-sync-field :revoke)
+                       (and (eql revoke 503) (list techo-sync-test-k1))))
+        (should (eq (not (techo-sync-test-logged "next login revokes it"))
+                    (eql revoke 200)))
+        (should (techo-sync-test-logged
+                 (concat "still in auth-source (login " techo-sync-test-k1)))
+        (should-not (string-search "techo_old" (format "%S" techo-sync-log)))
+        (techo-sync-test-save (techo-sync-test-text))
+        (should (equal (length techo-sync-test-sent) 1))
+        (should (techo-sync-test-record))
+        (should (equal (length techo-sync-test-sent) 1))
+        ;; Signed out: a second logout sends nothing.
+        (should (eq (techo-sync-logout) 'not-signed-in))
+        (should (equal (length techo-sync-test-sent) 1))
+        ;; The next login never reads the key again, revoked or not, though
+        ;; the netrc file still holds it: it asks for the password.
+        (setq techo-sync-test-sent nil techo-sync-test-wire nil)
+        (let ((techo-sync-test-script
+               (append (seq-take (techo-sync-test-login-script techo-sync-test-k2
+                                                               techo-sync-test-key)
+                                 2)
+                       (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+          (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+        (should (equal (car (techo-sync-test-paths)) "/v1/login"))
+        (should-not (string-search "techo_old" (format "%S" techo-sync-test-sent))))))
+  ;; With no entry left behind, nothing is said of one.
+  (techo-sync-test-session
+    (let ((auth-sources nil))
+      (techo-sync-test-keyed)
+      (let ((techo-sync-test-script
+             (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1)))))))
+        (should (eq (techo-sync-logout) 'signed-out)))
+      (should-not (techo-sync-test-logged "still in auth-source")))))
+
+(defun techo-sync-test-key-item (id name)
+  "Return a key's fields, as `GET /v1/keys' lists it, for ID and NAME."
+  `((id . ,id) (name . ,name) (created . 1795515226123)
+    (last_used . :null) (revoked . :null)))
+
+(ert-deftest techo-sync-test-keys-are-listed-page-by-page ()
+  "Every page of the account's keys is read, with the session's key.
+Nothing else goes on the wire between the pages: a Note saved meanwhile
+is sent after."
+  (techo-sync-test-session
+    (techo-sync-test-keyed)
+    (let ((techo-sync-test-script
+           (list (lambda (_)
+                   (techo-sync-test-save (techo-sync-test-text))
+                   (techo-sync-test-answer
+                    200 `((items . [,(techo-sync-test-key-item techo-sync-test-k1 "laptop")])
+                          (next . ,techo-sync-test-k1))))
+                 (lambda (_)
+                   (techo-sync-test-answer
+                    200 `((items . [,(techo-sync-test-key-item techo-sync-test-k2 "phone")])
+                          (next . :null)))))))
+      (should (equal (condition-case nil
+                         (mapcar (lambda (key) (alist-get 'name key)) (techo-sync-keys))
+                       (error 'error))
+                     '("laptop" "phone"))))
+    (should (equal (seq-take (techo-sync-test-paths) 2)
+                   (list "/v1/keys" (concat "/v1/keys?after=" techo-sync-test-k1))))
+    (should (equal (techo-sync-test-authorization 1) "Bearer techo_k"))
+    (should (equal (length techo-sync-test-sent) 3))
+    (with-current-buffer "*Techo keys*"
+      (should (string-match-p (concat techo-sync-test-k1 "  laptop.*works  (this Emacs)\n"
+                                      techo-sync-test-k2 "  phone.*works\n")
+                              (buffer-string))))
+    (kill-buffer "*Techo keys*"))
+  ;; No answer: said, and nothing listed.
+  (techo-sync-test-session
+    (let ((techo-sync-test-script
+           (list (lambda (_) (techo-sync-test-answer 503 '((code . "unavailable")))))))
+      (should (eq (techo-sync-keys) 'failed))
+      (should (techo-sync-test-logged "could not be read")))))
+
+(ert-deftest techo-sync-test-another-key-is-revoked-by-its-id ()
+  "Another key of the account is revoked with the session's key.
+This Emacs's own key is not: logout does that."
+  (techo-sync-test-session
+    (techo-sync-test-keyed)
+    (should-not (techo-sync-revoke-key techo-sync-test-k1))
+    (should-not (techo-sync-revoke-key "nodes/../x"))
+    (should-not techo-sync-test-sent)
+    (should (techo-sync-test-logged "techo-sync-logout"))
+    (dolist (case '((200 . "was revoked") (404 . "has no key") (503 . "could not")))
+      (setq techo-sync-test-sent nil)
+      (let ((techo-sync-test-script
+             (list (lambda (_) (techo-sync-test-answer (car case) '((revoked . 1)))))))
+        (should (eq (techo-sync-revoke-key techo-sync-test-k2) (eql (car case) 200))))
+      (should (equal (techo-sync-test-paths)
+                     (list (format "/v1/keys/%s/revoke" techo-sync-test-k2))))
+      (should (equal (techo-sync-test-authorization 0) "Bearer techo_k"))
+      (should (techo-sync-test-logged (cdr case))))
+    (should techo-sync--key)))
+
+(ert-deftest techo-sync-test-a-rotated-key-is-stored-under-a-new-user ()
+  "Decision I7: the new secret is held at once and stored as KEY-ID/2.
+A netrc file cannot replace a secret.  A later session reads the new
+one, never the old."
+  (should (equal (techo-sync--next-user "k") "k/2"))
+  (should (equal (techo-sync--next-user "k/2") "k/3"))
+  (techo-sync-test-session
+    (let ((auth-sources (list (expand-file-name "authinfo")))
+          (auth-source-save-behavior t))
+      (techo-sync-test-keyed "techo_old")
+      (let ((techo-sync-test-script
+             (list (lambda (_) (techo-sync-test-answer
+                                200 `((id . ,techo-sync-test-k1)
+                                      (key . ,techo-sync-test-key)))))))
+        (should (eq (techo-sync-rotate-key) 'rotated)))
+      (should (equal (techo-sync-test-paths)
+                     (list (format "/v1/keys/%s/regenerate" techo-sync-test-k1))))
+      (should (equal (techo-sync-test-authorization 0) "Bearer techo_old"))
+      (should (equal techo-sync--key techo-sync-test-key))
+      (should (equal (techo-sync-field :key-user) (concat techo-sync-test-k1 "/2")))
+      (should (equal (techo-sync-field :key-id) techo-sync-test-k1))
+      (should-not (techo-sync-field :revoke))
+      (should-not (string-search techo-sync-test-key (format "%S" techo-sync-log)))
+      ;; A later session.
+      (setq techo-sync--key nil techo-sync--key-server nil techo-sync-test-sent nil)
+      (let ((techo-sync-test-script (cdr (techo-sync-test-login-script nil nil))))
+        (should (eq (techo-sync-login) 'signed-in)))
+      (should (equal (techo-sync-test-paths) '("/v1/account")))
+      (should (equal (techo-sync-test-authorization 0)
+                     (concat "Bearer " techo-sync-test-key)))
+      (should (equal (techo-sync-field :key-user) (concat techo-sync-test-k1 "/2")))))
+  ;; A new secret auth-source cannot store is held for this session.
+  (techo-sync-test-session
+    (let ((auth-sources nil))
+      (techo-sync-test-keyed)
+      (let ((techo-sync-test-script
+             (list (lambda (_) (techo-sync-test-answer
+                                200 `((id . ,techo-sync-test-k1)
+                                      (key . ,techo-sync-test-key)))))))
+        (should (eq (techo-sync-rotate-key) 'not-stored)))
+      (should (equal techo-sync--key techo-sync-test-key))
+      (should (equal (techo-sync--key-user) techo-sync-test-k1))
+      (should (techo-sync-test-logged "could not store it")))))
+
+(ert-deftest techo-sync-test-a-rotation-with-no-answer-tries-the-old-secret ()
+  "The guide: if a regenerate's answer never arrives, try the old secret once.
+It works: nothing changed.  A 401: the key is gone, as any refused key
+is.  No answer again: the key is kept, and a later 401 ends it.  A
+refusal of the regenerate itself tries nothing."
+  (dolist (case '((200 . unchanged) (401 . signed-out) (503 . unknown)))
+    (techo-sync-test-session
+      (techo-sync-test-keyed)
+      (let ((techo-sync-test-script
+             (list (lambda (_) (techo-sync-test-answer 504))
+                   (lambda (_) (techo-sync-test-answer
+                                (car case) '((id . "0193a5c0-7b1e-7000-8000-0123456789ab")))))))
+        (should (eq (techo-sync-rotate-key) (cdr case))))
+      (should (equal (techo-sync-test-paths)
+                     (list (format "/v1/keys/%s/regenerate" techo-sync-test-k1)
+                           "/v1/account")))
+      (should (equal (techo-sync-test-authorization 1) "Bearer techo_k"))
+      (should (equal techo-sync--key (and (not (eql (car case) 401)) "techo_k")))
+      (should (equal (techo-sync-field :revoke)
+                     (and (eql (car case) 401) (list techo-sync-test-k1))))
+      (should (equal (techo-sync-field :key-id)
+                     (and (not (eql (car case) 401)) techo-sync-test-k1)))))
+  (techo-sync-test-session
+    (techo-sync-test-keyed)
+    (let ((techo-sync-test-script
+           (list (lambda (_) (techo-sync-test-answer 403 '((code . "forbidden")))))))
+      (should (eq (techo-sync-rotate-key) 'refused)))
+    (should (equal (length techo-sync-test-sent) 1))
+    (should (equal techo-sync--key "techo_k")))
+  ;; A 401 to the regenerate itself ends the key; the old secret is not tried.
+  (techo-sync-test-session
+    (techo-sync-test-keyed)
+    (let ((techo-sync-test-script
+           (list (lambda (_) (techo-sync-test-answer 401 '((code . "unauthorized")))))))
+      (should (eq (techo-sync-rotate-key) 'signed-out)))
+    (should (equal (length techo-sync-test-sent) 1))
+    (should-not techo-sync--key))
+  ;; Signed out, or with no key ID in the store: nothing is sent.
+  (techo-sync-test-session
+    (should (eq (techo-sync-rotate-key) 'not-signed-in))
+    (should-not techo-sync-test-sent)))
 
 (ert-deftest techo-sync-test-a-changed-server-address-signs-out ()
   "Decision I6: the key never goes to another address than it signed in to.

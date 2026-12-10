@@ -35,6 +35,10 @@ Note round trip against a disposable server (`make check-e2e`).
   the store's, and revokes a new key it cannot keep. After
   `techo-sync-server` changes, the key is not sent until you log in
   again.
+- A key the server refuses (a `401`) is dropped for good; the next
+  login revokes it and carries on what was waiting.
+  `techo-sync-logout`, `techo-sync-keys`, `techo-sync-revoke-key` and
+  `techo-sync-rotate-key`.
 - On first use, two Notes saved together no longer leave one waiting
   for good.
 - Two new Notes saved before either has synced are both created; a Note

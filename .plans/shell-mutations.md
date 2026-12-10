@@ -10,13 +10,13 @@ written in the spec) and
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-198 mutants: 196 killed, 2 survived.
+236 mutants: 234 killed, 2 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `shell-ert` 146 tests.
+Baseline: `shell-ert` 157 tests.
 
 ## Survivors
 
@@ -52,7 +52,7 @@ Baseline: `shell-ert` 146 tests.
 | `url-first-header-dropped` | `techo-http.el` | killed | shell-ert: `http-test-url-sends-text-that-is-not-ascii`, `sync-test-logs-in-and-keeps-the-key-out-of-logs` |
 | `http-no-expect-header` | `techo-http.el` | killed | shell-ert: `http-test-writes-curl-a-config` |
 | `http-vertical-tab-raw` | `techo-http.el` | killed | shell-ert: `http-test-writes-curl-a-config` |
-| `http-request-changed` | `techo-http.el` | killed | shell-ert: `http-test-sends-through-the-chosen-transport`, `sync-test-a-5xx-in-the-hold-reads-the-node-again`, `sync-test-a-base-from-before-any-mark-is-read-first` and 49 more |
+| `http-request-changed` | `techo-http.el` | killed | shell-ert: `http-test-sends-through-the-chosen-transport`, `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-5xx-in-the-hold-reads-the-node-again` and 58 more |
 | `http-interim-not-skipped` | `techo-http.el` | killed | shell-ert: `http-test-reads-an-answer` |
 | `http-header-check-dropped` | `techo-http.el` | killed | shell-ert: `http-test-no-failure-carries-the-key`, `http-test-sendable-is-unibyte-or-refused` |
 | `http-url-debug-ignored` | `techo-http.el` | killed | shell-ert: `http-test-url-refuses-while-url-debug-is-on` |
@@ -61,9 +61,9 @@ Baseline: `shell-ert` 146 tests.
 | `http-curl-stderr-kept` | `techo-http.el` | killed | shell-ert: `http-test-no-failure-carries-the-key` |
 | `sync-412-is-a-refusal` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-stops-and-reads-nothing`, `sync-test-a-stopped-note-takes-the-restore-and-sends-nothing`, `sync-test-answers-become-events` |
 | `sync-refused-send-is-lost` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-transport-stops-without-the-key`, `sync-test-answers-become-events` |
-| `sync-echo-always` | `techo-sync.el` | killed | shell-ert: `sync-test-a-5xx-in-the-hold-reads-the-node-again`, `sync-test-a-base-read-before-the-sync-is-held-at-its-refusal`, `sync-test-a-held-create-goes-again-with-the-new-mark` and 14 more |
+| `sync-echo-always` | `techo-sync.el` | killed | shell-ert: `sync-test-a-5xx-in-the-hold-reads-the-node-again`, `sync-test-a-base-read-before-the-sync-is-held-at-its-refusal`, `sync-test-a-command-waits-for-the-wire-and-holds-it` and 15 more |
 | `sync-live-ignores-the-token` | `techo-sync.el` | killed | shell-ert: `sync-test-facts-of-a-create-answer` |
-| `sync-fresh-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-stalls-and-says-log-in`, `sync-test-a-401-to-the-syncs-read-stalls-it`, `sync-test-a-412-stops-and-reads-nothing` and 79 more |
+| `sync-fresh-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-stalls-and-says-log-in`, `sync-test-a-401-to-the-syncs-read-stalls-it`, `sync-test-a-412-stops-and-reads-nothing` and 81 more |
 | `sync-resume-keeps-the-count` | `techo-sync.el` | killed | shell-ert: `sync-test-a-5xx-in-the-hold-reads-the-node-again`, `sync-test-a-resume-in-the-hold-reads-the-node-again`, `sync-test-a-timeout-in-the-hold-reads-the-node-again` and 1 more |
 | `sync-server-changed-in-place` | `techo-sync.el` | killed | shell-ert: `sync-test-effects-write-their-fields` |
 | `sync-attempt-without-hash` | `techo-sync.el` | killed | shell-ert: `sync-test-effects-write-their-fields` |
@@ -84,7 +84,7 @@ Baseline: `shell-ert` 146 tests.
 | `sync-put-without-body` | `techo-sync.el` | killed | shell-ert: `sync-test-a-copy-of-a-note-blocks-both`, `sync-test-a-later-save-replaces`, `sync-test-a-save-during-the-node-read-is-kept` and 4 more |
 | `sync-412-reads-on` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-stops-and-reads-nothing`, `sync-test-a-stopped-note-takes-the-restore-and-sends-nothing` |
 | `sync-refusal-not-given-up` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refusal-waits-for-a-save-that-differs` |
-| `sync-stop-changes-the-state` | `techo-sync.el` | killed | shell-ert: `sync-test-a-412-stops-and-reads-nothing`, `sync-test-a-5xx-in-the-hold-reads-the-node-again`, `sync-test-a-create-with-no-answer-stops-after-the-cap` and 22 more |
+| `sync-stop-changes-the-state` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-412-stops-and-reads-nothing`, `sync-test-a-5xx-in-the-hold-reads-the-node-again` and 23 more |
 | `sync-partial-save-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-is-taken-whole-or-not-at-all` |
 | `sync-only-the-first-change` | `techo-sync.el` | killed | shell-ert: `sync-test-a-later-save-replaces`, `sync-test-a-refusal-waits-for-a-save-that-differs`, `sync-test-a-save-is-taken-whole-or-not-at-all` and 1 more |
 | `sync-415-is-a-fault` | `techo-sync.el` | killed | shell-ert: `sync-test-an-unknown-answer-stops`, `sync-test-answers-become-events` |
@@ -98,9 +98,9 @@ Baseline: `shell-ert` 146 tests.
 | `sync-props-change-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-props-change-stops-an-upload`, `sync-test-an-answer-to-a-stopped-note-is-settled` |
 | `sync-save-clears-live` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-in-the-hold-is-kept-and-sent-after-it`, `sync-test-a-save-while-creating-keeps-the-answer-live`, `sync-test-a-second-save-while-probing-is-kept` and 1 more |
 | `sync-stopped-answer-dropped` | `techo-sync.el` | killed | shell-ert: `sync-test-a-resume-in-the-hold-reads-the-node-again`, `sync-test-an-answer-to-a-stopped-note-is-settled` |
-| `sync-answer-keeps-in-flight` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-stalls-and-says-log-in`, `sync-test-a-401-to-the-syncs-read-stalls-it`, `sync-test-a-412-stops-and-reads-nothing` and 75 more |
+| `sync-answer-keeps-in-flight` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-stalls-and-says-log-in`, `sync-test-a-401-to-the-syncs-read-stalls-it`, `sync-test-a-412-stops-and-reads-nothing` and 77 more |
 | `sync-malformed-answer-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-handler-error-stops-the-note-to-resume` |
-| `sync-resume-keeps-the-stop` | `techo-sync.el` | killed | shell-ert: `sync-test-a-5xx-in-the-hold-reads-the-node-again`, `sync-test-a-create-with-no-answer-stops-after-the-cap`, `sync-test-a-handler-error-stops-the-note-to-resume` and 12 more |
+| `sync-resume-keeps-the-stop` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-5xx-in-the-hold-reads-the-node-again`, `sync-test-a-create-with-no-answer-stops-after-the-cap` and 13 more |
 | `sync-copy-replaces-the-record` | `techo-sync.el` | killed | shell-ert: `sync-test-a-copy-of-a-note-blocks-both` |
 | `sync-move-is-a-new-note` | `techo-sync.el` | killed | shell-ert: `sync-test-a-moved-note-keeps-its-record` |
 | `sync-never-reads-the-node` | `techo-sync.el` | killed | shell-ert: `sync-test-what-the-feed-does-with-an-item` |
@@ -116,9 +116,9 @@ Baseline: `shell-ert` 146 tests.
 | `sync-410-unnamed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-410-stops-the-feed` |
 | `sync-caught-up-by-count` | `techo-sync.el` | killed | shell-ert: `sync-test-checks-a-page`, `sync-test-pages-until-caught-up` |
 | `sync-cursor-not-moved` | `techo-sync.el` | killed | shell-ert: `sync-test-a-poll-during-a-page-is-kept`, `sync-test-pages-until-caught-up`, `sync-test-polls-a-remote-edit-into-the-closed-file` |
-| `sync-key-under-the-account` | `techo-sync.el` | killed | shell-ert: `sync-test-logs-in-and-keeps-the-key-out-of-logs` |
+| `sync-key-under-the-account` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-a-login-replaces-is-revoked`, `sync-test-logs-in-and-keeps-the-key-out-of-logs` |
 | `sync-forgets-every-cached-secret` | `techo-sync.el` | killed | shell-ert: `sync-test-logs-in-and-keeps-the-key-out-of-logs` |
-| `sync-stored-key-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-later-session-uses-the-stored-key`, `sync-test-a-refused-stored-key-logs-in-again`, `sync-test-a-stored-key-of-another-account-is-not-used` |
+| `sync-stored-key-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-a-login-replaces-is-revoked`, `sync-test-a-later-session-uses-the-stored-key`, `sync-test-a-login-reads-the-stores-own-key` and 3 more |
 | `sync-refused-key-is-lost` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-stored-key-logs-in-again` |
 | `sync-wrong-password-lost` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wrong-password-is-told` |
 | `sync-enrol-without-hook` | `techo-sync.el` | killed | shell-ert: `sync-test-enrolment-adds-a-drawer-and-a-save-sends` |
@@ -161,7 +161,7 @@ Baseline: `shell-ert` 146 tests.
 | `mark-left-keeps-the-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-5xx-in-the-hold-reads-the-node-again`, `sync-test-a-held-create-goes-again-with-the-new-mark`, `sync-test-a-held-write-the-backup-kept-stops-truthfully` and 14 more |
 | `mark-old-round-decides` | `techo-sync.el` | killed | shell-ert: `sync-test-a-read-of-an-earlier-round-decides-nothing`, `sync-test-the-syncs-facts-come-from-the-record-and-the-answer` |
 | `mark-sync-budget-late` | `techo-sync.el` | killed | shell-ert: `sync-test-the-sync-stalls-after-four-reads-with-no-mark` |
-| `mark-sync-401-unseen` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-to-the-syncs-read-stalls-it`, `sync-test-the-syncs-facts-come-from-the-record-and-the-answer` |
+| `mark-sync-401-unseen` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-to-the-syncs-read-stalls-it`, `sync-test-a-login-resumes-a-sync-a-401-stalled`, `sync-test-the-syncs-facts-come-from-the-record-and-the-answer` |
 | `mark-restore-not-learned` | `techo-sync.el` | killed | shell-ert: `sync-test-a-5xx-in-the-hold-reads-the-node-again`, `sync-test-a-held-create-goes-again-with-the-new-mark`, `sync-test-a-held-create-whose-budget-was-spent-says-so` and 18 more |
 | `mark-as-it-was-by-revision` | `techo-sync.el` | killed | shell-ert: `sync-test-a-base-from-before-any-mark-is-read-first`, `sync-test-a-node-not-as-it-was-is-not-sent-again`, `sync-test-resuming-a-stalled-sync-keeps-a-held-notes-stop` and 1 more |
 | `mark-base-mark-unwritten` | `techo-sync.el` | killed | shell-ert: `sync-test-a-5xx-in-the-hold-reads-the-node-again`, `sync-test-a-base-from-before-any-mark-is-read-first`, `sync-test-a-base-read-before-the-sync-is-held-at-its-refusal` and 6 more |
@@ -215,13 +215,51 @@ Baseline: `shell-ert` 146 tests.
 | `fresh-key-of-another-account-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-for-another-account-is-refused` |
 | `fresh-key-of-another-account-not-revoked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-for-another-account-is-refused` |
 | `stored-key-of-another-account-used` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stored-key-of-another-account-is-not-used` |
-| `a-new-store-is-somebodys` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named`, `sync-test-a-later-session-uses-the-stored-key`, `sync-test-a-refused-stored-key-logs-in-again` and 1 more |
+| `a-new-store-is-somebodys` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named`, `sync-test-a-later-session-uses-the-stored-key`, `sync-test-a-login-resumes-a-sync-a-401-stalled` and 2 more |
 | `unstored-key-not-revoked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named` |
 | `unowned-key-not-revoked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named` |
 | `unrevoked-key-not-named` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named` |
 | `revoke-with-the-session-key` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named`, `sync-test-a-login-for-another-account-is-refused`, `sync-test-logs-in-and-keeps-the-key-out-of-logs` |
 | `key-sent-to-a-new-address` | `techo-sync.el` | killed | shell-ert: `sync-test-a-changed-server-address-signs-out` |
 | `address-change-unnoticed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-changed-server-address-signs-out` |
-| `sign-in-not-bound-to-its-address` | `techo-sync.el` | killed | shell-ert: `sync-test-a-later-session-uses-the-stored-key`, `sync-test-logs-in-and-keeps-the-key-out-of-logs` |
-| `store-record-not-replaced` | `techo-store.el` | killed | shell-ert: `sync-test-a-401-stalls-and-says-log-in`, `sync-test-a-401-to-the-syncs-read-stalls-it`, `sync-test-a-412-stops-and-reads-nothing` and 81 more |
+| `sign-in-not-bound-to-its-address` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-later-session-uses-the-stored-key`, `sync-test-a-login-reads-the-stores-own-key` and 2 more |
+| `a-401-keeps-the-key` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-command-waits-for-the-wire-and-holds-it`, `sync-test-a-login-resumes-a-sync-a-401-stalled` and 1 more |
+| `refused-key-stays-in-the-store` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-rotation-with-no-answer-tries-the-old-secret` |
+| `dead-key-not-left-for-revoking` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-rotation-with-no-answer-tries-the-old-secret`, `sync-test-logout-revokes-the-key-and-keeps-the-work` |
+| `dead-stored-key-sent-again` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good`, `sync-test-logout-revokes-the-key-and-keeps-the-work` |
+| `revoked-key-read-again` | `techo-sync.el` | killed | shell-ert: `sync-test-logout-revokes-the-key-and-keeps-the-work` |
+| `login-while-signed-in` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-while-signed-in-sends-nothing` |
+| `owed-request-past-the-hold` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-waits-for-the-wire-and-holds-it` |
+| `command-sends-with-no-key` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-waits-for-the-wire-and-holds-it`, `sync-test-a-rotation-with-no-answer-tries-the-old-secret` |
+| `busy-rotation-tries-the-old-secret` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-waits-for-the-wire-and-holds-it` |
+| `login-reads-any-key` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-reads-the-stores-own-key` |
+| `refused-stored-key-not-left` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-stored-key-logs-in-again` |
+| `left-keys-not-revoked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-key-a-login-replaces-is-revoked`, `sync-test-a-refused-stored-key-logs-in-again` |
+| `unanswered-revoke-forgotten` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good` |
+| `unknown-key-stays-left` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good` |
+| `own-key-revoked-by-a-login` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-a-login-replaces-is-revoked` |
+| `replaced-key-not-left` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-a-login-replaces-is-revoked` |
+| `login-does-not-resume` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-login-resumes-a-sync-a-401-stalled` |
+| `login-resumes-only-notes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-resumes-a-sync-a-401-stalled` |
+| `logout-keeps-the-key-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-logout-revokes-the-key-and-keeps-the-work` |
+| `logout-does-not-revoke` | `techo-sync.el` | killed | shell-ert: `sync-test-logout-revokes-the-key-and-keeps-the-work` |
+| `unrevoked-logout-key-forgotten` | `techo-sync.el` | killed | shell-ert: `sync-test-logout-revokes-the-key-and-keeps-the-work` |
+| `logout-leaves-the-key-in-the-store` | `techo-sync.el` | killed | shell-ert: `sync-test-logout-revokes-the-key-and-keeps-the-work` |
+| `logout-says-the-entry-is-gone` | `techo-sync.el` | killed | shell-ert: `sync-test-logout-revokes-the-key-and-keeps-the-work` |
+| `logout-always-says-an-entry-stays` | `techo-sync.el` | killed | shell-ert: `sync-test-logout-revokes-the-key-and-keeps-the-work` |
+| `pump-not-held` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-waits-for-the-wire-and-holds-it` |
+| `keys-first-page-only` | `techo-sync.el` | killed | shell-ert: `sync-test-keys-are-listed-page-by-page` |
+| `keys-page-not-advanced` | `techo-sync.el` | killed | shell-ert: `sync-test-keys-are-listed-page-by-page` |
+| `own-key-revoked-by-its-id` | `techo-sync.el` | killed | shell-ert: `sync-test-another-key-is-revoked-by-its-id` |
+| `revoke-takes-any-text` | `techo-sync.el` | killed | shell-ert: `sync-test-another-key-is-revoked-by-its-id` |
+| `any-revoke-answer-believed` | `techo-sync.el` | killed | shell-ert: `sync-test-another-key-is-revoked-by-its-id` |
+| `new-secret-not-held` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotated-key-is-stored-under-a-new-user`, `sync-test-logs-in-and-keeps-the-key-out-of-logs` |
+| `new-secret-over-the-old-entry` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotated-key-is-stored-under-a-new-user` |
+| `next-user-repeats` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotated-key-is-stored-under-a-new-user` |
+| `rotated-user-not-recorded` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotated-key-is-stored-under-a-new-user` |
+| `lost-rotation-not-tried` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotation-with-no-answer-tries-the-old-secret` |
+| `refused-rotation-tries-the-old-secret` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotation-with-no-answer-tries-the-old-secret` |
+| `old-secret-401-still-signed-in` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotation-with-no-answer-tries-the-old-secret` |
+| `old-secret-any-answer-works` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotation-with-no-answer-tries-the-old-secret` |
+| `store-record-not-replaced` | `techo-store.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-401-stalls-and-says-log-in`, `sync-test-a-401-to-the-syncs-read-stalls-it` and 85 more |
 | `store-fresh-sync-shared` | `techo-store.el` | killed | shell-ert: `sync-test-a-base-from-before-any-mark-is-read-first`, `sync-test-a-lost-answer-with-no-row-waits-for-its-facts-to-change`, `sync-test-a-probe-not-settled-meets-a-flag-another-note-set` and 7 more |
