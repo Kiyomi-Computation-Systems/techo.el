@@ -8,9 +8,11 @@ L1 and L2) and the floor's ([identity.md](identity.md#the-floor)).
 
 ## What is kept, and where
 
-One SQLite file, `techo-sync-store-file`: by default `techo/store.sqlite` under
-`user-emacs-directory`; nil keeps the store in memory, as the unit specs do.
-Until M1b3 gives the store a scope, one file is one account's: the first to log in. A login for another is refused (M1b1).
+One SQLite file for each account: `DATA/scopes/ACCOUNT/store.db`, where `DATA`
+is `techo-data-directory` and `ACCOUNT` is read from `DATA/account`
+([identity.md](identity.md#scope)). The scope lock, `lock.db`, is beside it.
+No store is open before the first login. A nil `techo-data-directory` keeps
+the store in memory, for the unit specs only (M1b3b).
 
 | Table | Rows |
 |---|---|
@@ -149,7 +151,7 @@ file. A store an earlier session left takes the restart first:
 
 ## Verification
 
-- `make test`: 24 store ERT specifications
+- `make test`: 39 store ERT specifications
   ([techo-store-test.el](../test/techo-store-test.el)): the floors, the
   settings, the wrapper, the write path, the cursor, every kind of value a
   record holds, the schema, SQLite only in the helpers; then the shell on a
@@ -158,17 +160,17 @@ file. A store an earlier session left takes the restart first:
   shown at each sign-in, a new Note's probes lost offline stalled across a
   restart (M1a2), a waiting Note still waiting in a later session till
   its facts change (M1a4), a cut save named, every backoff ended at a restart,
-  and **the round trip killed at each of its 19 commits**, right after and
+  and **the round trip killed at each of its 20 commits**, right after and
   just before, each finished by a new session. It fails if no commit was
   covered, or one skipped.
 - `make check-probes`: a child Emacs is killed with SIGKILL just before a
   commit and just after one; the reopened file has all of that transaction
   or none of it ([probe-store-kill.el](probe-store-kill.el)).
 - `make check-e2e-kills` (host): against a real server at the pin, the round
-  trip killed with SIGKILL after each of its 19 commits, with url.el and with
+  trip killed with SIGKILL after each of its 20 commits, with url.el and with
   curl; a new Emacs on the same files finishes it. One node, created once; the
   final text on the server and in the file; the record at rest.
-- [store-mutations.md](store-mutations.md): 38 mutants: 38 killed, 0 survived.
+- [store-mutations.md](store-mutations.md): 67 mutants: 67 killed, 0 survived.
   `make check-e2e-breakages` adds three the kill sweep must fail.
 
 ## What is claimed about power loss
@@ -182,15 +184,16 @@ copies; macOS, where nothing asks for `F_FULLFSYNC`.
 
 ## Bounds and not done
 
-- **The scope:** the account, the locks and `.techo-account` are M1b's. Until
-  then one file holds any account's records.
+- **The scope:** the scope directory and its lock are M1b3b's. The tree's
+  lock and `.techo-account` are M5a's.
 - **The place:** identity.md puts the store under `(xdg-data-home)`, never
-  `user-emacs-directory`, which is often a synced git repository. This slice
-  defaults to `user-emacs-directory` until M1b
-  ([one-note.md](one-note.md#production-differs)).
+  `user-emacs-directory`, which is often a synced git repository. Done in
+  M1b3b. A store an earlier build left under `user-emacs-directory` is not
+  moved: nothing was released.
 - **A busy store** (another program holding it past 100 ms) fails the event
-  with an error; in a save hook the error reaches `save-buffer`. Identity.md's
-  "the save hook never fails a save" is M1b's.
+  with an error. A save is never failed by it (M1b3b): the file stays pending
+  and is taken again every 5 seconds. From a timer or an answer the error
+  still escapes, as before.
 - **A save before the store opens** in a session is not seen: the hook comes
   back with the store. The next save sends it; the restart names the file
   only if the store opens after that save.

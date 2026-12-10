@@ -35,6 +35,12 @@
 ;;
 ;; A record is a plist.  What the store hands out is read from the
 ;; database each time, so no caller can change a record behind its back.
+;;
+;; The scope lock (slice M1b3b, `.plans/identity.md', "The owner
+;; locks"): `lock.db' beside a scope's store, held by one connection in
+;; EXCLUSIVE locking mode, with this session's token in its owner row.
+;; While it is held this Emacs opens the file no other way, since
+;; closing any descriptor of it would free the lock.
 
 ;;; Code:
 
@@ -327,6 +333,177 @@ schema is refused before WAL is set, so its file is left as it was."
 (defun techo-store-file (store)
   "Return STORE's database file, or nil for one in memory."
   (techo-store--file store))
+
+;;;; The scope lock
+
+;; One Emacs syncs a scope: the one that holds `lock.db' in the scope's
+;; directory (`.plans/identity.md', "The owner locks").  A SQLite
+;; connection in EXCLUSIVE locking mode holds it until it is closed;
+;; SIGKILL frees it.  Ported from `.plans/probe-owner-lock.el'.
+
+(defconst techo-store-lock-busy-ms 0
+  "The scope lock's busy timeout: refuse at once.")
+
+;; Not a `file-error': `find-file-noselect' takes a `file-error' from
+;; `insert-file-contents' as an unreadable file and goes on (traps.md).
+(define-error 'techo-store-guarded
+  "Techo holds this lock file; opening it here would free the lock")
+
+(cl-defstruct (techo-store-lock (:constructor techo-store-lock--make)
+                                (:conc-name techo-store-lock--) (:copier nil))
+  "A scope lock this Emacs holds."
+  (conn nil :documentation "The connection that holds it, as a store.")
+  (file nil :documentation "The lock file.")
+  (identity nil :documentation "The lock file's device and inode, as locked.")
+  (token nil :documentation "This session's token, in the owner row.")
+  (names nil :documentation "The names the guard is on."))
+
+(defconst techo-store--guarded-operations
+  '(insert-file-contents write-region copy-file rename-file delete-file
+                         add-name-to-file make-symbolic-link file-local-copy
+                         set-visited-file-modtime)
+  "File operations that open, replace or remove a file.
+On Unix, closing any descriptor of a file frees every lock this
+process holds on it: a held lock file is never opened here.")
+
+(defun techo-store--guard (operation &rest args)
+  "Refuse OPERATION with ARGS when it would open a held lock file.
+Other operations go on as if there were no handler."
+  (if (memq operation techo-store--guarded-operations)
+      (signal 'techo-store-guarded (list (car args)))
+    (let ((inhibit-file-name-handlers
+           (cons 'techo-store--guard
+                 (and (eq inhibit-file-name-operation operation)
+                      inhibit-file-name-handlers)))
+          (inhibit-file-name-operation operation))
+      (apply operation args))))
+
+(defun techo-store--guard-add (file)
+  "Guard FILE, a lock file held here; return the names guarded.
+They are FILE as given and its truename."
+  (let ((names (delete-dups (list (expand-file-name file) (file-truename file)))))
+    (dolist (name names names)
+      (push (cons (concat "\\`" (regexp-quote name) "\\'") #'techo-store--guard)
+            file-name-handler-alist))))
+
+(defun techo-store--guard-remove (names)
+  "Stop guarding NAMES."
+  (dolist (name names)
+    (setq file-name-handler-alist
+          (cl-remove (concat "\\`" (regexp-quote name) "\\'") file-name-handler-alist
+                     :key #'car :test #'equal))))
+
+(defun techo-store--identity (file)
+  "Return FILE's device and inode, or nil when it is gone."
+  (let ((attributes (file-attributes file)))
+    (and attributes
+         (cons (file-attribute-device-number attributes)
+               (file-attribute-inode-number attributes)))))
+
+(defun techo-store--busy-p (err)
+  "Return non-nil when the condition ERR means a busy or locked database.
+`sqlite-execute' signals `sqlite-locked-error'.  Other paths signal
+`sqlite-error', with SQLite's code 5 (busy) or 6 (locked) in a list,
+or with the bare message when a cursor's step finds it busy."
+  (or (eq (car err) 'sqlite-locked-error)
+      (and (eq (car err) 'sqlite-error)
+           (let ((data (cadr err)))
+             (or (and (consp data) (memq (nth 2 data) '(5 6)) t)
+                 (and (stringp data)
+                      (member data '("database is locked" "database table is locked"))
+                      t))))))
+
+(defun techo-store--lock-execute (conn sql)
+  "Run SQL on CONN, the scope lock's connection, through `sqlite-execute'.
+For what the write path refuses: `BEGIN EXCLUSIVE', `COMMIT' and
+`PRAGMA shrink_memory'.  `sqlite-select' of `BEGIN EXCLUSIVE' begins
+nothing and signals nothing (traps.md)."
+  (sqlite-execute (techo-store--db conn) sql))
+
+(defun techo-store--token ()
+  "Return a fresh session token."
+  (format "%08x%08x%08x" (random #xffffffff) (random #xffffffff) (emacs-pid)))
+
+(defun techo-store--lock-take (file token)
+  "Take FILE's lock in EXCLUSIVE mode, its owner row carrying TOKEN.
+FILE is created if absent: exclusively, with no Emacs file lock.  Its
+device and inode are read before it is opened and again once it is
+locked: a file replaced in between is let go and tried again, three
+times at most.  Return the lock, guarded, or nil when another holds
+it.  Busy is a refusal; any other error signals."
+  (let ((create-lockfiles nil) (tries 0) (result nil))
+    (while (not result)
+      (cl-incf tries)
+      (condition-case nil (write-region "" nil file nil 'silent nil 'excl)
+        (file-already-exists nil)
+        (techo-store-guarded (setq result 'refused)))
+      (unless result
+        (let* ((before (techo-store--identity file))
+               (conn (techo-store--make :db (sqlite-open file) :file file)))
+          (condition-case err
+              (progn
+                (techo-store--set-pragma conn "busy_timeout" techo-store-lock-busy-ms)
+                (techo-store--set-pragma conn "locking_mode" "exclusive")
+                ;; First: in EXCLUSIVE mode a read takes a SHARED lock and keeps it.
+                (techo-store--lock-execute conn "BEGIN EXCLUSIVE")
+                (techo-store--exec conn "CREATE TABLE IF NOT EXISTS owner \
+\(token TEXT, pid INTEGER, host TEXT, since REAL)")
+                (techo-store--exec conn "DELETE FROM owner")
+                (techo-store--exec conn "INSERT INTO owner VALUES (?, ?, ?, ?)"
+                                   (list token (emacs-pid) (system-name) (float-time)))
+                ;; EXCLUSIVE mode keeps the lock after the COMMIT.
+                (techo-store--lock-execute conn "COMMIT")
+                (if (and before (equal before (techo-store--identity file)))
+                    (setq result (techo-store-lock--make :conn conn :file file
+                                                         :identity before :token token))
+                  (sqlite-close (techo-store--db conn))
+                  (when (>= tries 3) (setq result 'refused))))
+            (error (sqlite-close (techo-store--db conn))
+                   (if (techo-store--busy-p err)
+                       (setq result 'refused)
+                     (signal (car err) (cdr err))))))))
+    (when (techo-store-lock-p result)
+      (setf (techo-store-lock--names result) (techo-store--guard-add file))
+      result)))
+
+(defun techo-store-lock-acquire (dir)
+  "Take the scope lock in DIR, its file `lock.db'; make DIR first, private.
+Return the lock, held until `techo-store-lock-release', or nil when
+another connection holds it: another Emacs, or another acquire in this
+one.  A refusal comes at once and holds nothing.  The floors are
+checked before any database opens.  The owner row carries a fresh
+session token, which `techo-store-lock-held-p' reads back.  While it
+is held, this Emacs refuses to open the lock file in any other way
+\(`techo-store-guarded'): closing that would free the lock."
+  (let ((problem (techo-store-floor-problem)))
+    (when problem (signal 'techo-store-floor (list problem))))
+  (with-file-modes #o700 (make-directory dir t))
+  (techo-store--lock-take (expand-file-name "lock.db" dir) (techo-store--token)))
+
+(defun techo-store-lock-release (lock)
+  "Give up LOCK: take its guard off, then close its connection.
+Closing is the only release."
+  (techo-store--guard-remove (techo-store-lock--names lock))
+  (sqlite-close (techo-store--db (techo-store-lock--conn lock))))
+
+(defun techo-store-lock-held-p (lock)
+  "Return non-nil while LOCK is still this Emacs's.
+Its file must be the one locked, by device and inode, and the owner row
+must still carry this session's token, read from the file through a
+cursor.  SQLite's page cache is dropped first: holding the lock in
+EXCLUSIVE mode, it trusts its cache (traps.md)."
+  (and (equal (techo-store-lock--identity lock)
+              (techo-store--identity (techo-store-lock--file lock)))
+       (condition-case nil
+           (let ((conn (techo-store-lock--conn lock)))
+             (techo-store--lock-execute conn "PRAGMA shrink_memory")
+             (equal (caar (techo-store--rows conn "SELECT token FROM owner"))
+                    (techo-store-lock--token lock)))
+         (error nil))))
+
+(defun techo-store-lock-file (lock)
+  "Return LOCK's file."
+  (techo-store-lock--file lock))
 
 ;;;; The sync record of the restore mark
 

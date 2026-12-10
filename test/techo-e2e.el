@@ -722,7 +722,7 @@ It stops; nothing is read or written."
 (defun techo-e2e-store-bytes ()
   "Return the bytes of the store's files, its write-ahead log included."
   (mapconcat (lambda (file) (if (file-exists-p file) (techo-e2e-raw file) ""))
-             (list techo-sync-store-file (concat techo-sync-store-file "-wal"))
+             (let ((file (techo-store-file techo-sync--store))) (list file (concat file "-wal")))
              ""))
 
 (defun techo-e2e-raw (file)
@@ -1119,14 +1119,13 @@ the Note stops"
                                     requests)))))))
 
 (defun techo-e2e-settings ()
-  "Point the shell at the harness's server, transport, key file and store file."
+  "Point the shell at the harness's server, transport, key file and data directory."
   (setq techo-sync-server (techo-e2e-getenv "URL")
         techo-http-transport (if (equal (techo-e2e-getenv "TRANSPORT") "curl")
                                  #'techo-http-curl-transport
                                #'techo-http-url-transport)
         auth-sources (list (expand-file-name "authinfo" (techo-e2e-getenv "DIR")))
         auth-source-save-behavior t
-        techo-sync-store-file (expand-file-name "store.sqlite" (techo-e2e-getenv "DIR"))
         techo-data-directory (expand-file-name "data" (techo-e2e-getenv "DIR"))
         techo-sync-log-size 5000))
 

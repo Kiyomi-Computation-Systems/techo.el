@@ -46,7 +46,7 @@
 
 (defun techo-probe-store-child (dir cut)
   "In DIR, commit the first state, then the second, and SIGKILL at CUT."
-  (let ((store (techo-store-open (expand-file-name "store.sqlite" dir))))
+  (let ((store (techo-store-open (expand-file-name "store.db" dir))))
     (techo-store-transaction store
       (techo-store-put-record store "a" '(:state idle :n 1))
       (techo-store-set-field store :cursor "c1")
@@ -87,7 +87,7 @@
                     (insert-file-contents-literally (expand-file-name "checkpoint" dir))
                     (buffer-string)))
            "Wrong checkpoint for %s" cut)
-          (let ((store (techo-store-open (expand-file-name "store.sqlite" dir))))
+          (let ((store (techo-store-open (expand-file-name "store.db" dir))))
             (unwind-protect
                 (techo-probe-store-check
                  (equal (techo-probe-store-state store)

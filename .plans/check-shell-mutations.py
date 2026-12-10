@@ -21,6 +21,9 @@ TESTS = ('test/techo-note-test.el', 'test/techo-http-test.el', 'test/techo-sync-
 FILES = ('techo-machine.el', STORE, HTTP, NOTE, SYNC) + TESTS + ('.plans/body-contract.el', '.plans/org-tags.el')
 ERT = 'shell-ert'
 
+ENROL_EVENT = '    ;; In an event, so under the lock, and before the buffer changes: a\n    ;; lock lost leaves the buffer as it was.\n    (techo-sync--event\n     (lambda ()\n       (unless (techo-sync--enrolled-p (file-truename file))\n         (techo-store-set-field techo-sync--store :enrolled\n                                (cons (file-truename file)\n                                      (techo-sync-field :enrolled))))))\n'
+ENROL_INSERT = '    (unless (equal new text)\n      (let ((at (or (cl-mismatch text new) (length text))))\n        (save-excursion\n          (goto-char (1+ at))\n          (insert (substring new at (+ at (- (length new) (length text))))))))\n'
+
 MUTANTS = (
     # The Note file: the Org contract's port, the bytes and the worker's write.
     (NOTE, 'note-at-dropped', "(list (cons 'at at))", 'nil'),
@@ -188,8 +191,9 @@ MUTANTS = (
     (SYNC, 'sync-gone-file-unnamed', '    (cond ((not (file-exists-p file))', '    (cond ((and nil (not (file-exists-p file)))'),
     (SYNC, 'sync-feed-error-swallowed', "     (error (techo-sync--feed-stop\n             (format \"an error while applying the feed: %s\"",
      "     (error (ignore\n             (format \"an error while applying the feed: %s\""),
-    (SYNC, 'base-before-write', "     (t\n      (let* ((text (plist-get injected :text))",
-     "     (t\n      (techo-store-put-record techo-sync--store id (plist-put (copy-sequence record) :base node))\n"
+    (SYNC, 'base-before-write', "      (techo-sync--check-lock)\n      (let* ((text (plist-get injected :text))",
+     "      (techo-sync--check-lock)\n"
+     "      (techo-store-put-record techo-sync--store id (plist-put (copy-sequence record) :base node))\n"
      "      (let* ((text (plist-get injected :text))"),
     (SYNC, 'sync-unsynced-write-not-agreed', "                        (techo-note-not-synced\n",
      "                        (techo-note-never-signalled\n"),
@@ -201,13 +205,13 @@ MUTANTS = (
      '        (< (length items) techo-sync-page-limit))))'),
     (SYNC, 'sync-cursor-not-moved', '    (when (> (length items) 0)\n      (techo-store-set-field', '    (when nil\n      (techo-store-set-field'),
     # Login, enrolment, the session.
-    (SYNC, 'sync-key-under-the-account', '((not (techo-sync--key-save (car address) (cdr address) key-id key))',
-     '((not (techo-sync--key-save (car address) (cdr address) account key))'),
+    (SYNC, 'sync-key-under-the-account', '(techo-sync--key-save (car address) (cdr address) key-id key)',
+     '(techo-sync--key-save (car address) (cdr address) account key)'),
     (SYNC, 'sync-forgets-every-cached-secret', '    (auth-source-forget (list :host host :port port))',
      '    (auth-source-forget-all-cached)'),
     (SYNC, 'sync-stored-key-ignored',
-     '         (stored (techo-sync--key-read (car address) (cdr address)\n'
-     '                                       (techo-sync--key-user)))',
+     '         (stored (and user\n'
+     '                      (techo-sync--key-read (car address) (cdr address) user)))',
      '         (stored nil)'),
     (SYNC, 'sync-refused-key-is-lost', "     ((and stored (not (eq account 'refused)))", '     (stored'),
     (SYNC, 'sync-wrong-password-lost', """(401 (if (equal code "invalid_credentials") 'credentials 'lost))""", "(401 'lost)"),
@@ -217,8 +221,8 @@ MUTANTS = (
      "    (unless t\n      (remove-hook"),
     (SYNC, 'sync-enrol-refusal-ignored', '    (when (plist-get projected :refused)\n      (user-error "Techo: this file is not a Note',
      '    (when nil\n      (user-error "Techo: this file is not a Note'),
-    (SYNC, 'sync-hook-calls-truename', '             (techo-sync--enrolled-p (expand-file-name buffer-file-truename)))',
-     '             (techo-sync--enrolled-p (file-truename buffer-file-name)))'),
+    (SYNC, 'sync-hook-calls-truename', '(techo-sync--take-save buffer-file-name (expand-file-name buffer-file-truename))',
+     '(techo-sync--take-save buffer-file-name (file-truename buffer-file-name))'),
     (SYNC, 'sync-hook-looks-at-remote', '             (not (file-remote-p buffer-file-name))\n',
      '             t\n'),
     (SYNC, 'sync-logs-unbounded', '  (if (> (length list) techo-sync-log-size)', '  (if nil'),
@@ -447,11 +451,13 @@ MUTANTS = (
      "     ((and stored (stringp account) (techo-sync--other-account-p account))",
      "     ((and stored (stringp account) nil)"),
     (SYNC, 'a-new-store-is-somebodys', "    (and own (not (equal own account)))))", "    (not (equal own account))))"),
-    (SYNC, 'unstored-key-not-revoked', "               (techo-sync--settle-key key key-id name) 'not-stored)", "               'not-stored)"),
+    (SYNC, 'unstored-key-not-revoked', '      (let ((revoked (techo-sync--settle-key key key-id name)))',
+     '      (let ((revoked nil))'),
     (SYNC, 'unowned-key-not-revoked', "               (techo-sync--settle-key key key-id name) 'account)", "               'account)"),
-    (SYNC, 'unrevoked-key-not-named', "    (if (eql (plist-get answer :status) 200)\n        (techo-sync--log 'user \"The new key was revoked.\")",
-     "    (if answer\n        (techo-sync--log 'user \"The new key was revoked.\")"),
-    (SYNC, 'revoke-with-the-session-key', '                      "revoke" key))))', '                      "revoke"))))'),
+    (SYNC, 'unrevoked-key-not-named', '         (revoked (eql (plist-get answer :status) 200)))',
+     '         (revoked (and answer t)))'),
+    (SYNC, 'revoke-with-the-session-key', '                       "revoke" key)))\n         (revoked',
+     '                       "revoke")))\n         (revoked'),
     (SYNC, 'key-sent-to-a-new-address',
      "  (and (equal techo-sync--key-server techo-sync-server) techo-sync--key))", "  techo-sync--key)"),
     (SYNC, 'address-change-unnoticed',
@@ -467,9 +473,6 @@ MUTANTS = (
     (SYNC, 'dead-key-not-left-for-revoking', "    (when user (techo-sync--leave-for-revoking user))\n", ''),
     (SYNC, 'dead-stored-key-sent-again',
      "                      (not (member (car stored) (techo-sync-field :dead)))\n", ''),
-    (SYNC, 'revoked-key-read-again',
-     "                      (not (member (car stored) (techo-sync-field :dead)))\n",
-     "                      (not (member (car stored) (techo-sync-field :revoke)))\n"),
     (SYNC, 'login-while-signed-in', "          ((techo-sync--session-key)\n           (techo-sync--log 'user \"Already logged in.\")",
      "          (nil\n           (techo-sync--log 'user \"Already logged in.\")"),
     (SYNC, 'owed-request-past-the-hold', "                (null techo-sync--key) techo-sync--hold", "                (null techo-sync--key)"),
@@ -477,9 +480,8 @@ MUTANTS = (
      "          ((not (or key (techo-sync--session-key))) '(:error signed-out))\n", ''),
     (SYNC, 'busy-rotation-tries-the-old-secret', "               ((eq (plist-get answer :error) 'busy) 'busy)\n", ''),
     (SYNC, 'login-reads-any-key',
-     "         (stored (techo-sync--key-read (car address) (cdr address)\n"
-     "                                       (techo-sync--key-user)))",
-     "         (stored (techo-sync--key-read (car address) (cdr address)))"),
+     "(techo-sync--key-read (car address) (cdr address) user)))",
+     "(techo-sync--key-read (car address) (cdr address))))"),
     (SYNC, 'refused-stored-key-not-left', "           (techo-sync--leave-for-revoking (car stored))\n", ''),
     (SYNC, 'left-keys-not-revoked', "      (techo-sync--revoke-left key)\n", ''),
     (SYNC, 'unanswered-revoke-forgotten', "(when (or own (memq status '(200 404))", "(when (or own status"),
@@ -543,8 +545,8 @@ MUTANTS = (
      '    (and (listp form)\n         (seq-every-p'),
     (SYNC, 'login-wait-not-in-memory', '    (setq techo-sync--login-waits waits)\n',
      ''),
-    (SYNC, 'login-wait-survives-reset', '        techo-sync--hold nil techo-sync--login-waits nil\n',
-     '        techo-sync--hold nil\n'),
+    (SYNC, 'login-wait-survives-reset', '(setq techo-sync--login-waits nil techo-sync-log nil',
+     '(setq techo-sync-log nil'),
     (SYNC, 'login-wait-drops-other-servers', '                      (seq-remove (lambda (entry) (equal (car entry) name))\n                                  (techo-sync--login-waits-now))))',
      '                      nil))'),
     (SYNC, 'login-wait-shorter-wins', '              ((> (cdr entry) (cdr have)) (setcdr have (cdr entry))))))))',
@@ -577,6 +579,82 @@ MUTANTS = (
      "    (cond ((null techo-sync--key) 'signed-out)\n          ((eql status 200) 'unchanged)",
      "    (cond ((eql status 200) 'unchanged)"),
     (SYNC, 'old-secret-any-answer-works', "          ((eql status 200) 'unchanged)\n", "          (status 'unchanged)\n"),
+    # M1b3b: the scope on disk. DATA/account read strictly and bound once; a first login makes the scope
+    # after the account answers; before it, nothing opens and the person is told; a refused directory or
+    # account file opens nothing.
+    (SYNC, 'account-text-newline-unchecked', '(and (stringp text) (string-suffix-p "\\n" text)', '(and (stringp text)'),
+    (SYNC, 'account-text-any-id', '(let ((id (substring text 0 -1)))\n         (and (techo-sync-account-id-p id) id))))',
+     '(let ((id (substring text 0 -1)))\n         id)))'),
+    (SYNC, 'scope-path-unchecked', '  (unless (techo-sync-account-id-p account)\n    (error "Techo: not an account ID: %S" account))\n',
+     ''),
+    (SYNC, 'account-unreadable-escapes', "      (file-error 'account-invalid))))", "      (wrong-number-of-arguments 'account-invalid))))"),
+    (SYNC, 'account-read-as-invalid', "            (if id (list 'account id) 'account-invalid)))",
+     "            (if nil (list 'account id) 'account-invalid)))"),
+    (SYNC, 'bind-overwrites', "(progn (add-name-to-file temp file) 'bound)", "(progn (add-name-to-file temp file t) 'bound)"),
+    (SYNC, 'bind-temp-left', '(when (and temp (file-exists-p temp)) (delete-file temp)))', '(ignore temp))'),
+    (SYNC, 'bind-error-escapes', "      (error 'bind-failed))))", "      (wrong-number-of-arguments 'bind-failed))))"),
+    (SYNC, 'bind-same-account-refused', "(if (equal named account) 'bound 'other-account)", "(if nil 'bound 'other-account)"),
+    (SYNC, 'first-scope-not-bound', '(setq outcome (pcase (techo-sync--bind-account account)',
+     "(setq outcome (pcase (progn (ignore account) 'bound)"),
+    (STORE, 'scope-directory-public', '  (with-file-modes #o700 (make-directory dir t))\n  (techo-store--lock-take',
+     '  (with-file-modes #o755 (make-directory dir t))\n  (techo-store--lock-take'),
+    (SYNC, 'first-login-reads-a-stored-key', '         (stored (and user\n', '         (stored (and t\n'),
+    (SYNC, 'first-scope-left-open', '      (when outcome (techo-sync--close)))', '      (when nil (techo-sync--close)))'),
+    (SYNC, 'first-scope-key-not-settled', "               (techo-sync--settle-key key key-id name) refused)", "               refused)"),
+    (SYNC, 'unstored-first-scope-left-open', '      (when (and first techo-sync--store) (techo-sync--close))\n', ''),
+    (SYNC, 'first-scope-error-escapes', "          (error (techo-sync--log 'user \"The account's store could not be opened: %s.\"",
+     "          (wrong-number-of-arguments (techo-sync--log 'user \"The account's store could not be opened: %s.\""),
+    (SYNC, 'no-scope-opens-in-memory', '      (if (null techo-data-directory)',
+     "      (if (or (null techo-data-directory) (eq (techo-sync--read-account) 'no-scope))"),
+    (SYNC, 'not-open-not-said', "     (unless (eq (cadr why) 'lock-lost)", '     (unless t'),
+    (SYNC, 'enrol-changes-the-buffer-first', ENROL_EVENT + ENROL_INSERT, ENROL_INSERT + ENROL_EVENT),
+    (SYNC, 'push-opens-nothing', '(lambda () (techo-sync--open) (techo-sync--pump))', '(lambda () (techo-sync--pump))'),
+    (SYNC, 'poll-opens-nothing', '  (techo-sync--open)\n  (if (plist-get techo-sync--feed :page)',
+     '  (if (plist-get techo-sync--feed :page)'),
+    (SYNC, 'data-dir-unchecked-at-open', "          (when refusal\n            (signal 'techo-sync-not-open (list 'data-dir refusal)))",
+     "          (when nil\n            (signal 'techo-sync-not-open (list 'data-dir refusal)))"),
+    (SYNC, 'account-file-not-named', '(format "Nothing opens: %s holds no account ID." (cadr why))',
+     '"Nothing opens: the account file holds no account ID."'),
+    # The M1b3b review's fix round: a key read only by the user the store names; a new key left for
+    # revoking till it signs in; a scope that does not open says why; the scope's own account; no store,
+    # no hook; quits held off during a save; the other-account sentence true.
+    (SYNC, 'login-reads-a-key-the-store-does-not-name', '         (stored (and user\n', '         (stored (and scope\n'),
+    (SYNC, 'new-key-not-left-for-revoking', '                (techo-sync--leave-new-key key-id)\n', ''),
+    (SYNC, 'signed-in-key-left-for-revoking',
+     '     (when (member user (techo-sync-field :revoke))\n'
+     '       (techo-store-set-field techo-sync--store :revoke\n'
+     '                              (remove user (techo-sync-field :revoke))))\n', ''),
+    (SYNC, 'settled-key-left-for-revoking', '    (when (and revoked techo-sync--store)\n',
+     '    (when (and nil techo-sync--store)\n'),
+    (SYNC, 'login-not-open-unsaid',
+     '(or (alist-get outcome techo-sync--login-messages)\n'
+     '                                        ;; A reason no store opened.\n'
+     '                                        (techo-sync--not-open-message (list outcome)))',
+     '(alist-get outcome techo-sync--login-messages)'),
+    (SYNC, 'login-lock-lost-told-twice',
+     "                ;; Told when it was found (`techo-sync--lock-lost').\n                ((eq outcome 'lock-lost))\n", ''),
+    (SYNC, 'scope-account-ignored', '(or techo-sync--scope (techo-sync-field :account))', '(techo-sync-field :account)'),
+    (SYNC, 'save-hook-without-a-store', '             (not (file-remote-p buffer-file-name))\n             techo-sync--store)',
+     '             (not (file-remote-p buffer-file-name))\n             t)'),
+    (SYNC, 'quit-not-held-off', '  (let ((inhibit-quit t) (taken nil))', '  (let ((inhibit-quit nil) (taken nil))'),
+    (SYNC, 'other-account-said-unsent', "another account's: none of this \\\naccount's work was sent with it.",
+     "another account's; nothing was \\\nsent."),
+    # The M1b3b second fix round: a new key the store cannot record is settled, dropped and marked, with
+    # one plain sentence and no signal; settle-key copes with no store or one that cannot record; a
+    # read-only buffer enrols nothing.
+    (SYNC, 'record-failure-escapes', "            (error (techo-sync--log 'step \"The new key was not recorded: %s\"",
+     "            (wrong-number-of-arguments (techo-sync--log 'step \"The new key was not recorded: %s\""),
+    (SYNC, 'lost-lock-at-record-taken-as-a-store-fault',
+     "            (techo-sync-not-open (cadr problem))\n            (error (techo-sync--log 'step \"The new key was not recorded",
+     "            (error (techo-sync--log 'step \"The new key was not recorded"),
+    (SYNC, 'failed-key-not-dropped', '        (when (and saved (techo-sync--key-drop key-id) (not revoked))',
+     '        (when (and saved nil (not revoked))'),
+    (SYNC, 'unrevoked-failed-key-not-marked', '          (techo-sync--mark-dead key-id)))', '          (ignore key-id)))'),
+    (SYNC, 'settle-signals-on-a-store-that-cannot-record', '        (error nil)))\n    (if revoked',
+     '        (wrong-number-of-arguments nil)))\n    (if revoked'),
+    (SYNC, 'settle-reads-a-closed-store', '    (when (and revoked techo-sync--store)\n', '    (when revoked\n'),
+    (SYNC, 'settle-removes-whatever-the-answer', '    (when (and revoked techo-sync--store)\n', '    (when techo-sync--store\n'),
+    (SYNC, 'enrol-read-only-unchecked', '    (unless (equal new text) (barf-if-buffer-read-only))\n', ''),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',
@@ -608,6 +686,10 @@ SUITE = Suite(
             'equivalent here: the order only picks which of two Notes due at once goes first, and no rule of '
             "this slice orders Notes; M1's operation queue (operations.md) does, with specs of its own. Since "
             "M1a SQLite reads the IDs through the primary key's index, in order, with or without ORDER BY."),
+        'dead-stored-key-sent-again': (
+            'equivalent since M1b3b: a login reads a stored key only by the user the store names, and a key '
+            'marked dead is never the one named, so the check on :dead can no longer be reached with a dead '
+            'key; it stays as a backstop.'),
         'sync-no-resend-cap': (
             "equivalent since M1r2's round 2: the create table's budget row now stalls every create, covered "
             'or not, and the shell counts that budget in the same resends, so the table stalls the Note '

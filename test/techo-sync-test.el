@@ -134,7 +134,6 @@ In a temporary directory, removed after.  The store is in memory."
          (techo-note-sync-function #'ignore)
          (techo-sync-server "http://techo.test")
          (techo-sync-allow-plain-http t)
-         (techo-sync-store-file nil)
          (techo-data-directory nil)
          (techo-sync-backoff 0)
          (techo-http-timeout 1)
@@ -2827,11 +2826,13 @@ It is stored under its ID, from the command, and nowhere else."
 
 (ert-deftest techo-sync-test-a-later-session-uses-the-stored-key ()
   "With a key in auth-source, a login asks only whose it is: no new key.
-The key is held for the address it signed in to, so it stays held."
+The store names the key, as the login that made it left it.  The key
+is held for the address it signed in to, so it stays held."
   (techo-sync-test-session
     (setq techo-sync--key nil techo-sync--key-server nil)
     (let ((auth-sources (list (expand-file-name "authinfo")))
           (auth-source-save-behavior t))
+      (techo-store-set-field techo-sync--store :key-id "0193a5c0-8000-7000-8000-000000000001")
       (techo-sync--key-save "techo.test" "80" "0193a5c0-8000-7000-8000-000000000001"
                             techo-sync-test-key)
       (let ((techo-sync-test-script (cdr (techo-sync-test-login-script nil nil))))
@@ -2848,6 +2849,7 @@ The key is held for the address it signed in to, so it stays held."
     (setq techo-sync--key nil)
     (let ((auth-sources (list (expand-file-name "authinfo")))
           (auth-source-save-behavior t))
+      (techo-store-set-field techo-sync--store :key-id "0193a5c0-8000-7000-8000-000000000001")
       (techo-sync--key-save "techo.test" "80" "0193a5c0-8000-7000-8000-000000000001"
                             "techo_old")
       (let ((techo-sync-test-script
@@ -2943,6 +2945,7 @@ the records stay as they were, and nothing of them is sent."
   (techo-sync-test-session
     (setq techo-sync--key nil)
     (techo-store-set-field techo-sync--store :account techo-sync-test-other-account)
+    (techo-store-set-field techo-sync--store :key-id "0193a5c0-8000-7000-8000-000000000001")
     (let ((auth-sources (list (expand-file-name "authinfo")))
           (auth-source-save-behavior t))
       (techo-sync--key-save "techo.test" "80" "0193a5c0-8000-7000-8000-000000000001"
@@ -2983,6 +2986,11 @@ name and ID, to revoke it by hand."
         (should-not (file-exists-p "authinfo"))
         (should (eq (not (techo-sync-test-logged (concat "Emacs on .*" key-id ".*still works")))
                     (eql (nth 1 case) 200)))
+        ;; Left for revoking before it was to be stored: still so when the
+        ;; revoke failed, no more once it answered.
+        (should (equal (list case (techo-sync-field :revoke))
+                       (list case (and (eq (car case) 'not-stored) (eql (nth 1 case) 503)
+                                       (list key-id)))))
         (should-not (string-search techo-sync-test-key (format "%S" techo-sync-log)))))))
 
 ;;;; The data directory and the login's wait (M1b3)
@@ -3122,16 +3130,23 @@ the person is told it is not kept.  A 429 with no wait keeps none."
         (should (eq (techo-sync-login "ada@example.com" "pass word") 'waiting))
         (should (equal (techo-sync-test-paths) '("/v1/login")))
         (should-not (file-exists-p "synced/techo"))
-        ;; A new session has no file to read: the login goes.
+        ;; A new session has no file to read: the login goes.  A refused
+        ;; directory opens no store: the login is refused, sending nothing.
         (techo-sync-reset)
-        (let ((techo-sync-test-script (techo-sync-test-429 nil)))
-          (should (eq (techo-sync-login "ada@example.com" "pass word") 'rate-limited))
-          (should (equal (techo-sync-test-paths) '("/v1/login" "/v1/login")))
-          (should (techo-sync-test-logged "Too many login tries: wait, then"))
-          ;; No Retry-After, no wait.
-          (setq techo-sync-test-script (techo-sync-test-429 "soon"))
-          (should (eq (techo-sync-login "ada@example.com" "pass word") 'rate-limited))
-          (should (equal (length techo-sync-test-sent) 3)))))))
+        (if (eq case 'synced)
+            (progn
+              (should (eq (techo-sync-login "ada@example.com" "pass word") 'data-dir))
+              (should (equal (techo-sync-test-paths) '("/v1/login")))
+              (should (techo-sync-test-logged "`techo-data-directory' is under a synced"))
+              (should-not (file-exists-p "synced/techo")))
+          (let ((techo-sync-test-script (techo-sync-test-429 nil)))
+            (should (eq (techo-sync-login "ada@example.com" "pass word") 'rate-limited))
+            (should (equal (techo-sync-test-paths) '("/v1/login" "/v1/login")))
+            (should (techo-sync-test-logged "Too many login tries: wait, then"))
+            ;; No Retry-After, no wait.
+            (setq techo-sync-test-script (techo-sync-test-429 "soon"))
+            (should (eq (techo-sync-login "ada@example.com" "pass word") 'rate-limited))
+            (should (equal (length techo-sync-test-sent) 3))))))))
 
 (ert-deftest techo-sync-test-the-longest-wait-wins-and-other-servers-stay ()
   "A new wait is joined to the file's: other addresses' waits are kept."
@@ -3601,21 +3616,25 @@ Forgetting the last Note removes the hook."
       (should-error (call-interactively #'techo-sync-forget) :type 'user-error))))
 
 (ert-deftest techo-sync-test-the-save-hook-is-cheap ()
-  "The hook looks at no remote buffer and calls no `file-truename'."
+  "The hook looks at no remote buffer and calls no `file-truename'.
+The hook lets no signal out, so each call is counted, then checked."
   (techo-sync-test-session
     (techo-store-set-field techo-sync--store :enrolled
                            '("/x/enrolled.org" "/ssh:host:/x/enrolled.org"))
-    (cl-letf (((symbol-function 'file-truename)
-               (lambda (&rest _) (ert-fail "file-truename in the save hook")))
-              ((symbol-function 'techo-sync-saved)
-               (lambda (&rest _) (ert-fail "a save taken"))))
-      (with-temp-buffer
-        (setq buffer-file-name "/ssh:host:/x/enrolled.org"
-              buffer-file-truename "/ssh:host:/x/enrolled.org")
-        (techo-sync--after-save))
-      (with-temp-buffer
-        (setq buffer-file-name "/x/other.org" buffer-file-truename "/x/other.org")
-        (techo-sync--after-save)))))
+    (let ((calls nil))
+      (cl-letf (((symbol-function 'file-truename)
+                 (lambda (&rest _) (push 'file-truename calls)
+                   (ert-fail "file-truename in the save hook")))
+                ((symbol-function 'techo-sync-saved)
+                 (lambda (&rest _) (push 'saved calls) (ert-fail "a save taken"))))
+        (with-temp-buffer
+          (setq buffer-file-name "/ssh:host:/x/enrolled.org"
+                buffer-file-truename "/ssh:host:/x/enrolled.org")
+          (techo-sync--after-save))
+        (with-temp-buffer
+          (setq buffer-file-name "/x/other.org" buffer-file-truename "/x/other.org")
+          (techo-sync--after-save)))
+      (should (equal (list calls techo-sync--pending) '(nil nil))))))
 
 (ert-deftest techo-sync-test-the-store-hands-out-copies ()
   "A record taken from the store and changed leaves the store's own as it was.
@@ -3669,6 +3688,585 @@ A record put again replaces it."
                                         techo-sync-forget techo-sync-resume))
       (should (string-search (format ";;;###autoload\n(defun %s " command) source))
       (should (commandp command)))))
+
+;;;; The scope on disk (M1b3b)
+
+(defconst techo-sync-test-account "0193a5c0-7b1e-7000-8000-0123456789ab"
+  "The account the login script's `GET /v1/account' answers with.")
+
+(defmacro techo-sync-test-scoped (&rest body)
+  "Run BODY with the fake transport and the data directory `data/', unmade.
+No store is open and nobody is signed in.  In a temporary directory,
+removed after."
+  (declare (indent 0) (debug t))
+  `(let* ((default-directory
+           (file-name-as-directory (make-temp-file "techo-sync-test" t)))
+          (techo-http-transport #'techo-sync-test-transport)
+          (techo-note-sync-function #'ignore)
+          (techo-sync-server "http://techo.test")
+          (techo-sync-allow-plain-http t)
+          (techo-data-directory (expand-file-name "data/"))
+          (techo-sync-backoff 0)
+          (techo-http-timeout 1)
+          (auth-sources (list (expand-file-name "authinfo")))
+          (auth-source-save-behavior t)
+          (techo-sync-test-wire nil)
+          (techo-sync-test-script nil)
+          (techo-sync-test-sent nil))
+     (techo-sync-reset)
+     (unwind-protect (progn ,@body)
+       (techo-sync-reset)
+       (delete-directory default-directory t))))
+
+(defun techo-sync-test-scope ()
+  "Return the scope directory of `techo-sync-test-account'."
+  (expand-file-name (concat "scopes/" techo-sync-test-account "/") techo-data-directory))
+
+(defun techo-sync-test-count (regexp)
+  "Return how many log entries match REGEXP."
+  (seq-count (lambda (l) (techo-sync-test-said regexp (nth 2 l))) techo-sync-log))
+
+(ert-deftest techo-sync-test-the-account-file-is-read-strictly ()
+  "DATA/account holds an account ID and one newline, and nothing else.
+Missing, there is no scope; anything else is invalid, a file that
+cannot be read too.  Only an account ID ever becomes part of a path."
+  (let ((id techo-sync-test-account))
+    (should (equal (techo-sync-account-text-id (concat id "\n")) id))
+    ;; The newline is the file's, not any last character.
+    (should-not (techo-sync-account-text-id (concat id "x")))
+    (dolist (text (list nil "" "\n" id (concat id "\n\n") (concat id "\nx")
+                        (concat " " id "\n") (concat id "\r\n") "../../x\n"
+                        (concat "../" id "\n") (concat id "/..\n")))
+      (should (equal (list text (techo-sync-account-text-id text)) (list text nil)))))
+  (techo-sync-test-scoped
+    (make-directory techo-data-directory)
+    (let ((file (expand-file-name "account" techo-data-directory)))
+      (should (eq (techo-sync--read-account) 'no-scope))
+      (dolist (case `((,(concat techo-sync-test-account "\n") (account ,techo-sync-test-account))
+                      ("" account-invalid)
+                      (,techo-sync-test-account account-invalid)
+                      ("../../x\n" account-invalid)
+                      (,(concat techo-sync-test-account "\nextra") account-invalid)
+                      (,(concat techo-sync-test-account "\n" (make-string 100 ?x))
+                       account-invalid)))
+        (write-region (car case) nil file nil 'silent)
+        (should (equal (list (car case) (techo-sync--read-account)) case)))
+      (delete-file file)
+      (make-directory file)
+      (should (eq (condition-case nil (techo-sync--read-account) (error 'signalled))
+                  'account-invalid)))
+    (should (equal (techo-sync--scope-directory techo-sync-test-account)
+                   (techo-sync-test-scope)))
+    (dolist (bad (list "../../x" "" nil (concat techo-sync-test-account "/..")))
+      (should (equal (list bad (condition-case nil (techo-sync--scope-directory bad)
+                                 (error 'refused)))
+                     (list bad 'refused))))))
+
+(ert-deftest techo-sync-test-the-account-is-bound-once ()
+  "DATA/account is written once: a bind for another account is refused.
+The file is left as it was, the user's alone, and no temporary file
+stays.  A bind for the same account again changes nothing.  A file that
+cannot be written is `bind-failed', and nothing signals."
+  (techo-sync-test-scoped
+    (make-directory techo-data-directory)
+    (let ((file (expand-file-name "account" techo-data-directory))
+          (bound (concat techo-sync-test-account "\n")))
+      (should (eq (techo-sync--bind-account techo-sync-test-account) 'bound))
+      (should (equal (techo-sync-test-bytes file) bound))
+      (should (eql (file-modes file) #o600))
+      (should (eq (techo-sync--bind-account techo-sync-test-account) 'bound))
+      (should (eq (techo-sync--bind-account techo-sync-test-other-account) 'other-account))
+      (should (equal (techo-sync-test-bytes file) bound))
+      (should (equal (directory-files techo-data-directory nil "\\`[^.]") '("account"))))
+    (write-region "" nil "plain-file" nil 'silent)
+    (let ((techo-data-directory (expand-file-name "plain-file/data/")))
+      (should (eq (condition-case nil (techo-sync--bind-account techo-sync-test-account)
+                    (error 'signalled))
+                  'bind-failed)))))
+
+(ert-deftest techo-sync-test-a-first-login-makes-the-scope ()
+  "With no scope yet, a login is a password login: no stored key is read.
+Nothing is made before `GET /v1/account' answers.  Then the scope's
+directory, the user's alone, with its lock and its store, and
+DATA/account naming the account; then the key is stored, and the
+session signed in under the lock."
+  (techo-sync-test-scoped
+    (let* ((seen 'unasked)
+           (script (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key))
+           (techo-sync-test-script
+            (list (car script)
+                  (lambda (request)
+                    (setq seen (and (file-exists-p techo-data-directory)
+                                    (directory-files-recursively techo-data-directory "")))
+                    (funcall (nth 1 script) request))
+                  (nth 2 script))))
+      ;; Another account's key for the server: a first login never reads it.
+      (techo-sync--key-save "techo.test" "80" techo-sync-test-k2 "techo_other")
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))
+      (should (equal (techo-sync-test-paths) '("/v1/login" "/v1/account" "/v1/changes/latest")))
+      (should-not (string-search "techo_other" (format "%S" techo-sync-test-sent)))
+      (should (equal seen nil))
+      (should (eql (file-modes (techo-sync-test-scope)) #o700))
+      (should (equal (seq-filter (lambda (name) (member name '("lock.db" "store.db")))
+                                 (directory-files (techo-sync-test-scope)))
+                     '("lock.db" "store.db")))
+      (should (equal (techo-sync-test-bytes (expand-file-name "account" techo-data-directory))
+                     (concat techo-sync-test-account "\n")))
+      (should (equal (techo-store-file techo-sync--store)
+                     (expand-file-name "store.db" (techo-sync-test-scope))))
+      (should (techo-store-lock-held-p techo-sync--lock))
+      (should (equal (list (techo-sync-field :account) (techo-sync-field :key-id) techo-sync--key)
+                     (list techo-sync-test-account techo-sync-test-k1 techo-sync-test-key)))
+      (should (equal (techo-sync--key-read "techo.test" "80" techo-sync-test-k1)
+                     (cons techo-sync-test-k1 techo-sync-test-key))))))
+
+(ert-deftest techo-sync-test-a-failed-first-login-leaves-no-scope ()
+  "A first login that keeps no key leaves no scope open, and settles the key.
+A wrong password, or no answer to whose the key is: nothing is made.
+DATA/account naming another account by the time the scope is bound
+\(another login won): the fresh key is revoked, the file stays as it
+is, and what was opened is closed.  A key auth-source cannot store:
+the account stays bound, as it was before the key, and nothing is
+open.  A scope whose lock file is no database: the error is told, not
+signalled, and nothing is bound."
+  (techo-sync-test-scoped
+    (let ((techo-sync-test-script
+           (list (lambda (_) (techo-sync-test-answer 401 '((code . "invalid_credentials")))))))
+      (should (eq (techo-sync-login "ada@example.com" "wrong") 'credentials))
+      (should-not (file-exists-p techo-data-directory))))
+  (dolist (case '(account other-account not-stored scope-failed))
+    (techo-sync-test-scoped
+      (when (eq case 'scope-failed)
+        (make-directory (techo-sync-test-scope) t)
+        (with-temp-file (expand-file-name "lock.db" (techo-sync-test-scope))
+          (insert (make-string 4096 ?x))))
+      (let* ((file (expand-file-name "account" techo-data-directory))
+             (auth-sources (and (not (eq case 'not-stored)) auth-sources))
+             (techo-sync-test-script
+              (list (lambda (_) (techo-sync-test-answer
+                                 201 `((id . ,techo-sync-test-k1) (key . ,techo-sync-test-key))))
+                    (lambda (_)
+                      (pcase case
+                        ('account (techo-sync-test-answer 503 '((code . "unavailable"))))
+                        (_ (when (eq case 'other-account)
+                             ;; Another login binds the data directory meanwhile.
+                             (make-directory techo-data-directory t)
+                             (write-region (concat techo-sync-test-other-account "\n") nil
+                                           file nil 'silent))
+                           (techo-sync-test-answer 200 `((id . ,techo-sync-test-account))))))
+                    (lambda (_) (techo-sync-test-answer 200 '((revoked . 1)))))))
+        (should (eq (condition-case nil (techo-sync-login "ada@example.com" "pass word")
+                      (error 'signalled))
+                    case))
+        (should (equal (techo-sync-test-paths)
+                       (list "/v1/login" "/v1/account"
+                             (format "/v1/keys/%s/revoke" techo-sync-test-k1))))
+        (should (equal (list techo-sync--store techo-sync--lock techo-sync--key) '(nil nil nil)))
+        (should-not (file-exists-p "authinfo"))
+        (pcase case
+          ('account (should-not (file-exists-p techo-data-directory)))
+          ('scope-failed
+           (should-not (file-exists-p file))
+           (should (techo-sync-test-logged "\\`The account's store could not be opened: "))
+           (should (techo-sync-test-logged "\\`Not logged in; nothing was stored")))
+          ('other-account
+           (should (equal (techo-sync-test-bytes file)
+                          (concat techo-sync-test-other-account "\n")))
+           (should (techo-sync-test-logged "another account's")))
+          (_ (should (equal (techo-sync-test-bytes file)
+                            (concat techo-sync-test-account "\n")))))
+        (when (memq case '(other-account not-stored))
+          ;; Its lock was let go.
+          (let ((lock (techo-store-lock-acquire (techo-sync-test-scope))))
+            (when lock (techo-store-lock-release lock))
+            (should lock)))))))
+
+(ert-deftest techo-sync-test-before-a-first-login-nothing-opens ()
+  "With no scope yet, each command sends nothing, makes no file, and says so.
+Those that need a store give `no-scope' and say to log in first; those
+that need a key say they are not logged in.  The buffer of an enrol is
+left as it was."
+  (techo-sync-test-scoped
+    (with-temp-file "p.org" (insert "#+title: Plain\nWords.\n"))
+    (let ((buffer (find-file-noselect "p.org")))
+      (unwind-protect
+          (with-current-buffer buffer
+            (should (equal (list (techo-sync-enrol) (buffer-modified-p)) '(no-scope nil)))
+            (should (equal (list (techo-sync-forget (buffer-file-name))
+                                 (techo-sync-resume (buffer-file-name))
+                                 (techo-sync-push) (techo-sync-poll)
+                                 (techo-sync-logout) (techo-sync-keys) (techo-sync-rotate-key)
+                                 (techo-sync-revoke-key techo-sync-test-k2))
+                           '(no-scope no-scope no-scope no-scope
+                                      not-signed-in failed not-signed-in nil))))
+        (kill-buffer buffer)))
+    (should-not techo-sync-test-sent)
+    (should-not (file-exists-p techo-data-directory))
+    (should-not techo-sync--store)
+    (should (equal (list (techo-sync-test-count "\\`Not logged in: log in first")
+                         (techo-sync-test-count "\\`Not logged in\\.\\'"))
+                   '(5 4)))))
+
+(ert-deftest techo-sync-test-a-later-session-finds-its-scope-offline ()
+  "A later session opens the scope DATA/account names, sending nothing.
+Its store holds what the first session left, under the lock."
+  (techo-sync-test-scoped
+    (let ((techo-sync-test-script (techo-sync-test-login-script techo-sync-test-k1
+                                                                techo-sync-test-key)))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+    (techo-store-set-field techo-sync--store :enrolled '("/x/n.org"))
+    (techo-sync-reset)
+    (setq techo-sync-test-sent nil)
+    (should (equal (condition-case why (techo-sync-field :enrolled)
+                     (techo-sync-not-open why))
+                   '("/x/n.org")))
+    (should (equal (list techo-sync--scope (techo-sync-field :account) techo-sync-test-sent)
+                   (list techo-sync-test-account techo-sync-test-account nil)))
+    (should (techo-store-lock-held-p techo-sync--lock))))
+
+(ert-deftest techo-sync-test-a-refused-data-directory-opens-nothing ()
+  "A data directory that may not be used opens no store: nothing is sent or made.
+So does an account file that holds no account ID, and the person is
+told its name."
+  (techo-sync-test-scoped
+    (make-directory "synced")
+    (write-region "" nil "synced/.stfolder" nil 'silent)
+    (let ((techo-data-directory (expand-file-name "synced/techo/")))
+      (should (equal (list (techo-sync-login "ada@example.com" "pass word") (techo-sync-poll))
+                     '(data-dir data-dir)))
+      (should-not (file-exists-p techo-data-directory))
+      (should (= (techo-sync-test-count "is under a synced folder") 2)))
+    (let ((techo-data-directory "/ssh:host.invalid:/techo/"))
+      (should (eq (techo-sync-poll) 'data-dir))
+      (should (techo-sync-test-logged "is remote")))
+    (should-not techo-sync-test-sent))
+  (techo-sync-test-scoped
+    (make-directory techo-data-directory)
+    (let ((file (expand-file-name "account" techo-data-directory)))
+      (write-region "../../x\n" nil file nil 'silent)
+      (should (equal (list (techo-sync-login "ada@example.com" "pass word") (techo-sync-poll))
+                     '(account-invalid account-invalid)))
+      (should (equal (directory-files techo-data-directory nil "\\`[^.]") '("account")))
+      (should (= (techo-sync-test-count (concat (regexp-quote file) " holds no account ID")) 2))
+      (should-not techo-sync-test-sent))))
+
+;;;; The scope on disk: the review's fix round (M1b3b)
+
+(defconst techo-sync-test-k3 "0193a5c0-8000-7000-8000-000000000003" "A third key's ID.")
+
+(defmacro techo-sync-test-killed-at-key-save (&rest body)
+  "Run BODY, a login; cut it short where it would store the key, as a kill would."
+  (declare (indent 0) (debug t))
+  `(catch 'techo-sync-test-killed
+     (cl-letf (((symbol-function 'techo-sync--key-save)
+                (lambda (&rest _) (throw 'techo-sync-test-killed 'killed))))
+       ,@body)))
+
+(defun techo-sync-test-restart ()
+  "End the session as a restart of Emacs would: nothing in memory stays."
+  (techo-sync--close)
+  (setq techo-sync-test-sent nil techo-sync-test-wire nil))
+
+(ert-deftest techo-sync-test-a-login-reads-no-key-the-store-does-not-name ()
+  "A store that names no key: the login is a password login, and reads no key.
+After a first login cut short once DATA/account is bound, after a key
+auth-source could not store, and after a logout.  Another account's
+key for the same server, in auth-source, is never sent."
+  (dolist (case '(killed not-stored logout))
+    (techo-sync-test-scoped
+      (pcase case
+        ('killed
+         (let ((techo-sync-test-script
+                (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)))
+           (techo-sync-test-killed-at-key-save
+             (techo-sync-login "ada@example.com" "pass word"))))
+        ('not-stored
+         (let ((techo-sync-test-script
+                (append (seq-take (techo-sync-test-login-script techo-sync-test-k1
+                                                                techo-sync-test-key)
+                                  2)
+                        (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+           (cl-letf (((symbol-function 'techo-sync--key-save) #'ignore))
+             (should (eq (techo-sync-login "ada@example.com" "pass word") 'not-stored)))))
+        (_
+         (let ((techo-sync-test-script
+                (append (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)
+                        (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+           (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))
+           (should (eq (techo-sync-logout) 'signed-out)))))
+      (techo-sync-test-restart)
+      ;; Another data directory's key for the same server.
+      (techo-sync--key-save "techo.test" "80" techo-sync-test-k2 "techo_b_secret")
+      (let ((techo-sync-test-script
+             (append (techo-sync-test-login-script techo-sync-test-k3 "techo_k3_secret")
+                     (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+      (should-not (string-search "techo_b_secret" (format "%S" techo-sync-test-sent)))
+      (should (equal (list case (techo-sync-test-paths))
+                     (list case (pcase case
+                                  ('killed (list "/v1/login" "/v1/account" "/v1/changes/latest"
+                                                 (format "/v1/keys/%s/revoke" techo-sync-test-k1)))
+                                  ('not-stored '("/v1/login" "/v1/account" "/v1/changes/latest"))
+                                  (_ '("/v1/login" "/v1/account")))))))))
+
+(ert-deftest techo-sync-test-a-new-key-is-left-for-revoking-till-it-signs-in ()
+  "A login's new key is left for revoking before it is stored, till it signs in.
+Signed in, it is the store's key: not left for revoking, still in
+auth-source, and no revoke is sent for it.  Cut short before it is
+stored, a first login's key or a later one's is revoked by the next
+login's key."
+  (techo-sync-test-scoped
+    (let ((techo-sync-test-script
+           (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key))
+          (dropped nil))
+      ;; A netrc file cannot delete a line, so a drop is seen when it is tried.
+      (advice-add 'techo-sync--key-drop :before (lambda (user) (push user dropped))
+                  '((name . techo-sync-test)))
+      (unwind-protect
+          (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))
+        (advice-remove 'techo-sync--key-drop 'techo-sync-test))
+      (should (equal (list (techo-sync-field :revoke) dropped (techo-sync-test-paths)
+                           (techo-sync--key-read "techo.test" "80" techo-sync-test-k1))
+                     (list nil nil '("/v1/login" "/v1/account" "/v1/changes/latest")
+                           (cons techo-sync-test-k1 techo-sync-test-key))))))
+  (dolist (first '(t nil))
+    (techo-sync-test-scoped
+      (let ((cut (if first techo-sync-test-k1 techo-sync-test-k2)))
+        (unless first
+          ;; A scope signed in before, whose stored key the server refuses now.
+          (let ((techo-sync-test-script
+                 (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)))
+            (techo-sync-login "ada@example.com" "pass word"))
+          (techo-sync-test-restart)
+          (setq techo-sync-test-script
+                (list (lambda (_) (techo-sync-test-answer 401 '((code . "unauthorized")))))))
+        (let ((techo-sync-test-script
+               (append techo-sync-test-script
+                       (seq-take (techo-sync-test-login-script cut "techo_cut") 2))))
+          (should (eq (techo-sync-test-killed-at-key-save
+                        (techo-sync-login "ada@example.com" "pass word"))
+                      'killed)))
+        (techo-sync-test-restart)
+        (let ((techo-sync-test-script
+               (append (techo-sync-test-login-script techo-sync-test-k3 "techo_k3_secret")
+                       (make-list 2 (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+          (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+        (should (equal (list first (and (member (format "/v1/keys/%s/revoke" cut)
+                                                (techo-sync-test-paths))
+                                        t)
+                             (techo-sync-field :revoke))
+                       (list first t nil)))))))
+
+(ert-deftest techo-sync-test-a-first-scope-that-does-not-open-says-why ()
+  "A first login whose scope does not open tells the person why, once.
+Another Emacs holding its lock: the sentence every command gives.  A
+lock lost as it opens: the sentence told when it was found, once.
+Either way the fresh key is revoked, and nothing is bound."
+  (techo-sync-test-scoped
+    (let ((held (techo-store-lock-acquire (techo-sync-test-scope)))
+          (techo-sync-test-script
+           (append (seq-take (techo-sync-test-login-script techo-sync-test-k1
+                                                           techo-sync-test-key)
+                             2)
+                   (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+      (unwind-protect
+          (should (eq (techo-sync-login "ada@example.com" "pass word") 'not-owner))
+        (techo-store-lock-release held))
+      (should (equal (list (techo-sync-test-count "\\`Another Emacs syncs this account: quit \
+it, then run the command again\\.\\'")
+                           (techo-sync-test-count "\\`nil\\'")
+                           (file-exists-p (expand-file-name "account" techo-data-directory)))
+                     '(1 0 nil)))
+      (should (techo-sync-test-logged "The new key was revoked"))))
+  (techo-sync-test-scoped
+    (let ((techo-sync-test-script
+           (append (seq-take (techo-sync-test-login-script techo-sync-test-k1
+                                                           techo-sync-test-key)
+                             2)
+                   (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+      (cl-letf (((symbol-function 'techo-store-lock-held-p) #'ignore))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'lock-lost)))
+      (should (equal (list (techo-sync-test-count "lost the lock")
+                           (techo-sync-test-count "\\`nil\\'")
+                           (file-exists-p (expand-file-name "account" techo-data-directory))
+                           techo-sync--store)
+                     '(1 0 nil nil)))
+      (should (techo-sync-test-logged "The new key was revoked")))))
+
+(ert-deftest techo-sync-test-a-scope-whose-store-names-no-account-is-its-own ()
+  "A scope bound by a first login cut short is still that account's.
+Its store names no account yet; a login that answers for another
+account is refused all the same, its key revoked, nothing bound anew."
+  (techo-sync-test-scoped
+    (let ((techo-sync-test-script
+           (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)))
+      (techo-sync-test-killed-at-key-save (techo-sync-login "ada@example.com" "pass word")))
+    (techo-sync-test-restart)
+    (let ((techo-sync-test-script
+           (list (lambda (_) (techo-sync-test-answer
+                              201 `((id . ,techo-sync-test-k2) (key . "techo_b_secret"))))
+                 (lambda (_) (techo-sync-test-answer
+                              200 `((id . ,techo-sync-test-other-account))))
+                 (lambda (_) (techo-sync-test-answer 200 '((revoked . 1)))))))
+      (should (eq (techo-sync-login "bea@example.com" "pass word") 'other-account)))
+    (should (equal (techo-sync-test-paths)
+                   (list "/v1/login" "/v1/account"
+                         (format "/v1/keys/%s/revoke" techo-sync-test-k2))))
+    ;; What is true: the login and its account read went, the work did not.
+    (should (techo-sync-test-logged "\\`That key or login is another account's: none \
+of this account's work was sent with it\\."))
+    (should (equal (list techo-sync--key (techo-sync-field :account) (techo-sync-field :key-id)
+                         (techo-sync-test-bytes (expand-file-name "account" techo-data-directory)))
+                   (list nil nil nil (concat techo-sync-test-account "\n"))))))
+
+(ert-deftest techo-sync-test-the-save-hook-with-no-store-opens-none ()
+  "With no store open, the save hook opens none, takes no lock, keeps nothing.
+A scope is on disk, and the file was enrolled in it."
+  (techo-sync-test-scoped
+    (let ((techo-sync-test-script
+           (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)))
+      (techo-sync-login "ada@example.com" "pass word"))
+    (write-region (techo-sync-test-text) nil "n.org" nil 'silent)
+    (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))
+    (techo-sync-test-restart)
+    (with-temp-buffer
+      (setq buffer-file-name (expand-file-name "n.org")
+            buffer-file-truename (file-truename "n.org"))
+      (techo-sync--after-save))
+    (should (equal (list techo-sync--store techo-sync--lock techo-sync--pending
+                         techo-sync-test-sent)
+                   '(nil nil nil nil)))))
+
+(ert-deftest techo-sync-test-a-quit-asked-during-a-save-waits-till-it-is-taken ()
+  "A quit asked while the store takes a save does not cut it short.
+The save goes on to its end with quits held off, then the quit is
+dropped: the file is not left pending, and no quit is left asked."
+  (techo-sync-test-session
+    (let ((file (expand-file-name "n.org")) (reached nil))
+      (write-region (techo-sync-test-text) nil file nil 'silent)
+      (techo-store-set-field techo-sync--store :enrolled (list (file-truename file)))
+      (cl-letf (((symbol-function 'techo-sync-saved)
+                 (lambda (_file)
+                   (setq quit-flag t)
+                   (setq reached (list 'after 'the 'quit)))))
+        (with-temp-buffer
+          (setq buffer-file-name file buffer-file-truename (file-truename file))
+          (should (equal (condition-case problem (progn (techo-sync--after-save) 'returned)
+                           ((debug error quit) problem))
+                         'returned))))
+      (should (equal (list reached techo-sync--pending quit-flag)
+                     '((after the quit) nil nil))))))
+
+;;;; The scope on disk: the second fix round (M1b3b)
+
+(defun techo-sync-test-shown (regexp)
+  "Return how many log entries shown to the person match REGEXP."
+  (seq-count (lambda (l) (and (memq (nth 1 l) '(stop wait refused user))
+                              (techo-sync-test-said regexp (nth 2 l))))
+             techo-sync-log))
+
+(ert-deftest techo-sync-test-a-new-key-the-store-cannot-record-is-settled ()
+  "A login's new key that cannot be recorded is revoked with itself, or named.
+The lock lost while the account was asked, or once the key was stored;
+the store unable to commit when the key is left for revoking, or when
+it is recorded as the store's.  The login ends with its outcome and one
+plain sentence, never a signal.  A key stored is dropped from
+auth-source where the backend can; not revoked and still there, its
+user is marked dead.  What a first login opened is closed.  No later
+login reads the key."
+  (dolist (case '(account-lost save-lost record-busy record-busy-revoked leave-busy
+                               first-leave-busy))
+    (techo-sync-test-scoped
+      (unless (eq case 'first-leave-busy)
+        ;; A scope signed in and out before: the login below is not its first.
+        (let ((techo-sync-test-script
+               (append (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)
+                       (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+          (techo-sync-login "ada@example.com" "pass word")
+          (techo-sync-logout)))
+      (setq techo-sync-test-sent nil techo-sync-log nil)
+      (let* ((lost nil) (fail 0) (dropped nil)
+             (held (symbol-function 'techo-store-lock-held-p))
+             (save (symbol-function 'techo-sync--key-save))
+             (bind (symbol-function 'techo-sync--bind-account))
+             (commit (symbol-function 'sqlite-commit))
+             (revoke (if (memq case '(save-lost record-busy)) 503 200))
+             (script (techo-sync-test-login-script techo-sync-test-k2 "techo_k2_secret"))
+             (techo-sync-test-script
+              (list (car script)
+                    (lambda (request)
+                      (pcase case
+                        ('account-lost (setq lost t))
+                        ('leave-busy (setq fail 1)))
+                      (funcall (nth 1 script) request))
+                    (lambda (_) (techo-sync-test-answer revoke '((revoked . 1))))))
+             (outcome
+              (cl-letf (((symbol-function 'techo-store-lock-held-p)
+                         (lambda (lock) (and (not lost) (funcall held lock))))
+                        ((symbol-function 'techo-sync--key-save)
+                         (lambda (&rest args)
+                           (prog1 (apply save args)
+                             (pcase case
+                               ('save-lost (setq lost t))
+                               ('record-busy (setq fail 1))
+                               ('record-busy-revoked (setq fail 2))))))
+                        ;; A first login's next commit after the bind is the record's.
+                        ((symbol-function 'techo-sync--bind-account)
+                         (lambda (account)
+                           (prog1 (funcall bind account)
+                             (when (eq case 'first-leave-busy) (setq fail 1)))))
+                        ((symbol-function 'sqlite-commit)
+                         (lambda (db) (if (> fail 0) (progn (cl-decf fail) nil)
+                                        (funcall commit db)))))
+                (advice-add 'techo-sync--key-drop :before (lambda (user) (push user dropped))
+                            '((name . techo-sync-test)))
+                (unwind-protect
+                    (condition-case problem (techo-sync-login "ada@example.com" "pass word")
+                      (error (list 'signalled problem)))
+                  (advice-remove 'techo-sync--key-drop 'techo-sync-test))))
+             (busy (memq case '(record-busy record-busy-revoked leave-busy first-leave-busy))))
+        (should (equal (list case outcome) (list case (if busy 'store-failed 'lock-lost))))
+        (should (equal (list case (techo-sync-test-paths))
+                       (list case (list "/v1/login" "/v1/account"
+                                        (format "/v1/keys/%s/revoke" techo-sync-test-k2)))))
+        (should (equal (techo-sync-test-authorization 2) "Bearer techo_k2_secret"))
+        (should (equal (list case (if busy
+                                      (techo-sync-test-shown "\\`The store could not record the new key")
+                                    (techo-sync-test-shown "lost the lock"))
+                             (techo-sync-test-shown "techo-store\\|transaction\\|\\`nil\\'"))
+                       (list case 1 0)))
+        (should (equal (list case dropped)
+                       (list case (and (memq case '(save-lost record-busy record-busy-revoked))
+                                       (list techo-sync-test-k2)))))
+        (when (eq case 'record-busy)
+          (should (member techo-sync-test-k2 (techo-sync-field :dead))))
+        (when (eq case 'first-leave-busy)
+          (should-not techo-sync--store))
+        ;; A later session reads no key the store does not name.
+        (techo-sync-test-restart)
+        (let ((techo-sync-test-script
+               (append (techo-sync-test-login-script techo-sync-test-k3 "techo_k3_secret")
+                       (make-list 3 (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+          (should (equal (list case (techo-sync-login "ada@example.com" "pass word"))
+                         (list case 'signed-in))))
+        (should (equal (car (techo-sync-test-paths)) "/v1/login"))
+        (should-not (string-search "techo_k2_secret" (format "%S" techo-sync-test-sent)))))))
+
+(ert-deftest techo-sync-test-enrolling-a-read-only-buffer-changes-nothing ()
+  "A drawer that cannot go into a read-only buffer: nothing is enrolled.
+The buffer stays as it was, and the store does not name the file."
+  (techo-sync-test-session
+    (write-region "#+title: Plain\nWords.\n" nil "p.org" nil 'silent)
+    (let ((buffer (find-file-noselect "p.org")))
+      (unwind-protect
+          (with-current-buffer buffer
+            (setq buffer-read-only t)
+            (should (eq (car (condition-case problem (techo-sync-enrol) (error problem)))
+                        'buffer-read-only))
+            (should (equal (list (buffer-string) (buffer-modified-p)
+                                 (techo-sync-field :enrolled))
+                           '("#+title: Plain\nWords.\n" nil nil))))
+        (kill-buffer buffer)))))
 
 (provide 'techo-sync-test)
 

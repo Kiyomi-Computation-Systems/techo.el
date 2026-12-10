@@ -387,9 +387,9 @@ the slice named ([milestones.md](milestones.md)).
 
 | Decision | This slice | Slice |
 |---|---|---|
-| The store's place: under `(xdg-data-home)`, never `user-emacs-directory` ([identity.md](identity.md#location)) | `techo-sync-store-file` defaults to `techo/store.sqlite` under `user-emacs-directory` (slice M1a, until the store has a scope) | M1b |
-| The scope is the account, as a directory, locks and a marker ([identity.md](identity.md#scope)) | One store file is one account's: a login for another account is refused (M1b1). No scope directory, no lock, no `.techo-account` | M1b3; the tree's lock and marker with the tree |
-| The data directory's refusals ([identity.md](identity.md#location)) | `techo-data-directory` holds only the login-wait file (M1b3a). Remote or synced, it is not used and the wait holds for the session. The store is not in it yet, and the two grounds that need a Techo directory are not checked | M1b3b; the tree's grounds with the tree |
+| The store's place: under `(xdg-data-home)`, never `user-emacs-directory` ([identity.md](identity.md#location)) | Done (M1b3b): `DATA/scopes/ACCOUNT/store.db` | |
+| The scope is the account, as a directory, locks and a marker ([identity.md](identity.md#scope)) | The scope directory and the scope lock (M1b3b). With no Techo directory yet, `DATA/account` names the account where `.techo-account` will: one data directory is one account's. No tree lock, `techo-adopt` or overlap check; a second Emacs is told, and tries again only on a command, not every 60 seconds | M5a, with the tree (the owner, 2026-12-09) |
+| The data directory's refusals ([identity.md](identity.md#location)) | `techo-data-directory` holds only the login-wait file (M1b3a). Remote or synced, it is not used and the wait holds for the session. The store is in it since M1b3b, and a refused directory opens nothing. The two grounds that need a Techo directory are not checked | M5a, with the tree |
 | A key is dropped from `auth-source` where the backend can ([identity.md](identity.md#logout-and-a-key-that-is-dead)) | Done, and said truthfully when it cannot (M1b2); checked only against a netrc file, which cannot delete | A backend that deletes, when one is in the container |
 | Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | `techo-note-write` refuses a hard link only; an unwritable file or directory is an error that stops the feed, and a file another user owns is replaced as this user's | M1c |
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Agreed at once when the sync fails (decided 2026-12-03, while the store was in memory) | M1c |
@@ -489,13 +489,14 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 164 shell ERT specifications: the shell with a fake
+- `make test` runs 179 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 261 mutants: 259 killed, 2
-  survived (each equivalent: one orders Notes no rule orders; the other
+- [The mutation record](shell-mutations.md): 301 mutants: 298 killed, 3
+  survived (each equivalent: one orders Notes no rule orders; one
   drops the shell's create cap, which the table's budget row now reaches
-  first). Every spec is failed by some mutant. M1r3 dropped one (the
+  first; one drops the login's check for a dead key, which since M1b3b
+  is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
   of the mark: read or sent, the sync's facts, its
   budget, round, stall and resume, the set-aside, the hold, rule 1,
