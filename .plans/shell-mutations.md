@@ -10,13 +10,13 @@ written in the spec) and
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-236 mutants: 234 killed, 2 survived.
+261 mutants: 259 killed, 2 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `shell-ert` 157 tests.
+Baseline: `shell-ert` 164 tests.
 
 ## Survivors
 
@@ -52,7 +52,7 @@ Baseline: `shell-ert` 157 tests.
 | `url-first-header-dropped` | `techo-http.el` | killed | shell-ert: `http-test-url-sends-text-that-is-not-ascii`, `sync-test-logs-in-and-keeps-the-key-out-of-logs` |
 | `http-no-expect-header` | `techo-http.el` | killed | shell-ert: `http-test-writes-curl-a-config` |
 | `http-vertical-tab-raw` | `techo-http.el` | killed | shell-ert: `http-test-writes-curl-a-config` |
-| `http-request-changed` | `techo-http.el` | killed | shell-ert: `http-test-sends-through-the-chosen-transport`, `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-5xx-in-the-hold-reads-the-node-again` and 58 more |
+| `http-request-changed` | `techo-http.el` | killed | shell-ert: `http-test-sends-through-the-chosen-transport`, `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-429s-wait-is-kept-across-a-restart` and 60 more |
 | `http-interim-not-skipped` | `techo-http.el` | killed | shell-ert: `http-test-reads-an-answer` |
 | `http-header-check-dropped` | `techo-http.el` | killed | shell-ert: `http-test-no-failure-carries-the-key`, `http-test-sendable-is-unibyte-or-refused` |
 | `http-url-debug-ignored` | `techo-http.el` | killed | shell-ert: `http-test-url-refuses-while-url-debug-is-on` |
@@ -215,7 +215,7 @@ Baseline: `shell-ert` 157 tests.
 | `fresh-key-of-another-account-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-for-another-account-is-refused` |
 | `fresh-key-of-another-account-not-revoked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-for-another-account-is-refused` |
 | `stored-key-of-another-account-used` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stored-key-of-another-account-is-not-used` |
-| `a-new-store-is-somebodys` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named`, `sync-test-a-later-session-uses-the-stored-key`, `sync-test-a-login-resumes-a-sync-a-401-stalled` and 2 more |
+| `a-new-store-is-somebodys` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named`, `sync-test-a-later-session-uses-the-stored-key`, `sync-test-a-login-resumes-a-sync-a-401-stalled` and 3 more |
 | `unstored-key-not-revoked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named` |
 | `unowned-key-not-revoked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named` |
 | `unrevoked-key-not-named` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named` |
@@ -259,6 +259,31 @@ Baseline: `shell-ert` 157 tests.
 | `rotated-user-not-recorded` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotated-key-is-stored-under-a-new-user` |
 | `lost-rotation-not-tried` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotation-with-no-answer-tries-the-old-secret` |
 | `refused-rotation-tries-the-old-secret` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotation-with-no-answer-tries-the-old-secret` |
+| `login-wait-not-checked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart`, `sync-test-a-wait-with-no-file-holds-for-the-session` |
+| `login-wait-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart`, `sync-test-a-wait-with-no-file-holds-for-the-session`, `sync-test-the-longest-wait-wins-and-other-servers-stay` |
+| `login-wait-file-not-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart`, `sync-test-the-longest-wait-wins-and-other-servers-stay` |
+| `login-wait-file-not-written` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart`, `sync-test-the-longest-wait-wins-and-other-servers-stay` |
+| `login-wait-any-address` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart`, `sync-test-the-longest-wait-wins-and-other-servers-stay` |
+| `login-wait-passed-still-waits` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-that-has-passed-lets-the-login-go`, `sync-test-login-waits-are-read-strictly`, `sync-test-the-longest-wait-wins-and-other-servers-stay` |
+| `login-wait-far-off-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-that-has-passed-lets-the-login-go`, `sync-test-login-waits-are-read-strictly` |
+| `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` |
+| `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` |
+| `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-a-login-replaces-is-revoked`, `sync-test-a-key-that-cannot-be-kept-is-revoked-or-named`, `sync-test-a-login-for-another-account-is-refused` and 8 more |
+| `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` |
+| `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` |
+| `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` |
+| `login-wait-refused-dir-used` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` |
+| `login-wait-write-error-escapes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` |
+| `login-wait-unkept-not-said` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` |
+| `login-wait-not-told` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` |
+| `login-wait-seconds-not-told` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` |
+| `retry-after-zero-waits` | `techo-sync.el` | killed | shell-ert: `sync-test-retry-after-is-a-whole-number-of-seconds` |
+| `retry-after-not-capped` | `techo-sync.el` | killed | shell-ert: `sync-test-retry-after-is-a-whole-number-of-seconds` |
+| `retry-after-any-text` | `techo-sync.el` | killed | shell-ert: `sync-test-retry-after-is-a-whole-number-of-seconds` |
+| `data-dir-remote-allowed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-synced-or-remote-data-directory-is-refused` |
+| `data-dir-marker-above-missed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-synced-or-remote-data-directory-is-refused`, `sync-test-a-wait-with-no-file-holds-for-the-session` |
+| `data-dir-dropbox-missed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-synced-or-remote-data-directory-is-refused` |
 | `old-secret-401-still-signed-in` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotation-with-no-answer-tries-the-old-secret` |
 | `old-secret-any-answer-works` | `techo-sync.el` | killed | shell-ert: `sync-test-a-rotation-with-no-answer-tries-the-old-secret` |
 | `store-record-not-replaced` | `techo-store.el` | killed | shell-ert: `sync-test-a-401-ends-the-key-for-good`, `sync-test-a-401-stalls-and-says-log-in`, `sync-test-a-401-to-the-syncs-read-stalls-it` and 85 more |

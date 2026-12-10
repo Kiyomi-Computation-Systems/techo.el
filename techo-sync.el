@@ -84,6 +84,7 @@
 (require 'subr-x)
 (require 'url-parse)
 (require 'url-util)
+(require 'xdg)
 (require 'techo-http)
 (require 'techo-machine)
 (require 'techo-note)
@@ -109,6 +110,14 @@ on this machine (localhost, 127.x.x.x, ::1) needs no leave."
 In memory, ending the session or Emacs loses them.  Until milestone M1b
 binds the store to an account, one file holds whichever account logs in."
   :type '(choice (const :tag "In memory" nil) file)
+  :group 'techo)
+
+(defcustom techo-data-directory (expand-file-name "techo" (xdg-data-home))
+  "The directory for what Techo keeps on this machine alone; nil keeps none.
+Keep it on a local disk that no tool syncs to another machine.  A
+remote directory, or one under a folder Syncthing or Dropbox syncs, is
+not used."
+  :type '(choice (const :tag "Keep nothing on disk" nil) directory)
   :group 'techo)
 
 (defcustom techo-sync-page-limit 50
@@ -212,6 +221,11 @@ The key goes to no other address (`techo-sync--session-key').")
 (defvar techo-sync--in-event nil
   "Non-nil while an event's transaction is open (`techo-sync--event').")
 
+(defvar techo-sync--login-waits nil
+  "This session's login waits: an alist of (ADDRESS . UNTIL).
+ADDRESS is \"HOST:PORT\"; UNTIL is a whole number of seconds since the
+epoch.  `techo-sync--login-wait' joins it with the data directory's file.")
+
 (defvar techo-sync--event-sends nil
   "The requests the open event sends once it commits, newest first.")
 
@@ -226,7 +240,7 @@ Nothing is opened."
   (when techo-sync--store (techo-store-close techo-sync--store))
   (setq techo-sync--store nil
         techo-sync--key nil techo-sync--key-server nil
-        techo-sync--hold nil
+        techo-sync--hold nil techo-sync--login-waits nil
         techo-sync--out nil techo-sync--feed nil
         techo-sync--timer nil techo-sync-log nil techo-sync-requests nil))
 
@@ -2640,6 +2654,123 @@ Return `signed-in', or `lost' when the feed's end cannot be read."
       (techo-sync--pump))
     outcome))
 
+;;;; The data directory and the login's wait
+
+(defconst techo-sync-sync-markers '(".stfolder" ".dropbox")
+  "Files a sync tool puts at the top of a folder it syncs.
+Syncthing's and Dropbox's, as the tools document them.")
+
+(defun techo-sync-data-dir-refusal (data)
+  "Return why the directory DATA may not hold Techo's data, or nil.
+`remote' for a remote name; `synced' when DATA, or a directory above
+it, holds one of `techo-sync-sync-markers'.  From
+`techo-shell-data-dir-refusal', without the Techo directory's grounds."
+  (cond ((file-remote-p data) 'remote)
+        ((let ((dir (file-name-as-directory (file-truename data))) (found nil))
+           (while (and dir (not found))
+             (setq found (seq-some (lambda (marker)
+                                     (file-exists-p (expand-file-name marker dir)))
+                                   techo-sync-sync-markers))
+             (let ((up (file-name-directory (directory-file-name dir))))
+               (setq dir (and up (not (equal up dir)) up))))
+           found)
+         'synced)))
+
+(defconst techo-sync-login-wait-most 900
+  "The longest wait, in seconds, a login's 429 gives: the guide's.")
+
+(defun techo-sync-login-waits (text now)
+  "Return the login waits in TEXT still running at NOW, seconds since the epoch.
+TEXT is the login-wait file's: one printed alist of (ADDRESS . UNTIL).
+A wait that has passed is left out, and so is one further off than
+`techo-sync-login-wait-most': no answer gave it.  Text of any other
+form holds no wait.  Nothing in TEXT is evaluated."
+  (let ((form (condition-case nil
+                  (let ((read-circle nil))
+                    (car (read-from-string text)))
+                (error nil))))
+    (and (proper-list-p form)
+         (seq-every-p (lambda (entry)
+                        (and (consp entry) (stringp (car entry))
+                             (integerp (cdr entry))))
+                      form)
+         (seq-filter (lambda (entry)
+                       (< now (cdr entry) (+ now techo-sync-login-wait-most 1)))
+                     form))))
+
+(defun techo-sync-retry-after (value)
+  "Return the wait in VALUE, a Retry-After header's text, in seconds, or nil.
+Only a whole number above zero is a wait; one above
+`techo-sync-login-wait-most' is that many seconds."
+  (and (stringp value)
+       (string-match-p "\\`[0-9]\\{1,9\\}\\'" value)
+       (let ((seconds (string-to-number value)))
+         (and (> seconds 0) (min seconds techo-sync-login-wait-most)))))
+
+(defun techo-sync--login-wait-file ()
+  "Return the login-wait file's name, or nil when no directory may hold it."
+  (and techo-data-directory
+       (not (techo-sync-data-dir-refusal techo-data-directory))
+       (expand-file-name "login-wait" techo-data-directory)))
+
+(defun techo-sync--login-waits-now ()
+  "Return every login wait still running: this session's and the file's.
+A file that cannot be read holds no wait: the server refuses a login
+sent too soon."
+  (let* ((now (truncate (float-time)))
+         (file (techo-sync--login-wait-file))
+         (kept (and file
+                    (condition-case nil
+                        (with-temp-buffer
+                          (insert-file-contents file)
+                          (techo-sync-login-waits (buffer-string) now))
+                      (error nil))))
+         (waits (techo-sync-login-waits (prin1-to-string techo-sync--login-waits)
+                                        now)))
+    (dolist (entry kept waits)
+      (let ((have (assoc (car entry) waits)))
+        (cond ((null have) (push (cons (car entry) (cdr entry)) waits))
+              ((> (cdr entry) (cdr have)) (setcdr have (cdr entry))))))))
+
+(defun techo-sync--login-address (address)
+  "Return ADDRESS, (HOST . PORT), as the login-wait file names it."
+  (concat (downcase (car address)) ":" (cdr address)))
+
+(defun techo-sync--login-wait (address)
+  "Return the seconds a login to ADDRESS, (HOST . PORT), must still wait, or nil."
+  (let ((until (cdr (assoc (techo-sync--login-address address)
+                           (techo-sync--login-waits-now)))))
+    (and until (max 1 (- until (truncate (float-time)))))))
+
+(defun techo-sync--login-wait-keep (address seconds)
+  "Keep a wait of SECONDS for logins to ADDRESS, in memory and in the file.
+The file is written whole, beside its name, then renamed.  When it
+cannot be written the wait holds for this session, and the log says so."
+  (let* ((until (+ (truncate (float-time)) seconds))
+         (name (techo-sync--login-address address))
+         (waits (cons (cons name until)
+                      (seq-remove (lambda (entry) (equal (car entry) name))
+                                  (techo-sync--login-waits-now))))
+         (file (techo-sync--login-wait-file)))
+    (setq techo-sync--login-waits waits)
+    (condition-case err
+        (if (null file)
+            (when techo-data-directory
+              (techo-sync--log 'user "The login's wait is kept for this session \
+only: `techo-data-directory' is %s."
+                               (techo-sync-data-dir-refusal techo-data-directory)))
+          (let ((dir (file-name-directory file)) (create-lockfiles nil))
+            (unless (file-directory-p dir)
+              (with-file-modes #o700 (make-directory dir t)))
+            (let ((temp (make-temp-file (concat file "."))))
+              ;; `make-temp-file' made it the user's alone.
+              (write-region (let ((print-length nil) (print-level nil))
+                              (concat (prin1-to-string waits) "\n"))
+                            nil temp nil 'silent)
+              (rename-file temp file t))))
+      (error (techo-sync--log 'user "The login's wait is kept for this session \
+only: %s." (error-message-string err))))))
+
 ;;;###autoload
 (defun techo-sync-login (&optional email password)
   "Sign in to `techo-sync-server': with the stored key, else with a new one.
@@ -2716,18 +2847,29 @@ clears the password read."
              (techo-store-set-field techo-sync--store :key-id nil)
              (techo-store-set-field techo-sync--store :key-user nil))))
         (techo-sync--log 'user "%s" (alist-get 'refused techo-sync--login-messages)))
-      (let ((file (techo-sync--plaintext-target auth-sources)))
-        (when (and file interactive
-                   (not (yes-or-no-p (format "Techo: the key would be \
+      (if (techo-sync--login-wait address)
+          ;; Rule `login-wait': no login until the 429's wait has passed.
+          (progn (techo-sync--log-login-wait address) 'waiting)
+        (let ((file (techo-sync--plaintext-target auth-sources)))
+          (when (and file interactive
+                     (not (yes-or-no-p (format "Techo: the key would be \
 written unencrypted to %s.  Go on? " file))))
-          (user-error "Techo: not logged in")))
-      (let* ((email (or email (read-string "Techo email: ")))
-             (password (or password (read-passwd "Techo password: ")))
-             (outcome (techo-sync--login-1 email password address)))
-        (when interactive (clear-string password))
-        (unless (eq outcome 'signed-in)
-          (techo-sync--log 'user "%s" (alist-get outcome techo-sync--login-messages)))
-        outcome)))))
+            (user-error "Techo: not logged in")))
+        (let* ((email (or email (read-string "Techo email: ")))
+               (password (or password (read-passwd "Techo password: ")))
+               (outcome (techo-sync--login-1 email password address)))
+          (when interactive (clear-string password))
+          (cond ((eq outcome 'signed-in))
+                ((and (eq outcome 'rate-limited) (techo-sync--login-wait address))
+                 (techo-sync--log-login-wait address))
+                (t (techo-sync--log 'user "%s" (alist-get outcome
+                                                          techo-sync--login-messages))))
+          outcome))))))
+
+(defun techo-sync--log-login-wait (address)
+  "Tell the person how long a login to ADDRESS must wait."
+  (techo-sync--log 'user "Too many login tries: wait %d seconds, then log in \
+again." (techo-sync--login-wait address)))
 
 (defun techo-sync--login-1 (email password address)
   "Log in as EMAIL with PASSWORD and keep the key for ADDRESS, (HOST . PORT).
@@ -2742,6 +2884,10 @@ Return the outcome."
          (outcome (techo-sync-login-outcome (plist-get answer :status)
                                             (alist-get 'code json))))
     (clear-string (plist-get request :body))
+    (when (eq outcome 'rate-limited)
+      (let ((seconds (techo-sync-retry-after
+                      (techo-http-header answer "retry-after"))))
+        (when seconds (techo-sync--login-wait-keep address seconds))))
     (if (not (eq outcome 'ok))
         outcome
       (let* ((key (alist-get 'key json)) (key-id (alist-get 'id json))

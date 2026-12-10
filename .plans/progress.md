@@ -67,9 +67,12 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1b3, the scope on disk, is next** ([milestones.md](milestones.md#m1b-scope-owner-and-keys)):
-  the data directory, the store at `DATA/scopes/ACCOUNT/`, the scope
-  lock, a busy store that never fails a save, the login-wait file.
+- **M1b3b, the scope on disk, is next** ([milestones.md](milestones.md#m1b-scope-owner-and-keys)):
+  the store at `DATA/scopes/ACCOUNT/`, the scope lock, a busy store
+  that never fails a save. **It waits on the owner:** with no Techo
+  directory until M5a there is no `.techo-account` to name the scope
+  at start. Proposed: a file `DATA/account` stands in for it, and no
+  store is open before the first login, as identity.md's `no-scope`.
 - **With the owner:** M1b's cut in three; the tree lock and
   `.techo-account` moved to M5a, where a Techo directory first
   exists; the Bearer registration kept global (recommended).
@@ -96,6 +99,30 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1b3a: the data directory and the login's wait (2026-12-09)
+
+- **Delivers:**
+  - **`techo-data-directory`,** by default `techo` under the XDG data
+    home. A remote one, or one under a Syncthing or Dropbox folder, is
+    not used (`techo-sync-data-dir-refusal`).
+  - **Rule `login-wait`.** A login's `429` keeps its `Retry-After` in
+    `DATA/login-wait`, by the server's address. Until it passes a
+    login sends nothing, in this session or a later one, and says how
+    many seconds are left.
+  - **Safe whatever the file holds.** A wait that has passed, one
+    further off than the guide's 900 seconds (a clock set back, an
+    edited file) and text of any other form hold no login back: the
+    server refuses one sent too soon. A `Retry-After` above 900 is 900.
+  - **When the file cannot be written** the wait holds for the
+    session and the person is told it is not kept.
+- **Evidence:** `make check-all`; seven specifications, each watched
+  failing by an assertion ([record](shell-mutations.md)); the three
+  end-to-end checks on the host.
+- **Not done:** the store is not in the data directory yet (M1b3b).
+  The refusals that need a Techo directory (`in-tree`, `holds-tree`)
+  go with the tree. A wait is not synced to disk before the rename: a
+  crash loses it, and the server refuses the login.
 
 ### M1 slice M1b2: the key's life (2026-12-09)
 
@@ -665,7 +692,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 157 shell ERT specifications (84 at the time); the
+- **Evidence:** 164 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,
