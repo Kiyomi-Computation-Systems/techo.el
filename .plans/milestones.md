@@ -186,6 +186,21 @@ mark since `6c2d7a1` ("The restore mark").
   checked the way `check-identity.el` checks the prototypes, and
   `probe-owner-lock.el` runs against the production store.
 - Items 5, 6, 7, 26 (the login-wait file), 36 (the Bearer registration).
+- **Cut in three (2026-12-09, proposed to the owner):**
+  - **M1b1, the login's checks. Done.** Plain `http:` off this machine
+    refused (I9); a login for another account than the store's refused;
+    a fresh key not kept revoked with itself, or named (I5); the key
+    sent to no other address (I6).
+  - **M1b2, the key's life.** A `401` drops the key for good (I12);
+    logout (I4); `techo-keys`; `techo-rotate-key` (I7); the login-wait
+    file; a late login answer's key revoked.
+  - **M1b3, the scope on disk.** `techo-data-directory`; the store at
+    `DATA/scopes/ACCOUNT/`; the scope lock; a busy store never fails a
+    save; the move from `user-emacs-directory`.
+  - **Open, with the owner:** the tree lock, `.techo-account`,
+    `techo-adopt` and the overlap check need a Techo directory.
+    Production enrols single files until M5a's scan of a tree.
+    Proposed: they go with the tree, in M5a.
 
 ### M1c. The worker's write, as 0i decided
 

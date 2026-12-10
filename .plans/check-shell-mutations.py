@@ -430,6 +430,32 @@ MUTANTS = (
      '     (probing dispatch ((not mark-unheld) (not syncing) (not held) frozen\n'
      '                        (not budget-spent) (not fresh) flag-set covered\n'
      '                        may-have-landed) creating\n'),
+    # M1b1: the login's checks. Plain http: off this machine (I9); the store is one account's; a fresh key
+    # not kept is revoked or named (I5); the key goes to no other address (I6).
+    (SYNC, 'plain-http-login-goes', "    (if problem\n        (progn (techo-sync--log 'user \"Not logged in: %s.\" problem)",
+     "    (if nil\n        (progn (techo-sync--log 'user \"Not logged in: %s.\" problem)"),
+    (SYNC, 'loopback-by-prefix', '\\\\.[0-9]\\\\{1,3\\\\}\\\\\'" host))', '\\\\.[0-9]\\\\{1,3\\\\}" host))'),
+    (SYNC, 'plain-http-leave-covers-any-scheme', '          ((equal scheme "https") nil)\n          ((not (equal scheme "http"))',
+     '          ((or allow-plain (equal scheme "https")) nil)\n          ((not (equal scheme "http"))'),
+    (SYNC, 'fresh-key-of-another-account-kept',
+     "              ((techo-sync--other-account-p account)\n               (techo-sync--settle-key key key-id name) 'other-account)\n", ''),
+    (SYNC, 'fresh-key-of-another-account-not-revoked',
+     "               (techo-sync--settle-key key key-id name) 'other-account)", "               'other-account)"),
+    (SYNC, 'stored-key-of-another-account-used',
+     "     ((and stored (stringp account) (techo-sync--other-account-p account))",
+     "     ((and stored (stringp account) nil)"),
+    (SYNC, 'a-new-store-is-somebodys', "    (and own (not (equal own account)))))", "    (not (equal own account))))"),
+    (SYNC, 'unstored-key-not-revoked', "               (techo-sync--settle-key key key-id name) 'not-stored)", "               'not-stored)"),
+    (SYNC, 'unowned-key-not-revoked', "               (techo-sync--settle-key key key-id name) 'account)", "               'account)"),
+    (SYNC, 'unrevoked-key-not-named', "    (if (eql (plist-get answer :status) 200)\n        (techo-sync--log 'user \"The new key was revoked.\")",
+     "    (if answer\n        (techo-sync--log 'user \"The new key was revoked.\")"),
+    (SYNC, 'revoke-with-the-session-key', '                      "revoke" key))))', '                      "revoke"))))'),
+    (SYNC, 'key-sent-to-a-new-address',
+     "  (and (equal techo-sync--key-server techo-sync-server) techo-sync--key))", "  techo-sync--key)"),
+    (SYNC, 'address-change-unnoticed', "  (techo-sync--address-changed)\n  (when (and techo-sync--key (not techo-sync--out))",
+     "  (when (and techo-sync--key (not techo-sync--out))"),
+    (SYNC, 'sign-in-not-bound-to-its-address', "      (setq techo-sync--key key techo-sync--key-server techo-sync-server)",
+     "      (setq techo-sync--key key)"),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',

@@ -96,6 +96,13 @@
   :type '(choice (const :tag "None" nil) string)
   :group 'techo)
 
+(defcustom techo-sync-allow-plain-http nil
+  "Non-nil lets a login go to a plain http: server that is not this machine.
+The password and the key then cross the network unencrypted.  A server
+on this machine (localhost, 127.x.x.x, ::1) needs no leave."
+  :type 'boolean
+  :group 'techo)
+
 (defcustom techo-sync-store-file
   (expand-file-name "store.sqlite" (locate-user-emacs-file "techo/"))
   "The SQLite file the shell keeps its records in; nil keeps them in memory.
@@ -174,6 +181,10 @@ the Note wait (`techo-sync--wait'); no row for any other stops it.")
 (defvar techo-sync--store nil
   "The open store, or nil until the session opens it (`techo-sync--open').")
 
+(defvar techo-sync--key-server nil
+  "The `techo-sync-server' the session's key signed in to.
+The key goes to no other address (`techo-sync--session-key').")
+
 (defvar techo-sync--key nil
   "The API key while signed in.  Never logged, never in the store.")
 
@@ -211,7 +222,8 @@ Nothing is opened."
   (remove-hook 'after-save-hook #'techo-sync--after-save)
   (when techo-sync--store (techo-store-close techo-sync--store))
   (setq techo-sync--store nil
-        techo-sync--key nil techo-sync--out nil techo-sync--feed nil
+        techo-sync--key nil techo-sync--key-server nil
+        techo-sync--out nil techo-sync--feed nil
         techo-sync--timer nil techo-sync-log nil techo-sync-requests nil))
 
 (defun techo-sync--open ()
@@ -1697,6 +1709,20 @@ takes it" (techo-sync--name created)
 
 ;;;; The wire
 
+(defun techo-sync--session-key ()
+  "Return the session's key, while the server is the one it signed in to.
+Decision I6: once `techo-sync-server' is another address the key is
+never sent; the person logs in there."
+  (and (equal techo-sync--key-server techo-sync-server) techo-sync--key))
+
+(defun techo-sync--address-changed ()
+  "Sign out, in memory, when the server is not the one the key signed in to.
+The work is kept; nothing is sent until a login at the new address."
+  (when (and techo-sync--key (not (techo-sync--session-key)))
+    (setq techo-sync--key nil techo-sync--key-server nil)
+    (techo-sync--log 'user "The server address changed: log in again.  \
+Edits are kept, and the key was not sent to the new address.")))
+
 (defun techo-sync--authorized (request key)
   "Return REQUEST with KEY as its Bearer key, when KEY is non-nil."
   (if key
@@ -1717,7 +1743,8 @@ token."
     (error "Techo: a request is already on the wire: %s"
            (plist-get techo-sync--out :label)))
   (let* ((token (or token (cl-incf techo-sync--tokens)))
-         (authorized (techo-sync--authorized request (or key techo-sync--key)))
+         (authorized (techo-sync--authorized request
+                                             (or key (techo-sync--session-key))))
          (send (lambda ()
                  (let ((sent (float-time)))
                    (condition-case problem
@@ -1776,6 +1803,7 @@ and clears the request: the person can resume."
   "Put the next request on the wire, when it is free and the session signed in.
 One event (`techo-sync--pump-1').  Before a sign-in nothing is asked
 of the store, so a timer left by an ended session opens none."
+  (techo-sync--address-changed)
   (when (and techo-sync--key (not techo-sync--out))
     (techo-sync--event #'techo-sync--pump-1)))
 
@@ -2499,8 +2527,30 @@ From `techo-shell-account-id-p'."
     (lost . "No answer to the login: a key may have been made.")
     (account . "The server did not say whose key it is; nothing was stored.")
     (not-stored . "The key could not be stored in auth-source.")
+    (other-account . "That key or login is another account's; nothing was \
+sent.  This store is one account's: for another, set `techo-sync-store-file' \
+to another file.")
     (refused . "The stored key was refused; log in with your password."))
   "What the user is told for each way a login can end, from identity.md.")
+
+(defun techo-sync-server-problem (server allow-plain)
+  "Return why SERVER, a URL or nil, may not be logged in to; or nil.
+Decision I9: https:, or plain http: to this machine; plain http: to
+another host only when ALLOW-PLAIN is non-nil."
+  (let* ((url (and (stringp server) (url-generic-parse-url server)))
+         (scheme (and url (url-type url)))
+         (host (and url (url-host url))))
+    (cond ((or (null host) (string-empty-p host)) "no server is set")
+          ((equal scheme "https") nil)
+          ((not (equal scheme "http"))
+           (format "the server's address is neither https: nor http: (%s)" server))
+          ((or allow-plain
+               (member (downcase host) '("localhost" "::1" "[::1]"))
+               (string-match-p
+                "\\`127\\.[0-9]\\{1,3\\}\\.[0-9]\\{1,3\\}\\.[0-9]\\{1,3\\}\\'" host))
+           nil)
+          (t (format "plain http: to %s would send the password and the key \
+unencrypted; use https:, or set `techo-sync-allow-plain-http'" host)))))
 
 (defun techo-sync--server-address ()
   "Return (HOST . PORT) of `techo-sync-server', PORT a string."
@@ -2556,7 +2606,7 @@ Return `signed-in', or `lost' when the feed's end cannot be read."
                (techo-store-set-field techo-sync--store :seq (alist-get 'seq json))))
           (setq outcome 'lost))))
     (when (eq outcome 'signed-in)
-      (setq techo-sync--key key)
+      (setq techo-sync--key key techo-sync--key-server techo-sync-server)
       (when (and techo-sync-poll-interval (not techo-sync--timer))
         (setq techo-sync--timer (run-at-time techo-sync-poll-interval
                                              techo-sync-poll-interval
@@ -2580,11 +2630,46 @@ name.  The command waits for the server while it runs.  The store is
 opened first, so an earlier session's restart is taken before anything
 is sent."
   (interactive)
+  (let ((problem (techo-sync-server-problem techo-sync-server
+                                            techo-sync-allow-plain-http)))
+    (if problem
+        (progn (techo-sync--log 'user "Not logged in: %s." problem)
+               'plain-http)
+      (techo-sync--login email password (called-interactively-p 'any)))))
+
+(defun techo-sync--other-account-p (account)
+  "Return non-nil when the store is another account's than ACCOUNT.
+A store no login has signed in to is nobody's yet."
+  (let ((own (techo-sync-field :account)))
+    (and own (not (equal own account)))))
+
+(defun techo-sync--settle-key (key key-id name)
+  "Revoke KEY, of KEY-ID and NAME, with itself; if it stays, name it.
+Decision I5, for a fresh key the login does not keep.  The person is
+told its name and ID, never the key."
+  (let ((answer (and (techo-sync-account-id-p key-id)
+                     (techo-sync--call
+                      (techo-http-make-request
+                       "POST" (techo-sync--url (format "/v1/keys/%s/revoke" key-id))
+                       nil nil)
+                      "revoke" key))))
+    (if (eql (plist-get answer :status) 200)
+        (techo-sync--log 'user "The new key was revoked.")
+      (techo-sync--log 'user "The new key \"%s\" (%s) could not be revoked and \
+still works: revoke it from another device." name key-id))))
+
+(defun techo-sync--login (email password interactive)
+  "Sign in with the stored key, else as EMAIL with PASSWORD; return the outcome.
+INTERACTIVE non-nil asks before a key goes to an unencrypted file, and
+clears the password read."
   (techo-sync--open)
   (let* ((address (techo-sync--server-address))
          (stored (techo-sync--key-read (car address) (cdr address)))
          (account (and stored (techo-sync--account (cdr stored)))))
     (cond
+     ((and stored (stringp account) (techo-sync--other-account-p account))
+      (techo-sync--log 'user "%s" (alist-get 'other-account techo-sync--login-messages))
+      'other-account)
      ((and stored (stringp account))
       (techo-sync--signed-in (cdr stored) (car stored) account))
      ((and stored (not (eq account 'refused)))
@@ -2594,14 +2679,14 @@ is sent."
       (when stored
         (techo-sync--log 'user "%s" (alist-get 'refused techo-sync--login-messages)))
       (let ((file (techo-sync--plaintext-target auth-sources)))
-        (when (and file (called-interactively-p 'any)
+        (when (and file interactive
                    (not (yes-or-no-p (format "Techo: the key would be \
 written unencrypted to %s.  Go on? " file))))
           (user-error "Techo: not logged in")))
       (let* ((email (or email (read-string "Techo email: ")))
              (password (or password (read-passwd "Techo password: ")))
              (outcome (techo-sync--login-1 email password address)))
-        (when (called-interactively-p 'any) (clear-string password))
+        (when interactive (clear-string password))
         (unless (eq outcome 'signed-in)
           (techo-sync--log 'user "%s" (alist-get outcome techo-sync--login-messages)))
         outcome)))))
@@ -2610,10 +2695,10 @@ written unencrypted to %s.  Go on? " file))))
   "Log in as EMAIL with PASSWORD and keep the key for ADDRESS, (HOST . PORT).
 Return the outcome."
   (let* ((name (format "Emacs on %s, %s" (system-name) (format-time-string "%F")))
+         (name (substring name 0 (min 64 (length name))))
          (request (techo-http-make-request
                    "POST" (techo-sync--url "/v1/login") nil
-                   `((email . ,email) (password . ,password)
-                     (name . ,(substring name 0 (min 64 (length name)))))))
+                   `((email . ,email) (password . ,password) (name . ,name))))
          (answer (techo-sync--call request "login"))
          (json (techo-sync--json answer))
          (outcome (techo-sync-login-outcome (plist-get answer :status)
@@ -2623,9 +2708,13 @@ Return the outcome."
         outcome
       (let* ((key (alist-get 'key json)) (key-id (alist-get 'id json))
              (account (techo-sync--account key)))
-        (cond ((not (stringp account)) 'account)
+        ;; A fresh key that is not kept is revoked with itself, or named.
+        (cond ((not (stringp account))
+               (techo-sync--settle-key key key-id name) 'account)
+              ((techo-sync--other-account-p account)
+               (techo-sync--settle-key key key-id name) 'other-account)
               ((not (techo-sync--key-save (car address) (cdr address) key-id key))
-               'not-stored)
+               (techo-sync--settle-key key key-id name) 'not-stored)
               (t (techo-sync--signed-in key key-id account)))))))
 
 ;;;; The feed

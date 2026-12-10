@@ -688,6 +688,7 @@ The commits are counted, and a run can be killed at one."
           (techo-http-transport #'techo-store-test-transport)
           (techo-note-sync-function #'ignore)
           (techo-sync-server "http://techo.test")
+          (techo-sync-allow-plain-http t)
           (techo-sync-backoff 0) (techo-http-timeout 1) (techo-sync-poll-interval nil)
           (auth-sources (list (expand-file-name "authinfo" dir)))
           (auth-source-save-behavior t)

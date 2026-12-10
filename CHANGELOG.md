@@ -30,6 +30,11 @@ Note round trip against a disposable server (`make check-e2e`).
   stalls and says so, and `techo-sync-resume` sends it again.
 - A sync record is no longer read as absent when Emacs collects garbage
   in the middle of the read.
+- Login refuses plain `http:` to another machine unless
+  `techo-sync-allow-plain-http` is set, refuses an account other than
+  the store's, and revokes a new key it cannot keep. After
+  `techo-sync-server` changes, the key is not sent until you log in
+  again.
 - On first use, two Notes saved together no longer leave one waiting
   for good.
 - Two new Notes saved before either has synced are both created; a Note

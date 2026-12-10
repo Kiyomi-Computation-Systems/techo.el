@@ -798,10 +798,12 @@ byte-compile with no warning.
   (decision I9), `techo-keys`, the refusal message's details and the
   `DATA/login-wait` file's form (M1b), and a network-filesystem check
   (M5a; Linux's `/proc/self/mountinfo` could tell; nothing portable can).
-- **Production differs** from I5 and I6 and from the account scope today:
-  0k's shell neither revokes nor names a key it could not store, holds its
-  key apart from the server address, and does not compare accounts at
-  login ([one-note.md](one-note.md#production-differs), M1b). Its floor,
+- **Production differs** still, though less since M1b1: its shell
+  revokes or names a fresh key it does not keep (I5), sends the key to
+  no other address (I6), refuses plain `http:` off this machine (I9) and
+  refuses a login for another account than its store's. It has no scope
+  directory, lock or marker, and no logout, `techo-keys` or rotation
+  ([one-note.md](one-note.md#production-differs), M1b2 and M1b3). Its floor,
   Emacs 30.1, is in the package headers since slice 0l; the check at
   start-up is M1a's.
 - **Capture files across machines:** they carry no marker. A capture file

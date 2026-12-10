@@ -10,7 +10,7 @@ L1 and L2) and the floor's ([identity.md](identity.md#the-floor)).
 
 One SQLite file, `techo-sync-store-file`: by default `techo/store.sqlite` under
 `user-emacs-directory`; nil keeps the store in memory, as the unit specs do.
-Until M1b gives the store a scope, one file holds whichever account logs in.
+Until M1b3 gives the store a scope, one file is one account's: the first to log in. A login for another is refused (M1b1).
 
 | Table | Rows |
 |---|---|
