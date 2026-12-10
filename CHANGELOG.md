@@ -23,7 +23,7 @@ Note round trip against a disposable server (`make check-e2e`).
 - `techo-sync.el`, `techo-http.el`, `techo-note.el`, `techo-store.el`: one
   Note goes round trip against a real server (`make check-e2e`). Every
   package file requires Emacs 30.1.
-- Sync records are kept in SQLite (`techo-sync-store-file`), so a
+- Sync records are kept in SQLite, so a
   restart or a crash of Emacs loses none. An Emacs below 30.1 or a
   SQLite below 3.39.3 is refused by name. `make check-e2e-kills`.
 - A new Note whose first requests get no answer, as when offline,
@@ -41,6 +41,11 @@ Note round trip against a disposable server (`make check-e2e`).
   `techo-sync-rotate-key`.
 - `techo-data-directory`. After too many login tries the wait the
   server gives is kept there, so a restart does not forget it.
+- Each account's records are kept under `techo-data-directory`, and
+  only one Emacs at a time syncs an account. A second one is told.
+  Log in before enrolling a file.
+- A save is never failed by a busy store: it is taken a few seconds
+  later.
 - On first use, two Notes saved together no longer leave one waiting
   for good.
 - Two new Notes saved before either has synced are both created; a Note

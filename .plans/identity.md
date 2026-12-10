@@ -807,9 +807,13 @@ byte-compile with no warning.
   login waits, so the `401` rule covers a crash mid-rotation. Since
   M1b3a it has the data directory and the login-wait file: one printed
   alist of (`"HOST:PORT"` . until, in seconds since the epoch),
-  written beside its name and renamed. It has no
-  scope directory, lock or marker
-  ([one-note.md](one-note.md#production-differs), M1b3). Its floor,
+  written beside its name and renamed. Since M1b3b it has the scope
+  directory, the scope lock with its guard and token, and a save hook
+  that never fails a save. It is plain shell code, not this machine's
+  table (the owner, 2026-12-09), and `DATA/account` names the account
+  where `.techo-account` will. The tree lock, the marker,
+  `techo-adopt` and the overlap check go with the tree, in M5a
+  ([one-note.md](one-note.md#production-differs)). Its floor,
   Emacs 30.1, is in the package headers since slice 0l; the check at
   start-up is M1a's.
 - **Capture files across machines:** they carry no marker. A capture file

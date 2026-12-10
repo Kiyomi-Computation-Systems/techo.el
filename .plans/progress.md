@@ -67,15 +67,11 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1b3b, the scope on disk, is next** ([milestones.md](milestones.md#m1b-scope-owner-and-keys)):
-  the store at `DATA/scopes/ACCOUNT/`, the scope lock, a busy store
-  that never fails a save. **It waits on the owner:** with no Techo
-  directory until M5a there is no `.techo-account` to name the scope
-  at start. Proposed: a file `DATA/account` stands in for it, and no
-  store is open before the first login, as identity.md's `no-scope`.
-- **With the owner:** M1b's cut in three; the tree lock and
-  `.techo-account` moved to M5a, where a Techo directory first
-  exists; the Bearer registration kept global (recommended).
+- **M1c, the worker's write, is next** ([milestones.md](milestones.md#m1c-the-workers-write-as-0i-decided)).
+- **Decided by the owner, 2026-12-09:** `DATA/account` names the scope
+  until M5a; the tree lock, `.techo-account`, `techo-adopt` and the
+  overlap check go to M5a; the Bearer registration stays global; M1b3b
+  is plain shell code, checked well.
 - **For M2b:** the shell's `techo-sync--given-up` on `restore-learned`
   does not put a found given-up ID back to be asked again, as the
   models do since M1r4. It cannot matter until the shell reads a
@@ -99,6 +95,60 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1b3b: the scope on disk (2026-12-10)
+
+- **Delivers:**
+  - **The store has a place:** `DATA/scopes/ACCOUNT/store.db`, its
+    directory the user's alone. `techo-sync-store-file` is gone.
+  - **`DATA/account` names the account,** written once by a link and read
+    strictly: only a UUID and a newline, and only that becomes a path.
+    It stands in for `.techo-account` until M5a.
+  - **No store before the first login.** A command then sends nothing,
+    makes no file and says to log in. A first login takes the account,
+    then the lock, the store and the binding, then keeps the key.
+  - **The scope lock,** ported from the probe's prototype into
+    [techo-store.el](../techo-store.el): the open sequence, busy as a
+    refusal, the guard on the file's names, the token read back past
+    SQLite's cache, the device and inode. A second Emacs opens nothing
+    and is told.
+  - **The lock is checked before every event,** before a feed answer is
+    applied and before a Note's file is written. A writer that lost it
+    closes, says so once and writes nothing.
+  - **A busy store never fails a save.** The file is pending first, the
+    hook lets no signal out, a quit included, and a timer takes it again.
+  - **Every key a login makes is settled.** It is left for revoking
+    before it is stored and taken back when it signs in; if the store
+    cannot record it, it is revoked with itself or named.
+- **Evidence:** `make check-all`; the three end-to-end checks on the
+  host, the kill sweep now at 20 commits; the lock's cases run with
+  child Emacs processes, one killed with SIGKILL.
+  [Shell](shell-mutations.md) and [store](store-mutations.md) records.
+- **Two reviews, then stopped.** The first found four wrong results: a
+  feed answer and an enrol written after the lock was lost; a login
+  that read any key for the host when the store named none (also in
+  M1b2); a first login's key stored before it was left for revoking.
+  The second found that fix round's own gap, a new key unsettled when
+  the store could not record it, and an enrol of a read-only buffer.
+  All fixed, each with a test and a mutant; the last round was checked
+  with the reviewer's scripts, not a third review.
+- **Not done, and where it goes:**
+  - The tree lock, `.techo-account`, `techo-adopt`, the overlap check
+    (M5a). The identity machine as a table (decided against). A second
+    Emacs tries again on a command, not every 60 seconds; no
+    `techo-repair-marker` for a bad `DATA/account`: the message names
+    the file.
+  - A `401` and a lost lock together during a key command: the command
+    waits out its timeout, then says both. Reasoned, not run.
+  - A busy store's error still escapes a timer or an answer, as before
+    this slice.
+  - `techo-data-directory` nil is for the specs: its store is in
+    memory, so a later session cannot find or revoke an earlier one's
+    key. The option no longer offers it.
+  - The probe's `call-process` INFILE and other-reader cases are not
+    run against production; the token check they rest on is.
+- **Trap:** a hook that catches every condition swallows `ert-fail`
+  from a stub ([traps.md](traps.md)).
 
 ### M1 slice M1b3a: the data directory and the login's wait (2026-12-09)
 
@@ -362,8 +412,8 @@ close-out under **Close-outs**, newest first.
     [milestones.md](milestones.md#m1a-the-store) says why.
 - **Evidence:** `make check-all` in the container; on the host
   `make check-e2e`, `make check-e2e-kills` (19 kill points with each
-  transport) and `make check-e2e-breakages`. In ERT the round trip is
-  cut just before and right after each of its 19 commits. A child Emacs
+  transport; 20 since M1b3b) and `make check-e2e-breakages`. In ERT the round trip is
+  cut just before and right after each of its 19 commits (20 since M1b3b). A child Emacs
   killed around a commit leaves all of it or none
   (`probe-store-kill.el`). [store-mutations.md](store-mutations.md).
 - **One build, one review, one fix round.** The review found three
@@ -692,7 +742,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 164 shell ERT specifications (84 at the time); the
+- **Evidence:** 179 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

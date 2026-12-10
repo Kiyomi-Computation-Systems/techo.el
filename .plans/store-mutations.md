@@ -7,13 +7,13 @@ against a fake server, the round trip killed at every commit among them. Each mu
 the spec written to kill it ([store.md](store.md)). The end-to-end kill sweep and its breakages
 are [one-note.md](one-note.md)'s.
 
-38 mutants: 38 killed, 0 survived.
+67 mutants: 67 killed, 0 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `store-ert` 24 tests.
+Baseline: `store-ert` 39 tests.
 
 ## Killed
 
@@ -39,9 +39,9 @@ Baseline: `store-ert` 24 tests.
 | `an-answer-not-one-event` | `techo-sync.el` | killed | store-ert: `each-event-is-one-transaction-and-sends-after-it`, `the-round-trip-survives-a-kill-at-every-commit` |
 | `holds-after-the-sync` | `techo-sync.el` | killed | store-ert: `a-restore-commits-the-sync-and-every-hold-together` |
 | `in-flight-kept-across-a-restart` | `techo-sync.el` | killed | store-ert: `a-probe-stalled-offline-stays-stalled-in-a-later-session`, `the-round-trip-survives-a-kill-at-every-commit` |
-| `cursor-replaced-at-login` | `techo-sync.el` | killed | store-ert: `a-later-session-keeps-the-store`, `a-save-cut-before-its-commit-is-named-at-restart`, `a-waiting-note-waits-in-a-later-session-till-its-facts-change` and 1 more |
+| `cursor-replaced-at-login` | `techo-sync.el` | killed | store-ert: `a-later-session-keeps-the-store`, `a-save-cut-before-its-commit-is-named-at-restart`, `a-waiting-note-waits-in-a-later-session-till-its-facts-change` and 2 more |
 | `cursor-before-the-items` | `techo-sync.el` | killed | store-ert: `the-round-trip-survives-a-kill-at-every-commit` |
-| `key-kept-in-the-store` | `techo-sync.el` | killed | store-ert: `the-round-trip-survives-a-kill-at-every-commit` |
+| `key-kept-in-the-store` | `techo-sync.el` | killed | store-ert: `a-busy-store-never-fails-a-save`, `a-later-session-keeps-the-store`, `a-lock-lost-just-before-a-workers-write-writes-no-file` and 15 more |
 | `out-not-restored-on-rollback` | `techo-sync.el` | killed | store-ert: `an-event-that-does-not-commit-frees-the-wire` |
 | `stall-not-shown-at-sign-in` | `techo-sync.el` | killed | store-ert: `a-stalled-sync-is-shown-at-each-sign-in` |
 | `cut-save-not-named` | `techo-sync.el` | killed | store-ert: `a-save-cut-before-its-commit-is-named-at-restart` |
@@ -57,3 +57,32 @@ Baseline: `store-ert` 24 tests.
 | `wal-set-before-the-schema` | `techo-store.el` | killed | store-ert: `a-store-of-another-schema-is-refused-by-name` |
 | `sqlite-tables-judged` | `techo-store.el` | killed | store-ert: `a-store-of-another-schema-is-refused-by-name` |
 | `loops-kept` | `techo-store.el` | killed | store-ert: `every-value-a-record-holds-comes-back-as-it-was` |
+| `lock-waits-when-busy` | `techo-store.el` | killed | store-ert: `the-scope-lock-has-one-owner-till-sigkill` |
+| `lock-not-exclusive` | `techo-store.el` | killed | store-ert: `a-lock-file-replaced-while-it-is-taken-is-not-owned`, `a-second-acquire-in-the-owner-is-refused`, `a-stray-open-of-the-lock-file-is-refused` and 2 more |
+| `lock-busy-is-an-error` | `techo-store.el` | killed | store-ert: `a-lock-file-replaced-while-it-is-taken-is-not-owned`, `a-second-acquire-in-the-owner-is-refused`, `a-stray-open-of-the-lock-file-is-refused` and 2 more |
+| `lock-any-error-refused` | `techo-store.el` | killed | store-ert: `a-lock-file-that-is-no-database-is-an-error` |
+| `lock-directory-public` | `techo-store.el` | killed | store-ert: `a-second-acquire-in-the-owner-is-refused` |
+| `guarded-acquire-signals` | `techo-store.el` | killed | store-ert: `a-second-acquire-in-the-owner-is-refused` |
+| `guard-not-added` | `techo-store.el` | killed | store-ert: `a-stray-open-of-the-lock-file-is-refused` |
+| `guard-is-a-file-error` | `techo-store.el` | killed | store-ert: `a-stray-open-of-the-lock-file-is-refused` |
+| `guard-left-after-release` | `techo-store.el` | killed | store-ert: `a-later-session-keeps-the-store`, `a-probe-stalled-offline-stays-stalled-in-a-later-session`, `a-restart-ends-every-backoff` and 9 more |
+| `lock-identity-unchecked` | `techo-store.el` | killed | store-ert: `a-lock-lost-just-before-a-workers-write-writes-no-file`, `a-lock-lost-while-an-answer-is-taken-writes-no-stop`, `a-lost-lock-stops-an-enrol-before-it-writes` and 4 more |
+| `token-read-from-cache` | `techo-store.el` | killed | store-ert: `a-stray-close-of-the-lock-file-is-noticed` |
+| `token-not-checked` | `techo-store.el` | killed | store-ert: `a-stray-close-of-the-lock-file-is-noticed` |
+| `lock-identity-after-unchecked` | `techo-store.el` | killed | store-ert: `a-lock-file-replaced-while-it-is-taken-is-not-owned` |
+| `not-owner-opens-without-the-lock` | `techo-sync.el` | killed | store-ert: `another-emacs-holding-the-scope-opens-nothing-here` |
+| `lock-not-checked-before-an-event` | `techo-sync.el` | killed | store-ert: `a-lock-lost-while-an-answer-is-taken-writes-no-stop`, `a-lost-lock-stops-an-enrol-before-it-writes`, `a-lost-lock-writes-nothing` and 1 more |
+| `lost-lock-keeps-the-store-open` | `techo-sync.el` | killed | store-ert: `a-lock-lost-just-before-a-workers-write-writes-no-file`, `a-lock-lost-while-an-answer-is-taken-writes-no-stop`, `a-lost-lock-stops-an-enrol-before-it-writes` and 3 more |
+| `lost-lock-not-told` | `techo-sync.el` | killed | store-ert: `a-lock-lost-while-an-answer-is-taken-writes-no-stop`, `a-lost-lock-stops-an-enrol-before-it-writes`, `a-lost-lock-stops-the-feed-before-it-writes` and 2 more |
+| `save-hook-lets-errors-out` | `techo-sync.el` | killed | store-ert: `a-busy-store-never-fails-a-save`, `a-lost-lock-writes-nothing`, `an-event-that-does-not-commit-frees-the-wire` and 1 more |
+| `quit-escapes-the-save-hook` | `techo-sync.el` | killed | store-ert: `a-busy-store-never-fails-a-save` |
+| `save-not-pending` | `techo-sync.el` | killed | store-ert: `a-busy-store-never-fails-a-save`, `an-event-that-does-not-commit-frees-the-wire`, `the-pending-retry-stops-once-the-store-is-closed` |
+| `retry-drops-a-failure` | `techo-sync.el` | killed | store-ert: `a-busy-store-never-fails-a-save` |
+| `no-retry-timer` | `techo-sync.el` | killed | store-ert: `a-busy-store-never-fails-a-save` |
+| `quit-flag-kept` | `techo-sync.el` | killed | store-ert: `a-busy-store-never-fails-a-save` |
+| `enrol-writes-outside-an-event` | `techo-sync.el` | killed | store-ert: `a-lost-lock-stops-an-enrol-before-it-writes` |
+| `feed-answer-unchecked` | `techo-sync.el` | killed | store-ert: `a-lost-lock-stops-the-feed-before-it-writes` |
+| `feed-takes-a-lost-lock-as-a-stop` | `techo-sync.el` | killed | store-ert: `a-lost-lock-stops-the-feed-before-it-writes` |
+| `worker-write-unchecked` | `techo-sync.el` | killed | store-ert: `a-lock-lost-just-before-a-workers-write-writes-no-file` |
+| `answer-stop-outside-an-event` | `techo-sync.el` | killed | store-ert: `a-lock-lost-while-an-answer-is-taken-writes-no-stop` |
+| `retry-goes-on-after-the-close` | `techo-sync.el` | killed | store-ert: `the-pending-retry-stops-once-the-store-is-closed` |

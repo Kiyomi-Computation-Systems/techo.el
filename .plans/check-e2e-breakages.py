@@ -55,8 +55,8 @@ BREAKAGES = (
      "  (let ((save (plist-get record :save)) (agreed (plist-get record :agreed)))",
      "  (let ((save (plist-get record :save)) (agreed (plist-get record :base)))"),
     (SYNC, 'stored-key-ignored',
-     '         (stored (techo-sync--key-read (car address) (cdr address)\n'
-     '                                       (techo-sync--key-user)))',
+     '         (stored (and user\n'
+     '                      (techo-sync--key-read (car address) (cdr address) user)))',
      '         (stored nil)'),
     # M1r3: the restore mark.
     (SYNC, 'mark-not-sent-on-a-replace', '     (plist-get record :base-mark))))', '     nil)))'),

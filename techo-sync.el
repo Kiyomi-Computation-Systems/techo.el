@@ -75,6 +75,18 @@
 ;; it (`techo-sync--restarted').  The request on the wire, the feed's
 ;; page, the key and the logs are in memory only.  The key is in
 ;; `auth-source', never in the store.
+;;
+;; The scope (slice M1b3b, `.plans/identity.md', "Scope").  The store
+;; is one account's: `DATA/scopes/ACCOUNT/store.db', DATA being
+;; `techo-data-directory' and ACCOUNT the ID the file `DATA/account'
+;; names, which the first login writes, once.  It opens only under the
+;; scope's lock, `lock.db' beside it, which one Emacs holds; the lock is
+;; checked before each event, and a writer that lost it writes nothing.
+;; When no store can open, `techo-sync-not-open' says why, and every
+;; command, timer, network callback and hook takes it.  A save the
+;; store cannot take now is pending, and tried again by a timer: no
+;; signal leaves the save hook.  With `techo-data-directory' nil the
+;; store is in memory, with no lock.
 
 ;;; Code:
 
@@ -104,20 +116,15 @@ on this machine (localhost, 127.x.x.x, ::1) needs no leave."
   :type 'boolean
   :group 'techo)
 
-(defcustom techo-sync-store-file
-  (expand-file-name "store.sqlite" (locate-user-emacs-file "techo/"))
-  "The SQLite file the shell keeps its records in; nil keeps them in memory.
-In memory, ending the session or Emacs loses them.  Until milestone M1b
-binds the store to an account, one file holds whichever account logs in."
-  :type '(choice (const :tag "In memory" nil) file)
-  :group 'techo)
-
 (defcustom techo-data-directory (expand-file-name "techo" (xdg-data-home))
-  "The directory for what Techo keeps on this machine alone; nil keeps none.
-Keep it on a local disk that no tool syncs to another machine.  A
-remote directory, or one under a folder Syncthing or Dropbox syncs, is
-not used."
-  :type '(choice (const :tag "Keep nothing on disk" nil) directory)
+  "The directory for what Techo keeps on this machine alone.
+Each account's store is in it, under `scopes/', and the file `account'
+names the account this directory syncs.  Keep it on a local disk that
+no tool syncs to another machine.  A remote directory, or one under a
+folder Syncthing or Dropbox syncs, is not used.  Nil is for Techo's
+own tests: the store is then in memory, and a key a login makes is
+not found or revoked by a later session."
+  :type 'directory
   :group 'techo)
 
 (defcustom techo-sync-page-limit 50
@@ -183,12 +190,31 @@ answer (`recover'), a create's lost answer (`restart'), each also at a
 restart of the session, and a resume.  No row for one of these makes
 the Note wait (`techo-sync--wait'); no row for any other stops it.")
 
+(defconst techo-sync-pending-retry 5
+  "Seconds before the saves the store could not take are tried again.")
+
 (define-error 'techo-sync-outside-slice "Not in slice 0k")
+
+;; Its data: (REASON DETAIL).  REASON is `data-dir', `no-scope',
+;; `account-invalid', `not-owner' or `lock-lost'.
+(define-error 'techo-sync-not-open "Techo has no store open")
 
 ;;;; The session
 
 (defvar techo-sync--store nil
   "The open store, or nil until the session opens it (`techo-sync--open').")
+
+(defvar techo-sync--lock nil
+  "The scope lock while the session holds it; nil for a store in memory.")
+
+(defvar techo-sync--scope nil
+  "The account ID of the open store's scope; nil for a store in memory.")
+
+(defvar techo-sync--pending nil
+  "Saved files whose save the store has not taken yet, newest first.")
+
+(defvar techo-sync--pending-timer nil
+  "The timer that tries the pending saves again, while one waits.")
 
 (defvar techo-sync--key-server nil
   "The `techo-sync-server' the session's key signed in to.
@@ -229,33 +255,133 @@ epoch.  `techo-sync--login-wait' joins it with the data directory's file.")
 (defvar techo-sync--event-sends nil
   "The requests the open event sends once it commits, newest first.")
 
+(defun techo-sync--close ()
+  "Close the session's store, then let go of its lock.
+The key, the request out, the feed, the poll timer and the pending
+saves go from memory; the save hook goes.  The logs stay."
+  (let ((store techo-sync--store) (lock techo-sync--lock))
+    (when techo-sync--timer (cancel-timer techo-sync--timer))
+    (when techo-sync--pending-timer (cancel-timer techo-sync--pending-timer))
+    (remove-hook 'after-save-hook #'techo-sync--after-save)
+    (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil
+          techo-sync--key nil techo-sync--key-server nil
+          techo-sync--hold nil techo-sync--out nil techo-sync--feed nil
+          techo-sync--timer nil techo-sync--pending nil
+          techo-sync--pending-timer nil)
+    (unwind-protect
+        (when store (techo-store-close store))
+      (when lock (techo-store-lock-release lock)))))
+
 (defun techo-sync-reset ()
   "End the session: forget what is in memory, and close the store.
-The key, the request out, the feed and the logs go.  The store's file
-keeps the records, the fields and the sync record for the next
-session; a store in memory (`techo-sync-store-file' nil) goes too.
+The key, the request out, the feed, the pending saves and the logs go.
+The store's file keeps the records, the fields and the sync record for
+the next session, and its lock is let go; a store in memory goes too.
 Nothing is opened."
-  (when techo-sync--timer (cancel-timer techo-sync--timer))
-  (remove-hook 'after-save-hook #'techo-sync--after-save)
-  (when techo-sync--store (techo-store-close techo-sync--store))
-  (setq techo-sync--store nil
-        techo-sync--key nil techo-sync--key-server nil
-        techo-sync--hold nil techo-sync--login-waits nil
-        techo-sync--out nil techo-sync--feed nil
-        techo-sync--timer nil techo-sync-log nil techo-sync-requests nil))
+  (techo-sync--close)
+  (setq techo-sync--login-waits nil techo-sync-log nil techo-sync-requests nil))
 
 (defun techo-sync--open ()
-  "Return the session's store, opening `techo-sync-store-file' if none is.
-A store an earlier session left takes its restart first
-\(`techo-sync--restarted'); if that fails, the store is closed again."
+  "Return the session's store, opening it if none is open.
+With `techo-data-directory' nil the store is in memory, with no lock.
+Else it is the store of the scope that DATA/account names, under that
+scope's lock (`techo-sync--open-scope').  When none can open, signal
+`techo-sync-not-open' with why: `data-dir' for a data directory that
+may not be used, `no-scope' with no account file (no login yet), and
+`account-invalid' for one that holds no account ID, with its name."
   (or techo-sync--store
-      (let ((store (techo-store-open techo-sync-store-file)) (done nil))
-        (setq techo-sync--store store)
-        (unwind-protect
-            (progn (techo-sync--restarted) (setq done t) store)
-          (unless done
-            (techo-store-close store)
-            (setq techo-sync--store nil))))))
+      (if (null techo-data-directory)
+          (techo-sync--opened (techo-store-open nil) nil nil)
+        (let ((refusal (techo-sync-data-dir-refusal techo-data-directory)))
+          (when refusal
+            (signal 'techo-sync-not-open (list 'data-dir refusal)))
+          (pcase (techo-sync--read-account)
+            (`(account ,account) (techo-sync--open-scope account))
+            (why (signal 'techo-sync-not-open
+                         (list why (techo-sync--account-file)))))))))
+
+(defun techo-sync--open-scope (account)
+  "Take the scope lock of ACCOUNT, then open its store; return the store.
+When another Emacs holds the lock, signal `techo-sync-not-open' with
+`not-owner'.  A later step that fails lets go of what the earlier ones
+took."
+  (let* ((dir (techo-sync--scope-directory account))
+         (lock (or (techo-store-lock-acquire dir)
+                   (signal 'techo-sync-not-open (list 'not-owner dir))))
+         (store nil))
+    (unwind-protect
+        (setq store (techo-store-open (expand-file-name "store.db" dir)))
+      (unless store (techo-store-lock-release lock)))
+    (techo-sync--opened store lock account)))
+
+(defun techo-sync--opened (store lock account)
+  "Hold STORE, LOCK and ACCOUNT for the session; return STORE.
+A store an earlier session left takes its restart first
+\(`techo-sync--restarted'); if that fails, the store is closed again
+and the lock let go."
+  (setq techo-sync--store store techo-sync--lock lock techo-sync--scope account)
+  (let ((done nil))
+    (unwind-protect
+        (progn (techo-sync--restarted) (setq done t) store)
+      ;; A lock lost meanwhile closed them already.
+      (when (and (not done) (eq techo-sync--store store))
+        (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil)
+        (unwind-protect (techo-store-close store)
+          (when lock (techo-store-lock-release lock)))))))
+
+(defun techo-sync--not-open-message (why)
+  "Return what the person is told for WHY, a `techo-sync-not-open''s data."
+  (pcase (car why)
+    ('data-dir (format "Nothing opens: `techo-data-directory' is %s; keep it on a \
+local disk that no tool syncs."
+                       (if (eq (cadr why) 'remote) "remote" "under a synced folder")))
+    ('no-scope "Not logged in: log in first (M-x techo-sync-login).")
+    ('account-invalid (format "Nothing opens: %s holds no account ID." (cadr why)))
+    ('not-owner "Another Emacs syncs this account: quit it, then run the command \
+again.")
+    ('lock-lost "This Emacs lost the lock of this account's store, so it stopped \
+syncing.  Edits are kept.")
+    (_ (format "No store opens: %S." why))))
+
+(defun techo-sync--command (function)
+  "Call FUNCTION for a command and return its value.
+When no store can open (`techo-sync-not-open'), tell the person why,
+in one sentence, and return the reason instead: `data-dir', `no-scope',
+`account-invalid', `not-owner' or `lock-lost'.  A lost lock was told
+when it was found."
+  (condition-case why (funcall function)
+    (techo-sync-not-open
+     (unless (eq (cadr why) 'lock-lost)
+       (techo-sync--log 'user "%s" (techo-sync--not-open-message (cdr why))))
+     (cadr why))))
+
+(defun techo-sync--background (function)
+  "Call FUNCTION for a timer, a network callback or a hook; return its value.
+When no store can open (`techo-sync-not-open'), log why and return
+nil: nothing signals out of it for that."
+  (condition-case why (funcall function)
+    (techo-sync-not-open
+     (techo-sync--log 'step "%s" (techo-sync--not-open-message (cdr why)))
+     nil)))
+
+(defun techo-sync--check-lock ()
+  "Go on only while the session's scope lock is still this Emacs's.
+Identity.md, `lock-file-replaced': before each event, each store write
+outside one, and each write of a Note file.  A lock no longer held
+ends the session (`techo-sync--lock-lost'), so nothing more is written.
+A store in memory has no lock to check."
+  (when (and techo-sync--lock (not (techo-store-lock-held-p techo-sync--lock)))
+    (techo-sync--lock-lost)))
+
+(defun techo-sync--lock-lost ()
+  "Stop the session: the scope's lock is no longer this Emacs's.
+Another may write the store now, so nothing more is written here: the
+store is closed and the lock let go.  The key is forgotten in memory,
+not left for revoking, since it still works.  The person is told,
+once.  Signal `techo-sync-not-open' with `lock-lost'."
+  (techo-sync--close)
+  (techo-sync--log 'user "%s" (techo-sync--not-open-message '(lock-lost)))
+  (signal 'techo-sync-not-open (list 'lock-lost)))
 
 (defun techo-sync--changed-since-taken-p (record)
   "Return non-nil when the bytes of RECORD's enrolled file are not those it took.
@@ -273,11 +399,15 @@ Everything the event changes in the store commits together, or none of
 it does: a save's events, an answer's step, a dispatch, the sync's
 decision with every Note's hold.  Inside an event FUNCTION is part of
 it.  A request the event sends goes on the wire only after the commit
-that records it as out; an event that does not commit sends nothing."
+that records it as out; an event that does not commit sends nothing.
+Before it begins, the scope's lock must still be this Emacs's
+\(identity.md, `lock-file-replaced'): if not, nothing is written
+\(`techo-sync--lock-lost')."
   (if techo-sync--in-event
       (funcall function)
     (let ((store (techo-sync--open)) (out techo-sync--out)
           (sends nil) (committed nil) (result nil))
+      (techo-sync--check-lock)
       (unwind-protect
           (let ((techo-sync--in-event t) (techo-sync--event-sends nil))
             (setq result (techo-store-transaction store
@@ -1702,7 +1832,7 @@ the Note and save again"
              (techo-store-put-record techo-sync--store id
                                      (plist-put record :retry-at
                                                 (+ (float-time) delay)))
-             (run-at-time delay nil #'techo-sync--pump))))))
+             (run-at-time delay nil #'techo-sync--pump-timer))))))
 
 (defun techo-sync--hand-off (id)
   "Start node ID's upload record from its established create record.
@@ -1767,10 +1897,13 @@ token."
          (send (lambda ()
                  (let ((sent (float-time)))
                    (condition-case problem
-                       (techo-http-send authorized
-                                        (lambda (answer)
-                                          (techo-sync--answered token request label
-                                                                handler sent answer)))
+                       (techo-http-send
+                        authorized
+                        (lambda (answer)
+                          ;; A network callback: a store that cannot open is logged.
+                          (techo-sync--background
+                           (lambda () (techo-sync--answered token request label
+                                                            handler sent answer)))))
                      (error (techo-sync--answered
                              token request label handler sent
                              (list :error 'not-sent
@@ -1798,12 +1931,16 @@ and clears the request: the person can resume."
       (unwind-protect
           (condition-case problem
               (funcall handler answer token)
+            ;; No store: not the Note's error, and nothing of it to stop.
+            (techo-sync-not-open (signal (car problem) (cdr problem)))
             (error
              (let ((why (format "an error in the shell: %s"
                                 (techo-http--redact (error-message-string problem)
                                                     request))))
                (if id
-                   (techo-sync--stop id why :in-flight nil)
+                   ;; An event of its own, so under the lock.
+                   (techo-sync--event
+                    (lambda () (techo-sync--stop id why :in-flight nil)))
                  (techo-sync--feed-stop why)))))
         (setq techo-sync-requests
               (techo-sync--bounded
@@ -1830,6 +1967,10 @@ of the store, so a timer left by an ended session opens none."
   (techo-sync--address-changed)
   (when (and techo-sync--key (not techo-sync--out) (not techo-sync--hold))
     (techo-sync--event #'techo-sync--pump-1)))
+
+(defun techo-sync--pump-timer ()
+  "Pump, for a timer: a store that cannot open is logged, never signalled."
+  (techo-sync--background #'techo-sync--pump))
 
 (defun techo-sync--pump-1 ()
   "Put the next request on the wire, when it is free and the session signed in.
@@ -2079,7 +2220,7 @@ it was not taken" (plist-get answer :status))))
   (techo-store-put-record techo-sync--store id
                           (plist-put (techo-sync-record id) :retry-at
                                      (+ (float-time) delay)))
-  (run-at-time delay nil #'techo-sync--pump))
+  (run-at-time delay nil #'techo-sync--pump-timer))
 
 ;;;; The restore mark's sync
 
@@ -2203,7 +2344,7 @@ decides nothing goes again after the shell's backoff."
              (techo-store-put-sync techo-sync--store
                                    (plist-put (techo-store-sync techo-sync--store)
                                               :retry-at (+ (float-time) delay)))
-             (run-at-time delay nil #'techo-sync--pump))))))
+             (run-at-time delay nil #'techo-sync--pump-timer))))))
 
 (defun techo-sync--restore-learned ()
   "Every Note takes `restore-learned': the server was restored.
@@ -2226,8 +2367,15 @@ unchanged.  A stopped Note takes it too, and sends once resumed."
   "Make the current buffer's file a Note to sync; its next save sends it.
 A file with no Techo drawer gets one, with a new version 7 ID, after
 its comment lines.  A file this slice cannot sync is refused, and the
-buffer is left as it was."
+buffer is left as it was.  So it is when no store opens: then return
+why (`techo-sync--command')."
   (interactive)
+  (techo-sync--command #'techo-sync--enrol))
+
+(defun techo-sync--enrol ()
+  "Enrol the current buffer's file; see `techo-sync-enrol'.
+The store is asked first, in an event: when none opens, or the lock is
+lost, the buffer is left as it was."
   (let* ((file (or (buffer-file-name)
                    (user-error "Techo: this buffer visits no file")))
          (text (buffer-substring-no-properties (point-min) (point-max)))
@@ -2240,28 +2388,77 @@ buffer is left as it was."
       (user-error "Techo: this file is not a Note this slice can sync: %s %s"
                   (plist-get projected :refused)
                   (or (plist-get projected :detail) "")))
+    ;; A drawer that cannot go in: nothing is enrolled.
+    (unless (equal new text) (barf-if-buffer-read-only))
+    ;; In an event, so under the lock, and before the buffer changes: a
+    ;; lock lost leaves the buffer as it was.
+    (techo-sync--event
+     (lambda ()
+       (unless (techo-sync--enrolled-p (file-truename file))
+         (techo-store-set-field techo-sync--store :enrolled
+                                (cons (file-truename file)
+                                      (techo-sync-field :enrolled))))))
     (unless (equal new text)
       (let ((at (or (cl-mismatch text new) (length text))))
         (save-excursion
           (goto-char (1+ at))
           (insert (substring new at (+ at (- (length new) (length text))))))))
-    (unless (techo-sync--enrolled-p (file-truename file))
-      (techo-store-set-field techo-sync--store :enrolled
-                             (cons (file-truename file)
-                                   (techo-sync-field :enrolled))))
     (add-hook 'after-save-hook #'techo-sync--after-save)
     (techo-sync--log 'user "%s is enrolled: save it to send it"
                      (file-name-nondirectory file))))
 
 (defun techo-sync--after-save ()
   "Take the save of the current buffer when its file is enrolled.
-A cheap check first: a remote buffer is never looked at, and the
-buffer's own truename is compared with no file system call."
+For `after-save-hook'.  With no store open it does nothing, and makes
+no SQLite call.  A cheap check first: a remote buffer is never looked
+at, and the buffer's own truename is compared with no file system
+call.  No signal leaves it (`techo-sync--take-save')."
   (when (and buffer-file-name buffer-file-truename
-             (techo-sync-field :enrolled)
              (not (file-remote-p buffer-file-name))
-             (techo-sync--enrolled-p (expand-file-name buffer-file-truename)))
-    (techo-sync-saved buffer-file-name)))
+             techo-sync--store)
+    (techo-sync--take-save buffer-file-name (expand-file-name buffer-file-truename))))
+
+(defun techo-sync--take-save (file &optional truename)
+  "Take the save of FILE, whose truename is TRUENAME, when it is enrolled.
+Return non-nil once it is taken, or found not enrolled.  Identity.md's
+`save-never-fails': FILE is pending, in memory, before the store is
+asked anything; the save is taken with `inhibit-quit', and no signal,
+not even a quit, leaves here.  A save the store cannot take, busy
+past its wait, stays pending, for a timer to try again
+\(`techo-sync--retry-pending'), and the log says why.  TRUENAME nil
+is FILE's own."
+  (cl-pushnew file techo-sync--pending :test #'equal)
+  (let ((inhibit-quit t) (taken nil))
+    (condition-case problem
+        (progn
+          (when (techo-sync--enrolled-p (or truename (file-truename file)))
+            (techo-sync-saved file))
+          (setq techo-sync--pending (delete file techo-sync--pending)
+                taken t))
+      (t (techo-sync--log 'step "%s is pending: %s" (file-name-nondirectory file)
+                          (error-message-string problem))))
+    ;; A C-g pressed meanwhile is absorbed.
+    (setq quit-flag nil)
+    (unless taken (techo-sync--retry-later))
+    taken))
+
+(defun techo-sync--retry-later ()
+  "Have a timer try what is pending again, unless one will already."
+  (when (and techo-sync--store techo-sync--pending (not techo-sync--pending-timer))
+    (setq techo-sync--pending-timer
+          (run-at-time techo-sync-pending-retry nil #'techo-sync--retry-pending))))
+
+(defun techo-sync--retry-pending ()
+  "Take each pending save again; those that fail again stay pending.
+For a timer.  A file that is gone is pending no more.  It stops once
+the store is closed, by a lost lock among others: it never opens one,
+nor takes a lock."
+  (setq techo-sync--pending-timer nil)
+  (cl-loop for file in (reverse techo-sync--pending)
+           while techo-sync--store
+           do (if (file-exists-p file)
+                  (techo-sync--take-save file)
+                (setq techo-sync--pending (delete file techo-sync--pending)))))
 
 (defun techo-sync--record-of-file (file)
   "Return the record of the Note in FILE, by truename, or nil."
@@ -2395,16 +2592,19 @@ in this slice" :hash hash))
 
 ;;;###autoload
 (defun techo-sync-push ()
-  "Send whatever is due now."
+  "Send whatever is due now.
+When no store opens, return why (`techo-sync--command')."
   (interactive)
-  (techo-sync--pump))
+  (techo-sync--command (lambda () (techo-sync--open) (techo-sync--pump))))
 
 ;;;###autoload
 (defun techo-sync-forget (file)
-  "Stop syncing FILE: forget its record and its enrolment, in the store."
+  "Stop syncing FILE: forget its record and its enrolment, in the store.
+When no store opens, return why (`techo-sync--command')."
   (interactive (list (or (buffer-file-name)
                          (user-error "Techo: this buffer visits no file"))))
-  (techo-sync--event (lambda () (techo-sync--forget-1 file))))
+  (techo-sync--command
+   (lambda () (techo-sync--event (lambda () (techo-sync--forget-1 file))))))
 
 (defun techo-sync--forget-1 (file)
   "Forget FILE's record and its enrolment, in the event open."
@@ -2427,10 +2627,12 @@ restore mark, which every Note waits for, is resumed first: its read
 goes again, with a new budget, and a Note stopped while holding its
 request after a restore keeps its own stop and reason.  A Note in a
 state this slice sends nothing from stays stopped, saying why.  One
-event, with what it sends."
+event, with what it sends.  When no store opens, return why
+\(`techo-sync--command')."
   (interactive (list (or (buffer-file-name)
                          (user-error "Techo: this buffer visits no file"))))
-  (techo-sync--event (lambda () (techo-sync--resume-1 file))))
+  (techo-sync--command
+   (lambda () (techo-sync--event (lambda () (techo-sync--resume-1 file))))))
 
 (defun techo-sync--resume-1 (file)
   "Carry on FILE's stopped or waiting Note, in the event open.
@@ -2555,10 +2757,15 @@ From `techo-shell-account-id-p'."
     (lost . "No answer to the login: a key may have been made.")
     (account . "The server did not say whose key it is; nothing was stored.")
     (not-stored . "The key could not be stored in auth-source.")
-    (other-account . "That key or login is another account's; nothing was \
-sent.  This store is one account's: for another, set `techo-sync-store-file' \
-to another file.")
-    (refused . "The stored key was refused; log in with your password."))
+    (other-account . "That key or login is another account's: none of this \
+account's work was sent with it.  This data directory is one account's: \
+for another, set `techo-data-directory' to another directory.")
+    (refused . "The stored key was refused; log in with your password.")
+    (bind-failed . "The account file in `techo-data-directory' could not be \
+written; nothing was stored.")
+    (scope-failed . "Not logged in; nothing was stored.")
+    (store-failed . "The store could not record the new key, so it was not \
+kept: log in again."))
   "What the user is told for each way a login can end, from identity.md.")
 
 (defun techo-sync-server-problem (server allow-plain)
@@ -2609,22 +2816,37 @@ open: a timer's event would nest in it."
            (let ((id (alist-get 'id (techo-sync--json answer))))
              (and (techo-sync-account-id-p id) id))))))
 
-(defun techo-sync--signed-in (key user account)
+(defun techo-sync--signed-in (key user account &optional recorded)
   "Hold KEY, stored under USER, for ACCOUNT; take the feed's end if none is kept.
-A cursor kept from an earlier session stays: the feed goes on from it.
-A key this one replaces is left for revoking, and every key so left is
+KEY is recorded as the store's first (`techo-sync--record-key'), unless
+RECORDED says it is already.  A cursor kept from an earlier session
+stays: the feed goes on from it.  Every key left for revoking is
 revoked with KEY.  A Note or a sync that a 401 stalled is resumed.  A
 sync stalled for another reason, in this session or an earlier one, is
 shown again.
 Return `signed-in', or `lost' when the feed's end cannot be read."
+  (unless recorded (techo-sync--record-key user account))
+  (techo-sync--signed-in-1 key))
+
+(defun techo-sync--record-key (user account)
+  "Record the key stored under USER as the store's key, for ACCOUNT; one event.
+A key it replaces is left for revoking.  USER, left for revoking when
+its key was made (`techo-sync--leave-new-key'), is left no more."
   (techo-sync--event
    (lambda ()
      (let ((old (techo-sync--key-user)))
        (when (and old (not (equal old user)))
          (techo-sync--leave-for-revoking old)))
+     ;; The key signed in with is the store's now: not left for revoking.
+     (when (member user (techo-sync-field :revoke))
+       (techo-store-set-field techo-sync--store :revoke
+                              (remove user (techo-sync-field :revoke))))
      (techo-store-set-field techo-sync--store :account account)
      (techo-store-set-field techo-sync--store :key-id (techo-sync--key-id-of user))
-     (techo-store-set-field techo-sync--store :key-user user)))
+     (techo-store-set-field techo-sync--store :key-user user))))
+
+(defun techo-sync--signed-in-1 (key)
+  "Sign in with KEY, recorded as the store's; see `techo-sync--signed-in'."
   (let ((outcome 'signed-in))
     (unless (techo-sync-field :cursor)
       (let* ((answer (techo-sync--call
@@ -2646,7 +2868,7 @@ Return `signed-in', or `lost' when the feed's end cannot be read."
       (when (and techo-sync-poll-interval (not techo-sync--timer))
         (setq techo-sync--timer (run-at-time techo-sync-poll-interval
                                              techo-sync-poll-interval
-                                             #'techo-sync-poll)))
+                                             #'techo-sync--poll-timer)))
       (techo-sync--log 'user "Signed in to %s." techo-sync-server)
       ;; A sync stalled in an earlier session is shown again, each session.
       (let ((stall (techo-sync-sync-stop)))
@@ -2675,6 +2897,71 @@ it, holds one of `techo-sync-sync-markers'.  From
                (setq dir (and up (not (equal up dir)) up))))
            found)
          'synced)))
+
+;;;; The scope: DATA/account names it
+
+(defun techo-sync-account-text-id (text)
+  "Return the account ID in TEXT, or nil.
+TEXT is the account file's: an account ID (`techo-sync-account-id-p')
+and one newline, nothing else."
+  (and (stringp text) (string-suffix-p "\n" text)
+       (let ((id (substring text 0 -1)))
+         (and (techo-sync-account-id-p id) id))))
+
+(defun techo-sync--account-file ()
+  "Return the name of the file that names the data directory's account."
+  (expand-file-name "account" techo-data-directory))
+
+(defun techo-sync--read-account ()
+  "Return (account ID) for the account DATA/account names.
+Return `no-scope' when there is no such file, and `account-invalid'
+when it holds anything but an account ID and a newline, or cannot be
+read.  At most 64 bytes are read: an account file is 37."
+  (let ((file (techo-sync--account-file)))
+    (condition-case nil
+        (if (not (file-exists-p file))
+            'no-scope
+          (let ((id (techo-sync-account-text-id
+                     (with-temp-buffer
+                       (insert-file-contents-literally file nil 0 64)
+                       (buffer-string)))))
+            (if id (list 'account id) 'account-invalid)))
+      (file-error 'account-invalid))))
+
+(defun techo-sync--scope-directory (account)
+  "Return the scope directory of ACCOUNT: DATA/scopes/ACCOUNT/.
+Only an account ID (`techo-sync-account-id-p') ever becomes part of a
+path: anything else signals."
+  (unless (techo-sync-account-id-p account)
+    (error "Techo: not an account ID: %S" account))
+  (file-name-as-directory
+   (expand-file-name account (expand-file-name "scopes" techo-data-directory))))
+
+(defun techo-sync--bind-account (account)
+  "Make DATA/account name ACCOUNT, once.
+Return `bound', `other-account' when it names another account already,
+or `bind-failed' when it cannot be written.  The ID and a newline go
+to a temporary file beside it, synced, which is then linked to its
+name; the link fails if the name exists.  So no reader sees half a
+file, and of two binders one wins.  No Emacs file lock is taken: a
+stale one cannot stop it."
+  (let ((file (techo-sync--account-file))
+        (create-lockfiles nil) (write-region-inhibit-fsync nil)
+        (coding-system-for-write 'no-conversion)
+        (temp nil))
+    (condition-case nil
+        (unwind-protect
+            (progn
+              (setq temp (make-temp-file (concat file ".")))
+              (write-region (concat account "\n") nil temp nil 'silent)
+              (condition-case nil
+                  (progn (add-name-to-file temp file) 'bound)
+                (file-already-exists
+                 (pcase (techo-sync--read-account)
+                   (`(account ,named) (if (equal named account) 'bound 'other-account))
+                   (_ 'bind-failed)))))
+          (when (and temp (file-exists-p temp)) (delete-file temp)))
+      (error 'bind-failed))))
 
 (defconst techo-sync-login-wait-most 900
   "The longest wait, in seconds, a login's 429 gives: the guide's.")
@@ -2781,10 +3068,15 @@ auth-source.  Every auth-source call is made here, in the command, never
 in a network callback.  Return the outcome: `signed-in', or a refusal's
 name.  The command waits for the server while it runs.  The store is
 opened first, so an earlier session's restart is taken before anything
-is sent."
+is sent.  With no scope yet (no login on this data directory), it is
+a password login, and the account's scope is made once the server says
+whose the key is (`techo-sync--first-scope').  When no store can open
+otherwise, nothing is sent, and the outcome says why
+\(`techo-sync--command')."
   (interactive)
   (let ((problem (techo-sync-server-problem techo-sync-server
-                                            techo-sync-allow-plain-http)))
+                                            techo-sync-allow-plain-http))
+        (interactive (called-interactively-p 'any)))
     (techo-sync--address-changed)
     (cond (problem (techo-sync--log 'user "Not logged in: %s." problem)
                    'plain-http)
@@ -2793,37 +3085,78 @@ is sent."
           ((techo-sync--session-key)
            (techo-sync--log 'user "Already logged in.")
            'already)
-          (t (techo-sync--login email password (called-interactively-p 'any))))))
+          (t (techo-sync--command
+              (lambda () (techo-sync--login email password interactive)))))))
 
 (defun techo-sync--other-account-p (account)
   "Return non-nil when the store is another account's than ACCOUNT.
-A store no login has signed in to is nobody's yet."
-  (let ((own (techo-sync-field :account)))
+The store's account is its scope's, or else the one a login signed in
+to.  A store in memory no login has signed in to is nobody's yet, and
+so is no store."
+  (let ((own (and techo-sync--store
+                  (or techo-sync--scope (techo-sync-field :account)))))
     (and own (not (equal own account)))))
+
+(defun techo-sync--open-or-none ()
+  "Return the session's store, opening it; nil when there is no scope yet.
+Any other reason no store opens signals, as in `techo-sync--open'."
+  (condition-case why (techo-sync--open)
+    (techo-sync-not-open
+     (if (eq (cadr why) 'no-scope) nil (signal (car why) (cdr why))))))
 
 (defun techo-sync--settle-key (key key-id name)
   "Revoke KEY, of KEY-ID and NAME, with itself; if it stays, name it.
 Decision I5, for a fresh key the login does not keep.  The person is
-told its name and ID, never the key."
-  (let ((answer (and (techo-sync-account-id-p key-id)
-                     (techo-sync--call
-                      (techo-http-make-request
-                       "POST" (techo-sync--url (format "/v1/keys/%s/revoke" key-id))
-                       nil nil)
-                      "revoke" key))))
-    (if (eql (plist-get answer :status) 200)
+told its name and ID, never the key.  Revoked, it is no longer left
+for revoking in a store still open (`techo-sync--leave-new-key'); a
+store that cannot record that now keeps it there, for the next key to
+revoke again, and nothing signals.  Return non-nil when it was revoked."
+  (let* ((answer (and (techo-sync-account-id-p key-id)
+                      (techo-sync--call
+                       (techo-http-make-request
+                        "POST" (techo-sync--url (format "/v1/keys/%s/revoke" key-id))
+                        nil nil)
+                       "revoke" key)))
+         (revoked (eql (plist-get answer :status) 200)))
+    (when (and revoked techo-sync--store)
+      (condition-case nil
+          (when (member key-id (techo-sync-field :revoke))
+            (techo-sync--event
+             (lambda ()
+               (techo-store-set-field techo-sync--store :revoke
+                                      (remove key-id (techo-sync-field :revoke))))))
+        (error nil)))
+    (if revoked
         (techo-sync--log 'user "The new key was revoked.")
       (techo-sync--log 'user "The new key \"%s\" (%s) could not be revoked and \
-still works: revoke it from another device." name key-id))))
+still works: revoke it from another device." name key-id))
+    revoked))
+
+(defun techo-sync--leave-new-key (key-id)
+  "Leave the fresh key KEY-ID for revoking, in the store; return t.
+Before the key is stored, so that a session cut short before it signs
+in leaves the key for the next one to revoke, not an orphan
+\(identity.md, \"Logging in\", step 7).  `techo-sync--signed-in' takes it
+out again."
+  (techo-sync--event
+   (lambda ()
+     (techo-store-set-field techo-sync--store :revoke
+                            (cons key-id (remove key-id (techo-sync-field :revoke))))))
+  t)
 
 (defun techo-sync--login (email password interactive)
   "Sign in with the stored key, else as EMAIL with PASSWORD; return the outcome.
 INTERACTIVE non-nil asks before a key goes to an unencrypted file, and
-clears the password read."
-  (techo-sync--open)
-  (let* ((address (techo-sync--server-address))
-         (stored (techo-sync--key-read (car address) (cdr address)
-                                       (techo-sync--key-user)))
+clears the password read.  A stored key is looked up only by the user
+the store names: with no scope yet, or a store that names no key (a
+login cut short, a key it could not store, a logout), it is a password
+login.  A read for no user would return whatever key was saved last
+for the server, another account's included."
+  (let* ((scope (techo-sync--open-or-none))
+         (address (techo-sync--server-address))
+         (user (and scope (techo-sync--key-user)))
+         (stored (and user
+                      (techo-sync--key-read (car address) (cdr address) user)))
          ;; Decision I12: a key the server refused is never sent again.
          (stored (and stored
                       (not (member (car stored) (techo-sync-field :dead)))
@@ -2862,8 +3195,12 @@ written unencrypted to %s.  Go on? " file))))
           (cond ((eq outcome 'signed-in))
                 ((and (eq outcome 'rate-limited) (techo-sync--login-wait address))
                  (techo-sync--log-login-wait address))
-                (t (techo-sync--log 'user "%s" (alist-get outcome
-                                                          techo-sync--login-messages))))
+                ;; Told when it was found (`techo-sync--lock-lost').
+                ((eq outcome 'lock-lost))
+                (t (techo-sync--log 'user "%s"
+                                    (or (alist-get outcome techo-sync--login-messages)
+                                        ;; A reason no store opened.
+                                        (techo-sync--not-open-message (list outcome))))))
           outcome))))))
 
 (defun techo-sync--log-login-wait (address)
@@ -2891,15 +3228,83 @@ Return the outcome."
     (if (not (eq outcome 'ok))
         outcome
       (let* ((key (alist-get 'key json)) (key-id (alist-get 'id json))
-             (account (techo-sync--account key)))
+             (account (techo-sync--account key))
+             (first (null techo-sync--store)) (refused nil))
         ;; A fresh key that is not kept is revoked with itself, or named.
         (cond ((not (stringp account))
                (techo-sync--settle-key key key-id name) 'account)
               ((techo-sync--other-account-p account)
                (techo-sync--settle-key key key-id name) 'other-account)
-              ((not (techo-sync--key-save (car address) (cdr address) key-id key))
-               (techo-sync--settle-key key key-id name) 'not-stored)
-              (t (techo-sync--signed-in key key-id account)))))))
+              ((and first (setq refused (techo-sync--first-scope account)))
+               (techo-sync--settle-key key key-id name) refused)
+              (t (techo-sync--keep-new-key key key-id name account address first)))))))
+
+(defun techo-sync--keep-new-key (key key-id name account address first)
+  "Keep KEY, a login's fresh key KEY-ID named NAME, for ACCOUNT; sign in.
+ADDRESS is (HOST . PORT); FIRST is non-nil when this login opened its
+scope.  Identity.md, \"Logging in\", step 7: the key is left for
+revoking, then stored and read back, then recorded as the store's key,
+and the session signed in.  Till it is recorded the key is the
+login's alone.  If a step fails (auth-source cannot store it, the
+store cannot record it, the lock was lost while the login waited), it
+is revoked with itself or named (`techo-sync--settle-key'), dropped
+from auth-source if it was stored, and what a first login opened is
+closed.  Stored, not revoked and still in auth-source, its user is
+marked dead (`techo-sync--mark-dead').  No signal of those steps
+reaches the person.  Return the outcome: as `techo-sync--signed-in'
+gives it, `not-stored', `lock-lost' or `store-failed'."
+  (let* ((saved nil)
+         (failed
+          (condition-case problem
+              (progn
+                (techo-sync--leave-new-key key-id)
+                (setq saved (techo-sync--key-save (car address) (cdr address) key-id key))
+                (when saved (techo-sync--record-key key-id account))
+                nil)
+            (techo-sync-not-open (cadr problem))
+            (error (techo-sync--log 'step "The new key was not recorded: %s"
+                                    (error-message-string problem))
+                   'store-failed))))
+    (if (and saved (not failed))
+        (techo-sync--signed-in key key-id account t)
+      (let ((revoked (techo-sync--settle-key key key-id name)))
+        (when (and saved (techo-sync--key-drop key-id) (not revoked))
+          (techo-sync--mark-dead key-id)))
+      (when (and first techo-sync--store) (techo-sync--close))
+      (or failed 'not-stored))))
+
+(defun techo-sync--mark-dead (user)
+  "Mark the key of USER dead, and left for revoking, in a store still open.
+No later login reads it.  Nothing signals: with no store open, or one
+that cannot record it now, nothing is written; the store names no such
+key user then, so no login reads it either."
+  (when techo-sync--store
+    (condition-case nil
+        (techo-sync--event (lambda () (techo-sync--leave-for-revoking user)))
+      (error nil))))
+
+(defun techo-sync--first-scope (account)
+  "Open the scope of ACCOUNT for its first login, and bind DATA/account to it.
+Identity.md, \"First login, no scope yet\": the scope's directory and
+its lock, then its store, then the binding.  Return nil once it is
+open and bound, else why not, with nothing of it left open:
+`not-owner' when another Emacs holds its lock, `other-account' when
+DATA/account names another account (another login bound it first),
+`bind-failed' when the file cannot be written, `scope-failed' when the
+store cannot be opened."
+  (let ((outcome 'scope-failed))
+    (unwind-protect
+        (condition-case problem
+            (progn
+              (techo-sync--open-scope account)
+              (setq outcome (pcase (techo-sync--bind-account account)
+                              ('bound nil)
+                              (why why))))
+          (techo-sync-not-open (setq outcome (cadr problem)))
+          (error (techo-sync--log 'user "The account's store could not be opened: %s."
+                                  (error-message-string problem))))
+      (when outcome (techo-sync--close)))
+    outcome))
 
 ;;;; The key's life
 
@@ -3004,8 +3409,13 @@ refused meanwhile, (:error signed-out), and nothing is sent."
 Decision I4.  Nothing more is sent.  If the server does not answer, the
 key is left for the next login's key to revoke.  The key is dropped
 from auth-source where the backend can; where it cannot, the person is
-told it is still there.  Return `signed-out', or `not-signed-in'."
+told it is still there.  Return `signed-out', or `not-signed-in'; when
+no store opens, why (`techo-sync--command')."
   (interactive)
+  (techo-sync--command #'techo-sync--logout))
+
+(defun techo-sync--logout ()
+  "Sign out; see `techo-sync-logout'."
   (techo-sync--address-changed)
   (let ((key techo-sync--key) (user (and techo-sync--store (techo-sync--key-user))))
     (if (not key)
@@ -3076,8 +3486,14 @@ Every page of `GET /v1/keys', asked with the session's key."
 (defun techo-sync-keys ()
   "List the account's keys in a buffer; return the keys, or `failed'.
 A key's last use counts writes only: a device that only reads looks
-unused."
+unused.  When no store opens, return why (`techo-sync--command')."
   (interactive)
+  (let ((interactive (called-interactively-p 'any)))
+    (techo-sync--command (lambda () (techo-sync--list-keys interactive)))))
+
+(defun techo-sync--list-keys (interactive)
+  "List the account's keys; see `techo-sync-keys'.
+INTERACTIVE non-nil shows the buffer."
   (if (not (techo-sync--session-key))
       (progn (techo-sync--log 'user "Not logged in.") 'failed)
     (let ((keys (techo-sync--keys)))
@@ -3088,14 +3504,15 @@ unused."
             (erase-buffer)
             (dolist (key keys) (insert (techo-sync--key-line key) "\n")))
           (special-mode)
-          (when (called-interactively-p 'any) (display-buffer (current-buffer)))))
+          (when interactive (display-buffer (current-buffer)))))
       (techo-sync--pump)
       keys)))
 
 ;;;###autoload
 (defun techo-sync-revoke-key (key-id)
   "Revoke KEY-ID, another key of the account; return non-nil when it is revoked.
-This Emacs's own key is revoked by `techo-sync-logout'."
+This Emacs's own key is revoked by `techo-sync-logout'.  When no store
+opens, return why (`techo-sync--command')."
   (interactive
    (let* ((keys (techo-sync-keys))
           (lines (and (listp keys)
@@ -3106,6 +3523,10 @@ This Emacs's own key is revoked by `techo-sync-logout'."
                                           keys)))))
      (unless lines (user-error "Techo: no key to revoke"))
      (list (cdr (assoc (completing-read "Revoke key: " lines nil t) lines)))))
+  (techo-sync--command (lambda () (techo-sync--revoke-key key-id))))
+
+(defun techo-sync--revoke-key (key-id)
+  "Revoke KEY-ID; see `techo-sync-revoke-key'."
   (cond ((not (techo-sync--session-key))
          (techo-sync--log 'user "Not logged in.") nil)
         ((not (techo-sync-account-id-p key-id))
@@ -3140,8 +3561,12 @@ Decision I7.  The old secret stops working at once.  If no answer comes
 the old secret is tried once, as the guide says: if the server refuses
 it, the key is gone and the person logs in again.  Return `rotated',
 `not-stored', `unchanged', `signed-out', `unknown', `busy', `refused'
-or `not-signed-in'."
+or `not-signed-in'; when no store opens, why (`techo-sync--command')."
   (interactive)
+  (techo-sync--command #'techo-sync--rotate-key))
+
+(defun techo-sync--rotate-key ()
+  "Swap the key's secret; see `techo-sync-rotate-key'."
   (techo-sync--address-changed)
   (let* ((user (and techo-sync--key (techo-sync--key-user)))
          (id (and user (techo-sync--key-id-of user))))
@@ -3286,8 +3711,18 @@ this slice" op)))
 (defun techo-sync-poll ()
   "Ask the feed what changed since the stored cursor, and apply it.
 A stopped feed starts again from the same cursor.  During a page, the
-poll is kept for when the page ends."
+poll is kept for when the page ends.  When no store opens, return why
+\(`techo-sync--command')."
   (interactive)
+  (techo-sync--command #'techo-sync--poll))
+
+(defun techo-sync--poll-timer ()
+  "Poll, for the poll timer: a store that cannot open is logged."
+  (techo-sync--background #'techo-sync--poll))
+
+(defun techo-sync--poll ()
+  "Ask the feed what changed, the store open first; see `techo-sync-poll'."
+  (techo-sync--open)
   (if (plist-get techo-sync--feed :page)
       (setq techo-sync--feed (plist-put techo-sync--feed :again t))
     (setq techo-sync--feed (list :wanted t)))
@@ -3303,10 +3738,13 @@ poll is kept for when the page ends."
   (techo-sync--log 'stop "the feed stopped: %s" why))
 
 (defmacro techo-sync--feed-guarded (&rest body)
-  "Run BODY, a step of the feed; any error stops the feed, once."
+  "Run BODY, a step of the feed; any error stops the feed, once.
+No store open (`techo-sync-not-open') is no error of the feed: it goes
+on up, and the feed is not stopped, since the session was closed."
   (declare (indent 0) (debug t))
   `(condition-case problem
        (progn ,@body)
+     (techo-sync-not-open (signal (car problem) (cdr problem)))
      (error (techo-sync--feed-stop
              (format "an error while applying the feed: %s"
                      (error-message-string problem))))))
@@ -3325,7 +3763,10 @@ poll is kept for when the page ends."
 The answer goes through the client's sync as a Note's does.  While a
 sync is due, or when it brings one, the answer is set aside and the
 feed asks again once the sync decides; one showing a mark left behind
-stops the feed, once."
+stops the feed, once.  An answer to the feed is no event, so the lock
+is checked first (`techo-sync--check-lock'): the sync's write and the
+items' writes come after."
+  (techo-sync--check-lock)
   (let* ((sync (techo-store-sync techo-sync--store))
          (facts (techo-sync-sync-answer-facts sync answer nil)))
     (when (plist-get answer :status) (techo-sync--sync-answer answer nil))
@@ -3439,7 +3880,9 @@ before; only then is NODE the base and the written text's projection
 agreed, in a commit of its own, the write's acknowledgement.  No store
 transaction is open across the write.  A directory sync that fails
 after the rename leaves the file holding NODE: the agreement is
-recorded and the person told."
+recorded and the person told.  The scope's lock is checked just before
+the write (`techo-sync--check-lock'): a writer that lost it writes no
+file."
   (let* ((record (techo-sync-record id)) (base (plist-get record :base))
          (file (plist-get record :file))
          (problem (techo-sync--file-problem record))
@@ -3467,6 +3910,7 @@ not in this slice"))
      ((techo-store-in-transaction-p techo-sync--store)
       (error "Techo: a file write inside a store transaction"))
      (t
+      (techo-sync--check-lock)
       (let* ((text (plist-get injected :text))
              (receipt (condition-case problem
                           (techo-note-write file text (plist-get read :attributes))

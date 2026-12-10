@@ -1048,6 +1048,21 @@ rule that avoids it.
   made it. The store's read refuses one
   (`techo-store-test-a-read-binds-no-value`).
 
+## A handler for every condition swallows a stub's `ert-fail`
+
+- **Expected:** a stub that calls `ert-fail` when the code under test
+  must not call it fails the test.
+- **Happened:** the save hook keeps every signal in
+  (`condition-case` with `t`), `ert-fail`'s included, so the test
+  passed with the stub called.
+- **See it again:** `scripts/guix-env sh -c 'emacs -Q --batch -l
+  .plans/reviews/2026-11-29/work/m1b3b/swallowed-ert-fail.el -f
+  ert-run-tests-batch-and-exit'`: the first test passes though its stub
+  ran; the second, which records the call and asserts after, fails.
+  Reproduced 2026-12-10.
+- **Rule:** under code that catches everything, a stub records its call
+  and the test asserts after.
+
 ## A turn on the wire that sends nothing ended the pump
 
 - **Expected:** when a Note's turn sends nothing (it stalls or stops),

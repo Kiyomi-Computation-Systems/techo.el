@@ -200,14 +200,17 @@ mark since `6c2d7a1` ("The restore mark").
   - **M1b3a, the data directory and the login's wait. Done**
     ([progress.md](progress.md#m1-slice-m1b3a-the-data-directory-and-the-logins-wait-2026-12-09)).
     `techo-data-directory`, its refusals, the login-wait file.
-  - **M1b3b, the scope on disk.** The store at
-    `DATA/scopes/ACCOUNT/`; the scope lock; a busy store never fails a
-    save; the move from `user-emacs-directory`. Waits on the owner:
-    what names the scope at start while there is no Techo directory.
-  - **Open, with the owner:** the tree lock, `.techo-account`,
-    `techo-adopt` and the overlap check need a Techo directory.
-    Production enrols single files until M5a's scan of a tree.
-    Proposed: they go with the tree, in M5a.
+  - **M1b3b, the scope on disk. Done**
+    ([progress.md](progress.md#m1-slice-m1b3b-the-scope-on-disk-2026-12-10)).
+    The store at `DATA/scopes/ACCOUNT/`; the scope lock; a busy store
+    never fails a save; the move from `user-emacs-directory`.
+    `DATA/account` names the scope until there is a Techo directory
+    (the owner, 2026-12-09).
+  - **Decided by the owner, 2026-12-09:** the tree lock,
+    `.techo-account`, `techo-adopt` and the overlap check go with the
+    tree, in M5a. url.el's Bearer registration stays global. The
+    identity rules are plain shell code, each with a test and a
+    mutant, not a ported table.
 
 ### M1c. The worker's write, as 0i decided
 

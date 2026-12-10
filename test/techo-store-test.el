@@ -465,7 +465,8 @@ level form of the package is read and every symbol walked (0i's L1)."
                    ("techo-store.el" defun techo-store--set-pragma sqlite-execute)
                    ("techo-store.el" defun techo-store-call-in-transaction sqlite-transaction)
                    ("techo-store.el" defun techo-store-call-in-transaction sqlite-commit)
-                   ("techo-store.el" defun techo-store-call-in-transaction sqlite-rollback)))))
+                   ("techo-store.el" defun techo-store-call-in-transaction sqlite-rollback)
+                   ("techo-store.el" defun techo-store--lock-execute sqlite-execute)))))
 
 ;;;; A fake Techo server
 
@@ -684,7 +685,6 @@ The commits are counted, and a run can be killed at one."
   (declare (indent 0) (debug t))
   `(let* ((dir (file-name-as-directory (make-temp-file "techo-store-trip" t)))
           (default-directory dir)
-          (techo-sync-store-file (expand-file-name "store.sqlite" dir))
           (techo-data-directory (expand-file-name "data" dir))
           (techo-http-transport #'techo-store-test-transport)
           (techo-note-sync-function #'ignore)
@@ -717,7 +717,8 @@ connection closes."
   (mapc #'cancel-timer techo-store-test-timers)
   (setq techo-store-test-timers nil)
   (dolist (timer (copy-sequence timer-list))
-    (when (eq (timer--function timer) #'techo-sync--pump) (cancel-timer timer)))
+    (when (memq (timer--function timer) '(techo-sync--pump techo-sync--pump-timer))
+      (cancel-timer timer)))
   (dolist (buffer (buffer-list))
     (when (and (buffer-file-name buffer) (file-in-directory-p (buffer-file-name buffer) dir))
       (with-current-buffer buffer (set-buffer-modified-p nil))
@@ -850,8 +851,8 @@ file."
   (let* ((whole (techo-store-test-trip
                   (let ((run (techo-store-test-run nil)))
                     (should (equal (techo-store-test-end) (techo-store-test-expected-end)))
-                    (dolist (file (list techo-sync-store-file
-                                        (concat techo-sync-store-file "-wal")))
+                    (dolist (file (list (techo-store-file techo-sync--store)
+                                        (concat (techo-store-file techo-sync--store) "-wal")))
                       (when (file-exists-p file)
                         (dolist (key (techo-store-test-get :keys))
                           (should-not (string-search key (techo-store-test-bytes file))))))
@@ -905,7 +906,9 @@ record already holds it as out.  A resume and a forget are events too."
                (lambda (request callback)
                  (push 'sent checked)
                  (let ((id (plist-get techo-sync--out :id)))
-                   (when (techo-store-in-transaction-p techo-sync--store)
+                   ;; A first login's requests go before any store is open.
+                   (when (and techo-sync--store
+                              (techo-store-in-transaction-p techo-sync--store))
                      (push (list (plist-get request :url) 'sent-inside-a-transaction) wrong))
                    (when (and id (not (eql (plist-get (techo-sync-record id) :in-flight)
                                            (plist-get techo-sync--out :token))))
@@ -948,13 +951,13 @@ the answer is taken, it sees the mark and the hold together."
                   (lambda (&rest _)
                     (push (list (techo-store-in-transaction-p techo-sync--store)
                                 (plist-get (techo-store-sync techo-sync--store) :synced)
-                                (techo-store-test-peek techo-sync-store-file id))
+                                (techo-store-test-peek (techo-store-file techo-sync--store) id))
                           learned))
                   '((name . techo-store-test)))
       (advice-add 'techo-sync--answered :after
                   (lambda (_token _request label &rest _)
                     (when (equal label "sync")
-                      (push (techo-store-test-peek techo-sync-store-file id) after)))
+                      (push (techo-store-test-peek (techo-store-file techo-sync--store) id) after)))
                   '((name . techo-store-test)))
       (unwind-protect
           (progn
@@ -972,8 +975,8 @@ the answer is taken, it sees the mark and the hold together."
 (ert-deftest techo-store-test-a-later-session-keeps-the-store ()
   "Ending a session opens and leaves nothing; the next keeps records and cursor.
 Its login asks only whose the key is: the cursor is not replaced.  Saves
-of the enrolled files are taken again.  By default the store's file is
-under `user-emacs-directory'."
+of the enrolled files are taken again.  By default the store is under
+the XDG data directory, not `user-emacs-directory'."
   (techo-store-test-trip
     (techo-store-test-act-login) (techo-store-test-settle)
     (techo-store-test-act-enrol) (techo-store-test-settle)
@@ -991,13 +994,14 @@ under `user-emacs-directory'."
                            (and (memq #'techo-sync--after-save after-save-hook) t))
                      (list '("/v1/account") cursor record t)))))
   (techo-store-test-in-dir
-    (let ((techo-sync-store-file (expand-file-name "x/store.sqlite" dir)))
+    (let ((techo-data-directory (expand-file-name "x/" dir)))
       (techo-sync-reset)
       (techo-sync--pump)
-      (should-not (file-exists-p (file-name-directory techo-sync-store-file)))))
-  (should (string-prefix-p (expand-file-name (locate-user-emacs-file "techo/"))
-                           (expand-file-name
-                            (eval (car (get 'techo-sync-store-file 'standard-value)) t)))))
+      (should-not (file-exists-p techo-data-directory))))
+  (let ((default (eval (car (get 'techo-data-directory 'standard-value)) t)))
+    (should (equal default (expand-file-name "techo" (xdg-data-home))))
+    (should-not (string-prefix-p (expand-file-name user-emacs-directory)
+                                 (expand-file-name default)))))
 
 (defmacro techo-store-test-shown (&rest body)
   "Run BODY; return what `message' showed meanwhile, oldest first."
@@ -1165,15 +1169,16 @@ may have been cut short when the last session ended.  Save it again to send it")
 
 (ert-deftest techo-store-test-an-event-that-does-not-commit-frees-the-wire ()
   "An event whose COMMIT fails sends nothing, and leaves the wire free.
-The request it would have sent never goes; the next save's does."
+The request it would have sent never goes; the next save's does.  The
+save itself does not fail: its file is pending (`save-never-fails')."
   (techo-store-test-trip
     (techo-store-test-act-login) (techo-store-test-settle)
     (techo-store-test-act-enrol) (techo-store-test-settle)
     (let ((real (symbol-function 'sqlite-commit)) (fail t) (sent (length techo-store-test-sent)))
       (cl-letf (((symbol-function 'sqlite-commit)
                  (lambda (db) (if fail (progn (setq fail nil) nil) (funcall real db)))))
-        (should (equal (car (techo-store-test-error #'techo-store-test-act-edit))
-                       'techo-store-transaction-failed)))
+        (should (equal (car (techo-store-test-error #'techo-store-test-act-edit)) 'ok)))
+      (should (equal (list fail techo-sync--pending) (list nil (list (expand-file-name "n.org")))))
       (should (equal (list techo-sync--out
                            (plist-get (techo-sync-record (techo-store-test-only-id)) :in-flight)
                            (techo-store-test-paths-since sent))
@@ -1216,6 +1221,495 @@ read."
                     (< (float-time) deadline))
           (accept-process-output nil 0.01))
         (should (member "/v1/changes/latest" (techo-store-test-paths-since sent)))))))
+
+;;;; The scope lock (M1b3b), against child Emacs processes
+
+;; A child Emacs loads the store (this suite's copy) and holds a lock,
+;; or a write transaction on the store, until it is killed with
+;; SIGKILL, as `.plans/probe-owner-lock.el' does.
+
+(defvar techo-store-test-children nil
+  "The child Emacs processes the running spec started.")
+
+(defun techo-store-test-emacs (&rest args)
+  "Return the command line of a child Emacs: the store loaded, then ARGS."
+  (append (list (expand-file-name invocation-name invocation-directory) "-Q" "--batch"
+                "-l" (expand-file-name "../techo-store.el" techo-store-test-directory))
+          args))
+
+(defun techo-store-test-child (ready form)
+  "Start a child Emacs to run FORM, then to wait to be killed.
+FORM makes the file READY once the child holds what it should.  Wait
+for it; fail if it never comes.  Return the process."
+  (let* ((deadline (+ (float-time) 30))
+         (proc (make-process
+                :name "techo-store-test-child" :noquery t :connection-type 'pipe
+                :buffer (generate-new-buffer " *techo-store-test-child*")
+                :command (techo-store-test-emacs
+                          "--eval" (prin1-to-string `(progn ,form (sleep-for 120)))))))
+    (push proc techo-store-test-children)
+    (while (and (not (file-exists-p ready)) (process-live-p proc) (< (float-time) deadline))
+      (accept-process-output proc 0.05))
+    (unless (file-exists-p ready)
+      (ert-fail (list "the child never got ready"
+                      (with-current-buffer (process-buffer proc) (buffer-string)))))
+    proc))
+
+(defun techo-store-test-holder (dir ready)
+  "Start a child Emacs to take the scope lock in DIR, then make READY."
+  (techo-store-test-child ready `(when (techo-store-lock-acquire ,dir)
+                                   (write-region "" nil ,ready nil 'silent))))
+
+(defun techo-store-test-kill (proc)
+  "SIGKILL PROC and wait until it is gone."
+  (when (process-live-p proc) (signal-process proc 9))
+  (while (process-live-p proc) (accept-process-output proc 0.05))
+  (kill-buffer (process-buffer proc)))
+
+(defun techo-store-test-try (dir)
+  "Return whether a new child Emacs takes DIR's scope lock: `owner' or `refused'."
+  (with-temp-buffer
+    (apply #'call-process (car (techo-store-test-emacs)) nil '(t nil) nil
+           (cdr (techo-store-test-emacs
+                 "--eval" (prin1-to-string
+                           `(princ (if (techo-store-lock-acquire ,dir) "owner" "refused"))))))
+    (intern (string-trim (buffer-string)))))
+
+(defun techo-store-test-take (dir)
+  "Try to take DIR's scope lock here, and let go of it at once.
+Return `owner', `refused', or what it signalled."
+  (condition-case problem
+      (let ((lock (techo-store-lock-acquire dir)))
+        (if (not lock) 'refused (techo-store-lock-release lock) 'owner))
+    (error problem)))
+
+(defmacro techo-store-test-with-children (&rest body)
+  "Run BODY; then kill every child it started, and take off any guard left."
+  (declare (indent 0) (debug t))
+  `(let ((techo-store-test-children nil))
+     (unwind-protect (progn ,@body)
+       (mapc #'techo-store-test-kill techo-store-test-children)
+       (setq file-name-handler-alist
+             (cl-remove #'techo-store--guard file-name-handler-alist :key #'cdr)))))
+
+(defmacro techo-store-test-locks (&rest body)
+  "Run BODY with `dir' a fresh directory, and with children; clean both up after."
+  (declare (indent 0) (debug t))
+  `(techo-store-test-in-dir (techo-store-test-with-children ,@body)))
+
+(ert-deftest techo-store-test-the-scope-lock-has-one-owner-till-sigkill ()
+  "Another Emacs holding the scope lock: an acquire here is refused at once.
+Refused, it holds nothing; once that Emacs is killed with SIGKILL the
+lock is free."
+  (techo-store-test-locks
+    (let* ((scope (expand-file-name "data/scopes/a" dir))
+           (holder (techo-store-test-holder scope (expand-file-name "ready" dir)))
+           (start (float-time))
+           (first (techo-store-test-take scope))
+           (took (- (float-time) start)))
+      (should (equal (list first (< took 0.5)) '(refused t)))
+      (should (eq (techo-store-test-take scope) 'refused))
+      (techo-store-test-kill holder)
+      (let ((lock (techo-store-lock-acquire scope)))
+        (unwind-protect (should (and lock (techo-store-lock-held-p lock)))
+          (when lock (techo-store-lock-release lock)))))))
+
+(ert-deftest techo-store-test-a-second-acquire-in-the-owner-is-refused ()
+  "In the Emacs that holds the scope lock, a second acquire is refused.
+It frees nothing: another Emacs is still refused, and the lock still
+holds.  Released, the lock is free.  The scope's directory is the
+user's alone."
+  (techo-store-test-locks
+    (let* ((scope (expand-file-name "data/scopes/a" dir))
+           (lock (techo-store-lock-acquire scope)))
+      (unwind-protect
+          (progn
+            (should (eql (file-modes scope) #o700))
+            (should (eq (techo-store-test-take scope) 'refused))
+            (should (eq (techo-store-test-try scope) 'refused))
+            (should (techo-store-lock-held-p lock)))
+        (techo-store-lock-release lock))
+      (should (eq (techo-store-test-try scope) 'owner)))))
+
+(ert-deftest techo-store-test-a-stray-open-of-the-lock-file-is-refused ()
+  "In the owning Emacs, nothing opens, replaces or removes the held lock file.
+Closing it would free the lock.  Each is refused with
+`techo-store-guarded', which is no `file-error', so `find-file-noselect'
+stops too.  The lock still holds; another Emacs is refused.  Released,
+the guard is off."
+  (techo-store-test-locks
+    (let* ((scope (expand-file-name "scope" dir))
+           (lock (techo-store-lock-acquire scope))
+           (file (techo-store-lock-file lock)))
+      (unwind-protect
+          (progn
+            (should (equal (mapcar (lambda (try) (car (techo-store-test-error try)))
+                                   (list (lambda () (with-temp-buffer (insert-file-contents file)))
+                                         (lambda () (with-temp-buffer
+                                                      (insert-file-contents-literally file)))
+                                         (lambda () (copy-file file (expand-file-name "copy.db" dir)))
+                                         (lambda () (kill-buffer (find-file-noselect file t t)))
+                                         (lambda () (delete-file file))
+                                         (lambda () (rename-file file (expand-file-name "moved.db" dir)))
+                                         (lambda () (write-region "" nil file nil 'silent nil 'excl))))
+                           (make-list 7 'techo-store-guarded)))
+            (should (eq (techo-store-test-try scope) 'refused))
+            (should (techo-store-lock-held-p lock)))
+        (techo-store-lock-release lock))
+      ;; The visit that was refused leaves an empty buffer.
+      (dolist (buffer (buffer-list))
+        (when (string-prefix-p "lock.db" (buffer-name buffer)) (kill-buffer buffer)))
+      (let ((left (rassq #'techo-store--guard file-name-handler-alist)))
+        (setq file-name-handler-alist
+              (cl-remove #'techo-store--guard file-name-handler-alist :key #'cdr))
+        (should-not left)))))
+
+(ert-deftest techo-store-test-a-replaced-lock-file-is-noticed ()
+  "A lock file deleted from outside, and owned anew elsewhere: the owner sees it.
+Another Emacs owns a new one.  The owner's file is no longer the one
+it locked, by device and inode."
+  (techo-store-test-locks
+    (let* ((scope (expand-file-name "scope" dir))
+           (lock (techo-store-lock-acquire scope)))
+      (unwind-protect
+          (progn
+            (should (techo-store-lock-held-p lock))
+            (let ((inhibit-file-name-handlers '(techo-store--guard))
+                  (inhibit-file-name-operation 'delete-file))
+              (delete-file (techo-store-lock-file lock)))
+            (techo-store-test-holder scope (expand-file-name "ready" dir))
+            (should-not (techo-store-lock-held-p lock)))
+        (techo-store-lock-release lock)))))
+
+(ert-deftest techo-store-test-a-stray-close-of-the-lock-file-is-noticed ()
+  "An open and close of the lock file past the guard: the owner sees it.
+It frees the lock.  Another Emacs takes it and writes its token, which
+the owner reads back from the file, its page cache dropped first."
+  (techo-store-test-locks
+    (let* ((scope (expand-file-name "scope" dir))
+           (lock (techo-store-lock-acquire scope)))
+      (unwind-protect
+          (progn
+            (let ((inhibit-file-name-handlers '(techo-store--guard))
+                  (inhibit-file-name-operation 'insert-file-contents))
+              (with-temp-buffer (insert-file-contents-literally (techo-store-lock-file lock))))
+            (techo-store-test-holder scope (expand-file-name "ready" dir))
+            (should-not (techo-store-lock-held-p lock)))
+        (techo-store-lock-release lock)))))
+
+(ert-deftest techo-store-test-a-lock-file-that-is-no-database-is-an-error ()
+  "Busy is a refusal; any other error is an error, and holds nothing."
+  (techo-store-test-locks
+    (let ((scope (expand-file-name "scope" dir)))
+      (make-directory scope)
+      (with-temp-file (expand-file-name "lock.db" scope) (insert (make-string 4096 ?x)))
+      (let ((taken (techo-store-test-take scope)))
+        (should (consp taken))
+        (should-not (techo-store--busy-p taken))
+        (should-not (rassq #'techo-store--guard file-name-handler-alist))))))
+
+(ert-deftest techo-store-test-a-lock-file-replaced-while-it-is-taken-is-not-owned ()
+  "The lock file's device and inode are read before the open and again after.
+A file replaced in between, and locked by another Emacs, is not taken."
+  (techo-store-test-locks
+    (let ((scope (expand-file-name "scope" dir)) (calls 0))
+      (make-directory scope)
+      (advice-add 'techo-store--identity :before
+                  (lambda (file)
+                    (when (= (cl-incf calls) 2)
+                      (delete-file file)
+                      (techo-store-test-holder scope (expand-file-name "ready" dir))))
+                  '((name . techo-store-test-window)))
+      (unwind-protect (should (eq (techo-store-test-take scope) 'refused))
+        (advice-remove 'techo-store--identity 'techo-store-test-window))
+      (should (> calls 2)))))
+
+;;;; The shell on a scope (M1b3b)
+
+(defun techo-store-test-told (regexp)
+  "Return how many log entries shown to the person match REGEXP."
+  (seq-count (lambda (l) (and (memq (nth 1 l) '(stop wait refused user))
+                              (techo-store-test-said-p regexp (nth 2 l))))
+             techo-sync-log))
+
+(defun techo-store-test-save-edit (line)
+  "Add LINE to n.org in a buffer and save it, with a hook after Techo's.
+Return (ERROR LATER): what the save signalled, a quit included, and
+whether the later hook ran."
+  (let ((later nil) (error nil))
+    (techo-store-test-in-buffer
+     (lambda ()
+       (goto-char (point-max))
+       (insert line)
+       (add-hook 'after-save-hook (lambda () (setq later t)) 90 t)
+       (setq error (condition-case problem (progn (save-buffer) nil)
+                     ((debug error quit) problem)))))
+    (list error later)))
+
+(ert-deftest techo-store-test-another-emacs-holding-the-scope-opens-nothing-here ()
+  "While another Emacs holds the scope's lock, this one opens and sends nothing.
+A login and a poll each say that Emacs syncs this account, and give
+`not-owner'.  Once it is killed with SIGKILL, the login opens the scope
+and signs in with the stored key."
+  (techo-store-test-trip
+    (techo-store-test-with-children
+      (techo-store-test-act-login) (techo-store-test-settle)
+      (let ((scope (file-name-directory (techo-store-file techo-sync--store)))
+            (holder nil) (sent nil))
+        (techo-sync-reset)
+        (setq holder (techo-store-test-holder scope (expand-file-name "ready" dir))
+              sent (length techo-store-test-sent))
+        (should (equal (list (techo-sync-login techo-store-test-email techo-store-test-password)
+                             (techo-sync-poll) techo-sync--store (techo-store-test-paths-since sent))
+                       '(not-owner not-owner nil nil)))
+        (should (= (techo-store-test-told "\\`Another Emacs syncs this account") 2))
+        (techo-store-test-kill holder)
+        (should (eq (techo-sync-login) 'signed-in))
+        (should (equal (techo-store-test-paths-since sent) '("/v1/account")))))))
+
+(ert-deftest techo-store-test-a-lost-lock-writes-nothing ()
+  "A lock file replaced from outside: the next event writes nothing.
+The session ends.  The save that finds it does not fail, and the hooks
+after Techo's run.
+The store is closed and its lock let go; the key is forgotten in
+memory, not left for revoking, since it still works; the person is
+told, once.  Nothing is sent."
+  (techo-store-test-trip
+    (techo-store-test-with-children
+      (techo-store-test-act-login) (techo-store-test-settle)
+      (techo-store-test-act-enrol) (techo-store-test-settle)
+      (let* ((file (techo-store-file techo-sync--store))
+             (scope (file-name-directory file))
+             (id (techo-store-test-only-id))
+             (before (techo-sync-record id))
+             (sent (length techo-store-test-sent)))
+        (let ((inhibit-file-name-handlers '(techo-store--guard))
+              (inhibit-file-name-operation 'delete-file))
+          (delete-file (expand-file-name "lock.db" scope)))
+        (techo-store-test-holder scope (expand-file-name "ready" dir))
+        (should (equal (techo-store-test-save-edit "* pears\n") '(nil t)))
+        (should (equal (list techo-sync--store techo-sync--lock techo-sync--key
+                             techo-sync--pending (techo-store-test-paths-since sent))
+                       '(nil nil nil nil nil)))
+        (should (= (techo-store-test-told "lost the lock") 1))
+        (techo-store-test-open store file
+          (should (equal (list (techo-store-record store id) (techo-store-field store :revoke)
+                               (techo-store-field store :dead))
+                         (list before nil nil))))))))
+
+(ert-deftest techo-store-test-a-busy-store-never-fails-a-save ()
+  "A store another program keeps busy: the save does not fail; its file is pending.
+The hooks after Techo's run, and nothing is sent.  A timer is set to
+try again; a try while the store is busy keeps the file pending, and
+once it is free a try takes the save, which is sent.  A quit in the
+hook stays there, and a quit flag set meanwhile is cleared."
+  (techo-store-test-trip
+    (techo-store-test-with-children
+      (techo-store-test-act-login) (techo-store-test-settle)
+      (techo-store-test-act-enrol) (techo-store-test-settle)
+      (let* ((file (techo-store-file techo-sync--store))
+             (note (expand-file-name "n.org"))
+             (ready (expand-file-name "ready" dir))
+             (sent (length techo-store-test-sent))
+             (holder (techo-store-test-child ready
+                                             `(let ((db (sqlite-open ,file)))
+                                                (sqlite-execute db "BEGIN EXCLUSIVE")
+                                                (write-region "" nil ,ready nil 'silent)))))
+        (should (equal (techo-store-test-save-edit "* pears\n") '(nil t)))
+        (should (equal (list techo-sync--pending (techo-store-test-paths-since sent))
+                       (list (list note) nil)))
+        (should (and (timerp techo-sync--pending-timer)
+                     (eq (timer--function techo-sync--pending-timer) #'techo-sync--retry-pending)))
+        (techo-sync--retry-pending)
+        (should (equal techo-sync--pending (list note)))
+        (techo-store-test-kill holder)
+        (techo-sync--retry-pending)
+        (should-not techo-sync--pending)
+        (techo-store-test-settle)
+        (should (equal (alist-get 'body (gethash (techo-store-test-only-id)
+                                                 (techo-store-test-get :nodes)))
+                       "* apples\n* pears\n"))
+        (cl-letf (((symbol-function 'techo-sync-saved) (lambda (_file) (signal 'quit nil))))
+          (should (equal (techo-store-test-save-edit "* bread\n") '(nil t))))
+        (should (equal techo-sync--pending (list note)))
+        (cl-letf (((symbol-function 'techo-sync-saved) (lambda (_file) (setq quit-flag t))))
+          (should (equal (techo-store-test-save-edit "* milk\n") '(nil t))))))))
+
+;;;; Every write behind the lock: the review's fix round (M1b3b)
+
+(defun techo-store-test-unlock (scope)
+  "Delete SCOPE's lock file from outside, past the guard, as a shell's `rm' would."
+  (let ((inhibit-file-name-handlers '(techo-store--guard))
+        (inhibit-file-name-operation 'delete-file))
+    (delete-file (expand-file-name "lock.db" scope))))
+
+(defmacro techo-store-test-watching-writes (var &rest body)
+  "Run BODY, pushing onto VAR each store or Note file write made with a lock lost.
+That is, while the session still has its lock but no longer holds it."
+  (declare (indent 1) (debug t))
+  `(let ((watch (lambda (name)
+                  (lambda (&rest _)
+                    (when (and techo-sync--lock
+                               (not (techo-store-lock-held-p techo-sync--lock)))
+                      (push name ,var))))))
+     (advice-add 'techo-store--exec :before (funcall watch 'store)
+                 '((name . techo-store-test-watch)))
+     (advice-add 'techo-note-write :before (funcall watch 'file)
+                 '((name . techo-store-test-watch)))
+     (unwind-protect (progn ,@body)
+       (advice-remove 'techo-store--exec 'techo-store-test-watch)
+       (advice-remove 'techo-note-write 'techo-store-test-watch))))
+
+(ert-deftest techo-store-test-a-lost-lock-stops-an-enrol-before-it-writes ()
+  "Another Emacs owns the scope now: an enrol writes nothing, nor changes a buffer.
+Its enrolment is an event, so the lock is checked first; the session
+ends, said once."
+  (techo-store-test-trip
+    (techo-store-test-with-children
+      (techo-store-test-act-login) (techo-store-test-settle)
+      (let* ((file (techo-store-file techo-sync--store))
+             (m (expand-file-name "m.org"))
+             (buffer nil) (result nil) (wrote nil))
+        (write-region "#+title: Other\n* x\n" nil m nil 'silent)
+        (techo-store-test-unlock (file-name-directory file))
+        (techo-store-test-holder (file-name-directory file) (expand-file-name "ready" dir))
+        (setq buffer (find-file-noselect m))
+        (unwind-protect
+            (techo-store-test-watching-writes wrote
+              (with-current-buffer buffer
+                (setq result (list (techo-sync-enrol) (buffer-modified-p)))))
+          (with-current-buffer buffer (set-buffer-modified-p nil))
+          (kill-buffer buffer))
+        (should (equal (list result wrote techo-sync--store) '((lock-lost nil) nil nil)))
+        (should (= (techo-store-test-told "lost the lock") 1))
+        (techo-store-test-open store file
+          (should-not (member (file-truename m) (techo-store-field store :enrolled))))))))
+
+(ert-deftest techo-store-test-a-lost-lock-stops-the-feed-before-it-writes ()
+  "Another Emacs owns the scope while a page is out: its answer applies nothing.
+The answer to the feed is no event, so the lock is checked first:
+nothing is written to the store or to a Note file, and nothing more is
+sent.  The session ends, said once; the feed is not stopped as well."
+  (techo-store-test-trip
+    (techo-store-test-with-children
+      (techo-store-test-act-login) (techo-store-test-settle)
+      (techo-store-test-act-enrol) (techo-store-test-settle)
+      (let* ((file (techo-store-file techo-sync--store))
+             (id (techo-store-test-only-id))
+             (record (techo-sync-record id))
+             (bytes (techo-store-test-bytes (expand-file-name "n.org")))
+             (stash nil) (sent nil) (wrote nil))
+        ;; Answers wait in STASH till released, so no timer takes them early.
+        (let ((techo-http-transport
+               (lambda (request callback)
+                 (push request techo-store-test-sent)
+                 (push (cons callback (techo-store-test-serve request)) stash))))
+          (techo-store-test-act-remote)
+          (should (equal (plist-get techo-sync--out :label) "page"))
+          (techo-store-test-unlock (file-name-directory file))
+          (techo-store-test-holder (file-name-directory file) (expand-file-name "ready" dir))
+          (setq sent (length techo-store-test-sent))
+          (techo-store-test-watching-writes wrote
+            (while stash
+              (let ((next (car (last stash))))
+                (setq stash (butlast stash))
+                (funcall (car next) (cdr next))))))
+        (should (equal (list wrote (techo-store-test-paths-since sent) techo-sync--store
+                             (techo-sync-feed-stop))
+                       '(nil nil nil nil)))
+        (should (equal (list (techo-store-test-told "lost the lock")
+                             (techo-store-test-told "the feed stopped"))
+                       '(1 0)))
+        (should (equal (techo-store-test-bytes (expand-file-name "n.org")) bytes))
+        (techo-store-test-open store file
+          (should (equal (techo-store-record store id) record)))))))
+
+(ert-deftest techo-store-test-a-lock-lost-just-before-a-workers-write-writes-no-file ()
+  "The lock is checked again just before the worker writes a Note file.
+Lost after the node was read and judged: the file is not written, nor
+its record, and the session ends."
+  (techo-store-test-trip
+    (techo-store-test-act-login) (techo-store-test-settle)
+    (techo-store-test-act-enrol) (techo-store-test-settle)
+    (let* ((file (techo-store-file techo-sync--store))
+           (id (techo-store-test-only-id))
+           (record (techo-sync-record id))
+           (bytes (techo-store-test-bytes (expand-file-name "n.org")))
+           (wrote nil))
+      (advice-add 'techo-sync--write-target :before
+                  (lambda (&rest _) (techo-store-test-unlock (file-name-directory file)))
+                  '((name . techo-store-test-window)))
+      (unwind-protect
+          (techo-store-test-watching-writes wrote
+            (techo-store-test-act-remote)
+            (let ((deadline (+ (float-time) 5)))
+              (while (and techo-sync--store (< (float-time) deadline))
+                (accept-process-output nil 0.01))))
+        (advice-remove 'techo-sync--write-target 'techo-store-test-window))
+      (should (equal (list wrote techo-sync--store) '(nil nil)))
+      (should (equal (techo-store-test-bytes (expand-file-name "n.org")) bytes))
+      (techo-store-test-open store file
+        (should (equal (techo-store-record store id) record))))))
+
+(ert-deftest techo-store-test-a-lock-lost-while-an-answer-is-taken-writes-no-stop ()
+  "An answer whose step fails is stopped in an event of its own, under the lock.
+The lock lost while the answer was taken: the Note's stop is not
+written, and the session ends, said once."
+  (techo-store-test-trip
+    (techo-store-test-act-login) (techo-store-test-settle)
+    (techo-store-test-act-enrol) (techo-store-test-settle)
+    (let ((file (techo-store-file techo-sync--store)) (id (techo-store-test-only-id)))
+      (cl-letf (((symbol-function 'techo-sync--note-answer)
+                 (lambda (&rest _)
+                   (techo-store-test-unlock (file-name-directory file))
+                   (error "Something unexpected"))))
+        (techo-store-test-act-edit)
+        (let ((deadline (+ (float-time) 5)))
+          (while (and techo-sync--store (< (float-time) deadline))
+            (accept-process-output nil 0.01))))
+      (should (equal (list techo-sync--store (techo-store-test-told "lost the lock"))
+                     '(nil 1)))
+      (techo-store-test-open store file
+        (should-not (plist-get (techo-store-record store id) :stopped))))))
+
+(ert-deftest techo-store-test-the-pending-retry-stops-once-the-store-is-closed ()
+  "The retry of pending saves stops once the store is closed; it opens none.
+Two saves wait for a busy store.  The lock file goes meanwhile: the
+first save tried ends the session, and the second is not taken by
+opening the store again and taking a new lock."
+  (techo-store-test-trip
+    (techo-store-test-with-children
+      (techo-store-test-act-login) (techo-store-test-settle)
+      (techo-store-test-act-enrol) (techo-store-test-settle)
+      (write-region "#+title: Two\n* a\n" nil "m.org" nil 'silent)
+      (let ((buffer (find-file-noselect (expand-file-name "m.org"))))
+        (unwind-protect (with-current-buffer buffer (techo-sync-enrol) (save-buffer))
+          (kill-buffer buffer)))
+      (techo-store-test-settle)
+      (let* ((file (techo-store-file techo-sync--store))
+             (scope (file-name-directory file))
+             (ready (expand-file-name "ready" dir))
+             (holder (techo-store-test-child ready
+                                             `(let ((db (sqlite-open ,file)))
+                                                (sqlite-execute db "BEGIN EXCLUSIVE")
+                                                (write-region "" nil ,ready nil 'silent)))))
+        (techo-store-test-save-edit "* x\n")
+        (let ((default-directory dir))
+          (let ((buffer (find-file-noselect (expand-file-name "m.org"))))
+            (unwind-protect
+                (with-current-buffer buffer
+                  (goto-char (point-max)) (insert "* y\n") (save-buffer))
+              (with-current-buffer buffer (set-buffer-modified-p nil))
+              (kill-buffer buffer))))
+        (should (= (length techo-sync--pending) 2))
+        (techo-store-test-kill holder)
+        (techo-store-test-unlock scope)
+        (techo-sync--retry-pending)
+        (should (equal (list techo-sync--store techo-sync--lock techo-sync--pending
+                             (and (memq #'techo-sync--after-save after-save-hook) t)
+                             (file-exists-p (expand-file-name "lock.db" scope)))
+                       '(nil nil nil nil nil)))
+        (should (= (techo-store-test-told "lost the lock") 1))))))
 
 (provide 'techo-store-test)
 
