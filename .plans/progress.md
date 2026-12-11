@@ -67,7 +67,13 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1c, the worker's write, is next** ([milestones.md](milestones.md#m1c-the-workers-write-as-0i-decided)).
+- **M1c2 is next:** the blocked writes with their reasons, and J10
+  ([milestones.md](milestones.md#m1c-the-workers-write-as-0i-decided)).
+  M1c1 is done.
+- **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
+  specs, the lint, the mutation suites the slice touched and the records
+  check, then the host's end-to-end checks. `make check-all` runs before
+  a stack of slices merges and at a milestone's exit.
 - **Decided by the owner, 2026-12-09:** `DATA/account` names the scope
   until M5a; the tree lock, `.techo-account`, `techo-adopt` and the
   overlap check go to M5a; the Bearer registration stays global; M1b3b
@@ -95,6 +101,48 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1c1: the write intent and its recovery (2026-12-10)
+
+- **Delivers:**
+  - **A write intent:** before the worker writes a server version into a
+    Note file, a commit of its own records the file's hash before, the
+    hash of the bytes to be written, the node and the mark it was read
+    under. The acknowledgement clears it.
+  - **Acknowledged only after the sync:** a directory sync that fails
+    after the rename agrees nothing and stops the feed (the owner,
+    2026-12-03).
+  - **Recovery,** at the store's open and at each poll: an untouched
+    intent retired (L4), a written one synced and acknowledged, any
+    other dropped and the file named. The lock is checked first; one
+    Note's failure leaves the others.
+  - **Leftover `.techo-write-` files removed at the open,** beside each
+    enrolled Note's file: regular files only, never through a link,
+    never in a remote directory.
+  - **`make check-slice`.**
+- **Evidence:** `make check-slice` (shell and store suites) and the
+  three end-to-end checks on the host; `make check-all` was not run, by
+  the rule above. The kill sweep has the point between the file write
+  and its acknowledgement: 21 commits in ERT, 22 points against the
+  server. [Shell](shell-mutations.md) and [store](store-mutations.md)
+  records.
+- **One review:** a path that became a symbolic link had the link's
+  directory synced and searched, not the file's. Fixed, with a spec and
+  two mutants. The intent's mark was the builder's own flagged edge,
+  fixed the same way.
+- **Not done, and where it goes:**
+  - A cut save with no intent stays named, not sent: it looks like a
+    change made outside Emacs (M5b's scan).
+  - A save while an intent stands ends in the Note's `412` stop. A file
+    set back to exactly its earlier bytes takes the server's version
+    again, unannounced (L4's rule).
+  - The leftover sweep can take another account's Emacs's temporary
+    file in the same directory (no tree lock until M5a).
+  - Recovery runs twice when a poll opens the store.
+- **Trap:** a mutant can go equivalent while its text still sits at one
+  site ([traps.md](traps.md)).
+- **Lost time:** the builder sat idle for six hours after its checks
+  ended, and nobody looked. A quiet agent is now checked, not awaited.
 
 ### M1 slice M1b3b: the scope on disk (2026-12-10)
 
@@ -742,7 +790,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 179 shell ERT specifications (84 at the time); the
+- **Evidence:** 188 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

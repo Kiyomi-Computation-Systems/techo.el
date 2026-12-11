@@ -50,6 +50,14 @@
 ;; worker's write.  Anything else stops the feed with a message, and
 ;; the cursor stays where it was.
 ;;
+;; Write intents (slice M1c1, `.plans/local-boundary.md', L2 to L4).
+;; Before the worker's write a commit of its own puts the intent on the
+;; Note's record: the file's hash before, the hash of the bytes to be
+;; written, the node.  The acknowledgement, once the file and its
+;; directory are synced, clears it.  An intent left by a kill or a
+;; failed sync is decided when the store opens and at each poll
+;; (`techo-sync--recover-intents'): retired, acknowledged or dropped.
+;;
 ;; The restore mark (slice M1r3, `.plans/restore-mark.md').  Every
 ;; answer's `Techo-Mark' goes through the client's one sync, the table
 ;; `techo-machine-sync', before the Note's own table takes the answer:
@@ -317,12 +325,18 @@ took."
 (defun techo-sync--opened (store lock account)
   "Hold STORE, LOCK and ACCOUNT for the session; return STORE.
 A store an earlier session left takes its restart first
-\(`techo-sync--restarted'); if that fails, the store is closed again
-and the lock let go."
+\(`techo-sync--restarted'), then the worker's writes it left are
+decided (`techo-sync--recover-intents') and their temporary files
+removed (`techo-sync--remove-leftovers'), outside any transaction.  If
+that fails, the store is closed again and the lock let go."
   (setq techo-sync--store store techo-sync--lock lock techo-sync--scope account)
   (let ((done nil))
     (unwind-protect
-        (progn (techo-sync--restarted) (setq done t) store)
+        (progn (techo-sync--restarted)
+               (techo-sync--recover-intents)
+               (techo-sync--remove-leftovers)
+               (setq done t)
+               store)
       ;; A lock lost meanwhile closed them already.
       (when (and (not done) (eq techo-sync--store store))
         (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil)
@@ -386,9 +400,12 @@ once.  Signal `techo-sync-not-open' with `lock-lost'."
 (defun techo-sync--changed-since-taken-p (record)
   "Return non-nil when the bytes of RECORD's enrolled file are not those it took.
 Its record's `:hash' is that of the last save taken, or of the worker's
-last write.  A file that is gone is not judged here."
+last write.  A file that is gone is not judged here, nor one whose
+record holds a write intent: its recovery decides it
+\(`techo-sync--recover-intent')."
   (let ((file (plist-get record :file)))
     (and file (plist-get record :hash)
+         (not (plist-get record :intent))
          (member file (techo-store-field techo-sync--store :enrolled))
          (file-exists-p file)
          (not (equal (plist-get (techo-note-read file) :hash) (plist-get record :hash))))))
@@ -433,8 +450,10 @@ backoff is over, since no timer of the earlier session runs.  Saves of
 the enrolled files are taken again.  An enrolled file whose bytes are
 not those its record last took is named to the person, to save again:
 a kill may have cut its save before the save's commit.  It is not sent
-by itself (M1c's recovery decides such a file, with a worker's write
-cut before its acknowledgement, which looks the same).  One event."
+by itself.  A file whose record holds a write intent is not named: a
+worker's write cut before its acknowledgement looks the same, and the
+recovery after the restart decides it (`techo-sync--recover-intents').
+One event."
   (techo-sync--event
    (lambda ()
      (unless (techo-store-fields techo-sync--store)
@@ -3721,8 +3740,11 @@ poll is kept for when the page ends.  When no store opens, return why
   (techo-sync--background #'techo-sync--poll))
 
 (defun techo-sync--poll ()
-  "Ask the feed what changed, the store open first; see `techo-sync-poll'."
+  "Ask the feed what changed, the store open first; see `techo-sync-poll'.
+The worker's writes not acknowledged are decided before the page is
+asked (`techo-sync--recover-intents')."
   (techo-sync--open)
+  (techo-sync--recover-intents)
   (if (plist-get techo-sync--feed :page)
       (setq techo-sync--feed (plist-put techo-sync--feed :again t))
     (setq techo-sync--feed (list :wanted t)))
@@ -3827,7 +3849,8 @@ cursor is old; starting again is not in this slice"
 
 (defun techo-sync--file-problem (record)
   "Return why RECORD's file cannot take a server version now, or nil.
-It must exist, be open in no buffer, and hold the bytes last agreed."
+It must exist, be open in no buffer, hold no write not yet
+acknowledged, and hold the bytes last agreed."
   (let ((file (plist-get record :file)))
     (cond ((not (file-exists-p file))
            (format "the file of an enrolled Note, %s, is gone: restore it, or \
@@ -3835,6 +3858,9 @@ forget it" (file-name-nondirectory file)))
           ((techo-note-buffers file)
            (format "%s is open in a buffer: close it, then poll again"
                    (file-name-nondirectory file)))
+          ((plist-get record :intent)
+           (format "a write of the server's version into %s is not acknowledged \
+yet: the next poll tries again" (file-name-nondirectory file)))
           ((not (equal (plist-get (techo-note-read file) :hash)
                        (plist-get record :agreed-hash)))
            (format "%s changed on disk since its last agreement with the \
@@ -3874,15 +3900,20 @@ server; merging is not in this slice" (file-name-nondirectory file))))))
   "Write NODE, a newer version of node ID, into its file; then go on.
 Decided again just before the write, from the record as it is now:
 not locally edited, no request out, the same save as when the item was
-decided, and the file's bytes those last agreed.  Then the worker's
-write (`techo-note-write'), checked against the file as read just
-before; only then is NODE the base and the written text's projection
-agreed, in a commit of its own, the write's acknowledgement.  No store
-transaction is open across the write.  A directory sync that fails
-after the rename leaves the file holding NODE: the agreement is
-recorded and the person told.  The scope's lock is checked just before
-the write (`techo-sync--check-lock'): a writer that lost it writes no
-file."
+decided, and the file's bytes those last agreed.  Then the write
+intent commits alone: the file's hash as read, the hash of the bytes
+to be written, NODE and the mark it was read under.  Then the
+worker's write (`techo-note-write'),
+checked against the file as read just before; only then is NODE the
+base and the written text's projection agreed, in a commit of its own
+that clears the intent, the write's acknowledgement
+\(`techo-sync--acknowledge').  No store transaction is open across the
+write.  A directory sync that fails after the rename leaves the file
+holding NODE, and nothing agreed: the intent stays, and the feed stops
+till the next poll decides it (`techo-sync--recover-intents').  So
+does a write that fails before its rename.  The scope's lock is
+checked just before the intent (`techo-sync--check-lock'): a writer
+that lost it writes no file."
   (let* ((record (techo-sync-record id)) (base (plist-get record :base))
          (file (plist-get record :file))
          (problem (techo-sync--file-problem record))
@@ -3912,36 +3943,144 @@ not in this slice"))
      (t
       (techo-sync--check-lock)
       (let* ((text (plist-get injected :text))
-             (receipt (condition-case problem
-                          (techo-note-write file text (plist-get read :attributes))
-                        (techo-note-not-synced
-                         (techo-sync--log 'user "%s holds the server's version, \
-but its directory sync failed: durability is not confirmed"
-                                          (file-name-nondirectory file))
-                         (nth 2 problem))
-                        (techo-note-error
-                         (techo-sync--feed-stop
-                          (format "the write of %s failed: %S"
-                                  (file-name-nondirectory file) problem))
-                         nil))))
+             (intent (list :before (plist-get read :hash)
+                           :after (secure-hash 'sha256 (encode-coding-string
+                                                        text 'utf-8-unix))
+                           :node node
+                           ;; The mark NODE was read under.
+                           :mark (plist-get (techo-store-sync techo-sync--store)
+                                            :synced)))
+             (receipt nil))
+        ;; The write intent, in a commit of its own before the write.
+        (techo-store-put-record techo-sync--store id
+                                (plist-put (copy-sequence record) :intent intent))
+        (setq receipt
+              (condition-case problem
+                  (techo-note-write file text (plist-get read :attributes))
+                (techo-note-not-synced
+                 (techo-sync--feed-stop
+                  (format "%s holds the server's version, but its sync failed: \
+the next poll tries again" (file-name-nondirectory file)))
+                 nil)
+                (techo-note-error
+                 (techo-sync--feed-stop
+                  (format "the write of %s failed: %S"
+                          (file-name-nondirectory file) problem))
+                 nil)))
         (when receipt
-          (let ((agreed (plist-get (techo-note-project text) :value)))
-            (techo-store-put-record
-             techo-sync--store id
-             (thread-first record
-                           (plist-put :base node)
-                           ;; Read under the mark synced to: the feed's
-                           ;; answers that show another are set aside.
-                           (plist-put :base-mark
-                                      (plist-get (techo-store-sync techo-sync--store)
-                                                 :synced))
-                           (plist-put :save agreed)
-                           (plist-put :agreed agreed)
-                           (plist-put :hash (plist-get receipt :hash))
-                           (plist-put :agreed-hash (plist-get receipt :hash)))))
+          (techo-sync--acknowledge id record intent text (plist-get receipt :hash))
           (techo-sync--log 'step "%s: revision %s written from the server"
                            (techo-sync--name record) (plist-get node :revision))
           (techo-sync--feed-next)))))))
+
+(defun techo-sync--acknowledge (id record intent text hash)
+  "Acknowledge the worker's write of TEXT, of bytes hashing to HASH.
+INTENT is the write's.  Its node, the server's version written,
+becomes the base of RECORD, node ID's, under the mark it was read
+under, and TEXT's projection its save and its agreement; the write
+intent is cleared.  A commit of its own, outside any transaction."
+  (let ((agreed (plist-get (techo-note-project text) :value)))
+    (techo-store-put-record
+     techo-sync--store id
+     (thread-first record
+                   (plist-put :base (plist-get intent :node))
+                   ;; The mark the node was read under, kept by the
+                   ;; intent: a recovery can come after another mark.
+                   (plist-put :base-mark (plist-get intent :mark))
+                   (plist-put :save agreed)
+                   (plist-put :agreed agreed)
+                   (plist-put :hash hash)
+                   (plist-put :agreed-hash hash)
+                   (plist-put :intent nil)))))
+
+(defun techo-sync--recover-intents ()
+  "Decide each write intent in the store, Note by Note.
+A worker's write not acknowledged: a kill cut it, or its sync failed.
+Run when a session's store opens, after its restart, and at the start
+of every poll, before the page is asked; never inside a transaction.
+One Note's failure is logged, and the others go on.  A lost lock ends
+the session (`techo-sync--check-lock')."
+  (dolist (id (techo-store-ids techo-sync--store))
+    (let ((record (techo-sync-record id)))
+      (when (plist-get record :intent)
+        (condition-case problem
+            (techo-sync--recover-intent id record)
+          (techo-sync-not-open (signal (car problem) (cdr problem)))
+          (error (techo-sync--log 'user "%s: the write of the server's version \
+into it was not decided: %s; the next poll tries again"
+                                  (techo-sync--name record)
+                                  (error-message-string problem))))))))
+
+(defun techo-sync--recover-intent (id record)
+  "Decide the write intent of RECORD, node ID's, by its file's bytes now.
+Still those it held before the write: the write never happened, and
+the intent is retired (L4); the cursor did not move, so the next page
+applies the item again.  Those the write meant: the file a link
+names and its directory are synced, then the write is acknowledged
+as the feed does (`techo-sync--acknowledge'); a sync that fails
+keeps the intent, and is logged.  Anything else, a file gone,
+refused or holding other bytes: the intent is dropped, and the file
+named.  The scope's lock is
+checked before anything is synced or written."
+  (let* ((non-essential t)
+         (intent (plist-get record :intent))
+         (file (plist-get record :file))
+         (read (and (file-exists-p file) (techo-note-read file)))
+         (hash (plist-get read :hash))
+         (name (techo-sync--name record)))
+    (techo-sync--check-lock)
+    (cond
+     ((equal hash (plist-get intent :before))
+      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
+      (techo-sync--log 'step "%s: the server's version was never written into \
+it; its write intent is retired" name))
+     ((equal hash (plist-get intent :after))
+      (when (condition-case problem
+                ;; Where the write renamed it: through a link, as
+                ;; `techo-note-write' goes.
+                (let ((real (file-truename file)))
+                  (funcall techo-note-sync-function
+                           (list real (file-name-directory real)))
+                  t)
+              (error (techo-sync--log 'user "%s holds the server's version, but \
+its sync failed again (%s): the next poll tries again"
+                                      name (error-message-string problem))
+                     nil))
+        (techo-sync--acknowledge id record intent (plist-get read :text) hash)
+        (techo-sync--log 'step "%s: revision %s written from the server, \
+acknowledged" name (plist-get (plist-get intent :node) :revision))))
+     (t
+      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
+      (techo-sync--log 'user "%s changed after Techo began to write the server's \
+version into it: that write is dropped" name)))))
+
+(defun techo-sync--remove-leftovers ()
+  "Delete the temporary files a worker's write cut short left.
+In the directory of each enrolled Note's file, the one a symbolic
+link names, each regular file named `.techo-write-*' goes.  A
+symbolic link or a directory of that name stays, and a remote
+directory is never looked in.  A failure is logged, never signalled."
+  (let ((non-essential t))
+    (dolist (dir (seq-uniq
+                  (mapcar (lambda (file)
+                            ;; Where a write of it puts its temporary
+                            ;; file: beside what a link names.
+                            (file-name-directory
+                             (if (file-remote-p file) file (file-truename file))))
+                          (techo-store-field techo-sync--store :enrolled))))
+      (unless (file-remote-p dir)
+        (dolist (file (condition-case problem
+                          (directory-files dir t "\\`\\.techo-write-" t)
+                        (error (techo-sync--log 'step "%s was not searched for \
+leftover temporary files: %s" dir (error-message-string problem))
+                               nil)))
+          (condition-case problem
+              ;; Its own status, not a link's target's: a regular file.
+              (when (string-prefix-p "-" (file-attribute-modes (file-attributes file)))
+                (delete-file file)
+                (techo-sync--log 'step "%s, left by a write cut short, is removed" file))
+            (error (techo-sync--log 'step "%s, left by a write cut short, was not \
+removed: %s" file (error-message-string problem)))))))))
 
 (defun techo-sync--page-done ()
   "Keep the page's cursor, its items applied; ask again if not caught up.

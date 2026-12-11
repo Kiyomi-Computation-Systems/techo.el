@@ -17,7 +17,7 @@ GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
 
 # One physical line: check-help reads it with awk, and fails if it ends in
 # a backslash.
-.PHONY: help check-help check-guix check-guix-inside test checkdoc machine-traces machine-tables check-models check-probes check-mutations mutation-records check-records check-tag-normalization check-server check-e2e check-e2e-kills check-e2e-breakages check-all
+.PHONY: help check-help check-guix check-guix-inside test checkdoc machine-traces machine-tables check-models check-probes check-mutations mutation-records check-records check-tag-normalization check-server check-e2e check-e2e-kills check-e2e-breakages check-slice check-all
 
 .DEFAULT_GOAL := help
 
@@ -196,8 +196,9 @@ check-e2e: ## (host) One Note round trip, every stop and the measurements, again
 	scripts/server-env python3 -B test/check-e2e.py
 
 # For k = 1, 2, ...: the round trip killed with SIGKILL right after its k-th
-# commit, then finished by a second Emacs on the same store and files.
-check-e2e-kills: ## (host) Kill the round trip after each of its commits in turn, against a real Techo server, and check that each finishes right
+# kill point (a commit that writes, or a worker's write of a Note file), then
+# finished by a second Emacs on the same store and files.
+check-e2e-kills: ## (host) Kill the round trip after each of its commits and file writes in turn, against a real Techo server, and check that each finishes right
 	@scripts/require-tools "$(GOAL)" guix git
 	scripts/server-env python3 -B test/check-e2e.py --kills
 
@@ -209,4 +210,15 @@ check-e2e-breakages: ## (host) Break the shell on purpose, once per breakage, an
 # In this order: the probes measure time and kill processes, so they run
 # before the checks that load every core; check-records reuses what
 # check-models printed.
+# What a slice runs: the specs, the lint, and only the mutation suites whose
+# files it touched.  SUITES names them as check-NAME-mutations.py does, e.g.
+# `make check-slice SUITES="shell"`.  The whole of check-all runs before a
+# stack of slices merges and at a milestone's exit.
+SUITES ?= shell store
+check-slice: check-help test checkdoc ## Run the specs, the lint, the mutation suites in SUITES (default: shell store) and the records check
+	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
+	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 1 \
+	  $(foreach s,$(SUITES),check-$(s)-mutations.py)
+	$(MAKE) check-records
+
 check-all: check-help test checkdoc check-probes check-models check-mutations check-records ## Run every check that needs no server

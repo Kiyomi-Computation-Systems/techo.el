@@ -48,6 +48,10 @@ Note round trip against a disposable server (`make check-e2e`).
   later.
 - On first use, two Notes saved together no longer leave one waiting
   for good.
+- A server version written into a Note file is recorded before the
+  write and agreed only once the file and its directory are synced. A
+  write cut by a crash or a failed sync is finished or undone at the
+  next start or poll, and leftover temporary files are removed.
 - Two new Notes saved before either has synced are both created; a Note
   that stalls or stops no longer holds up the Note behind it.
 - A Note in a case the client has no rule for waits, says so once, and

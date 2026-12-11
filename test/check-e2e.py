@@ -25,10 +25,12 @@ same environment: for reproducing what a transport does.
 
 --kills runs the kill sweep instead (slice M1a, `make check-e2e-kills`): for
 k = 1, 2, ..., a fresh account and directory; Emacs runs slice 0k's round trip
-and kills itself with SIGKILL right after its k-th commit that writes (advice
-test/techo-e2e.el installs); a second Emacs on the same store, files and key
-finishes it and checks the end. It stops at the first k past the run's
-commits, prints how many kill points ran, and fails on none.
+and kills itself with SIGKILL right after its k-th kill point (advice
+test/techo-e2e.el installs): a commit that writes, or a worker's write of a
+Note file (slice M1c1), which comes just before its acknowledgement's commit;
+a second Emacs on the same store, files and key finishes it and checks the
+end. It stops at the first k past the run's points, prints how many kill
+points ran, and fails on none.
 """
 
 import argparse
@@ -380,9 +382,9 @@ def kills_result(output, what):
 
 
 def kill_sweep(server_dir, transport, revision):
-    """For k = 1, 2, ...: the round trip killed right after its k-th commit, then finished.
+    """For k = 1, 2, ...: the round trip killed right after its k-th kill point, then finished.
 
-    One server; a new account and directory for each k. Return (kill points run, commits)."""
+    One server; a new account and directory for each k. Return (kill points run, points)."""
     script = ROOT / 'test' / 'techo-e2e.el'
     with tempfile.TemporaryDirectory(prefix='techo-e2e-kills-') as temp:
         directory = Path(temp)
@@ -415,26 +417,26 @@ def kill_sweep(server_dir, transport, revision):
                                              dict(env, TECHO_E2E_KILL_AT=str(k)), 300)
                     assert password not in output, f'{transport}: the password is in the output'
                     if code == 0:
-                        # k is past the run's commits: it ran whole.
-                        commits = kills_result(output, f'{transport}: the whole run')['commits']
-                        assert commits == k - 1, f'{transport}: {commits} commits, but no kill at {k}'
+                        # k is past the run's kill points: it ran whole.
+                        points = kills_result(output, f'{transport}: the whole run')['points']
+                        assert points == k - 1, f'{transport}: {points} kill points, but no kill at {k}'
                         break
                     tail = '\n'.join(output.splitlines()[-30:])
                     assert code == -9, f'{transport}: kill at {k}: Emacs exited {code}, not by the kill:\n{tail}'
                     killed = run / 'killed'
                     assert killed.exists() and killed.read_text() == str(k), \
-                        f'{transport}: kill at {k}: not killed at that commit'
+                        f'{transport}: kill at {k}: not killed at that point'
                     code, output = run_emacs(script, 'techo-e2e-kills-batch', env, 300)
                     assert password not in output, f'{transport}: the password is in the output'
-                    kills_result(output, f'{transport}: after a kill right after commit {k}')
-                    assert code == 0, f'{transport}: after a kill right after commit {k}: exit {code}'
+                    kills_result(output, f'{transport}: after a kill right after point {k}')
+                    assert code == 0, f'{transport}: after a kill right after point {k}: exit {code}'
                     ran += 1
                     k += 1
             finally:
                 proxy.shutdown()
                 proxy.server_close()
     assert ran > 0, f'{transport}: no kill point ran'
-    return ran, commits
+    return ran, points
 
 
 def main():
@@ -458,10 +460,10 @@ def main():
         transports.remove('curl')
     if args.kills:
         for transport in transports:
-            ran, commits = kill_sweep(server, transport, revision)
+            ran, points = kill_sweep(server, transport, revision)
             print(f'check-e2e: {transport}: kill sweep: {ran} kill points ran, one after each of the '
-                  f'{commits} commits; each run finished right', flush=True)
-        print('check-e2e: the round trip survived a kill after every commit, against Techo '
+                  f'{points} commits and file writes; each run finished right', flush=True)
+        print('check-e2e: the round trip survived a kill after every commit and file write, against Techo '
               + revision[:7] + ' with ' + ' and '.join(transports))
         return
     results = {}

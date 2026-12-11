@@ -224,6 +224,11 @@ mark since `6c2d7a1` ("The restore mark").
   acknowledged.
 - **Done when:** each of these rules has a production twin of its 0i ERT
   case, watched failing.
+- **In two slices:** M1c1 (done, 2026-12-10): the write intent, the
+  acknowledgement only after the sync, start-up recovery, the leftover
+  files. M1c2: the blocked writes and J10. `buffer-read-only` and
+  `text-read-only` cannot be reached while production refuses a file open
+  in a buffer; they go with the live buffers (M2c).
 - Items 8, 22, 25 (start-up recovery).
 - **Moved from M5:** J10. It guards the closed-file write that production
   already does, so it cannot wait for M5.
