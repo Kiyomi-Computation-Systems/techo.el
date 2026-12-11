@@ -111,7 +111,7 @@ modules. All commands in this index run from the **repository root**.
 | [probe-scan-budget.el](probe-scan-budget.el) | Times a scan of 2,000 Notes against the budget; part of `make check-probes` |
 | [check-incoming-http.py](check-incoming-http.py) | One tag-only revision applied from a real, temporary Techo server at the pin: the change, a current-node GET and file-save crash recovery |
 | [server_pin.py](server_pin.py) | The Techo commit the plans and both server probes are checked against |
-| [run_together.py](run_together.py), [model_output.py](model_output.py), [check-run-together.py](check-run-together.py), [check-model-output.py](check-model-output.py) | Run checks side by side; keep each exploration's output so the records check reuses it while no Python source has changed; their specifications |
+| [run_together.py](run_together.py), [model_output.py](model_output.py), [check-run-together.py](check-run-together.py), [check-model-output.py](check-model-output.py) | Run checks side by side; keep each exploration's output so the records check reuses it while no Python source but the lists of mutants and breakages has changed; their specifications |
 | [check-shell-mutations.py](check-shell-mutations.py) | Mutates the shell's production Elisp in scratch copies, against its ERT suites |
 | [check-store-mutations.py](check-store-mutations.py) | Mutates the store and the shell's rules on it in scratch copies, against the store's ERT suite |
 | [check-e2e-breakages.py](check-e2e-breakages.py) | Breaks the shell on purpose; `make check-e2e` must fail each (`make check-e2e-breakages`, host) |

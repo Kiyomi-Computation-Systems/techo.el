@@ -106,7 +106,8 @@ machine-tables: ## Generate techo-machine.el's four tables from test/traces/
 	$(PYTHON) -B $(PLANS)/machine_tables.py
 
 # Side by side (run_together.py; TECHO_JOBS sets how many at once). Each
-# exploration's output is kept for check-records (model_output.py).
+# exploration's output is kept for check-records (model_output.py), which
+# reuses it until a source other than a list of mutants or breakages changes.
 check-models: ## Run the bounded protocol and incoming state explorations, side by side, and check the machines' explored keys
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
 	$(PYTHON) -B $(PLANS)/run_together.py \

@@ -1,6 +1,7 @@
 """Specs for model_output.py: a kept output is reused only while it is true."""
 
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -34,6 +35,33 @@ class ModelOutputTests(unittest.TestCase):
         (self.here / 'helper.py').write_text('X = 1\n')
         self.assertIsNone(model_output.reuse('toy.py', self.here))
         self.assertEqual(model_output.output('toy.py', self.here), '2 states\n')
+
+    def test_a_changed_list_of_mutants_keeps_the_output(self):
+        model_output.run('toy.py', self.here, echo=False)
+        for name in ('check-shell-mutations.py', 'check-e2e-breakages.py'):
+            (self.here / name).write_text('MUTANTS = [1]\n')
+        self.assertEqual(model_output.output('toy.py', self.here), '1 states\n')
+        self.assertEqual(self.runs(), 1)
+
+    def test_only_the_lists_are_left_out(self):
+        for name in ('check-shell-mutations.py', 'check-e2e-breakages.py'):
+            self.assertTrue(model_output.list_p(name), name)
+        for name in ('mutation_runner.py', 'check-mutation-runner.py', 'tag_model.py',
+                     'check-e2e-breakages-model.py', 'check-feed.py'):
+            self.assertFalse(model_output.list_p(name), name)
+
+    def test_no_model_reads_a_list(self):
+        # A model that read a list would go stale unseen. The models are the
+        # ones `make check-models` keeps, and the modules they load.
+        makefile = (model_output.HERE.parent / 'Makefile').read_text()
+        models = set(re.findall(r"'model_output\.py (\S+\.py)'", makefile))
+        self.assertGreaterEqual(len(models), 7)
+        sources = [model_output.HERE / name for name in models]
+        sources += model_output.HERE.glob('*_model.py')
+        for path in sources:
+            text = path.read_text()
+            for word in ('mutations', 'breakages', 'glob(', 'listdir', 'iterdir'):
+                self.assertNotIn(word, text, f'{path.name} mentions {word}')
 
     def test_a_changed_model_runs_again(self):
         model_output.run('toy.py', self.here, echo=False)

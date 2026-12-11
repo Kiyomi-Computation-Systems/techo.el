@@ -2,8 +2,10 @@
 
 `make check-all` runs every exploration in `check-models`, and
 check-records.py needs the same printed counts. A kept output is reused
-only while every Python source beside it is byte for byte what it was when
-the model ran; otherwise the model runs again.
+only while every Python source a model could read is byte for byte what it
+was when the model ran; otherwise the model runs again. The lists of
+mutants and breakages are left out: a slice adds to them, and no model
+reads them (check-model-output.py holds the models to that).
 
 Usage: python3 -B model_output.py MODEL.py
 """
@@ -14,13 +16,22 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
+# Sources no model reads, so a change to one keeps every kept output.
+LISTS = ('check-*-mutations.py', 'check-e2e-breakages.py')
+
+
+def list_p(name):
+    """Whether NAME is a list of mutants or breakages, which no model reads."""
+    return any(Path(name).match(pattern) for pattern in LISTS)
 KEPT = HERE / '.model-output'
 
 
 def sources_hash(here=HERE):
-    """One hash over the interpreter's version and every Python source in HERE."""
+    """One hash over the interpreter's version and HERE's sources but the lists."""
     digest = hashlib.sha256(sys.version.encode())
     for path in sorted(here.glob('*.py')):
+        if list_p(path.name):
+            continue
         digest.update(path.name.encode() + b'\0' + path.read_bytes() + b'\0')
     return digest.hexdigest()
 
