@@ -3840,6 +3840,46 @@
    ]
   },
   {
+   "name": "check-note-create.py scenarios #10",
+   "steps": [
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
    "name": "check-note-create.py midflight_seeds #1",
    "steps": [
     {
@@ -11362,6 +11402,25 @@
   },
   {
    "name": "check-operations-specs.py Cancel.test_a_create_with_a_copy_out_runs_to_its_answer_then_trashes",
+   "steps": [
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-operations-specs.py Cancel.test_a_create_with_a_copy_out_runs_to_its_answer_then_trashes run 2",
    "steps": [
     {
      "effects": [],

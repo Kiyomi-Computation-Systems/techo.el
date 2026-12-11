@@ -6264,6 +6264,115 @@
    ]
   },
   {
+   "name": "check-operations-specs.py Cancel.test_a_create_with_a_copy_out_runs_to_its_answer_then_trashes node X run 2",
+   "steps": [
+    {
+     "effects": [
+      "new-record",
+      "write-queue"
+     ],
+     "event": "make",
+     "facts": [],
+     "next": "idle",
+     "state": "none"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "write-queue"
+     ],
+     "event": "command",
+     "facts": [],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "set-cancelled",
+      "write-queue"
+     ],
+     "event": "cancel",
+     "facts": [
+      "frozen"
+     ],
+     "next": "out",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "copy-step",
+      "create-step",
+      "live",
+      "no-base"
+     ],
+     "next": "idle",
+     "state": "out"
+    },
+    {
+     "effects": [
+      "clear-reason",
+      "set-frozen",
+      "write-freezes",
+      "write-queue",
+      "write-request-count",
+      "send-request"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "out",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-copy",
+      "clear-frozen",
+      "clear-head",
+      "clear-reason",
+      "clear-settled",
+      "clear-true-base",
+      "keep-content-slot",
+      "set-base",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "applied",
+     "facts": [
+      "applied-for-us",
+      "live"
+     ],
+     "next": "idle",
+     "state": "out"
+    }
+   ]
+  },
+  {
    "name": "check-operations-specs.py Cancel.test_a_late_landing_of_a_cancelled_step_leaves_another_refusal_standing node N",
    "steps": [
     {

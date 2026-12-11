@@ -264,7 +264,7 @@ specs hold it: no row of any table takes a combination its keys lack
 event's rows name exactly the facts its keys hold
 (`events-name-their-facts`); and a literal the closure alone needs counts
 as needed.
-The [mutation record](machine-mutations.md), 157 mutants: 151 killed, 6 survived, mutates the step
+The [mutation record](machine-mutations.md), 158 mutants: 154 killed, 4 survived, mutates the step
 function, each table (a next state changed, an effect dropped, added or
 swapped, a row removed, a guard inverted or dropped, and one per static
 check), the generator (its tie-break, prune, exclusivity, merge, leaf and

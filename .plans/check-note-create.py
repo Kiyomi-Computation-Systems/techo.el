@@ -1427,6 +1427,17 @@ def scenarios():
               server=Server(parent_valid=False))
     assert (w.client.phase, w.client.error) == ("refused", "409") and w.server.node is None
 
+    # A given-up create made the node: the refused child's copy lands once the server is upgraded, and the
+    # next create, saved meanwhile with tags, finds it by the lookup after its echoed 412. Revision 1 is that
+    # copy's, so it acknowledges none of the frozen create's tags; the head then rebases the save onto it.
+    w = trace(*REFUSED_CHILD, "tags future", "upgrade", "folder made", "serve 1", "drop 1", "elsewhere",
+              "dispatch", "serve 3", "deliver 3", "dispatch", "serve 4", "deliver 4", "dispatch", "serve 5",
+              "deliver 5", server=Server(modern=False, parent_valid=False))
+    assert (w.client.phase, w.client.rid, w.client.outcome, w.client.tag_ack) == ("checking", "c2", ("c1", 1), None)
+    for event in ("dispatch", "serve 6", "deliver 6"):
+        w = step(w, event)
+    assert (w.client.phase, w.client.base, w.client.tag_ack) == ("established", w.server.node, None)
+
 
 RECOVERY_BOUND = 32
 ENDS = ("empty", "established", "review", "handoff", "refused")

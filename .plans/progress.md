@@ -67,9 +67,9 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1d, models and evidence, is next**
-  ([milestones.md](milestones.md#m1d-models-and-evidence)). M1c is done,
-  in two slices.
+- **M1d2, the create's resend cap in the create model, is next**
+  ([milestones.md](milestones.md#m1d-models-and-evidence)). M1d is cut
+  in five; M1d1 is done.
 - **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
   specs, the lint, the mutation suites the slice touched and the records
   check, then the host's end-to-end checks. `make check-all` runs before
@@ -104,6 +104,34 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1d1: the models' own specs and two named traces (2026-12-11)
+
+- **Delivers:**
+  - **`settle` keeping `settled` fails the queue's own specs:**
+    `Recheck.test_a_settled_review_is_re_checked_with_no_user_event`
+    now holds that nothing settled is left after the re-check.
+  - **Another Note's echo leaving `fresh` fails the tag suite:** for
+    the create since M1a5
+    (`test_create_a_probe_not_settled_meets_a_flag_another_note_set`);
+    for the upload now
+    (`test_upload_fresh_client_probes_before_its_first_write`), a twin
+    no mutant named.
+  - **Two named traces** for the mutants no trace reached: a cancelled
+    create answered while the person's own trash is queued
+    (`Cancel.test_a_create_with_a_copy_out_runs_to_its_answer_then_trashes`,
+    run 2), and revision 1 of a node a given-up create made while the
+    server folded the tags (`check-note-create.py scenarios #10`). Both
+    mutants are killed.
+- **Evidence:** `make test`; the machine and tag mutation suites; the
+  seven explorations and the records check. The new traces add no key,
+  so `techo-machine.el` is unchanged; the create model prints the
+  counts it did. [Machine record](machine-mutations.md).
+- **Each failure seen by hand:** the change applied to the model, its
+  own suite run, the change taken back. The machine suite's mutants for
+  these still name the export's comparison as their killer, since that
+  suite runs it first.
+- **Not done, and where it goes:** the resend cap, M1d2.
 
 ### M1 slice M1c2: blocked writes and the auto-save guard (2026-12-10)
 

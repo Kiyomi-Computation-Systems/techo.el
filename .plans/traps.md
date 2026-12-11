@@ -1105,3 +1105,33 @@ rule that avoids it.
   `n.org stalled, o.org queued, requests on the wire 0, busy t`.
   Reproduced 2026-12-08.
 - **Rule:** a pump runs until a request is out or nothing is due.
+
+## A squash merge makes the next PR of a stack conflict with its own base
+
+- **Expected:** after the first PR of a stack is squash-merged, the
+  next one, retargeted to `main`, merges.
+- **Happened:** GitHub reports it `CONFLICTING`. Its branch still holds
+  the first PR's commits, and `main` holds the same changes as one new
+  commit, so the two sides touch the same lines with no shared history.
+- **See it again:** stack two branches that edit the same file,
+  squash-merge the first PR, then `gh pr view N --json mergeable` on
+  the second. Met on #29 (2026-12-10); the fix below ran clean on #33
+  and #34 (2026-12-11).
+- **Rule:** after each squash, check that `origin/main^{tree}` equals
+  the merged branch's tip tree. Then, on the next branch, `gh pr edit N
+  --base main` and `git merge -s ours origin/main`, which changes no
+  file; check its tree is unchanged, push, and squash-merge it.
+
+## A spec added to a model's tests is a named trace
+
+- **Expected:** one more assertion in `check-tag-nodes.py` changes
+  nothing but that suite.
+- **Happened:** `make test` failed: `machine traces out of date:
+  upload.json`. Every run a spec makes through a model's `trace` is
+  exported as a named trace.
+- **See it again:** add a `UPLOAD["trace"](...)` call to a test in
+  `.plans/check-tag-nodes.py` and run `scripts/guix-env make test`.
+  Reproduced 2026-12-11.
+- **Rule:** after a new run in a model's specs, `make machine-traces`
+  (about 18 minutes), then `make machine-tables`; a table that changes
+  is a row the shell must be shown to take.
