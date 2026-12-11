@@ -29,9 +29,12 @@
 ;;   `.plans/local-boundary.md'): the file's bytes read raw and decoded
 ;;   as strict UTF-8 (`techo-note-read'), and the worker's write
 ;;   (`techo-note-write'): a temporary file, fsync, a re-check of the
-;;   target, rename, a directory sync, and no hook.
+;;   target, rename, a directory sync, and no hook.  What blocks that
+;;   write (`techo-note-blocked', slice M1c2).
 ;;
-;; Each function says which prototype function it came from.
+;; Each function says which prototype function it came from.  One has
+;; none: a newer auto-save file (`techo-note-newer-auto-save', product
+;; choice J10, which the prototype did not build).
 
 ;;; Code:
 
@@ -674,6 +677,35 @@ From `techo-lb-read-text'."
             (list :refused 'file-encoding :detail 'coding-cookie)
           (list :text (plist-get decoded :text) :attributes attributes
                 :hash (secure-hash 'sha256 bytes)))))))
+
+(defun techo-note-blocked (file)
+  "Return why the worker may not replace FILE, or nil.
+Judged on FILE's truename, in this order: `file-hard-linked', another
+name would keep the old text (J3); `file-owner', the rename would give
+the file to this user; `file-unwritable', the person cannot write it
+either (J7); `directory-unwritable', the rename makes a file in its
+directory.  From `techo-in-blocked'."
+  (let* ((non-essential t)
+         (real (file-truename (file-name-unquote file)))
+         (attributes (file-attributes real 'integer)))
+    (cond ((null attributes) nil)
+          ((> (file-attribute-link-number attributes) 1) 'file-hard-linked)
+          ((not (eql (file-attribute-user-id attributes) (user-uid))) 'file-owner)
+          ((not (file-writable-p real)) 'file-unwritable)
+          ((not (file-writable-p (file-name-directory real)))
+           'directory-unwritable))))
+
+(defun techo-note-newer-auto-save (file)
+  "Return FILE's auto-save file when it is newer than FILE, or nil.
+Named as Emacs names it for a buffer visiting FILE, so
+`auto-save-file-name-transforms' holds.  Such a file is unsaved work
+a crash left (J10).  No prototype function: new in slice M1c2."
+  (let* ((non-essential t)
+         (file (expand-file-name file))
+         (auto-save (with-temp-buffer
+                      (let ((buffer-file-name file))
+                        (make-auto-save-file-name)))))
+    (and (file-newer-than-file-p auto-save file) auto-save)))
 
 (defvar techo-note-sync-function #'techo-note--sync
   "The function that makes a list of files and directories durable.")

@@ -482,7 +482,8 @@ rewrite happens in the person's save hook, never in a worker write.
 ## Product choices
 
 **Decided 2026-12-03:** the owner took every recommendation, J1 to J12. The
-prototype does each but two. J10 is not built (M1c). J11 is not built
+prototype does each but two. J10 is built in production only (M1c2,
+`techo-note-newer-auto-save`). J11 is not built
 either: the index transaction and the routine pass still run as one block
 each ([the budget](#the-budget-l12), `probe-scan-budget.el`); M5c splits
 them ([milestones.md](milestones.md)).
@@ -498,7 +499,7 @@ them ([milestones.md](milestones.md)).
 | J7 | A file the person cannot write | Review, nothing written, until its state changes | Leave the incoming work queued until the file is writable, unannounced |
 | J8 | Older agreed images kept for rollback detection | The hash of every agreed image (32 bytes each) | The last N: a restore from older than N reads as a local edit |
 | J9 | An ID in two files whose names no tool documents | Block both until the person keeps one | Index the first by name: the other is ignored and its edits never sync |
-| J10 | A closed file with an auto-save file newer than it (a crash's unsaved work) | Defer incoming writes until the person recovers or deletes it; not built | Write anyway: Emacs no longer offers `recover-this-file` (the review's `exp-live.el` L5) |
+| J10 | A closed file with an auto-save file newer than it (a crash's unsaved work) | Defer incoming writes until the person recovers or deletes it; in production since M1c2 | Write anyway: Emacs no longer offers `recover-this-file` (the review's `exp-live.el` L5) |
 | J11 | The cold scan's index transaction (51 to 53 ms) and the routine pass (55 to 59 ms), each one block | Split each into pieces of the chunk's budget, yielding between them | Keep each whole: the index is all or nothing, and both are rare (a first scan; a pass with nothing changed) |
 | J12 | A sync tool's conflict copy of a heartbeat file | Judge it as another installation (it never moves: stale after two periods), and let the person delete it | Ignore such copies: a second client whose heartbeat lands only as a conflict copy goes unseen |
 
@@ -555,9 +556,12 @@ Each item now has a slice in [milestones.md](milestones.md).
   since M1c1 (`techo-sync--recover-intent`): it looks for leftover temporary
   files beside each enrolled Note's file, not through a tree, and a write
   that fails before its rename keeps its intent until the next poll.
-- **Production differs:** slice 0k's worker write checks a hard link only;
-  the other blocked writes above end as an error that stops the feed
-  ([one-note.md](one-note.md#production-differs), M1c).
+- **Production differs:** since M1c2 the feed checks a hard link, the
+  owner, a read-only file and a read-only directory, in that order (the
+  prototype's order is owner, file, directory, hard link), and keeps the
+  reason, not the file's state: the check is taken afresh at each poll.
+  `buffer-read-only`, `text-read-only` and `file-encoding` are not
+  reviews there yet ([one-note.md](one-note.md#production-differs)).
 - The live HTTP probe ([check-incoming-http.py](check-incoming-http.py))
   uses the new write path; it needs the host and the server, and passed
   there after slices 0i and 0k (reported at slice 0l).

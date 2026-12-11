@@ -356,6 +356,83 @@ The file holds the text, and the signal carries the receipt."
      (should (equal (directory-files "." nil "\\`[^.]\\|\\`\\.[^.]")
                     '("n.org"))))))
 
+(ert-deftest techo-note-test-blocked-names-each-cause-in-order ()
+  "A hard link, another owner, a read-only file, a read-only directory.
+Each blocks the worker's write, in that order, judged on the file a
+symbolic link names.  Real links and modes; the owner is stubbed
+through `user-uid', since the suite cannot give a file away."
+  (techo-note-test-in-directory
+    (make-directory "d")
+    (with-temp-file "d/n.org" (insert "x\n"))
+    (make-symbolic-link (expand-file-name "d/n.org") "link.org")
+    (let ((uid (user-uid)) (seen nil))
+      (cl-flet ((case (name &optional other-owner)
+                  (cl-letf (((symbol-function 'user-uid)
+                             (lambda () (if other-owner (1+ uid) uid))))
+                    (push (list name (techo-note-blocked "d/n.org")
+                                (techo-note-blocked "link.org"))
+                          seen))))
+        (unwind-protect
+            (progn
+              (case 'plain)
+              (add-name-to-file "d/n.org" "d/other.org")
+              (case 'hard-linked)
+              (case 'hard-linked-and-another-owner t)
+              (delete-file "d/other.org")
+              (case 'another-owner t)
+              (set-file-modes "d/n.org" #o444)
+              (case 'another-owner-and-read-only t)
+              (case 'read-only)
+              (set-file-modes "d" #o555)
+              (case 'read-only-in-a-read-only-directory)
+              (set-file-modes "d/n.org" #o644)
+              (case 'in-a-read-only-directory))
+          (set-file-modes "d" #o755)))
+      (should (equal (nreverse seen)
+                     '((plain nil nil)
+                       (hard-linked file-hard-linked file-hard-linked)
+                       (hard-linked-and-another-owner file-hard-linked
+                                                      file-hard-linked)
+                       (another-owner file-owner file-owner)
+                       (another-owner-and-read-only file-owner file-owner)
+                       (read-only file-unwritable file-unwritable)
+                       (read-only-in-a-read-only-directory file-unwritable
+                                                           file-unwritable)
+                       (in-a-read-only-directory directory-unwritable
+                                                 directory-unwritable)))))))
+
+(ert-deftest techo-note-test-finds-a-newer-auto-save-file ()
+  "An auto-save file newer than the file is found where Emacs puts it.
+One older than the file, or none, is not.  With
+`auto-save-file-name-transforms' sending auto-saves elsewhere, a
+`#n.org#' beside the file is not the file's."
+  (techo-note-test-in-directory
+    (with-temp-file "n.org" (insert "x\n"))
+    (let ((file (expand-file-name "n.org"))
+          (time (file-attribute-modification-time (file-attributes "n.org"))))
+      (cl-flet ((auto-save (name seconds)
+                  (with-temp-file name (insert "unsaved\n"))
+                  (set-file-times name (time-add time seconds))
+                  (expand-file-name name)))
+        (should-not (techo-note-newer-auto-save file))
+        (auto-save "#n.org#" -10)
+        (should-not (techo-note-newer-auto-save file))
+        (auto-save "#n.org#" 10)
+        (should (equal (techo-note-newer-auto-save file)
+                       (expand-file-name "#n.org#")))
+        (make-directory "saves")
+        (let ((auto-save-file-name-transforms
+               `((".*" ,(expand-file-name "saves/") t)))
+              (elsewhere
+               (concat "saves/#"
+                       (subst-char-in-string ?/ ?! (string-replace "!" "!!" file))
+                       "#")))
+          ;; The newer #n.org# is not where Emacs looks now.
+          (should-not (techo-note-newer-auto-save file))
+          (auto-save elsewhere 10)
+          (should (equal (techo-note-newer-auto-save file)
+                         (expand-file-name elsewhere))))))))
+
 (ert-deftest techo-note-test-finds-a-buffer-through-a-symlink ()
   "A buffer visiting the file under another name is found by truename."
   (techo-note-test-in-directory

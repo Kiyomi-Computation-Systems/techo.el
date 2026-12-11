@@ -175,6 +175,18 @@ same page again; one message, no loop):
 client keeps no copy of them. **A poll during a page** is kept until the
 page ends.
 
+**A write that is blocked** stops the feed before the node is read, and
+again just before the intent (M1c2): the file has a second hard link
+(`file-hard-linked`), belongs to another user (`file-owner`), is read-only
+(`file-unwritable`) or sits in a read-only directory
+(`directory-unwritable`), in that order. One sentence names the file, the
+cause and the fix, with the reason in brackets. Nothing is written and no
+intent commits. `techo-note-write` keeps its own hard-link refusal behind
+it. **A newer auto-save file** (J10) defers the write the same way, and
+keeps nothing: recover it or delete it, then poll again. The auto-save
+name is built from the enrolled path, so one made through a symbolic-link
+alias is not found.
+
 **A directory sync that fails after the rename** stops the feed (M1c1):
 the file holds the server's version, nothing is agreed, and the write
 intent stays. The next poll syncs the file and its directory and
@@ -392,7 +404,7 @@ the slice named ([milestones.md](milestones.md)).
 | The scope is the account, as a directory, locks and a marker ([identity.md](identity.md#scope)) | The scope directory and the scope lock (M1b3b). With no Techo directory yet, `DATA/account` names the account where `.techo-account` will: one data directory is one account's. No tree lock, `techo-adopt` or overlap check; a second Emacs is told, and tries again only on a command, not every 60 seconds | M5a, with the tree (the owner, 2026-12-09) |
 | The data directory's refusals ([identity.md](identity.md#location)) | `techo-data-directory` holds only the login-wait file (M1b3a). Remote or synced, it is not used and the wait holds for the session. The store is in it since M1b3b, and a refused directory opens nothing. The two grounds that need a Techo directory are not checked | M5a, with the tree |
 | A key is dropped from `auth-source` where the backend can ([identity.md](identity.md#logout-and-a-key-that-is-dead)) | Done, and said truthfully when it cannot (M1b2); checked only against a netrc file, which cannot delete | A backend that deletes, when one is in the container |
-| Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | `techo-note-write` refuses a hard link only; an unwritable file or directory is an error that stops the feed, and a file another user owns is replaced as this user's | M1c |
+| Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | A hard link, another owner, a read-only file or a read-only directory stops the feed with its reason, kept on the Note's record as `:blocked` and shown at the store's open (M1c2). The Note still holds the feed; no snapshot of the file's state is kept, the check is taken afresh at each poll. `buffer-read-only`, `text-read-only` and `file-encoding` are not reviews yet | M2a, to move past a blocked Note; M2c, with live buffers |
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Done (M1c1): a write intent, and recovery at the open and at each poll | |
 | The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
 
@@ -490,10 +502,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 188 shell ERT specifications: the shell with a fake
+- `make test` runs 198 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 328 mutants: 325 killed, 3
+- [The mutation record](shell-mutations.md): 349 mutants: 346 killed, 3
   survived (each equivalent: one orders Notes no rule orders; one
   drops the shell's create cap, which the table's budget row now reaches
   first; one drops the login's check for a dead key, which since M1b3b

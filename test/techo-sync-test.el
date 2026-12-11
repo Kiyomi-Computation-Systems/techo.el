@@ -2701,16 +2701,19 @@ written in Org's form."
 (ert-deftest techo-sync-test-a-failed-write-moves-no-base ()
   "A write refused before its rename (a hard link) stops the feed.
 Neither base nor agreement moves.  Its intent stays till the next poll,
-which finds the file as it was and retires it (L4)."
+which finds the file as it was and retires it (L4).  Since M1c2 the
+feed stops on a hard link before the write; that check is stubbed to
+find nothing, so the write's own refusal is what stops it."
   (techo-sync-test-session
     (techo-sync-test-created)
     (add-name-to-file "n.org" "other-name.org")
     (let ((before (techo-sync-test-record)))
-      (techo-sync-poll)
-      (techo-sync-test-reply (techo-sync-test-page 2 2))
-      (techo-sync-test-reply (techo-sync-test-answer
-                              200 (techo-sync-test-node techo-sync-test-id 2
-                                                        '((body . "* bread\n")))))
+      (cl-letf (((symbol-function 'techo-note-blocked) #'ignore))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-page 2 2))
+        (techo-sync-test-reply (techo-sync-test-answer
+                                200 (techo-sync-test-node techo-sync-test-id 2
+                                                          '((body . "* bread\n"))))))
       (should (techo-sync-test-said "the write of n.org failed" (techo-sync-feed-stop)))
       (should (equal (techo-sync-test-without :intent (techo-sync-test-record)) before))
       (should (plist-get (techo-sync-test-record) :intent))
@@ -2902,6 +2905,190 @@ The page goes on and its cursor is kept."
     (techo-sync-test-reply (techo-sync-test-page 1 1 1 2))
     (should (equal (techo-sync-field :cursor) "c1"))
     (should (string-search "after=c1" (plist-get (techo-sync-test-request) :url)))))
+
+;;;; Blocked writes (M1c2)
+
+(defconst techo-sync-test-blocked-words
+  '((file-hard-linked . "n.org has a second name, a hard link, and Techo's \
+write would leave that name with the old text [file-hard-linked]: remove the \
+other name, then poll again")
+    (file-owner . "n.org belongs to another user, and Techo's write would make \
+it yours [file-owner]: change its owner, then poll again")
+    (file-unwritable . "n.org is read-only, and Techo's write would replace it \
+all the same [file-unwritable]: make it writable, then poll again")
+    (directory-unwritable . "n.org is in a read-only directory, and Techo's \
+write needs to make a new file there [directory-unwritable]: make the \
+directory writable, then poll again"))
+  "What the person is told when each cause blocks the write of n.org.")
+
+(defun techo-sync-test-blocking (reason function)
+  "Call FUNCTION while REASON blocks the write of n.org; then take it away.
+A hard link, a read-only file and a read-only directory are real.
+Another owner is stubbed: `user-uid' answers another user's ID."
+  (let ((uid (user-uid)))
+    (pcase reason
+      ('file-hard-linked (add-name-to-file "n.org" "other-name.org"))
+      ('file-unwritable (set-file-modes "n.org" #o444))
+      ('directory-unwritable (set-file-modes "." #o555)))
+    (unwind-protect
+        (cl-letf (((symbol-function 'user-uid)
+                   (lambda () (if (eq reason 'file-owner) (1+ uid) uid))))
+          (funcall function))
+      (pcase reason
+        ('file-hard-linked (delete-file "other-name.org"))
+        ('file-unwritable (set-file-modes "n.org" #o644))
+        ('directory-unwritable (set-file-modes "." #o755))))))
+
+(defun techo-sync-test-stopped-as (bytes)
+  "Return the feed's stop, the Note's block and intent, and more.
+Then whether n.org's bytes are BYTES, the cursor and the wire."
+  (let ((record (techo-sync-test-record)))
+    (list (techo-sync-feed-stop) (plist-get record :blocked)
+          (plist-get record :intent) (equal (techo-sync-test-bytes "n.org") bytes)
+          (techo-sync-field :cursor) techo-sync-test-wire)))
+
+(ert-deftest techo-sync-test-a-blocked-write-stops-the-feed-before-the-read ()
+  "A write a cause blocks stops the feed before the node is read.
+Nothing is written, no intent is kept, and the record keeps the cause.
+The stop names the file, the cause and its reason.  Each cause is real
+but another owner (`techo-sync-test-blocking')."
+  (dolist (reason (mapcar #'car techo-sync-test-blocked-words))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (let ((bytes (techo-sync-test-bytes "n.org")))
+        (techo-sync-test-blocking
+         reason (lambda ()
+                  (techo-sync-poll)
+                  (techo-sync-test-reply (techo-sync-test-page 2 2))))
+        (should (equal (cons reason (techo-sync-test-stopped-as bytes))
+                       (list reason
+                             (alist-get reason techo-sync-test-blocked-words)
+                             reason nil t "c0" nil)))))))
+
+(ert-deftest techo-sync-test-a-block-found-at-the-write-stops-it-before-the-intent ()
+  "A cause that comes while the node is read stops the write before its intent.
+Nothing is written, no intent is committed, and the record keeps the
+cause.  Each cause is real but another owner."
+  (dolist (reason (mapcar #'car techo-sync-test-blocked-words))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (let ((bytes (techo-sync-test-bytes "n.org")))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-page 2 2))
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+        (techo-sync-test-blocking
+         reason (lambda () (techo-sync-test-reply (techo-sync-test-read-answer))))
+        (should (equal (cons reason (techo-sync-test-stopped-as bytes))
+                       (list reason
+                             (alist-get reason techo-sync-test-blocked-words)
+                             reason nil t "c0" nil)))))))
+
+(ert-deftest techo-sync-test-a-block-is-kept-till-its-cause-is-gone ()
+  "A block stays on the record while its cause stands, and goes after.
+A poll that finds the same cause stops the feed again and writes no
+record.  Once the cause is gone, the next poll drops the block before
+the node is read, and the write goes on.  A real hard link."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((bytes (techo-sync-test-bytes "n.org")) (puts nil)
+          (words (alist-get 'file-hard-linked techo-sync-test-blocked-words)))
+      (add-name-to-file "n.org" "other-name.org")
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2))
+      (should (equal (techo-sync-test-stopped-as bytes)
+                     (list words 'file-hard-linked nil t "c0" nil)))
+      (advice-add 'techo-store-put-record :before
+                  (lambda (_store id _record) (push id puts))
+                  '((name . techo-sync-test-puts)))
+      (unwind-protect
+          (progn (techo-sync-poll)
+                 (techo-sync-test-reply (techo-sync-test-page 2 2)))
+        (advice-remove 'techo-store-put-record 'techo-sync-test-puts))
+      (should (equal (cons puts (techo-sync-test-stopped-as bytes))
+                     (list nil words 'file-hard-linked nil t "c0" nil)))
+      (delete-file "other-name.org")
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2))
+      (should (equal (list (techo-sync-test-urls)
+                           (plist-get (techo-sync-test-record) :blocked))
+                     (list (list (techo-sync-test-node-url)) nil)))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (equal (list (techo-sync-feed-stop) (techo-sync-field :cursor)
+                           (plist-get (plist-get (techo-sync-test-record) :base)
+                                      :revision))
+                     '(nil "c1" 2)))
+      (should (string-search "bread" (techo-sync-test-bytes "n.org"))))))
+
+(ert-deftest techo-sync-test-an-acknowledged-write-drops-a-block ()
+  "The acknowledgement of a write drops a block its record holds.
+A write whose directory sync failed keeps its intent.  A block is put
+on its record by hand, a stand-in: the feed checks no file that holds
+an intent.  The next poll's recovery acknowledges the write and drops
+the block."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((techo-note-sync-function
+           (lambda (_) (signal 'techo-note-write-failed '(sync)))))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2))
+      (techo-sync-test-reply (techo-sync-test-read-answer)))
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :blocked 'file-owner))
+    (techo-sync-poll)
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :intent) (plist-get record :blocked)
+                           (plist-get (plist-get record :base) :revision))
+                     '(nil nil 2))))))
+
+(ert-deftest techo-sync-test-a-newer-auto-save-file-defers-the-write ()
+  "An auto-save file newer than the Note's defers the write (J10).
+Before the read and again before the intent: the feed stops, naming
+it; nothing is written, and neither an intent nor a block is kept.  A
+cause that blocks the write is told first.  Once the auto-save file is
+gone, the write goes on.  Real files."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let* ((bytes (techo-sync-test-bytes "n.org"))
+           (words (format "n.org has unsaved work in its auto-save file, %s: \
+recover it with M-x recover-file, or delete the auto-save file, then poll again"
+                          (abbreviate-file-name (expand-file-name "#n.org#")))))
+      (cl-flet ((auto-save (seconds)
+                  (write-region "unsaved\n" nil "#n.org#" nil 'silent)
+                  (set-file-times "#n.org#"
+                                  (time-add (file-attribute-modification-time
+                                             (file-attributes "n.org"))
+                                            seconds))))
+        (auto-save 10)
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-page 2 2))
+        (should (equal (techo-sync-test-stopped-as bytes)
+                       (list words nil nil t "c0" nil)))
+        (techo-sync-test-blocking
+         'file-hard-linked
+         (lambda ()
+           (techo-sync-poll)
+           (techo-sync-test-reply (techo-sync-test-page 2 2))))
+        (should (equal (techo-sync-test-stopped-as bytes)
+                       (list (alist-get 'file-hard-linked
+                                        techo-sync-test-blocked-words)
+                             'file-hard-linked nil t "c0" nil)))
+        (auto-save -10)
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-page 2 2))
+        (should (equal (list (techo-sync-test-urls)
+                             (plist-get (techo-sync-test-record) :blocked))
+                       (list (list (techo-sync-test-node-url)) nil)))
+        (auto-save 10)
+        (techo-sync-test-reply (techo-sync-test-read-answer))
+        (should (equal (techo-sync-test-stopped-as bytes)
+                       (list words nil nil t "c0" nil)))
+        (delete-file "#n.org#")
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-page 2 2))
+        (techo-sync-test-reply (techo-sync-test-read-answer))
+        (should (equal (list (techo-sync-feed-stop) (techo-sync-field :cursor))
+                       '(nil "c1")))
+        (should (string-search "bread" (techo-sync-test-bytes "n.org")))))))
 
 ;;;; Login, enrolment and the session
 
@@ -4624,6 +4811,69 @@ files: "))
       (should (= (length refused) 1))
       (should (techo-sync-test-logged "\\.techo-write-c, left by a write cut short, was \
 not removed: ")))))
+
+;;;; Blocked writes across a restart (M1c2)
+
+(ert-deftest techo-sync-test-a-blocked-note-is-named-at-the-open ()
+  "A Note whose write a cause blocks is named when its store opens.
+One line, in the words the feed stopped with.  A real hard link."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (add-name-to-file "n.org" "other-name.org")
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-page 2 2 10))
+    (should (eq (plist-get (techo-sync-test-record) :blocked) 'file-hard-linked))
+    (should (equal (techo-sync-test-reopened)
+                   (list (alist-get 'file-hard-linked
+                                    techo-sync-test-blocked-words))))))
+
+(ert-deftest techo-sync-test-a-block-is-kept-only-under-the-lock ()
+  "The block's commit checks the scope's lock first: a lock lost keeps none.
+The cause is stubbed, and the lock is lost as the cause is found.  The
+session ends, and the store's record holds no block."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let ((lost nil) (held (symbol-function 'techo-store-lock-held-p)))
+      (cl-letf (((symbol-function 'techo-store-lock-held-p)
+                 (lambda (lock) (and (not lost) (funcall held lock))))
+                ((symbol-function 'techo-note-blocked)
+                 (lambda (_) (setq lost t) 'file-owner)))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-page 2 2 10)))
+      (should (equal (list lost techo-sync--store) '(t nil)))
+      (techo-sync-test-restart)
+      (let ((store (techo-store-open (expand-file-name "store.db"
+                                                       (techo-sync-test-scope)))))
+        (unwind-protect
+            (should-not (plist-get (techo-store-record store techo-sync-test-id)
+                                   :blocked))
+          (techo-store-close store))))))
+
+;; From the review of M1c2: only the setting of a block was held to the lock.
+(ert-deftest techo-sync-test-a-block-is-dropped-only-under-the-lock ()
+  "Dropping a kept block checks the scope's lock first too.
+The lock is lost as the cause is found gone.  The session ends, and
+the store's record still holds the block."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :blocked 'file-owner))
+    (let ((lost nil) (held (symbol-function 'techo-store-lock-held-p)))
+      (cl-letf (((symbol-function 'techo-store-lock-held-p)
+                 (lambda (lock) (and (not lost) (funcall held lock))))
+                ((symbol-function 'techo-note-blocked)
+                 (lambda (_) (setq lost t) nil)))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-page 2 2 10)))
+      (should (equal (list lost techo-sync--store) '(t nil)))
+      (techo-sync-test-restart)
+      (let ((store (techo-store-open (expand-file-name "store.db"
+                                                       (techo-sync-test-scope)))))
+        (unwind-protect
+            (should (eq (plist-get (techo-store-record store techo-sync-test-id)
+                                   :blocked)
+                        'file-owner))
+          (techo-store-close store))))))
 
 (provide 'techo-sync-test)
 

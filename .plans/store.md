@@ -147,6 +147,11 @@ file. A store an earlier session left takes the restart first:
   the scan decides (M5b). A file whose record holds a write intent is not
   named: its recovery decides it. A file that is gone is left to the
   messages that already name it.
+- **A blocked Note is named** (M1c2): a record holding `:blocked`, the
+  reason the worker's write was refused, shows the feed's own words. The
+  field is written in a commit of its own, only when it changes, the lock
+  checked first; a poll that finds the cause gone drops it, and so does an
+  acknowledgement. The open does not check afresh.
 - **Write intents are decided, and leftover temporary files removed**
   (M1c1), after the steps above: each regular `.techo-write-*` file beside
   an enrolled Note's file, the one a symbolic link names, goes.
