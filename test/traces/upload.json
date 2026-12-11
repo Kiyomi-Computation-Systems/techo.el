@@ -5357,6 +5357,52 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_fresh_client_probes_before_its_first_write #4",
+   "steps": [
+    {
+     "effects": [
+      "write-generation",
+      "write-text"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "set-flag"
+     ],
+     "event": "flag-set",
+     "facts": [],
+     "next": "idle",
+     "state": "idle"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-attempt",
+      "set-covered",
+      "write-request-count",
+      "write-request-ids",
+      "send-put"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "pending"
+     ],
+     "next": "waiting",
+     "state": "idle"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py OutgoingTests.test_upload_given_up_copy_gives_a_base_never_an_acknowledgment",
    "steps": [
     {

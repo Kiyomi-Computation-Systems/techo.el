@@ -16516,6 +16516,253 @@
    ]
   },
   {
+   "name": "check-note-create.py scenarios #10",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-result",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-flag",
+      "clear-frozen",
+      "set-refusal-code",
+      "set-refused",
+      "write-given-up",
+      "write-request-count"
+     ],
+     "event": "refused",
+     "facts": [
+      "budget-left",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "refused",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-refused",
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [
+      "refused-differs"
+     ],
+     "next": "queued",
+     "state": "refused"
+    },
+    {
+     "effects": [
+      "set-save"
+     ],
+     "event": "save",
+     "facts": [],
+     "next": "queued",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "set-flag"
+     ],
+     "event": "flag-set",
+     "facts": [],
+     "next": "queued",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "set-flag",
+      "set-outcome"
+     ],
+     "event": "precondition-failed",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "given-up-open",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "looking",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "looking",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "set-flag",
+      "set-outcome",
+      "write-given-up",
+      "write-maker-parent"
+     ],
+     "event": "found",
+     "facts": [
+      "budget-left",
+      "covered",
+      "given-up-open",
+      "holds-frozen",
+      "live",
+      "own-write"
+     ],
+     "next": "fetching",
+     "state": "looking"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-getrev"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "fetching",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "clear-tag-ack",
+      "set-base"
+     ],
+     "event": "revision",
+     "facts": [
+      "covered",
+      "holds-frozen",
+      "live",
+      "tags-acknowledged"
+     ],
+     "next": "checking",
+     "state": "fetching"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "write-request-count"
+     ],
+     "event": "head",
+     "facts": [
+      "covered",
+      "holds-frozen",
+      "live",
+      "merge-kept",
+      "outcome-known",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "checking"
+    }
+   ]
+  },
+  {
    "name": "check-note-create.py midflight_seeds #1",
    "steps": [
     {

@@ -380,6 +380,10 @@ MODEL = (
     ('queue-move-children-stops-early', O,
      'return setrec(c, n, r._replace(queue=(st,) + r.queue))   # call until moved is 0',
      'return setrec(c, n, r)'),
+    # M1d1: X4's twin in the model: a cancelled create's answer owes a trash though the person's own is queued.
+    ('queue-cancel-trashes-again', O,
+     '            and not any(st.op in ("trash", "purge") for st in r.queue):',
+     '            and True:'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')
@@ -418,10 +422,6 @@ SUITE = Suite(
         'X3-never-sent-counts-freezes': (
             'equivalent: a node is cancelled this way only with no base, so only its create can have been '
             'frozen, and every freeze of a create counts; with no freeze counted nothing is frozen or given up.'),
-        'X4-trash-owed-ignores-a-queued-trash': (
-            'unreached: no named trace, and no transition of the explorations, answers a cancelled '
-            "create's step while a trash of it is already queued (the explored keys' check passes on it "
-            'too, run 2026-12-03). Left to a named trace in M1.'),
         'generator-witness-any-outcome': (
             'equivalent once every leaf is a row: each literal left after the merge is the one that splits '
             'its row from a sibling subtree, whose rows it alone keeps it exclusive of, so the prune keeps it '
@@ -433,10 +433,6 @@ SUITE = Suite(
             "equivalent since round 5's closure: a literal the prune drops only because a group keeps its row "
             'exclusive is true of every key the row then takes, so the closure puts it back, or drops it when '
             'a member of its group is in the guard; the tables come out the same.'),
-        'create-revision-acknowledges-any-maker': (
-            "the explored keys' check in make check-models kills it (create-explored.json out of date, run "
-            '2026-12-03); no named trace reads revision 1 of a node a given-up ID made while the server '
-            'folded the tags. Left to a named trace in M1.'),
     },
 )
 

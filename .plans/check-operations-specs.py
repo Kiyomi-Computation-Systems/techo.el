@@ -579,6 +579,10 @@ class Cancel(unittest.TestCase):
     def test_a_create_with_a_copy_out_runs_to_its_answer_then_trashes(self):
         r = Run({}, [make("X"), ("cancel", "X")]).do("user make X", "dispatch X create", "user cancel X").drain()
         self.assertEqual((r.ops("X"), r.node("X").state), (["create", "trash"], "trashed"))
+        # The person's own trash already queued when the create's answer comes: no second trash is owed.
+        r = Run({}, [make("X"), ("trash", "X"), ("cancel", "X")]).do(
+            "user make X", "dispatch X create", "user trash X", "user cancel X").drain()
+        self.assertEqual((r.ops("X"), r.node("X").state, r.end("X")), (["create", "trash"], "trashed", "done"))
 
     def test_a_refused_create_is_watched_and_a_late_201_trashes_it(self):
         r = Run({"Q": folder()}, [make("X", "note", "Q"), ("cancel", "X")], [("trash", "Q"), ("untrash", "Q")]).do(
@@ -871,7 +875,9 @@ class Recheck(unittest.TestCase):
         self.assertEqual((r.rec("N").ph, r.rec("N").settled), ("review", True))
         self.assertEqual(r.end("N"), None)
         r.drain()
-        self.assertEqual((r.rec("N").ph, r.rec("N").base.rev, r.rec("N").save[0], r.sent), ("idle", 3, "peer", []))
+        # The re-check ends the review: nothing settled is left to re-check a later review on its own (I).
+        self.assertEqual((r.rec("N").ph, r.rec("N").base.rev, r.rec("N").save[0], r.sent, r.rec("N").settled),
+                         ("idle", 3, "peer", [], False))
 
     def test_the_re_check_decides_on_the_learnt_true_base(self):
         # N1 landed at 2, uncovered, and nothing was written after it: the re-check adopts our write.

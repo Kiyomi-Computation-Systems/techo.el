@@ -840,6 +840,11 @@ class OutgoingTests(unittest.TestCase):
         # The flag learnt, the next freeze sends at once.
         w = UPLOAD["trace"]("serve 2", "deliver 2", "save B", "dispatch", start=w)
         self.assertEqual([m.kind for m in w.wire], ["put"])
+        # Another Note's echo sets the flag and clears fresh as well (M1d1): no probe of this Note's own.
+        w = UPLOAD["trace"]("save A", "elsewhere", start=fresh)
+        self.assertEqual((w.client.keeps, w.client.fresh), (True, False))
+        w = UPLOAD["step"](w, "dispatch")
+        self.assertEqual(([m.kind for m in w.wire], w.client.covered), (["put"], True))
 
     def test_upload_probe_unanswered_within_the_budget_sends_the_write_uncovered(self):
         fresh = UPLOAD["World"](client=UPLOAD["Client"](keeps=False, fresh=True), evidence=False)

@@ -12,7 +12,7 @@ table generator, [machine_tables.py](machine_tables.py), gives the committed
 tables. Table and note mutants run against the ERT alone: the generator owns the
 tables, and its check would catch any edit by comparison alone.
 
-157 mutants: 151 killed, 6 survived.
+158 mutants: 154 killed, 4 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
@@ -25,11 +25,9 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | Mutant | File | Left to |
 |---|---|---|
 | `X3-never-sent-counts-freezes` | `.plans/machine_traces.py` | equivalent: a node is cancelled this way only with no base, so only its create can have been frozen, and every freeze of a create counts; with no freeze counted nothing is frozen or given up. |
-| `X4-trash-owed-ignores-a-queued-trash` | `.plans/machine_traces.py` | unreached: no named trace, and no transition of the explorations, answers a cancelled create's step while a trash of it is already queued (the explored keys' check passes on it too, run 2026-12-03). Left to a named trace in M1. |
 | `generator-witness-any-outcome` | `.plans/machine_tables.py` | equivalent once every leaf is a row: each literal left after the merge is the one that splits its row from a sibling subtree, whose rows it alone keeps it exclusive of, so the prune keeps it without asking for a witness. |
 | `generator-prune-ignores-witnesses` | `.plans/machine_tables.py` | equivalent for the same reason: with every leaf a row, exclusivity alone keeps every literal, so whether the prune asks for a witness changes nothing. |
 | `generator-groups-not-exclusive` | `.plans/machine_tables.py` | equivalent since round 5's closure: a literal the prune drops only because a group keeps its row exclusive is true of every key the row then takes, so the closure puts it back, or drops it when a member of its group is in the guard; the tables come out the same. |
-| `create-revision-acknowledges-any-maker` | `.plans/check-note-create.py` | the explored keys' check in make check-models kills it (create-explored.json out of date, run 2026-12-03); no named trace reads revision 1 of a node a given-up ID made while the server folded the tags. Left to a named trace in M1. |
 
 ## Killed
 
@@ -51,7 +49,7 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | `create-stages-not-exclusive` | `techo-machine.el` | killed | techo-machine-test.el: `create-deterministic`, `create-no-row-for-an-unmet-neighbour`, `create-no-row-guesses` (run against techo-machine-test.el alone) |
 | `create-explored-stale-answer-moves` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
 | `create-explored-save-writes-nothing` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
-| `create-explored-restart-effect-changed` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
+| `create-explored-restart-effect-changed` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
 | `create-explored-effects-swapped` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
 | `create-explored-row-removed` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
 | `create-explored-idle-literal` | `techo-machine.el` | killed | techo-machine-test.el: `create-events-name-their-facts`, `create-literals-witnessed` (run against techo-machine-test.el alone) |
@@ -87,7 +85,7 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | `queue-explored-idle-literal` | `techo-machine.el` | killed | techo-machine-test.el: `queue-events-name-their-facts`, `queue-literals-witnessed` (run against techo-machine-test.el alone) |
 | `queue-explored-carrier-effect-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `queue-every-key-taken`, `queue-replay` (run against techo-machine-test.el alone) |
 | `queue-explored-live-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `queue-deterministic`, `queue-every-key-taken`, `queue-replay` (run against techo-machine-test.el alone) |
-| `queue-explored-effect-added` | `techo-machine.el` | killed | techo-machine-test.el: `queue-every-key-taken` (run against techo-machine-test.el alone) |
+| `queue-explored-effect-added` | `techo-machine.el` | killed | techo-machine-test.el: `queue-every-key-taken`, `queue-replay` (run against techo-machine-test.el alone) |
 | `queue-row-removed` | `techo-machine.el` | killed | techo-machine-test.el: `queue-every-key-taken`, `queue-replay` (run against techo-machine-test.el alone) |
 | `queue-guard-inverted` | `techo-machine.el` | killed | techo-machine-test.el: `queue-deterministic`, `queue-every-key-taken`, `queue-replay` (run against techo-machine-test.el alone) |
 | `T2-queue-literal-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `queue-no-row-for-an-unmet-neighbour`, `queue-no-row-guesses` (run against techo-machine-test.el alone) |
@@ -125,6 +123,7 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | `doc-upload-state-missing` | `.plans/machines.md` | killed | techo-machine-test.el: `upload-design-vocabulary` (run against techo-machine-test.el alone) |
 | `doc-sync-state-missing` | `.plans/machines.md` | killed | techo-machine-test.el: `sync-design-vocabulary` (run against techo-machine-test.el alone) |
 | `X1-holds-frozen-from-the-outcome` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
+| `X4-trash-owed-ignores-a-queued-trash` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-effects-reordered` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-flag-value-inverted` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-create-head-stem` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
@@ -174,6 +173,7 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | `create-refusal-gives-nothing-up` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
 | `create-budget-one-late` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
 | `create-restart-forgets-the-send` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
+| `create-revision-acknowledges-any-maker` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
 | `create-recheck-skips-revision-1` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
 | `upload-412-final-uncovered` | `.plans/check-note-upload.py` | killed | machine_traces.py --check: `(assertion)` |
 | `upload-tag-save-keeps-any-ack` | `.plans/check-note-upload.py` | killed | machine_traces.py --check: `(assertion)` |
@@ -186,3 +186,4 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | `queue-cancel-keeps-a-create-never-sent` | `.plans/check-operations.py` | killed | machine_traces.py --check: `(assertion)` |
 | `m1r3-queue-answer-taken-while-syncing` | `.plans/check-operations.py` | killed | machine_traces.py --check: `(assertion)` |
 | `queue-move-children-stops-early` | `.plans/check-operations.py` | killed | machine_traces.py --check: `(assertion)` |
+| `queue-cancel-trashes-again` | `.plans/check-operations.py` | killed | machine_traces.py --check: `(assertion)` |
