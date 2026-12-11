@@ -73,7 +73,10 @@ close-out under **Close-outs**, newest first.
 - **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
   specs, the lint, the mutation suites the slice touched and the records
   check, then the host's end-to-end checks. `make check-all` runs before
-  a stack of slices merges and at a milestone's exit.
+  a stack of slices merges and at a milestone's exit. The records check
+  reuses the explorations' kept output unless a model or a module beside
+  it changed; a slice that only adds mutants does not run them again
+  (about 45 minutes).
 - **Decided by the owner, 2026-12-09:** `DATA/account` names the scope
   until M5a; the tree lock, `.techo-account`, `techo-adopt` and the
   overlap check go to M5a; the Bearer registration stays global; M1b3b

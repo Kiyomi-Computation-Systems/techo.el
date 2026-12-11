@@ -3,8 +3,9 @@
 Each rule names one way the records went stale before the 2026-11-29
 review. Run from anywhere; needs no server. `--no-models` skips the rule
 that reads the seven state explorations' output. That output is reused from
-`make check-models` while no Python source under .plans has changed since
-(model_output.py); otherwise the explorations run again (several minutes).
+`make check-models` while no Python source under .plans but the lists of
+mutants and breakages has changed since (model_output.py); otherwise the
+explorations run again (about 45 minutes one after another).
 """
 
 import argparse
