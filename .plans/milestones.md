@@ -226,7 +226,7 @@ mark since `6c2d7a1` ("The restore mark").
   case, watched failing.
 - **In two slices:** M1c1 (done, 2026-12-10): the write intent, the
   acknowledgement only after the sync, start-up recovery, the leftover
-  files. M1c2: the blocked writes and J10. `buffer-read-only` and
+  files. M1c2 (done, 2026-12-10): the blocked writes and J10. `buffer-read-only` and
   `text-read-only` cannot be reached while production refuses a file open
   in a buffer; they go with the live buffers (M2c).
 - Items 8, 22, 25 (start-up recovery).

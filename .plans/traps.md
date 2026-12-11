@@ -1077,6 +1077,19 @@ rule that avoids it.
 - **Rule:** after a change near a mutant's site, run that mutant, not
   only the site check.
 
+## checkdoc wants an imperative of any verb on a docstring's first line
+
+- **Expected:** a first line that starts "Return" is imperative enough.
+- **Happened:** "Return t when the file holds BYTES." is refused:
+  `Probably "holds" should be imperative "hold"`. The verb need not be
+  first.
+- **See it again:** `scripts/guix-env sh -c "emacs -Q --batch -L . -l
+  test/techo-lint.el -f techo-lint-batch
+  .plans/reviews/2026-11-29/work/m1c2/checkdoc-holds.el"`: five of six
+  first lines are refused; the one with "has" passes. Reproduced
+  2026-12-10, Emacs 30.2.
+- **Rule:** keep third-person verbs off a docstring's first line.
+
 ## A turn on the wire that sends nothing ended the pump
 
 - **Expected:** when a Note's turn sends nothing (it stalls or stops),

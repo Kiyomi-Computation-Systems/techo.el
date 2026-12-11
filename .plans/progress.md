@@ -67,9 +67,9 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1c2 is next:** the blocked writes with their reasons, and J10
-  ([milestones.md](milestones.md#m1c-the-workers-write-as-0i-decided)).
-  M1c1 is done.
+- **M1d, models and evidence, is next**
+  ([milestones.md](milestones.md#m1d-models-and-evidence)). M1c is done,
+  in two slices.
 - **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
   specs, the lint, the mutation suites the slice touched and the records
   check, then the host's end-to-end checks. `make check-all` runs before
@@ -101,6 +101,37 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1c2: blocked writes and the auto-save guard (2026-12-10)
+
+- **Delivers:**
+  - **A blocked write stops the feed with its reason:**
+    `file-hard-linked`, `file-owner`, `file-unwritable`,
+    `directory-unwritable`, checked before the node is read and again
+    before the intent. Nothing is written. A file another user owns is
+    no longer replaced as this user's.
+  - **The reason is kept** on the Note's record and shown at the store's
+    open, until a poll finds the cause gone.
+  - **J10:** an auto-save file newer than the Note's file defers the
+    write, and keeps nothing.
+- **Evidence:** `make check-slice` (shell and store suites) and the
+  three end-to-end checks on the host; `make check-all` not run. The
+  kill sweep stays at 22 points: the normal path gains no commit. Only
+  the owner's case is stubbed; the rest use real files.
+  [Shell record](shell-mutations.md).
+- **One review:** no wrong result; one rule without a spec, the lock
+  checked before a block is dropped. Spec and mutant added.
+- **Not done, and where it goes:**
+  - A blocked Note still holds the whole feed: moving past it needs the
+    incoming queue (M2a).
+  - `buffer-read-only` and `text-read-only` cannot be reached while a
+    file open in a buffer is refused (M2c). `file-encoding` is not a
+    review: such a file reads as "changed on disk".
+  - No snapshot of the file's state: the check is taken afresh at each
+    poll. The open shows the kept reason without checking again.
+  - An auto-save file made through a symbolic-link alias is not found.
+- **Trap:** checkdoc takes a verb ending in "s" on a docstring's first
+  line for its first word ([traps.md](traps.md)).
 
 ### M1 slice M1c1: the write intent and its recovery (2026-12-10)
 
@@ -790,7 +821,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 188 shell ERT specifications (84 at the time); the
+- **Evidence:** 198 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

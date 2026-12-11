@@ -52,6 +52,10 @@ Note round trip against a disposable server (`make check-e2e`).
   write and agreed only once the file and its directory are synced. A
   write cut by a crash or a failed sync is finished or undone at the
   next start or poll, and leftover temporary files are removed.
+- A Note file Techo cannot safely replace (a second hard link, another
+  user's file, a read-only file or directory) stops the feed with one
+  sentence naming the cause and the fix; nothing is written. A newer
+  auto-save file defers the write until you recover or delete it.
 - Two new Notes saved before either has synced are both created; a Note
   that stalls or stops no longer holds up the Note behind it.
 - A Note in a case the client has no rule for waits, says so once, and

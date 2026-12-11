@@ -58,6 +58,14 @@
 ;; failed sync is decided when the store opens and at each poll
 ;; (`techo-sync--recover-intents'): retired, acknowledged or dropped.
 ;;
+;; Blocked writes (slice M1c2, `.plans/local-boundary.md', L3, J10).
+;; Before the node is read, and again before the intent, a hard link,
+;; another owner, a read-only file or a read-only directory stops the
+;; feed, naming the cause; nothing is written.  The cause is kept on
+;; the Note's record (`:blocked') and named when the store opens, until
+;; a poll finds it gone (`techo-sync--write-problem').  An auto-save
+;; file newer than the Note's defers the write, and keeps nothing.
+;;
 ;; The restore mark (slice M1r3, `.plans/restore-mark.md').  Every
 ;; answer's `Techo-Mark' goes through the client's one sync, the table
 ;; `techo-machine-sync', before the Note's own table takes the answer:
@@ -453,7 +461,9 @@ a kill may have cut its save before the save's commit.  It is not sent
 by itself.  A file whose record holds a write intent is not named: a
 worker's write cut before its acknowledgement looks the same, and the
 recovery after the restart decides it (`techo-sync--recover-intents').
-One event."
+A Note whose record keeps a cause that blocks the worker's write
+\(`:blocked') is named, in the words the feed stopped with.  One
+event."
   (techo-sync--event
    (lambda ()
      (unless (techo-store-fields techo-sync--store)
@@ -469,6 +479,10 @@ One event."
            (techo-sync--log 'user "%s changed since Techo last took it: a save may have \
 been cut short when the last session ended.  Save it again to send it"
                             (techo-sync--name record)))
+         (when (plist-get record :blocked)
+           (techo-sync--log 'user "%s" (techo-sync--blocked-words
+                                        (plist-get record :file)
+                                        (plist-get record :blocked))))
          (when (plist-get record :in-flight)
            (techo-sync--log 'step "%s: its request was out when the last session \
 ended" (techo-sync--name record))
@@ -3866,10 +3880,57 @@ yet: the next poll tries again" (file-name-nondirectory file)))
            (format "%s changed on disk since its last agreement with the \
 server; merging is not in this slice" (file-name-nondirectory file))))))
 
+(defun techo-sync--blocked-words (file reason)
+  "Return what the person is told when REASON blocks the worker's write of FILE.
+One sentence: the file, the cause in plain words, REASON in brackets,
+and what to fix before polling again."
+  (pcase-let ((`(,cause ,fix)
+               (pcase reason
+                 ('file-hard-linked
+                  '("has a second name, a hard link, and Techo's write would \
+leave that name with the old text" "remove the other name"))
+                 ('file-owner
+                  '("belongs to another user, and Techo's write would make it \
+yours" "change its owner"))
+                 ('file-unwritable
+                  '("is read-only, and Techo's write would replace it all the \
+same" "make it writable"))
+                 ('directory-unwritable
+                  '("is in a read-only directory, and Techo's write needs to \
+make a new file there" "make the directory writable")))))
+    (format "%s %s [%s]: %s, then poll again"
+            (file-name-nondirectory file) cause reason fix)))
+
+(defun techo-sync--write-problem (id record)
+  "Return why the worker may not write the file of RECORD, node ID's; or nil.
+Asked once `techo-sync--file-problem' finds nothing, and taken afresh
+each time.  A cause that blocks the write (`techo-note-blocked') is
+kept on the record as `:blocked', and dropped once the check passes:
+a commit of its own, outside any event, made only when it changes,
+the scope's lock checked first (`techo-sync--check-lock').  Then an
+auto-save file newer than the file defers the write (J10), and
+nothing is kept for that."
+  (let* ((file (plist-get record :file))
+         (reason (techo-note-blocked file))
+         (auto-save (techo-note-newer-auto-save file)))
+    (unless (eq reason (plist-get record :blocked))
+      (techo-sync--check-lock)
+      (techo-store-put-record techo-sync--store id
+                              (plist-put (copy-sequence record) :blocked reason)))
+    (cond (reason (techo-sync--blocked-words file reason))
+          (auto-save
+           (format "%s has unsaved work in its auto-save file, %s: recover it \
+with M-x recover-file, or delete the auto-save file, then poll again"
+                   (file-name-nondirectory file)
+                   (abbreviate-file-name auto-save))))))
+
 (defun techo-sync--feed-apply (item fetch)
-  "Bring ITEM's newer version to its closed file; read the node first when FETCH."
+  "Bring ITEM's newer version to its closed file; read the node first when FETCH.
+Nothing is read or written while the file cannot take it
+\(`techo-sync--file-problem', `techo-sync--write-problem')."
   (let* ((id (alist-get 'id item)) (record (techo-sync-record id))
-         (problem (techo-sync--file-problem record)))
+         (problem (or (techo-sync--file-problem record)
+                      (techo-sync--write-problem id record))))
     ;; What the record was when the item was decided, to decide again
     ;; just before the write.
     (setq techo-sync--feed (plist-put techo-sync--feed :generation
@@ -3900,7 +3961,8 @@ server; merging is not in this slice" (file-name-nondirectory file))))))
   "Write NODE, a newer version of node ID, into its file; then go on.
 Decided again just before the write, from the record as it is now:
 not locally edited, no request out, the same save as when the item was
-decided, and the file's bytes those last agreed.  Then the write
+decided, the file's bytes those last agreed, and nothing that blocks
+or defers the write (`techo-sync--write-problem').  Then the write
 intent commits alone: the file's hash as read, the hash of the bytes
 to be written, NODE and the mark it was read under.  Then the
 worker's write (`techo-note-write'),
@@ -3916,7 +3978,8 @@ checked just before the intent (`techo-sync--check-lock'): a writer
 that lost it writes no file."
   (let* ((record (techo-sync-record id)) (base (plist-get record :base))
          (file (plist-get record :file))
-         (problem (techo-sync--file-problem record))
+         (problem (or (techo-sync--file-problem record)
+                      (techo-sync--write-problem id record)))
          (read (and (not problem) (techo-note-read file)))
          (injected (and (plist-get read :text)
                         (techo-note-inject (plist-get read :text)
@@ -3978,7 +4041,8 @@ the next poll tries again" (file-name-nondirectory file)))
 INTENT is the write's.  Its node, the server's version written,
 becomes the base of RECORD, node ID's, under the mark it was read
 under, and TEXT's projection its save and its agreement; the write
-intent is cleared.  A commit of its own, outside any transaction."
+intent is cleared, and any block (`:blocked'): the write is done.  A
+commit of its own, outside any transaction."
   (let ((agreed (plist-get (techo-note-project text) :value)))
     (techo-store-put-record
      techo-sync--store id
@@ -3989,6 +4053,7 @@ intent is cleared.  A commit of its own, outside any transaction."
                    (plist-put :base-mark (plist-get intent :mark))
                    (plist-put :save agreed)
                    (plist-put :agreed agreed)
+                   (plist-put :blocked nil)
                    (plist-put :hash hash)
                    (plist-put :agreed-hash hash)
                    (plist-put :intent nil)))))
