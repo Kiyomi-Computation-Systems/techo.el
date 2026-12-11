@@ -1063,6 +1063,20 @@ rule that avoids it.
 - **Rule:** under code that catches everything, a stub records its call
   and the test asserts after.
 
+## A mutant goes equivalent while its text still sits at one site
+
+- **Expected:** a mutant whose match text is still found exactly once
+  still breaks the rule it was written for.
+- **Happened:** M1c1 put the intent's commit after the place where
+  `base-before-write` wrote its early base; the intent's commit then
+  wrote the record over it, and the mutant survived. The site check
+  passed.
+- **See it again:** `scripts/guix-env sh -c 'python3 -B
+  .plans/reviews/2026-11-29/work/m1c1/p-old-base-mutant.py'` prints
+  that the mutant survives. Reproduced 2026-12-10.
+- **Rule:** after a change near a mutant's site, run that mutant, not
+  only the site check.
+
 ## A turn on the wire that sends nothing ended the pump
 
 - **Expected:** when a Note's turn sends nothing (it stalls or stops),

@@ -97,6 +97,11 @@ KILL_BREAKAGES = (
      "                         :items (append (alist-get 'items json) nil)))\n"
      "             (techo-store-set-field techo-sync--store :cursor (alist-get 'cursor json))\n"
      "             (techo-sync--feed-next)))))"),
+    # M1c1: a write killed before its acknowledgement is acknowledged when the store opens, before any save
+    # is taken; without that, the next save goes against the old base.
+    (SYNC, 'kills-intent-not-recovered-at-open',
+     '        (progn (techo-sync--restarted)\n               (techo-sync--recover-intents)\n',
+     '        (progn (techo-sync--restarted)\n'),
 )
 
 SUITE = Suite(

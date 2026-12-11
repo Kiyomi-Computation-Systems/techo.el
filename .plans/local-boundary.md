@@ -551,7 +551,10 @@ Each item now has a slice in [milestones.md](milestones.md).
   checks (M3c).
 - Detection is a pure decision and a prototype pass; no timer, no
   worker (M5b). The shell's side of a heartbeat decision (adopting a
-  counter, refusing) (M5b) and of start-up recovery (M1c) is not built.
+  counter, refusing) (M5b) is not built. Start-up recovery is in production
+  since M1c1 (`techo-sync--recover-intent`): it looks for leftover temporary
+  files beside each enrolled Note's file, not through a tree, and a write
+  that fails before its rename keeps its intent until the next poll.
 - **Production differs:** slice 0k's worker write checks a hard link only;
   the other blocked writes above end as an error that stops the feed
   ([one-note.md](one-note.md#production-differs), M1c).

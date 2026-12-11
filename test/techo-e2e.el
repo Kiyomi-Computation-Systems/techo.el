@@ -1196,24 +1196,38 @@ Print the result and exit 0, or the failure and exit 1."
 ;;;; The kill sweep (slice M1a)
 
 ;; `test/check-e2e.py --kills' runs the round trip of slice 0k once for
-;; each commit K that writes: this Emacs kills itself with SIGKILL right
-;; after its K-th, from advice this file installs when TECHO_E2E_KILL_AT
-;; is set; a second Emacs, on the same store, files and key, does every
-;; step again that is not done yet, and checks the end.  No hook for it
-;; is in the production code.
+;; each kill point K: this Emacs kills itself with SIGKILL right after
+;; its K-th, from advice this file installs when TECHO_E2E_KILL_AT is
+;; set; a second Emacs, on the same store, files and key, does every
+;; step again that is not done yet, and checks the end.  A point is a
+;; commit that writes, or a worker's write of a Note file (M1c1): a kill
+;; there lands between the write and its acknowledgement's commit.  No
+;; hook for it is in the production code.
 
 (defconst techo-e2e-kills-remote
   (cons (concat "Errands " techo-e2e-scripts)
         (concat "* apples\n* pears\n* bread " techo-e2e-scripts "\n"))
   "The other device's title and body.")
 
-(defvar techo-e2e-kills-commits 0 "How many commits that wrote this Emacs made.")
+(defvar techo-e2e-kills-points 0
+  "How many kill points this Emacs passed: commits that wrote, and file writes.")
 
 (defvar techo-e2e-kills-wrote nil "Non-nil once the open transaction wrote.")
 
-(defun techo-e2e-kills-advise (at)
-  "Count the commits that write; with AT, SIGKILL this Emacs after the AT-th.
+(defun techo-e2e-kills-point (at)
+  "Count a kill point; at the AT-th, SIGKILL this Emacs.
 Before the kill the file killed in TECHO_E2E_DIR names AT."
+  (cl-incf techo-e2e-kills-points)
+  (when (eql techo-e2e-kills-points at)
+    (with-temp-file (expand-file-name "killed" (techo-e2e-getenv "DIR"))
+      (insert (number-to-string at)))
+    (signal-process (emacs-pid) 9)
+    (sleep-for 30)))
+
+(defun techo-e2e-kills-advise (at)
+  "Count the kill points; with AT, SIGKILL this Emacs after the AT-th.
+A point is a commit that writes, or a worker's write of a Note file
+that returned: the next point after it is its acknowledgement's commit."
   (advice-add 'techo-store--exec :before
               (lambda (&rest _) (setq techo-e2e-kills-wrote t)))
   (advice-add 'techo-store-call-in-transaction :around
@@ -1221,12 +1235,8 @@ Before the kill the file killed in TECHO_E2E_DIR names AT."
                 (setq techo-e2e-kills-wrote nil)
                 (prog1 (funcall transaction store function)
                   (when techo-e2e-kills-wrote
-                    (cl-incf techo-e2e-kills-commits)
-                    (when (eql techo-e2e-kills-commits at)
-                      (with-temp-file (expand-file-name "killed" (techo-e2e-getenv "DIR"))
-                        (insert (number-to-string at)))
-                      (signal-process (emacs-pid) 9)
-                      (sleep-for 30)))))))
+                    (techo-e2e-kills-point at)))))
+  (advice-add 'techo-note-write :after (lambda (&rest _) (techo-e2e-kills-point at))))
 
 (defun techo-e2e-kills-wait ()
   "Wait until nothing is out or due, and no Note or sync waits out a backoff.
@@ -1331,7 +1341,7 @@ the cursor at the feed's end."
 
 (defun techo-e2e-kills-batch ()
   "Run the kill sweep's round trip in batch, to be killed at TECHO_E2E_KILL_AT.
-Print TECHO_E2E_KILLS with the commits that wrote and exit 0, or the
+Print TECHO_E2E_KILLS with the kill points passed and exit 0, or the
 failure and exit 1."
   (condition-case problem
       (progn
@@ -1342,7 +1352,7 @@ failure and exit 1."
         (techo-e2e-kills-trip)
         (techo-e2e-kills-end)
         (princ (format "TECHO_E2E_KILLS %s\n"
-                       (json-encode `((ok . t) (commits . ,techo-e2e-kills-commits)
+                       (json-encode `((ok . t) (points . ,techo-e2e-kills-points)
                                       (checks . ,techo-e2e-checks)))))
         (kill-emacs 0))
     (error

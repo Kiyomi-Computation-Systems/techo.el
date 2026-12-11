@@ -2700,7 +2700,8 @@ written in Org's form."
 
 (ert-deftest techo-sync-test-a-failed-write-moves-no-base ()
   "A write refused before its rename (a hard link) stops the feed.
-Neither base nor agreement moves."
+Neither base nor agreement moves.  Its intent stays till the next poll,
+which finds the file as it was and retires it (L4)."
   (techo-sync-test-session
     (techo-sync-test-created)
     (add-name-to-file "n.org" "other-name.org")
@@ -2711,29 +2712,158 @@ Neither base nor agreement moves."
                               200 (techo-sync-test-node techo-sync-test-id 2
                                                         '((body . "* bread\n")))))
       (should (techo-sync-test-said "the write of n.org failed" (techo-sync-feed-stop)))
-      (should (equal (techo-sync-test-record) before)))))
+      (should (equal (techo-sync-test-without :intent (techo-sync-test-record)) before))
+      (should (plist-get (techo-sync-test-record) :intent))
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-record) (append before '(:intent nil)))))))
 
-(ert-deftest techo-sync-test-a-failed-sync-after-the-rename-is-agreed ()
-  "A directory sync that fails after the rename is agreed, and told.
-The file holds the server's text; the next poll does not stop."
+;;;; Write intents (M1c1)
+
+(defun techo-sync-test-read-answer ()
+  "Return the answer to the node read: the Note at revision 2, its body new."
+  (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 2
+                                                    '((body . "* bread\n")))))
+
+(defun techo-sync-test-hash (text)
+  "Return the hash of TEXT's UTF-8 bytes, as in a record."
+  (secure-hash 'sha256 (encode-coding-string text 'utf-8-unix)))
+
+(defun techo-sync-test-synced-paths ()
+  "Return what a sync of the Note's file and its directory is handed."
+  (let ((file (file-truename "n.org")))
+    (list file (file-name-directory file))))
+
+(ert-deftest techo-sync-test-a-write-is-intended-in-a-commit-before-it ()
+  "The worker's write is intended in a commit of its own, before it.
+At the write, the record holds the intent: the file's hash as read,
+which is the hash agreed, the hash of the bytes written, and the node
+that becomes the base.  The acknowledgement clears it, and agrees the
+bytes written."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-synced techo-sync-test-m0)
+    (let ((before (techo-sync-test-record)) (seen nil)
+          (real (symbol-function 'techo-note-write)))
+      ;; The stub records; the spec asserts after (the feed keeps every error).
+      (cl-letf (((symbol-function 'techo-note-write)
+                 (lambda (file text &optional expected)
+                   (push (list (plist-get (techo-sync-test-record) :intent)
+                               (plist-get (techo-note-read file) :hash)
+                               (techo-sync-test-hash text))
+                         seen)
+                   (funcall real file text expected))))
+        (techo-sync-poll)
+        (techo-sync-test-reply
+         (techo-sync-test-marked techo-sync-test-m0 (techo-sync-test-page 2 2)))
+        (techo-sync-test-reply
+         (techo-sync-test-marked techo-sync-test-m0 (techo-sync-test-read-answer))))
+      (should (= (length seen) 1))
+      (let ((intent (nth 0 (car seen))) (after (techo-sync-test-record)))
+        (should (equal (list (plist-get intent :before) (nth 1 (car seen))
+                             (plist-get intent :after)
+                             (plist-get (plist-get intent :node) :revision)
+                             (plist-get (plist-get intent :node) :body)
+                             (plist-get intent :mark))
+                       (list (plist-get before :agreed-hash) (plist-get before :agreed-hash)
+                             (nth 2 (car seen)) 2 "* bread\n"
+                             techo-sync-test-m0)))
+        (should (equal (list (plist-get after :intent) (plist-get after :agreed-hash)
+                             (plist-get after :hash) (plist-get after :base))
+                       (list nil (plist-get intent :after) (plist-get intent :after)
+                             (plist-get intent :node))))
+        (should (equal (plist-get intent :after)
+                       (techo-sync-test-hash (techo-sync-test-bytes "n.org"))))))))
+
+(ert-deftest techo-sync-test-a-failed-sync-after-the-rename-is-not-agreed ()
+  "A sync that fails after the rename leaves the write intended, not agreed.
+The file holds the server's text; the base, the agreement and the
+cursor stay, and the feed stops, saying so.  The next poll syncs the
+file and its directory and acknowledges the write before the page is
+asked; the page, asked again, skips the item."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((before (techo-sync-test-record)) (synced nil)
+          (keys '(:base :base-mark :save :agreed :hash :agreed-hash)))
+      (let ((techo-note-sync-function
+             (lambda (_) (signal 'techo-note-write-failed '(sync)))))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-page 2 2))
+        (techo-sync-test-reply (techo-sync-test-read-answer)))
+      (should (string-search "bread" (techo-sync-test-bytes "n.org")))
+      (should (equal (mapcar (lambda (key) (plist-get (techo-sync-test-record) key)) keys)
+                     (mapcar (lambda (key) (plist-get before key)) keys)))
+      (should (equal (plist-get (plist-get (techo-sync-test-record) :intent) :after)
+                     (techo-sync-test-hash (techo-sync-test-bytes "n.org"))))
+      (should (equal (techo-sync-feed-stop)
+                     "n.org holds the server's version, but its sync failed: the next \
+poll tries again"))
+      (should (equal (techo-sync-field :cursor) "c0"))
+      (should-not techo-sync-test-wire)
+      (let ((techo-note-sync-function (lambda (paths) (push paths synced))))
+        (techo-sync-poll)
+        (should (equal synced (list (techo-sync-test-synced-paths))))
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list (plist-get record :intent)
+                               (plist-get (plist-get record :base) :revision)
+                               (plist-get record :agreed-hash))
+                         (list nil 2 (techo-sync-test-hash (techo-sync-test-bytes "n.org"))))))
+        (techo-sync-test-reply (techo-sync-test-page 2 2))
+        (should-not (techo-sync-feed-stop))
+        (should (equal (techo-sync-field :cursor) "c1"))
+        (should-not techo-sync-test-wire)))))
+
+(ert-deftest techo-sync-test-an-intent-not-decided-stops-the-feed-at-its-item ()
+  "A write not acknowledged is no change on disk: the feed says it waits.
+Its sync fails again at the next poll: the intent stays, the person is
+told, and the page stops at the Note's item, saying the next poll tries
+again."
   (techo-sync-test-session
     (techo-sync-test-created)
     (let ((techo-note-sync-function
            (lambda (_) (signal 'techo-note-write-failed '(sync)))))
       (techo-sync-poll)
       (techo-sync-test-reply (techo-sync-test-page 2 2))
-      (techo-sync-test-reply (techo-sync-test-answer
-                              200 (techo-sync-test-node techo-sync-test-id 2
-                                                        '((body . "* bread\n"))))))
-    (should (string-search "bread" (techo-sync-test-bytes "n.org")))
-    (should (= 2 (plist-get (plist-get (techo-sync-test-record) :base) :revision)))
-    (should (techo-sync-test-said "durability is not confirmed"
-                                  (nth 2 (seq-find (lambda (l) (eq (nth 1 l) 'user))
-                                                   techo-sync-log))))
-    (should-not (techo-sync-feed-stop))
-    (techo-sync-poll)
-    (techo-sync-test-reply (techo-sync-test-page 3 3 2))
-    (should-not (techo-sync-test-said "changed on disk" (techo-sync-feed-stop)))))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (techo-sync-poll)
+      (should (plist-get (techo-sync-test-record) :intent))
+      (should (techo-sync-test-logged "\\`n\\.org holds the server's version, but its \
+sync failed again"))
+      (techo-sync-test-reply (techo-sync-test-page 3 3)))
+    (should (equal (techo-sync-feed-stop)
+                   "a write of the server's version into n.org is not acknowledged \
+yet: the next poll tries again"))
+    (should (equal (techo-sync-field :cursor) "c0"))
+    (should-not techo-sync-test-wire)))
+
+(ert-deftest techo-sync-test-one-notes-recovery-failing-leaves-the-others ()
+  "One Note's recovery that fails is logged; the next Note's is still decided.
+The Note, first in the store's order, cannot be read: its intent stays.
+The other Note's intent, its file as it was, is retired."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-other-text) "o.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                        techo-sync-test-other-id 1)))
+    (dolist (id (list techo-sync-test-id techo-sync-test-other-id))
+      (let ((record (techo-sync-record id)))
+        (techo-store-put-record techo-sync--store id
+                                (plist-put record :intent
+                                           (list :before (plist-get record :agreed-hash)
+                                                 :after "0" :node nil)))))
+    (let ((real (symbol-function 'techo-note-read)) (escaped nil))
+      (cl-letf (((symbol-function 'techo-note-read)
+                 (lambda (file)
+                   (if (equal (file-name-nondirectory file) "n.org")
+                       (error "Unreadable")
+                     (funcall real file)))))
+        (setq escaped (condition-case problem (progn (techo-sync-poll) nil)
+                        (error problem))))
+      (should (equal (list escaped
+                           (and (plist-get (techo-sync-test-record) :intent) t)
+                           (plist-get (techo-sync-record techo-sync-test-other-id) :intent))
+                     '(nil t nil)))
+      (should (techo-sync-test-logged "\\`n\\.org: the write of the server's version into \
+it was not decided: Unreadable")))))
 
 (ert-deftest techo-sync-test-a-poll-during-a-page-is-kept ()
   "A poll while the feed reads a node is kept for when the page ends.
@@ -4267,6 +4397,233 @@ The buffer stays as it was, and the store does not name the file."
                                  (techo-sync-field :enrolled))
                            '("#+title: Plain\nWords.\n" nil nil))))
         (kill-buffer buffer)))))
+
+;;;; Write intents across a restart (M1c1)
+
+(defun techo-sync-test-on-disk ()
+  "Sign in to a store on disk, then enrol and create the Note.
+The feed's end is then seq 9."
+  (let ((techo-sync-test-script (techo-sync-test-login-script techo-sync-test-k1
+                                                              techo-sync-test-key)))
+    (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+  (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))
+  (techo-sync-test-created))
+
+(defun techo-sync-test-cut (where)
+  "Poll, and cut the worker's write of the server's version short at WHERE.
+As a kill would: nothing after it runs.  `write': after the intent's
+commit, before the file is written.  `ack': after the file is written,
+before the acknowledgement's commit."
+  (let ((real (symbol-function 'techo-note-write)))
+    (catch 'techo-sync-test-killed
+      (cl-letf (((symbol-function 'techo-note-write)
+                 (lambda (&rest args)
+                   (when (eq where 'ack) (apply real args))
+                   (throw 'techo-sync-test-killed where))))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-page 2 2 10))
+        (techo-sync-test-reply (techo-sync-test-read-answer))))))
+
+(defun techo-sync-test-reopened ()
+  "End the session as a kill would, then open its store again.
+Return what the person was told meanwhile."
+  (techo-sync-test-restart)
+  (setq techo-sync-log nil)
+  (condition-case why (techo-sync--open)
+    (error (ert-fail (list "the store did not open" why))))
+  (mapcar (lambda (l) (nth 2 l))
+          (seq-filter (lambda (l) (memq (nth 1 l) '(stop wait refused user)))
+                      techo-sync-log)))
+
+(ert-deftest techo-sync-test-a-write-cut-before-the-file-is-retired-at-open ()
+  "An intent whose file holds the bytes it held before is retired at the open.
+The write never happened: the record is as it was, no line is shown,
+and the next page applies the item again."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let ((before (techo-sync-test-record)) (bytes (techo-sync-test-bytes "n.org")))
+      (should (eq (techo-sync-test-cut 'write) 'write))
+      (should (plist-get (techo-sync-test-record) :intent))
+      (let ((told (techo-sync-test-reopened)))
+        (should (equal (list told (techo-sync-test-bytes "n.org") (techo-sync-test-record))
+                       (list nil bytes (append before '(:intent nil))))))
+      (techo-sync-test-key-again)
+      (techo-sync-poll)
+      (should (string-search "/v1/changes?after=c9" (plist-get (techo-sync-test-request) :url)))
+      (techo-sync-test-reply (techo-sync-test-page 2 2 10))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (string-search "bread" (techo-sync-test-bytes "n.org")))
+      (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                           (techo-sync-field :cursor) (techo-sync-feed-stop))
+                     '(2 "c1" nil))))))
+
+(ert-deftest techo-sync-test-a-write-cut-before-its-acknowledgement-is-acknowledged-at-open ()
+  "An intent whose file holds the bytes written is acknowledged at the open.
+The file and its directory are synced first; then the record is as the
+feed's own acknowledgement leaves it, and no line says the file
+changed.  The page asked again skips the item.  A sync that fails at
+the open keeps the intent, says so and signals nothing."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (should (eq (techo-sync-test-cut 'ack) 'ack))
+    (let ((cut (techo-sync-test-record)) (told nil) (synced nil))
+      (let ((techo-note-sync-function
+             (lambda (_) (signal 'techo-note-write-failed '(sync)))))
+        (setq told (techo-sync-test-reopened)))
+      (should (equal (techo-sync-test-record) cut))
+      (should (equal (length told) 1))
+      (should (techo-sync-test-said "\\`n\\.org holds the server's version, but its sync \
+failed again" (car told)))
+      ;; The base takes the mark its node was read under, the intent's,
+      ;; not the one synced to when the recovery runs.
+      (setq cut (plist-put (copy-sequence cut) :intent
+                           (plist-put (copy-sequence (plist-get cut :intent))
+                                      :mark "the-intents-mark")))
+      (techo-store-put-record techo-sync--store techo-sync-test-id cut)
+      (let ((techo-note-sync-function (lambda (paths) (push paths synced))))
+        (setq told (techo-sync-test-reopened)))
+      (let* ((record (techo-sync-test-record))
+             (text (techo-sync-test-bytes "n.org"))
+             (intent (plist-get cut :intent)))
+        (should (equal (list synced told) (list (list (techo-sync-test-synced-paths)) nil)))
+        (should (equal (list (plist-get record :intent) (plist-get record :base)
+                             (plist-get record :base-mark) (plist-get record :save)
+                             (plist-get record :agreed) (plist-get record :hash)
+                             (plist-get record :agreed-hash))
+                       (list nil (plist-get intent :node)
+                             "the-intents-mark"
+                             (plist-get (techo-note-project text) :value)
+                             (plist-get (techo-note-project text) :value)
+                             (plist-get intent :after) (plist-get intent :after))))
+        (should (string-search "bread" text)))
+      (techo-sync-test-key-again)
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2 10))
+      (should (equal (list (techo-sync-field :cursor) (techo-sync-feed-stop) techo-sync-test-wire)
+                     '("c1" nil nil))))))
+
+(ert-deftest techo-sync-test-a-write-cut-and-then-changed-is-dropped-at-open ()
+  "An intent whose file holds other bytes, or is gone, is dropped at the open.
+One line names the file, and the restart's own line does not; the next
+page stops on the change.  A file that differs with no intent is still
+named by the restart."
+  (dolist (change '(edited gone))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (should (eq (techo-sync-test-cut 'ack) 'ack))
+      (if (eq change 'gone)
+          (delete-file "n.org")
+        (with-temp-file "n.org" (insert (techo-sync-test-text nil "* theirs\n"))))
+      (let ((cut (techo-sync-test-record)) (told (techo-sync-test-reopened)))
+        (should (equal (list change told (techo-sync-test-record))
+                       (list change
+                             (list "n.org changed after Techo began to write the server's \
+version into it: that write is dropped")
+                             (plist-put (copy-sequence cut) :intent nil)))))
+      (techo-sync-test-key-again)
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2 10))
+      (should (techo-sync-test-said (if (eq change 'gone) "is gone" "changed on disk")
+                                    (techo-sync-feed-stop)))
+      (when (eq change 'edited)
+        ;; No intent now: the restart names the file.
+        (should (equal (techo-sync-test-reopened)
+                       (list "n.org changed since Techo last took it: a save may have \
+been cut short when the last session ended.  Save it again to send it")))))))
+
+(ert-deftest techo-sync-test-recovery-writes-nothing-once-the-lock-is-lost ()
+  "Recovery checks the scope's lock before it syncs or writes anything.
+A lock lost before a poll: the intent is neither synced nor
+acknowledged, and the session ends."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let ((techo-note-sync-function
+           (lambda (_) (signal 'techo-note-write-failed '(sync))))
+          (synced nil))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2 10))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (plist-get (techo-sync-test-record) :intent))
+      (let ((inhibit-file-name-handlers '(techo-store--guard))
+            (inhibit-file-name-operation 'delete-file))
+        (delete-file (expand-file-name "lock.db" (techo-sync-test-scope))))
+      (let ((techo-note-sync-function (lambda (paths) (push paths synced))))
+        (should (equal (list (techo-sync-poll) synced techo-sync--store) '(lock-lost nil nil))))
+      (let ((store (techo-store-open (expand-file-name "store.db" (techo-sync-test-scope)))))
+        (unwind-protect
+            (should (plist-get (techo-store-record store techo-sync-test-id) :intent))
+          (techo-store-close store))))))
+
+;; From the review of M1c1: recovery synced, and the sweep searched, the
+;; directory of the link, where the write had renamed nothing.
+(ert-deftest techo-sync-test-recovery-goes-where-a-link-leads ()
+  "An enrolled path that became a symbolic link is followed, as the write does.
+The recovery syncs the file the link names and that file's directory;
+the sweep removes a leftover there."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (should (eq (techo-sync-test-cut 'ack) 'ack))
+    (let ((link (file-truename "n.org")) (synced nil))
+      (make-directory "sub")
+      (rename-file "n.org" "sub/n.org")
+      (make-symbolic-link (expand-file-name "sub/n.org") "n.org")
+      (write-region "x\n" nil "sub/.techo-write-cut" nil 'silent)
+      (let ((techo-note-sync-function (lambda (paths) (push paths synced))))
+        (techo-sync-test-reopened))
+      (should (equal (plist-get (techo-sync-test-record) :file) link))
+      (should (equal synced
+                     (list (list (file-truename "sub/n.org")
+                                 (file-name-directory (file-truename "sub/n.org"))))))
+      (should-not (plist-get (techo-sync-test-record) :intent))
+      (should-not (file-exists-p "sub/.techo-write-cut")))))
+
+(ert-deftest techo-sync-test-leftover-temporary-files-are-removed-at-open ()
+  "The open removes each regular `.techo-write-' file beside an enrolled Note.
+Not a link of that name, nor its target, nor a directory, nor one in
+another directory; a remote directory is never looked in.  A file that
+cannot be removed, or a directory that cannot be read, is logged, and
+the open goes on."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let ((remote "/ssh:host.invalid:/notes/r.org") (asked nil) (refused nil)
+          (real-delete (symbol-function 'delete-file)))
+      (techo-store-set-field techo-sync--store :enrolled
+                             (list (file-truename "n.org") remote
+                                   (expand-file-name "gone-dir/x.org")))
+      (make-directory "sub")
+      (make-directory ".techo-write-d")
+      (dolist (name '(".techo-write-a" ".techo-write-c" "sub/.techo-write-b" "target"))
+        (write-region "x\n" nil name nil 'silent))
+      (make-symbolic-link (expand-file-name "target") ".techo-write-l")
+      (techo-sync-test-restart)
+      (advice-add 'directory-files :around
+                  (lambda (function dir &rest args)
+                    (push dir asked)
+                    (if (file-remote-p dir) (error "Asked a remote directory")
+                      (apply function dir args)))
+                  '((name . techo-sync-test-asked)))
+      (unwind-protect
+          (cl-letf (((symbol-function 'delete-file)
+                     (lambda (file &rest args)
+                       (if (string-suffix-p ".techo-write-c" file)
+                           (progn (push file refused)
+                                  (signal 'file-error (list "Removing" "refused" file)))
+                         (apply real-delete file args)))))
+            (techo-sync-test-reopened))
+        (advice-remove 'directory-files 'techo-sync-test-asked))
+      (should techo-sync--store)
+      (should (equal (seq-filter #'file-remote-p asked) nil))
+      (should (member (expand-file-name "gone-dir/") asked))
+      (should (techo-sync-test-logged "gone-dir/ was not searched for leftover temporary \
+files: "))
+      (should (equal (list (file-exists-p ".techo-write-a") (file-exists-p ".techo-write-c")
+                           (file-directory-p ".techo-write-d")
+                           (and (file-symlink-p ".techo-write-l") t)
+                           (file-exists-p "target") (file-exists-p "sub/.techo-write-b"))
+                     '(nil t t t t t)))
+      (should (= (length refused) 1))
+      (should (techo-sync-test-logged "\\.techo-write-c, left by a write cut short, was \
+not removed: ")))))
 
 (provide 'techo-sync-test)
 

@@ -94,9 +94,10 @@ A kill anywhere in a page leaves, after a restart, every item applied once
 in effect, and the stored cursor never ahead of an item not applied:
 
 1. The page's answer: the sync record, judged by its mark, commits alone.
-2. Each item to apply: the node read, then the worker's write of the file,
-   then the record (base, agreement, hashes) in a commit of its own, the
-   write's acknowledgement.
+2. Each item to apply: the node read; then the write intent on the Note's
+   record, in a commit of its own; then the worker's write of the file; then
+   the record (base, agreement, hashes, the intent cleared) in a commit of
+   its own, the write's acknowledgement.
 3. After the last item: the cursor and the seq, together.
 
 A kill before 3 leaves the old cursor: the next poll reads the page again,
@@ -106,9 +107,13 @@ and an item applied already is skipped, its base at the item's revision.
 one commit": one transaction across a page would be held across node reads
 and file writes. Each item commits as it lands instead, and the cursor last.
 
-**Not covered:** a kill between the file write and its acknowledgement. The
-file then differs from the agreement, and the next poll stops the feed on it
-("changed on disk"). Write intents are M1c's.
+**A kill between the intent and the acknowledgement** (M1c1) leaves the
+intent, and so does a sync that fails after the rename. It is decided when
+the store next opens and at each poll, before the page is asked, by the
+file's bytes: those it held before, the write never happened and the intent
+is retired; those the write meant, the file and its directory are synced,
+then the write is acknowledged; anything else, the intent is dropped and the
+file named. While an intent stands the feed stops at that Note's item.
 
 ## Restart
 
@@ -138,9 +143,13 @@ file. A store an earlier session left takes the restart first:
   named: an enrolled file whose bytes are not those its record last took gets
   one line, "n.org changed since Techo last took it: a save may have been cut
   short when the last session ended.  Save it again to send it". It is not
-  sent by itself: a worker's write cut before its acknowledgement looks the
-  same, and M1c's start-up recovery decides both. A file that is gone is left
-  to the messages that already name it.
+  sent by itself: it looks the same as a change made outside Emacs, which
+  the scan decides (M5b). A file whose record holds a write intent is not
+  named: its recovery decides it. A file that is gone is left to the
+  messages that already name it.
+- **Write intents are decided, and leftover temporary files removed**
+  (M1c1), after the steps above: each regular `.techo-write-*` file beside
+  an enrolled Note's file, the one a symbolic link names, goes.
 - Nothing is sent before the login. The login keeps a stored cursor: it does
   not read the feed's end again.
 - **A stalled sync** of the restore mark is shown again at each sign-in, in
@@ -160,14 +169,15 @@ file. A store an earlier session left takes the restart first:
   shown at each sign-in, a new Note's probes lost offline stalled across a
   restart (M1a2), a waiting Note still waiting in a later session till
   its facts change (M1a4), a cut save named, every backoff ended at a restart,
-  and **the round trip killed at each of its 20 commits**, right after and
-  just before, each finished by a new session. It fails if no commit was
-  covered, or one skipped.
+  and **the round trip killed at each of its 21 commits**, right after and
+  just before, each finished by a new session: the worker's write sits
+  between two of them. It fails if no commit was covered, or one skipped.
 - `make check-probes`: a child Emacs is killed with SIGKILL just before a
   commit and just after one; the reopened file has all of that transaction
   or none of it ([probe-store-kill.el](probe-store-kill.el)).
 - `make check-e2e-kills` (host): against a real server at the pin, the round
-  trip killed with SIGKILL after each of its 20 commits, with url.el and with
+  trip killed with SIGKILL after each of its 22 commits and file writes, with
+  url.el and with
   curl; a new Emacs on the same files finishes it. One node, created once; the
   final text on the server and in the file; the record at rest.
 - [store-mutations.md](store-mutations.md): 67 mutants: 67 killed, 0 survived.
@@ -210,6 +220,7 @@ copies; macOS, where nothing asks for `F_FULLFSYNC`.
     ends; one just after BEGIN is not handled either.
   - The restart has no guard per Note: an error in one Note's restart step
     fails the whole open, and the store is closed again.
-- **Not in this slice:** a kill between a file write and its commit, write
-  intents and leftover temporary files (M1c); the shell's facts held to the
-  models' traces (M1d).
+- **The leftover sweep** takes any writer's `.techo-write-*` file in those
+  directories, another account's Emacs's included: there is no tree lock
+  until M5a.
+- **Not in this slice:** the shell's facts held to the models' traces (M1d).

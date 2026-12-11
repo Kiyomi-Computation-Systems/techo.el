@@ -118,9 +118,10 @@ combining sequence in every title and body.
    so `GET /v1/nodes/{id}`. Just before the write the shell decides
    again, from the record as it is then: no local edit, no request out,
    the same save as when the item was decided, and the file's bytes those
-   last agreed. Then the worker's write (temporary file, fsync, re-check,
-   rename, directory sync, no hook); then the base and the agreement
-   move, then the cursor.
+   last agreed. Then the write intent commits; then the worker's write
+   (temporary file, fsync, re-check, rename, directory sync, no hook);
+   then the base and the agreement move and the intent is cleared, then
+   the cursor.
 
 ## The stops
 
@@ -174,13 +175,14 @@ same page again; one message, no loop):
 client keeps no copy of them. **A poll during a page** is kept until the
 page ends.
 
-**A directory sync that fails after the rename** is no stop: the file
-already holds the server's version, so the agreement is recorded and the
-person told that durability is not confirmed. The 0i prototype does
-otherwise: a failed sync is an error, no acknowledgment follows, and
-recovery syncs and acknowledges the file later. This slice keeps no
-intent to recover from, so it records the agreement at once and does not
-retry the sync.
+**A directory sync that fails after the rename** stops the feed (M1c1):
+the file holds the server's version, nothing is agreed, and the write
+intent stays. The next poll syncs the file and its directory and
+acknowledges the write before it asks the page
+([store.md](store.md#the-feeds-commits)). A save made meanwhile goes with
+the old base, meets a `412` and stops the Note, and the intent is then
+dropped. A file set back to exactly its earlier bytes takes the server's
+version again, unannounced, as any file equal to its base does.
 
 **No-transition cases met:** in the unit specs, on purpose, a
 `409 request_id_reused` to a create (`creating`, `request-id-reused`).
@@ -330,21 +332,20 @@ the store holds. The key is in `auth-source`.
   stalled sync is shown again at each sign-in.
 - **Named, not sent:** a save cut by the kill after its file was written and
   before its commit. The next session names the file: save it again to send
-  it. It is not sent by itself; M1c's start-up recovery decides it, with a
-  worker's write cut the same way.
+  it. It is not sent by itself: it looks the same as a change made outside
+  Emacs (M5b's scan).
+- **Recovered:** a worker's write cut after its intent's commit (M1c1): the
+  next session retires it, or syncs the file and acknowledges it.
 - **Lost:** the logs; and a save made in a new session before the store
   opens, since the save hook comes back with the store. The next save sends
   it.
-- **Not covered:** a kill after a worker's file write and before its
-  record's commit. The file then differs from the agreement, and the feed
-  stops on it (M1c).
 
-`make check-e2e-kills` kills the round trip after each of its commits; each
+`make check-e2e-kills` kills the round trip after each of its commits and file writes; each
 run, finished by a new Emacs, ends right. Every write into a file is the
 worker's, and a file is never written while it holds a save the server has
 not agreed: a save made while the server's version was read stops the
-write. Only when the directory sync fails is the server's version in place
-without durability confirmed.
+write. When the directory sync fails the server's version is in place and
+not agreed until a later sync succeeds.
 
 ## What this build does
 
@@ -392,7 +393,7 @@ the slice named ([milestones.md](milestones.md)).
 | The data directory's refusals ([identity.md](identity.md#location)) | `techo-data-directory` holds only the login-wait file (M1b3a). Remote or synced, it is not used and the wait holds for the session. The store is in it since M1b3b, and a refused directory opens nothing. The two grounds that need a Techo directory are not checked | M5a, with the tree |
 | A key is dropped from `auth-source` where the backend can ([identity.md](identity.md#logout-and-a-key-that-is-dead)) | Done, and said truthfully when it cannot (M1b2); checked only against a netrc file, which cannot delete | A backend that deletes, when one is in the container |
 | Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | `techo-note-write` refuses a hard link only; an unwritable file or directory is an error that stops the feed, and a file another user owns is replaced as this user's | M1c |
-| A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Agreed at once when the sync fails (decided 2026-12-03, while the store was in memory) | M1c |
+| A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Done (M1c1): a write intent, and recovery at the open and at each poll | |
 | The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
 
 ## The restore mark
@@ -445,7 +446,7 @@ decide each Note's step; around them:
 
 - **The store:** SQLite since M1a ([store.md](store.md)); the scope and the
   locks (M1b, [identity.md](identity.md)); write intents, so a kill between a
-  file write and its commit is recovered (M1c).
+  file write and its commit is recovered (M1c1, done).
 - **The incoming core** (0h), ported whole: provisional landings, heads,
   links, purges, `410` and settle (M2a). This slice has one path.
 - **The rest of the tables:** the head read and Decide after a `412`, and
@@ -489,10 +490,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 179 shell ERT specifications: the shell with a fake
+- `make test` runs 188 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 301 mutants: 298 killed, 3
+- [The mutation record](shell-mutations.md): 328 mutants: 325 killed, 3
   survived (each equivalent: one orders Notes no rule orders; one
   drops the shell's create cap, which the table's budget row now reaches
   first; one drops the login's check for a dead key, which since M1b3b
@@ -534,9 +535,9 @@ decide each Note's step; around them:
   checks each (two more since M1a: the store's files hold no key), three `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4), and two known gaps
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
-- `make check-e2e-kills` (host): the round trip killed after each of its 19
-  commits, with each transport, and finished ([store.md](store.md)).
-- `make check-e2e-breakages` (host): twenty-four deliberate breakages, each
+- `make check-e2e-kills` (host): the round trip killed after each of its 22
+  commits and file writes, with each transport, and finished ([store.md](store.md)).
+- `make check-e2e-breakages` (host): twenty-five deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the

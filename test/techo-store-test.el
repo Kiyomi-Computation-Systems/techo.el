@@ -822,7 +822,7 @@ was cut, and goes on.  Return a plist: :hit, where the kill hit;
                         (plist-get (plist-get record :base) :revision)
                         (techo-sync-pending-p record)
                         (plist-get record :in-flight) (plist-get record :owed)
-                        (plist-get record :given-up))
+                        (plist-get record :given-up) (plist-get record :intent))
           :stopped (cl-loop for each in (techo-store-ids techo-sync--store)
                             when (plist-get (techo-sync-record each) :stopped) collect each)
           :cursor (list (techo-sync-field :cursor) (techo-sync-field :seq))
@@ -834,7 +834,7 @@ was cut, and goes on.  Return a plist: :hit, where the kill hit;
         :server (list (car techo-store-test-remote) (cdr techo-store-test-remote) 3)
         :file (list (techo-store-test-only-id) (car techo-store-test-remote)
                     (cdr techo-store-test-remote))
-        :record (list 'upload 'idle 3 nil nil nil nil)
+        :record (list 'upload 'idle 3 nil nil nil nil nil)
         :stopped nil :cursor '("c3" 3) :feed nil))
 
 (ert-deftest techo-store-test-the-round-trip-survives-a-kill-at-every-commit ()
@@ -843,10 +843,12 @@ Log in, enrol and create, replace, a remote edit by the feed; a kill at
 the K-th commit that writes; then the person signs in again and does
 what was cut again.  The end: one create applied, the final text on
 the server and in the file, the record at rest, the cursor at the
-feed's end, nothing stopped.  No point is skipped.  The one point not
-covered is a kill between the worker's file write and its
-acknowledgement's commit: the file then differs from the agreement,
-and the feed stops (M1c's recovery).  The key is never in the store's
+feed's end, nothing stopped.  No point is skipped.  The worker's file
+write comes before one commit, its acknowledgement: a kill just before
+that commit lands between the write and it, and the write is
+acknowledged when the store opens again (M1c1).  A kill just after the
+write intent's commit leaves the file as it was: the intent is retired,
+and the page applies the item again.  The key is never in the store's
 file."
   (let* ((whole (techo-store-test-trip
                   (let ((run (techo-store-test-run nil)))
@@ -858,7 +860,7 @@ file."
                           (should-not (string-search key (techo-store-test-bytes file))))))
                     run)))
          (commits (plist-get whole :commits))
-         (ran nil) (gaps nil))
+         (ran nil))
     (should (> commits 0))
     (dolist (when '(after before))
       (dotimes (i commits)
@@ -866,19 +868,14 @@ file."
           (techo-store-test-trip
             (let ((run (techo-store-test-run point)))
               (push (plist-get run :hit) ran)
-              (if (and (eq when 'before) (cdr (assq (1+ i) (plist-get whole :points))))
-                  (progn
-                    (push point gaps)
-                    (should (equal (list point (techo-store-test-said-p
-                                                "changed on disk since its last agreement"
-                                                (techo-sync-feed-stop)))
-                                   (list point t))))
-                (should (equal (list point (techo-store-test-end))
-                               (list point (techo-store-test-expected-end))))))))))
+              (should (equal (list point (techo-store-test-end))
+                             (list point (techo-store-test-expected-end)))))))))
     (should (equal (reverse ran)
                    (append (mapcar (lambda (k) (cons 'after k)) (number-sequence 1 commits))
                            (mapcar (lambda (k) (cons 'before k)) (number-sequence 1 commits)))))
-    (should (= (length gaps) 1))))
+    ;; One commit comes after a worker's write: the swept points include
+    ;; a kill between them.
+    (should (= (cl-count-if #'cdr (plist-get whole :points)) 1))))
 
 (defun techo-store-test-said-p (regexp text)
   "Return t when TEXT, a message or nil, matches REGEXP."
@@ -970,7 +967,7 @@ the answer is taken, it sees the mark and the hold together."
                      (list (list (list t techo-store-test-m1 (list techo-store-test-m0 nil)))
                            (list techo-store-test-m1 t))))
       (should (equal (plist-get (techo-store-test-end) :record)
-                     '(upload idle 2 nil nil nil nil))))))
+                     '(upload idle 2 nil nil nil nil nil))))))
 
 (ert-deftest techo-store-test-a-later-session-keeps-the-store ()
   "Ending a session opens and leaves nothing; the next keeps records and cursor.
