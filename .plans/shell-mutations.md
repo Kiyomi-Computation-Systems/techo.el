@@ -10,13 +10,13 @@ written in the spec) and
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-353 mutants: 351 killed, 2 survived.
+355 mutants: 353 killed, 2 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `shell-ert` 201 tests.
+Baseline: `shell-ert` 203 tests.
 
 ## Survivors
 
@@ -44,7 +44,8 @@ Baseline: `shell-ert` 201 tests.
 | `note-changed-underneath-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-write-refuses-a-file-changed-since-the-read` |
 | `note-no-directory-sync` | `techo-note.el` | killed | shell-ert: `note-test-a-failed-sync-says-the-file-is-replaced`, `note-test-writes-exact-bytes-with-no-hook`, `sync-test-a-failed-sync-after-the-rename-is-not-agreed` and 3 more |
 | `note-failed-sync-is-a-failed-write` | `techo-note.el` | killed | shell-ert: `note-test-a-failed-sync-says-the-file-is-replaced`, `sync-test-a-failed-sync-after-the-rename-is-not-agreed` |
-| `note-buffers-by-name` | `techo-note.el` | killed | shell-ert: `note-test-finds-a-buffer-through-a-symlink` |
+| `note-buffers-by-name` | `techo-note.el` | killed | shell-ert: `note-test-finds-a-buffer-by-the-file-its-name-holds-now`, `note-test-finds-a-buffer-through-a-symlink` |
+| `note-buffers-by-the-recorded-number` | `techo-note.el` | killed | shell-ert: `note-test-finds-a-buffer-by-the-file-its-name-holds-now` |
 | `http-header-case-kept` | `techo-http.el` | killed | shell-ert: `http-test-reads-an-answer`, `http-test-reads-headers-as-url-el-leaves-them`, `http-test-reads-the-restore-mark` and 1 more |
 | `http-crlf-only-headers` | `techo-http.el` | killed | shell-ert: `http-test-reads-headers-as-url-el-leaves-them`, `http-test-url-carries-the-mark-both-ways`, `http-test-url-sends-text-that-is-not-ascii` |
 | `http-invalid-json-is-nil` | `techo-http.el` | killed | shell-ert: `http-test-refuses-what-is-no-answer` |
@@ -106,7 +107,7 @@ Baseline: `shell-ert` 201 tests.
 | `sync-race-not-redecided` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-during-the-node-read-is-kept` |
 | `sync-agreed-is-the-server-value` | `techo-sync.el` | killed | shell-ert: `sync-test-a-remote-body-without-a-newline-sends-nothing` |
 | `sync-open-buffer-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-an-open-buffer-stops-the-feed` |
-| `sync-disk-hash-unchecked` | `techo-sync.el` | killed | shell-ert: `http-test-curl-reads-no-curlrc`, `sync-test-a-file-changed-on-disk-stops-the-feed`, `sync-test-a-write-cut-and-then-changed-is-dropped-at-open` |
+| `sync-disk-hash-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-changed-on-disk-stops-the-feed`, `sync-test-a-write-cut-and-then-changed-is-dropped-at-open` |
 | `sync-gone-file-unnamed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-file-stops-the-feed-once`, `sync-test-a-write-cut-and-then-changed-is-dropped-at-open` |
 | `sync-feed-error-swallowed` | `techo-sync.el` | killed | shell-ert: `sync-test-any-error-in-a-page-stops-the-feed-once` |
 | `base-before-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-sync-after-the-rename-is-not-agreed`, `sync-test-a-failed-write-moves-no-base`, `sync-test-a-write-cut-and-then-changed-is-dropped-at-open` and 1 more |
@@ -126,6 +127,7 @@ Baseline: `shell-ert` 201 tests.
 | `sync-hook-calls-truename` | `techo-sync.el` | killed | shell-ert: `sync-test-the-save-hook-is-cheap` |
 | `sync-hook-looks-at-remote` | `techo-sync.el` | killed | shell-ert: `sync-test-the-save-hook-is-cheap` |
 | `sync-logs-unbounded` | `techo-sync.el` | killed | shell-ert: `sync-test-the-logs-are-bounded` |
+| `sync-log-follows-the-quoting-style` | `techo-sync.el` | killed | shell-ert: `sync-test-the-log-keeps-its-apostrophes-straight` |
 | `sync-resume-not-autoloaded` | `techo-sync.el` | killed | shell-ert: `sync-test-settings-and-commands-are-declared` |
 | `mark-read-in-any-case` | `techo-http.el` | killed | shell-ert: `http-test-reads-the-restore-mark` |
 | `sync-landed-said-unanswered` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-write-the-backup-kept-stops-truthfully` |

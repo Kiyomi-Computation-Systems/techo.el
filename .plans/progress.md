@@ -61,6 +61,7 @@ close-out under **Close-outs**, newest first.
   questions go to the owner as one list.
 - **The build:** a Makefile and a pinned Guix container (Emacs 30.2, its
   bundled Org 9.7.11, SQLite 3.39.3, Python 3.12); `make check-guix`.
+  CI runs the specs and the lint on Emacs 30.1 (M1d5).
 
 ## Next
 
@@ -69,7 +70,7 @@ close-out under **Close-outs**, newest first.
   M1 to M2a.
 - **M1d3, the shell's facts and values held to the traces, is next**
   ([milestones.md](milestones.md#m1d-models-and-evidence)), then M1d4.
-  M1d is cut in five; M1d1 and M1d2 are done; M1d5 (CI) is in review.
+  M1d is cut in five; M1d1, M1d2 and M1d5 (CI) are done.
 - **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
   specs, the lint, the mutation suites the slice touched and the records
   check, then the host's end-to-end checks. `make check-all` runs before
@@ -104,6 +105,33 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1d5: CI on Emacs 30.1 (2026-12-12)
+
+- **Delivers:** a GitHub Actions job, on every pull request and every
+  push to `main`: Emacs 30.1 with SQLite, `make check-help`,
+  `make test`, `make checkdoc`. The actions are pinned by commit. The
+  mutation suites, the explorations and the end-to-end checks stay
+  local.
+- **Its first run failed eight specs** that pass in the container, of
+  three causes ([traps.md](traps.md)):
+  - the log followed the locale's quoting style, so one run showed
+    "server's" both ways: `techo-sync--log` now uses `format`;
+  - SQLite 3.54 keeps the old value where earlier ones made a
+    malformed `busy_timeout` 0: the error is signalled either way, and
+    two specs no longer assert the 0;
+  - a fixture left a buffer on a quoted name, and ext4 gave its file's
+    number to the next test's file.
+- **A product bug of the same kind:** `techo-note-buffers` matched a
+  hard link's buffer by the number the buffer recorded, so a buffer on
+  a deleted file could count as visiting a new Note, and stop the feed
+  for it. It matches by the file the name holds now. The prototype's
+  twin is left as it was.
+- **Evidence:** CI green on Emacs 30.1 with SQLite 3.54.0; here,
+  `make check-slice` with the local-boundary suite added, and the three
+  end-to-end checks on the host; `make check-guix`.
+  [Shell record](shell-mutations.md).
+- **Not done:** `make check-all`.
 
 ### M1 slice M1d2: a create stalls at the model's budget (2026-12-12)
 
@@ -883,7 +911,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 201 shell ERT specifications (84 at the time); the
+- **Evidence:** 203 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

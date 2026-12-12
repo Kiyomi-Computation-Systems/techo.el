@@ -776,7 +776,10 @@ TEXT, but its durability is not confirmed."
 (defun techo-note-buffers (file)
   "Return every live buffer visiting FILE under any name.
 By truename, through a symbolic link, or by inode, through a hard link.
-A remote buffer is never looked at.  From `techo-lb-buffers'."
+The inode is the one the buffer's file name holds now, not the one the
+buffer recorded: a buffer outlives a deleted file, whose number a new
+file may get.  A remote buffer is never looked at.  After
+`techo-lb-buffers'."
   (let* ((non-essential t)
          (truename (file-truename (file-name-unquote file)))
          (attributes (techo-note--attributes file))
@@ -789,7 +792,8 @@ A remote buffer is never looked at.  From `techo-lb-buffers'."
               (not (file-remote-p name))
               (or (equal (file-truename (file-name-unquote name)) truename)
                   (and identity
-                       (equal (buffer-local-value 'buffer-file-number buffer)
+                       (equal (file-attribute-file-identifier
+                               (techo-note--attributes name))
                               identity))))))
      (buffer-list))))
 

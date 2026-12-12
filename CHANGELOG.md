@@ -64,6 +64,10 @@ Note round trip against a disposable server (`make check-e2e`).
 - A new Note whose create gets no answer stalls after 4 requests, like
   every other write, not 7; `techo-sync-resume` sends it again. The
   option `techo-sync-create-resends` is gone.
+- A buffer left on a deleted file no longer counts as visiting a Note
+  that later gets that file's number, which stopped the feed for it.
+- Logged sentences keep a straight apostrophe in every locale.
+- CI runs the specs and the lint on Emacs 30.1.
 - The build: a Makefile whose `make help` lists every target, and a pinned
   Guix container (Emacs 30.2, Python 3.12) reached through
   `scripts/guix-env`.

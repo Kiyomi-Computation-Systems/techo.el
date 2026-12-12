@@ -112,12 +112,15 @@ the rest holds there too."
         (should (equal (settings store) '("memory" 2 100)))))))
 
 (ert-deftest techo-store-test-a-setting-that-does-not-take-is-an-error ()
-  "A malformed value is no error to SQLite, it becomes 0: it is read back."
+  "A malformed value is no error to SQLite: it is read back.
+SQLite before 3.54 makes it 0; 3.54 and later keep the old value, 100.
+The error names the value in effect."
   (techo-store-test-open store nil
-    (should (equal (list (car (techo-store-test-error
-                               (lambda () (techo-store--set-pragma store "busy_timeout" "abc"))))
-                         (caar (techo-store--rows store "PRAGMA busy_timeout")))
-                   '(techo-store-setting 0)))))
+    (let* ((err (techo-store-test-error
+                 (lambda () (techo-store--set-pragma store "busy_timeout" "abc"))))
+           (got (caar (techo-store--rows store "PRAGMA busy_timeout"))))
+      (should (equal (list err (if (memql got (list 0 techo-store-busy-ms)) 'not-taken got))
+                     (list (list 'techo-store-setting "busy_timeout" got "abc") 'not-taken))))))
 
 (ert-deftest techo-store-test-a-nested-transaction-signals-and-runs-nothing ()
   "A transaction inside another signals; the outer one fails and keeps nothing.

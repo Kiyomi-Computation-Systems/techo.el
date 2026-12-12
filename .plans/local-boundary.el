@@ -95,7 +95,8 @@ read before a failing step, or with a change count when there are none
 
 (defun techo-lb-set (db pragma value)
   "Set PRAGMA to VALUE on DB, read it back, and signal unless it took.
-A malformed value is no error to SQLite: it becomes 0 (traps.md)."
+A malformed value is no error to SQLite: it becomes 0, or from SQLite
+3.54 on the old value stays (traps.md)."
   (sqlite-execute db (format "PRAGMA %s=%s" pragma value))
   (let ((got (techo-lb-value db (format "PRAGMA %s" pragma))))
     (unless (equal (format "%s" got) (format "%s" value))
