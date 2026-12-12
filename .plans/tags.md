@@ -200,7 +200,7 @@ rename as a permanent rule.
 
 ## Proven, refused, unproven
 
-Status: **proposed**, slice 0g, 2026-12-02. It refines [canonical
+Status: **accepted**, slice 0g, 2026-12-02. It refines [canonical
 identity](#canonical-identity-and-acknowledgments).
 
 Each raw word of a tag set is one of three, judged in this order
@@ -293,7 +293,7 @@ a managed node ([body-contract.md](body-contract.md), F7).
 
 ## When a tag difference goes to review
 
-Status: **proposed**, slice 0g, 2026-12-02. It refines
+Status: **accepted**, slice 0g, 2026-12-02. It refines
 [reconciliation](#reconciliation).
 
 T1, checked before the change: `reconcile` reviewed whenever a local word
@@ -343,7 +343,7 @@ the client does not ask yet (M4a). G5 is the alternative.
 
 ## The bulk command
 
-Status: **proposed**, slice 0g, 2026-12-02. It replaces the account-wide
+Status: **accepted**, slice 0g, 2026-12-02. It replaces the account-wide
 workflow first proposed here, which assumed no feed, a refresh pass per step
 and frozen canonical names the client cannot compute (T4: the preview calls
 any non-ASCII name unverified, and the full candidate folds U+1680 Σ to `ς`
