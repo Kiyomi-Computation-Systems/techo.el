@@ -160,7 +160,8 @@ statement: transactions are `techo-store-call-in-transaction''s alone."
 
 (defun techo-store--set-pragma (store pragma value)
   "Set PRAGMA to VALUE on STORE, read it back, and signal unless it took.
-A malformed value is no error to SQLite: it becomes 0 (traps.md)."
+A malformed value is no error to SQLite: it becomes 0, or from SQLite
+3.54 on the old value stays (traps.md)."
   (sqlite-execute (techo-store--db store)
                   (concat "PRAGMA " pragma "=" (techo-store--text value)))
   (let ((got (caar (techo-store--rows store (concat "PRAGMA " pragma)))))

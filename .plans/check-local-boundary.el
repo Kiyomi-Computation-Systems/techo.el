@@ -22,17 +22,31 @@
 (defvar techo-promo-capture-file)
 
 (defmacro techo-lb-test-in-dir (&rest body)
-  "Run BODY with `dir' a fresh directory; remove it and its buffers afterwards."
+  "Run BODY with `dir' a fresh directory; remove it and its buffers afterwards.
+A buffer left visiting a file in it fails the test: it keeps the deleted
+file's number, which ext4 gives to a later test's file, and
+`techo-lb-buffers' then finds it by that number.  A `/:' name is
+unquoted first, since `file-truename' keeps the prefix."
   (declare (indent 0))
   `(let ((dir (file-name-as-directory (make-temp-file "techo-lb-" t))))
      (unwind-protect
          (progn ,@body)
        (dolist (buffer (buffer-list))
          (when (and (buffer-file-name buffer)
-                    (string-prefix-p (file-truename dir) (file-truename (buffer-file-name buffer))))
+                    (string-prefix-p (file-truename dir)
+                                     (file-truename (file-name-unquote (buffer-file-name buffer)))))
            (with-current-buffer buffer (set-buffer-modified-p nil))
            (kill-buffer buffer)))
-       (delete-directory dir t))))
+       (delete-directory dir t)
+       (let ((left nil))
+         (dolist (buffer (buffer-list))
+           (when (string-search (file-name-nondirectory (directory-file-name dir))
+                                (or (buffer-file-name buffer) ""))
+             (push (buffer-file-name buffer) left)
+             (with-current-buffer buffer (set-buffer-modified-p nil))
+             (kill-buffer buffer)))
+         (when left
+           (error "Buffers were left visiting %S" left))))))
 
 (defun techo-lb-test-put (file text)
   "Write TEXT to FILE as UTF-8, outside any buffer."
@@ -281,15 +295,17 @@
   ;; L2: the review's nosync variant passed every probe with the store's
   ;; synchronous=OFF.  The prototypes' stores open with full sync, WAL and
   ;; identity.md's 100 ms busy wait, each read back; a value that does not
-  ;; take is an error, not a 0 (traps.md).
+  ;; take is an error, not a 0 (traps.md).  SQLite before 3.54 makes it 0;
+  ;; 3.54 and later keep the old value.
   (techo-lb-test-in-dir
     (dolist (db (list (techo-lb-open-store (expand-file-name "a.db" dir)) (techo-probe-open dir)))
       (unwind-protect
           (should (equal (list (mapcar (lambda (pragma) (techo-lb-value db (format "PRAGMA %s" pragma)))
                                        '("synchronous" "journal_mode" "busy_timeout"))
                                (condition-case err (techo-lb-set db "busy_timeout" "abc") (error (car err)))
-                               (techo-lb-value db "PRAGMA busy_timeout"))
-                         '((2 "wal" 100) error 0)))
+                               (let ((got (techo-lb-value db "PRAGMA busy_timeout")))
+                                 (if (memql got '(0 100)) 'not-taken got)))
+                         '((2 "wal" 100) error not-taken)))
         (sqlite-close db)))))
 
 (ert-deftest techo-lb-closed-file-write-is-exact-synced-and-atomic ()

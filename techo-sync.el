@@ -500,8 +500,10 @@ ended" (techo-sync--name record))
 (defun techo-sync--log (level format-string &rest args)
   "Log FORMAT-STRING with ARGS at LEVEL; show it when LEVEL is for the user.
 The levels shown are `stop', `wait', `refused' and `user'.  Return the
-text."
-  (let ((text (apply #'format-message format-string args)))
+text, made by `format': `format-message' would curl the apostrophe
+of \"server's\" under a UTF-8 locale, unlike the texts the shell builds
+with `format' and logs through \"%s\"."
+  (let ((text (apply #'format format-string args)))
     (setq techo-sync-log
           (techo-sync--bounded (cons (list (float-time) level text)
                                      techo-sync-log)))

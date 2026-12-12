@@ -1,0 +1,45 @@
+# Runs the specs and the lint on the oldest Emacs the package declares.
+# The pinned Guix container (scripts/guix-env) has Emacs 30.2; this job is
+# the 30.1 run. The mutation suites, the explorations and the end-to-end
+# checks stay local (make check-all, and the host's make check-e2e).
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7 # master, 2026-08-24
+        with:
+          version: '30.1'
+      - name: Emacs is 30.1 with SQLite
+        run: >-
+          emacs -Q --batch --eval
+          '(progn (message "Emacs %s, Org %s" emacs-version (org-version))
+          (unless (and (string= emacs-version "30.1") (sqlite-available-p))
+          (kill-emacs 1))
+          (message "SQLite %s" (caar (sqlite-select (sqlite-open) "select sqlite_version()"))))'
+      - name: make check-help
+        run: make check-help
+      - name: make test
+        run: make test
+      - name: make checkdoc
+        run: make checkdoc
