@@ -3990,6 +3990,17 @@ A record put again replaces it."
       (should (= (length techo-sync-log) 5))
       (should (equal (nth 2 (car techo-sync-log)) "entry 11")))))
 
+(ert-deftest techo-sync-test-the-log-keeps-its-apostrophes-straight ()
+  "The log holds its text as written, whatever the quoting style says.
+A UTF-8 locale makes variable `text-quoting-style' `curve':
+`format-message' then curled the apostrophe of a word, while a text
+built with `format' kept it."
+  (techo-sync-test-session
+    (let ((text-quoting-style 'curve))
+      (should (equal (list (techo-sync--log 'step "%s holds the server's version" "n.org")
+                           (nth 2 (car techo-sync-log)))
+                     (make-list 2 "n.org holds the server's version"))))))
+
 (ert-deftest techo-sync-test-settings-and-commands-are-declared ()
   "Settings are options of the `techo' group; commands are autoloaded."
   (dolist (option '(techo-sync-server techo-sync-page-limit techo-sync-poll-interval

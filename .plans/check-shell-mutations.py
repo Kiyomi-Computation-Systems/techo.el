@@ -225,6 +225,8 @@ MUTANTS = (
     (SYNC, 'sync-hook-looks-at-remote', '             (not (file-remote-p buffer-file-name))\n',
      '             t\n'),
     (SYNC, 'sync-logs-unbounded', '  (if (> (length list) techo-sync-log-size)', '  (if nil'),
+    (SYNC, 'sync-log-follows-the-quoting-style', "  (let ((text (apply #'format format-string args)))",
+     "  (let ((text (apply #'format-message format-string args)))"),
     (SYNC, 'sync-resume-not-autoloaded', ';;;###autoload\n(defun techo-sync-resume', '(defun techo-sync-resume'),
     # M1r3: the restore mark, read and sent; the sync; the hold, rule 1 and rule 5.
     (HTTP, 'mark-read-in-any-case', '(case-fold-search nil))\n    (and (stringp mark)',

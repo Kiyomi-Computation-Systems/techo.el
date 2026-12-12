@@ -35,7 +35,8 @@ jobs:
           emacs -Q --batch --eval
           '(progn (message "Emacs %s, Org %s" emacs-version (org-version))
           (unless (and (string= emacs-version "30.1") (sqlite-available-p))
-          (kill-emacs 1)))'
+          (kill-emacs 1))
+          (message "SQLite %s" (caar (sqlite-select (sqlite-open) "select sqlite_version()"))))'
       - name: make check-help
         run: make check-help
       - name: make test
