@@ -104,6 +104,9 @@ MUTANTS = (
      "         (when (plist-get server :fresh) (add 'fresh))\n         (when (plist-get server :keeps)",
      "         (when (plist-get server :keeps)"),
     (SYNC, 'sync-resume-keeps-the-count', "(eq event 'resume))", 'nil)'),
+    # M1d2: a create that waits or stopped at its budget is resumed with the count it had.
+    (SYNC, 'resume-keeps-a-waiting-creates-count',
+     "                       (plist-put record :sends 0)\n", '                       record\n'),
     (SYNC, 'sync-server-changed-in-place', '         (server (copy-sequence server))\n', '         (server server)\n'),
     (SYNC, 'sync-attempt-without-hash', '                        :hash (plist-get old :hash)\n',
      '                        :hash nil\n'),
@@ -151,8 +154,6 @@ MUTANTS = (
      "               (404 'not-found)\n               ((or 415 500 503 504) 'fault))))))"),
     (SYNC, 'sync-no-answer-is-a-fault', "(if (eq machine 'create) 'restart 'recover))",
      "(if (eq machine 'create) 'fault 'recover))"),
-    (SYNC, 'sync-no-resend-cap', '(if (and (eq kind \'create) (> resends techo-sync-create-resends))',
-     '(if nil'),
     (SYNC, 'sync-no-backoff', '                                     (plist-put record :retry-at\n',
      '                                     (plist-put record :no-retry-at\n'),
     (SYNC, 'sync-budget-spent-late',
@@ -160,11 +161,6 @@ MUTANTS = (
      '         (budget (and attempt (> sends techo-sync-attempt-budget)))\n         (given-up'),
     (SYNC, 'sync-stall-reason-ignored', "('stalled (cond ((eq (plist-get record :result) 'unauthorized)",
      "('stalled (cond (nil"),
-    (SYNC, 'sync-create-budget-the-attempt-budget',
-     "      (> (or (plist-get record :create-sends) 0) techo-sync-create-resends)",
-     "      (>= sends techo-sync-attempt-budget)"),
-    (SYNC, 'sync-create-stall-reason-the-attempt-budget', "                       (format \"the create got no answer after %d sends; \\",
-     "                       (format \"the create got no answer after %d requests; \\"),
     (SYNC, 'sync-tags-never-acknowledged', '         (cons raw (plist-get node :tags)))))', '         nil)))'),
     (SYNC, 'sync-props-change-sent', '           (not (and (equal (plist-get old :props) (plist-get value :props))',
      '           (not (or t (equal (plist-get old :props) (plist-get value :props))'),
@@ -177,8 +173,8 @@ MUTANTS = (
      '  (let* ((record (techo-sync-record id))'),
     (SYNC, 'sync-malformed-answer-taken', "           (not (natnump (alist-get 'revision (techo-sync--json answer)))))",
      '           nil)'),
-    (SYNC, 'sync-resume-keeps-the-stop', '                                        (plist-put :stopped nil)',
-     '                                        (plist-put :stopped (plist-get record :stopped))'),
+    (SYNC, 'sync-resume-keeps-the-stop', '                   (plist-put :stopped nil)\n',
+     '                   (plist-put :stopped (plist-get record :stopped))\n'),
     (SYNC, 'sync-copy-replaces-the-record', '                (techo-sync--holds-id-p (plist-get same-id :file)',
      '                (and nil (techo-sync--holds-id-p (plist-get same-id :file))'),
     (SYNC, 'sync-move-is-a-new-note', "          ((and same-id (not (equal (plist-get same-id :file) truename)))\n           ;; The Note's file moved",
@@ -282,8 +278,8 @@ MUTANTS = (
     (HTTP, 'mark-never-sent', '  (if mark\n      (plist-put', '  (if nil\n      (plist-put'),
     (SYNC, 'mark-put-without-base-mark', '     (plist-get record :base-mark))))', '     nil)))'),
     (SYNC, 'mark-create-without-synced',
-     "('create (techo-sync-create-request\n                                  record (plist-get (techo-store-sync techo-sync--store)\n"
-     "                                                    :synced)))",
+     "('create (techo-sync-create-request\n                              record (plist-get (techo-store-sync techo-sync--store)\n"
+     "                                                :synced)))",
      "('create (techo-sync-create-request record nil))"),
     (SYNC, 'mark-restored-not-named', "(412 (if (techo-http-restored-p answer) 'restored", "(412 (if nil 'restored"),
     (SYNC, 'mark-synced-from-the-answer', "('write-synced-mark (put :synced mark))",
@@ -434,8 +430,8 @@ MUTANTS = (
      '(plist-get record :stopped)\n                (null techo-sync--key)'),
     (SYNC, 'wait-owed-sent-by-the-pump', '       (not (plist-get record :stopped)) (not (plist-get record :waiting))))',
      '       (not (plist-get record :stopped))))'),
-    (SYNC, 'wait-kept-by-a-resume', '                                        (plist-put :waiting nil)))',
-     '                                        (plist-put :waiting (plist-get record :waiting))))'),
+    (SYNC, 'wait-kept-by-a-resume', '                   (plist-put :waiting nil)))\n    (when stalled',
+     '                   (plist-put :waiting (plist-get record :waiting))))\n    (when stalled'),
     # M1a5: a Note still probing, its probe not settled and nothing in doubt, meets a flag another Note set;
     # the regenerated row no longer asks for a send in doubt.
     (MACHINE, 'unsettled-probe-row-asks-for-doubt',
@@ -800,6 +796,23 @@ MUTANTS = (
     (SYNC, 'auto-save-kept-as-a-block', '         (reason (techo-note-blocked file))\n',
      "         (reason (or (techo-note-blocked file)\n"
      "                     (and (techo-note-newer-auto-save file) 'file-auto-saved)))\n"),
+    # M1d2: a create being sent stalls at the models' budget, every request of the frozen create counted, its probe
+    # included; the stall names that count; the backoff between resends doubles with it. The shell's cap is gone.
+    (SYNC, 'create-budget-spent-late', "(when (>= sends techo-sync-attempt-budget) (add 'budget-spent)))",
+     "(when (> sends techo-sync-attempt-budget) (add 'budget-spent)))"),
+    (SYNC, 'create-being-sent-never-spent', "(when (>= sends techo-sync-attempt-budget) (add 'budget-spent)))",
+     "(when (and (>= sends techo-sync-attempt-budget)\n"
+     "                      (not (eq (plist-get record :state) 'creating)))\n"
+     "             (add 'budget-spent)))"),
+    (SYNC, 'create-stall-said-as-a-spent-budget', "                            (eq (plist-get record :stage) 'creating)\n",
+     "                            (eq (plist-get record :stage) 'never)\n"),
+    (SYNC, 'create-stall-unanswered-after-answered-reads', "                            (plist-get record :may-have-landed))\n",
+     "                            t)\n"),
+    (SYNC, 'create-stall-count-off-by-one', 'resume to try again" (or (plist-get record :sends) 0)))',
+     'resume to try again" (1- (or (plist-get record :sends) 0))))'),
+    (SYNC, 'create-backoff-uncounted',
+     '(techo-sync--backoff-delay\n                         (or (plist-get record :sends) 1))))',
+     '(techo-sync--backoff-delay 1)))'),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',
@@ -835,10 +848,6 @@ SUITE = Suite(
             'equivalent since M1b3b: a login reads a stored key only by the user the store names, and a key '
             'marked dead is never the one named, so the check on :dead can no longer be reached with a dead '
             'key; it stays as a backstop.'),
-        'sync-no-resend-cap': (
-            "equivalent since M1r2's round 2: the create table's budget row now stalls every create, covered "
-            'or not, and the shell counts that budget in the same resends, so the table stalls the Note '
-            'before this cap would stop it; the cap stays as a backstop.'),
     },
 )
 

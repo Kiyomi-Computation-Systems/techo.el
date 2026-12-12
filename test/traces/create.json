@@ -16763,6 +16763,366 @@
    ]
   },
   {
+   "name": "check-note-create.py scenarios #11",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "fresh"
+     ],
+     "next": "probing",
+     "state": "queued"
+    },
+    {
+     "effects": [],
+     "event": "fault",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [],
+     "event": "fault",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [],
+     "event": "fault",
+     "facts": [
+      "covered",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "creating",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-result",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "budget-spent",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "budget-spent",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "stalled",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count"
+     ],
+     "event": "resume",
+     "facts": [
+      "stage-creating"
+     ],
+     "next": "creating",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-result",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-note-create.py scenarios #12",
+   "steps": [
+    {
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "effects": [
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "fresh",
+      "mark-unheld"
+     ],
+     "next": "probing",
+     "state": "queued"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "clear-flag"
+     ],
+     "event": "not-found",
+     "facts": [
+      "covered",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "probing"
+    },
+    {
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "budget-spent",
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "stalled",
+     "state": "creating"
+    },
+    {
+     "effects": [
+      "clear-result",
+      "write-request-count"
+     ],
+     "event": "resume",
+     "facts": [
+      "stage-creating"
+     ],
+     "next": "creating",
+     "state": "stalled"
+    },
+    {
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-result",
+      "set-sent-unmarked",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    }
+   ]
+  },
+  {
    "name": "check-note-create.py midflight_seeds #1",
    "steps": [
     {
