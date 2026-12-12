@@ -254,7 +254,7 @@ mark since `6c2d7a1` ("The restore mark").
   named traces (items 38, 39). **M1d2, done:** the shell's own resend
   cap removed, so a create stalls at the model's budget of 4 (11; the
   owner chose the model's number over a model of the shell's). M1d3: the shell's facts and values held to the traces (40).
-  M1d4: the blind mutant set and the status-word rule (41, S4). **M1d5,
+  M1d4: the blind mutant set (41); **its status-word rule, done** (S4). **M1d5,
   done:** CI runs the specs and the lint on Emacs 30.1, which is the
   30.1 run; `make check-guix` rerun (43).
 - Items 11, 38, 39, 40, 41, 43.

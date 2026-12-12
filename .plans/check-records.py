@@ -30,9 +30,15 @@ DANGLING = ('2f0075a', '8db1085', '0ed7dde', '5649072')
 DESIGNS = ('sync.md', 'org-format.md', 'tags.md', 'note-create.md', 'note-upload.md',
            'incoming.md', 'bootstrap.md', 'task-promotion.md', 'feed-contract.md',
            'production-worker-and-feed.md', 'm0.md', 'operations.md', 'body-contract.md',
-           'identity.md', 'local-boundary.md')
+           'identity.md', 'local-boundary.md', 'machines.md', 'one-note.md', 'store.md',
+           'restore-mark.md')
 STATUS = re.compile(r'^Status: \*\*(\w+)\*\*', re.M)
 STATUS_WORDS = {'accepted', 'proposed', 'open', 'historical'}
+# A section of choices put to the owner, and the sentence that says all were taken.
+CHOICES = re.compile(r'^## (?:Decisions flagged for the owner|Product choices)$', re.M)
+DECIDED = re.compile(r'\*\*Decided \d{4}-\d{2}-\d{2}:(?:\*\*)?\s+the\s+owner\s+took\s+every\s+recommendation')
+# The plan map's own word for a document: "(slice 0i, accepted)".
+MAPPED = re.compile(r'^\| \[([\w-]+\.md)\]\(\1\) \| [^|]*?\(slice [^,()]+, (\w+)\)', re.M)
 
 MODELS = ('check-note-create.py', 'check-note-upload.py', 'check-operations.py', 'check-incoming.py',
           'check-bootstrap.py', 'check-tag-bulk.py', 'check-feed.py')
@@ -116,6 +122,28 @@ def rule_status_words():
                         ('incoming.md', 'this draft')):
         if stale in (HERE / name).read_text():
             bad('status-word', name, f'still says "{stale}"')
+
+
+def rule_status_agrees():
+    """A document's status words agree with the owner's decisions (S4).
+
+    A document that put choices to the owner says `proposed` nowhere once
+    the owner took every one, and `accepted` nowhere before. The plan
+    map's word for a document is the document's own."""
+    for name in DESIGNS:
+        text = (HERE / name).read_text()
+        words = STATUS.findall(text)
+        if CHOICES.search(text):
+            if DECIDED.search(text) and 'proposed' in words:
+                bad('status-agrees', name, 'says "proposed", but the owner took every recommendation: '
+                    'its status is "accepted"')
+            if not DECIDED.search(text) and 'accepted' in words:
+                bad('status-agrees', name, 'says "accepted", but no sentence says the owner took every '
+                    'recommendation of its choices')
+    for name, word in MAPPED.findall((HERE / 'README.md').read_text()):
+        own = STATUS.findall('\n'.join((HERE / name).read_text().splitlines()[:12]))
+        if own and word != own[0]:
+            bad('status-agrees', 'README.md', f'calls {name} "{word}"; the document says "{own[0]}"')
 
 
 def rule_historical_models():
@@ -270,6 +298,7 @@ def main():
     rule_server_pin()
     rule_versions()
     rule_status_words()
+    rule_status_agrees()
     rule_historical_models()
     rule_not_found_means_purged()
     rule_tag_changes_need_no_fetch()
