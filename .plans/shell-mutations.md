@@ -12,13 +12,13 @@ held to every step of the models' named traces).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-361 mutants: 359 killed, 2 survived.
+363 mutants: 361 killed, 2 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `shell-ert` 209 tests.
+Baseline: `shell-ert` 210 tests.
 
 ## Survivors
 
@@ -68,6 +68,8 @@ Baseline: `shell-ert` 209 tests.
 | `sync-live-ignores-the-token` | `techo-sync.el` | killed | shell-ert: `sync-test-facts-of-a-create-answer` |
 | `sync-fresh-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-stalls-and-says-log-in`, `sync-test-a-401-to-the-syncs-read-stalls-it`, `sync-test-a-412-stops-and-reads-nothing` and 101 more |
 | `sync-resume-keeps-the-count` | `techo-sync.el` | killed | shell-ert: `sync-test-a-5xx-in-the-hold-reads-the-node-again`, `sync-test-a-resume-in-the-hold-reads-the-node-again`, `sync-test-a-timeout-in-the-hold-reads-the-node-again` and 1 more |
+| `sync-stall-keeps-its-first-reason` | `techo-sync.el` | killed | shell-ert: `sync-test-the-sync-on-keys-no-named-trace-reaches` |
+| `sync-the-mark-due-on-is-old` | `techo-sync.el` | killed | shell-ert: `sync-test-the-sync-on-keys-no-named-trace-reaches` |
 | `resume-keeps-a-waiting-creates-count` | `techo-sync.el` | killed | shell-ert: `sync-test-a-resume-gives-a-waiting-create-a-new-budget` |
 | `sync-server-changed-in-place` | `techo-sync.el` | killed | shell-ert: `sync-test-effects-write-their-fields` |
 | `sync-attempt-without-hash` | `techo-sync.el` | killed | shell-ert: `sync-test-effects-write-their-fields` |
@@ -145,7 +147,7 @@ Baseline: `shell-ert` 209 tests.
 | `review-create-unmarked-never` | `techo-sync.el` | killed | shell-ert: `sync-test-a-creates-restored-refusal-with-no-mark-brings-a-sync` |
 | `review-bare-final` | `techo-sync.el` | killed | shell-ert: `sync-test-unknown-request-is-final-only-when-every-copy-was-marked` |
 | `review-given-up-unmarked-never` | `techo-sync.el` | killed | shell-ert: `sync-test-unknown-request-is-final-only-when-every-copy-was-marked` |
-| `sync-pending-in-every-state` | `techo-sync.el` | killed | shell-ert: `sync-test-a-handler-error-stops-the-note-to-resume`, `sync-test-a-resume-asked-meanwhile-is-kept`, `sync-test-an-answer-showing-a-mark-left-behind-is-dropped` and 1 more |
+| `sync-pending-in-every-state` | `techo-sync.el` | killed | shell-ert: `http-test-curl-reads-no-curlrc`, `sync-test-a-handler-error-stops-the-note-to-resume`, `sync-test-a-resume-asked-meanwhile-is-kept` and 2 more |
 | `sync-stray-facts-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-fact-no-model-computes-for-the-event-stops`, `sync-test-a-note-behind-a-waiting-note-is-sent` |
 | `sync-echo-read-on-a-401` | `techo-sync.el` | killed | shell-ert: `sync-test-an-echo-on-a-401-is-read-for-nothing` |
 | `sync-syncing-on-a-save` | `techo-sync.el` | killed | shell-ert: `sync-test-nothing-is-sent-while-the-sync-is-due`, `sync-test-the-sync-stalls-after-four-reads-with-no-mark` |

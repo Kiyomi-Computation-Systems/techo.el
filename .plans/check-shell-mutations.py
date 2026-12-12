@@ -108,6 +108,16 @@ MUTANTS = (
      "         (when (plist-get server :fresh) (add 'fresh))\n         (when (plist-get server :keeps)",
      "         (when (plist-get server :keeps)"),
     (SYNC, 'sync-resume-keeps-the-count', "(eq event 'resume))", 'nil)'),
+    # M1d3a's review: two changes on keys the models reach and no named trace does.
+    (SYNC, 'sync-stall-keeps-its-first-reason',
+     """          ('set-sync-stalled (put :stalled (if (eq event 'dispatch) "unanswered"
+                                             "401")))""",
+     """          ('set-sync-stalled (put :stalled (or (plist-get sync :stalled)
+                                               (if (eq event 'dispatch) "unanswered"
+                                                 "401"))))"""),
+    (SYNC, 'sync-the-mark-due-on-is-old',
+     "          ((member mark (plist-get sync :left)) '(mark-old))",
+     "          ((member mark (cons (plist-get sync :suspect) (plist-get sync :left))) '(mark-old))"),
     # M1d2: a create that waits or stopped at its budget is resumed with the count it had.
     (SYNC, 'resume-keeps-a-waiting-creates-count',
      "                       (plist-put record :sends 0)\n", '                       record\n'),

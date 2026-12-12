@@ -7,8 +7,8 @@ ran; otherwise the model runs again. Its sources are its file and every
 Python file beside it that it names, and those they name: an `import`, or
 a file name as `run_path` takes. A change to the records check, the trace
 export or a list of mutants names no model, so it keeps every output; no
-model finds a source any other way (check-model-output.py holds them to
-that).
+model finds a source any other way: no computed name, no `importlib`, no
+directory listing (check-model-output.py holds the models to that).
 
 Usage: python3 -B model_output.py MODEL.py
 """
@@ -20,20 +20,15 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-# Sources no model may name: a slice adds to them.
-LISTS = ('check-*-mutations.py', 'check-e2e-breakages.py')
-
-
-def list_p(name):
-    """Whether NAME is a list of mutants or breakages, which no model reads."""
-    return any(Path(name).match(pattern) for pattern in LISTS)
 KEPT = HERE / '.model-output'
 
 
 def names_p(text, path):
     """Whether TEXT names the Python file PATH: its file name, or an import of it."""
+    stem = re.escape(path.stem)
     return (path.name in text
-            or re.search(rf'^\s*(?:from|import)\s+{re.escape(path.stem)}\b', text, re.M) is not None)
+            or re.search(rf'^\s*from\s+{stem}\b', text, re.M) is not None
+            or re.search(rf'^\s*import\s+[^#\n]*\b{stem}\b', text, re.M) is not None)
 
 
 def sources(model, here=HERE):

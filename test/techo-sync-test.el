@@ -397,6 +397,26 @@ MARK nil shows none."
     (should-not (techo-sync-sync-dispatch-facts (copy-sequence techo-store-fresh-sync)))
     (should-not (techo-sync-sync-dispatch-facts (list :synced techo-sync-test-m0)))))
 
+(ert-deftest techo-sync-test-the-sync-on-keys-no-named-trace-reaches ()
+  "Hold two of the sync's steps the models reach and no named trace does.
+The explorations meet them (sync-explored.json); the trace replay takes
+named traces only (M1d3a's review).  A 401 to the sync's read after a
+stall for want of an answer makes the stall a 401's, so the person is
+told to log in, not to resume.  An answer showing the mark the sync is
+due on shows a new mark, not one left behind."
+  (should (equal (plist-get (techo-sync-sync-effects
+                             (list :synced techo-sync-test-m0 :suspect techo-sync-test-m1
+                                   :stalled "unanswered")
+                             'mark-read '(set-sync-stalled) nil)
+                            :stalled)
+                 "401"))
+  (should (equal (techo-sync-sync-answer-facts
+                  (list :synced techo-sync-test-m0 :suspect techo-sync-test-m1)
+                  (techo-sync-test-marked techo-sync-test-m1
+                                          (techo-sync-test-answer 200 nil))
+                  nil)
+                 '(mark-new))))
+
 (ert-deftest techo-sync-test-mark-facts-of-a-note ()
   "A Note's mark facts, from its record, the sync record and the answer alone."
   (let* ((synced (list :synced techo-sync-test-m1 :left (list techo-sync-test-m0)))

@@ -121,6 +121,14 @@ close-out under **Close-outs**, newest first.
   state and six values. `techo-sync-sync-dispatch-facts` taken out of
   the send, unchanged.
 - **The shell and the models agree on every step:** no exception.
+- **One review:** no wrong result, and the claim cut to size. The
+  replay holds named steps; 13 of the 33 sync keys the explorations
+  reach have none ([machines.md](machines.md#what-is-outside-the-tables)).
+  Two changes on such keys survived the whole shell suite (a stall
+  keeping its first reason, so a 401 said "resume"; the mark the sync
+  is due on read as left behind): a direct spec and two mutants now.
+  The kept-output rule also read `import a, b` as one name; fixed, and
+  its guard now refuses the ways a model could find a source unseen.
 - **Evidence:** each comparison broken by hand once and seen to fail;
   six mutants, one of them killed by the trace test alone; `make
   check-slice`, the explorations and the three end-to-end checks on
@@ -954,7 +962,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 209 shell ERT specifications (84 at the time); the
+- **Evidence:** 210 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

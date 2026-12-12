@@ -298,7 +298,19 @@ both has its row. These are outside.
   its effects write (the mark synced to, the marks left, the mark due
   on, the count, the round, the stall), each step from the model's own
   record. They agree everywhere; an exception would be named, and
-  fails once nothing needs it. The create's and the upload's facts and
+  fails once nothing needs it. **What that holds, and what it does
+  not** (the slice's review): the named traces only. Of the 33 sync
+  keys the explorations reach, 13 have no named step: an answer while
+  due showing a new mark or an unmarked `412`; any answer while
+  stalled; the sync's read while stalled showing the first mark, none,
+  or a 401; and its read while synced. A changed fact or value there
+  fails no trace: two such changes survived, and each has a direct spec
+  now. Each key is a named run to add. Values are compared on every
+  step, but only the 294 with an effect exercise the shell's writing.
+  The answer's `unmarked` flag and the read's round are the model's,
+  fed in: the shell's own judgement of them is its callers', which no
+  trace runs, as transport errors and a 5xx to the read are not in the
+  models' traces at all. The create's and the upload's facts and
   values are M1d3b and M1d3c; the hand-off's carried values and the
   shell's wiring (which events a save raises, the pump) no trace can
   hold; the queue has no shell yet (M3a).
