@@ -447,6 +447,29 @@ One older than the file, or none, is not.  With
             (techo-note-buffers (expand-file-name "no-such-note.org"))))
         (kill-buffer buffer)))))
 
+(ert-deftest techo-note-test-finds-a-buffer-by-the-file-its-name-holds-now ()
+  "A hard link's buffer is found; a buffer whose file is gone is not.
+A buffer keeps the number of the file it visited after that file is
+deleted, and the file system may give the number to a new file: the
+match is on the file the buffer's name holds now."
+  (techo-note-test-in-directory
+   (with-temp-file "real.org" (insert "x\n"))
+   (with-temp-file "gone.org" (insert "y\n"))
+   (add-name-to-file "real.org" "hard.org")
+   (let ((hard (find-file-noselect "hard.org"))
+         (gone (find-file-noselect "gone.org")))
+     (unwind-protect
+         (progn
+           (delete-file "gone.org")
+           ;; As when the deleted file's number went to real.org.
+           (with-current-buffer gone
+             (setq buffer-file-number
+                   (file-attribute-file-identifier (file-attributes "real.org"))))
+           (should (equal (techo-note-buffers (expand-file-name "real.org"))
+                          (list hard))))
+       (kill-buffer hard)
+       (kill-buffer gone)))))
+
 (provide 'techo-note-test)
 
 ;;; techo-note-test.el ends here

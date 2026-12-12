@@ -55,9 +55,17 @@ MUTANTS = (
     (NOTE, 'note-buffers-by-name',
      "(or (equal (file-truename (file-name-unquote name)) truename)\n"
      "                  (and identity\n"
-     "                       (equal (buffer-local-value 'buffer-file-number buffer)\n"
+     "                       (equal (file-attribute-file-identifier\n"
+     "                               (techo-note--attributes name))\n"
      "                              identity))))))",
      '(equal name file))))'),
+    # A buffer's recorded file number outlives its file; the match is on the file its name holds now.
+    (NOTE, 'note-buffers-by-the-recorded-number',
+     "                       (equal (file-attribute-file-identifier\n"
+     "                               (techo-note--attributes name))\n"
+     "                              identity)",
+     "                       (equal (buffer-local-value 'buffer-file-number buffer)\n"
+     "                              identity)"),
     # The transports.
     (HTTP, 'http-header-case-kept', 'collect (cons (downcase (match-string 1 line))',
      'collect (cons (match-string 1 line)'),
