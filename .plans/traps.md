@@ -270,6 +270,9 @@ rule that avoids it.
   Reproduced 2026-12-02 on Emacs 30.2 and SQLite 3.39.3.
 - **Rule:** read every pragma back after setting it, and signal unless
   it took (`pragma-read-back`).
+- **Since SQLite 3.54** the malformed value is ignored and the old one
+  stays (its `pragma.c`; met on CI's 3.54.0, 2026-12-12). The rule
+  holds either way; a spec must not assert the 0.
 
 ## `auth-source` keeps an old netrc secret when asked to create a new one
 
@@ -1135,3 +1138,31 @@ rule that avoids it.
 - **Rule:** after a new run in a model's specs, `make machine-traces`
   (about 18 minutes), then `make machine-tables`; a table that changes
   is a row the shell must be shown to take.
+
+## A buffer keeps a deleted file's number, and ext4 gives it to the next file
+
+- **Expected:** a buffer is found for a file only if it visits that
+  file.
+- **Happened:** `buffer-file-number` is recorded at the visit and never
+  cleared. A test left a buffer on `/:DIR/a.org` (the fixture killed
+  buffers by `file-truename`, which keeps the `/:` prefix); the next
+  test's file got the deleted file's inode, and the match by number
+  found the stale buffer. `techo-note-buffers` had the same match.
+- **See it again:** run the ERT suites with `TMPDIR` on ext4, or on
+  GitHub's runner, with the fixture's `file-name-unquote` taken out.
+  The container's `/tmp` is tmpfs, which does not reuse a number soon,
+  so it passed there. Reproduced 2026-12-12.
+- **Rule:** match a buffer by the file its name holds now, and make a
+  fixture fail the test that leaves a buffer behind.
+
+## `format-message` curls an apostrophe under a UTF-8 locale
+
+- **Expected:** a logged sentence reads the same everywhere.
+- **Happened:** `format-message` (and so `error` and `message`) turns
+  the `'` of "server's" into a curved one when `text-quoting-style`
+  resolves to `curve`. Texts built with `format` kept the straight
+  one, so one run showed both, and five specs failed on CI.
+- **See it again:** `scripts/guix-env sh -c 'LC_ALL=C.UTF-8 make test'`
+  with `techo-sync--log` on `format-message`. Reproduced 2026-12-12.
+- **Rule:** build user text with `format`. The container's C locale
+  hides this: CI is the check.
