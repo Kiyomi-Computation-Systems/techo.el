@@ -68,16 +68,17 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1d3, the shell's facts and values held to the traces, is next**
-  ([milestones.md](milestones.md#m1d-models-and-evidence)), then M1d4.
-  M1d is cut in five; M1d1, M1d2 and M1d5 (CI) are done.
+- **M1d3b, the create's facts and values held to the traces, is next**
+  ([milestones.md](milestones.md#m1d-models-and-evidence)), then M1d3c
+  (the upload). M1d1, M1d2, M1d3a and M1d5 are done; M1d4 is in review.
 - **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
   specs, the lint, the mutation suites the slice touched and the records
   check, then the host's end-to-end checks. `make check-all` runs before
   a stack of slices merges and at a milestone's exit. The records check
-  reuses the explorations' kept output unless a model or a module beside
-  it changed; a slice that only adds mutants does not run them again
-  (about 45 minutes).
+  reuses an exploration's kept output unless that model's own sources
+  changed (its file and the files it names; M1d3a): a slice that edits
+  the mutants, the records check or the trace export runs none again
+  (about 45 minutes for the seven).
 - **Decided by the owner, 2026-12-09:** `DATA/account` names the scope
   until M5a; the tree lock, `.techo-account`, `techo-adopt` and the
   overlap check go to M5a; the Bearer registration stays global; M1b3b
@@ -105,6 +106,34 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1d3a: the sync's facts and values held to the traces (2026-12-12)
+
+- **The design** (the owner, 2026-12-12): each named step carries the
+  model's record before and after it and the event's data; an ERT file
+  takes each step from the model's own record through the shell's pure
+  functions and compares. Driving the whole shell from a trace was put
+  aside as out of proportion.
+- **Delivers:** the export's `values` (defaults left out; the five keys
+  the tables read are as they were); the sync's 1,409 steps, the queue
+  model's among them, held in
+  [techo-sync-trace-test.el](../test/techo-sync-trace-test.el): facts,
+  state and six values. `techo-sync-sync-dispatch-facts` taken out of
+  the send, unchanged.
+- **The shell and the models agree on every step:** no exception.
+- **Evidence:** each comparison broken by hand once and seen to fail;
+  six mutants, one of them killed by the trace test alone; `make
+  check-slice`, the explorations and the three end-to-end checks on
+  the host; `make check-all` not run. `sync.json` grew from 255 kB to
+  410 kB; the tables and the explored keys are byte for byte the same.
+  [Shell record](shell-mutations.md).
+- **Also:** a model's kept output now depends on that model's own
+  sources only, so the records check stops running the seven
+  explorations whenever the trace export or the records check changes,
+  as this slice and the next two do.
+- **Not done, and where it goes:** the create (M1d3b), the upload
+  (M1d3c); the unmarked `412`'s judgement, inline in the answer's
+  handler, goes with them.
 
 ### M1 slice M1d5: CI on Emacs 30.1 (2026-12-12)
 
@@ -911,7 +940,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 203 shell ERT specifications (84 at the time); the
+- **Evidence:** 209 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

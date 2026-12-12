@@ -387,6 +387,16 @@ MARK nil shows none."
                                           techo-sync-test-m0)
                    nil))))
 
+(ert-deftest techo-sync-test-the-syncs-dispatch-facts-come-from-its-count ()
+  "The sync's own read about to go: its budget is spent at the models' count."
+  (let ((budget techo-sync-attempt-budget))
+    (should-not (techo-sync-sync-dispatch-facts (list :sends (1- budget))))
+    (should (equal (techo-sync-sync-dispatch-facts (list :sends budget)) '(budget-spent)))
+    (should (equal (techo-sync-sync-dispatch-facts (list :sends (1+ budget)))
+                   '(budget-spent)))
+    (should-not (techo-sync-sync-dispatch-facts (copy-sequence techo-store-fresh-sync)))
+    (should-not (techo-sync-sync-dispatch-facts (list :synced techo-sync-test-m0)))))
+
 (ert-deftest techo-sync-test-mark-facts-of-a-note ()
   "A Note's mark facts, from its record, the sync record and the answer alone."
   (let* ((synced (list :synced techo-sync-test-m1 :left (list techo-sync-test-m0)))

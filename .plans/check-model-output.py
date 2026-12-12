@@ -30,11 +30,26 @@ class ModelOutputTests(unittest.TestCase):
         self.assertEqual(model_output.output('toy.py', self.here), '1 states\n')
         self.assertEqual(self.runs(), 1)
 
-    def test_a_changed_source_runs_the_model_again(self):
+    def test_a_changed_source_the_model_names_runs_it_again(self):
+        # By an import, by a file name, and at one remove.
+        (self.here / 'helper.py').write_text('import deeper\nX = 1\n')
+        (self.here / 'deeper.py').write_text('Y = 1\n')
+        (self.here / 'check-other.py').write_text('Z = 1\n')
+        (self.here / 'toy.py').write_text(TOY + 'import helper\nNAME = "check-other.py"\n')
+        for runs, name in enumerate(('helper.py', 'deeper.py', 'check-other.py'), 2):
+            model_output.run('toy.py', self.here, echo=False)
+            with (self.here / name).open('a') as file:
+                file.write('# edited\n')
+            self.assertIsNone(model_output.reuse('toy.py', self.here), name)
+            self.assertEqual(model_output.output('toy.py', self.here), f'{2 * runs - 2} states\n')
+
+    def test_a_changed_source_the_model_does_not_name_keeps_the_output(self):
+        (self.here / 'check-records.py').write_text('import toy\n')
         model_output.run('toy.py', self.here, echo=False)
-        (self.here / 'helper.py').write_text('X = 1\n')
-        self.assertIsNone(model_output.reuse('toy.py', self.here))
-        self.assertEqual(model_output.output('toy.py', self.here), '2 states\n')
+        (self.here / 'check-records.py').write_text('import toy\nRULES = 2\n')
+        (self.here / 'machine_traces.py').write_text('new = True\n')
+        self.assertEqual(model_output.output('toy.py', self.here), '1 states\n')
+        self.assertEqual(self.runs(), 1)
 
     def test_a_changed_list_of_mutants_keeps_the_output(self):
         model_output.run('toy.py', self.here, echo=False)
@@ -76,7 +91,9 @@ class ModelOutputTests(unittest.TestCase):
 
     def test_a_source_edited_during_the_run_is_not_reused(self):
         (self.here / 'slow.py').write_text(
-            "from pathlib import Path\nPath(__file__).with_name('late.py').write_text('Y = 2\\n')\nprint('3 states')\n")
+            "from pathlib import Path\nimport late\n"
+            "Path(__file__).with_name('late.py').write_text('Y = 2\\n')\nprint('3 states')\n")
+        (self.here / 'late.py').write_text('Y = 1\n')
         self.assertEqual(model_output.run('slow.py', self.here, echo=False), '3 states\n')
         self.assertIsNone(model_output.reuse('slow.py', self.here))
 

@@ -66,8 +66,8 @@ BREAKAGES = (
      "('create (techo-sync-create-request record nil))"),
     (HTTP, 'mark-never-read', '    (and (stringp mark) (string-match-p', '    (and nil (stringp mark) (string-match-p'),
     (SYNC, 'restore-not-learned', '             (techo-sync--restore-learned)))', '             (ignore)))'),
-    (SYNC, 'sync-never-stalls', "'dispatch (and (>= (or (plist-get sync :sends) 0)",
-     "'dispatch (and nil (>= (or (plist-get sync :sends) 0)"),
+    (SYNC, 'sync-never-stalls', "  (and (>= (or (plist-get sync :sends) 0) techo-sync-attempt-budget)",
+     "  (and nil (>= (or (plist-get sync :sends) 0) techo-sync-attempt-budget)"),
     (SYNC, 'stall-words-changed', "showed the restore mark; every \\\n", "showed no mark; every \\\n"),
     # M1r4: a hold met by a 5xx stays held and reads its node again; without its row the Note stops.
     (MACHINE, 'held-fault-row-removed',

@@ -288,6 +288,20 @@ both has its row. These are outside.
   review reasons and the payloads; a fact the export computes from the
   models' own predicates. A model change that moves no state, effect name or
   fact is invisible here (machine-mutations.md lists the survivors).
+- **The shell's own facts and values, but for the sync's** (M1d3a). A
+  replay through the tables holds the tables, not the shell that
+  computes the facts and writes the values. For the sync of the
+  restore mark each named step now carries the model's record before
+  and after it and the answer's data, and
+  [techo-sync-trace-test.el](../test/techo-sync-trace-test.el) holds
+  the shell to all 1,409: its facts, its state, and the six values
+  its effects write (the mark synced to, the marks left, the mark due
+  on, the count, the round, the stall), each step from the model's own
+  record. They agree everywhere; an exception would be named, and
+  fails once nothing needs it. The create's and the upload's facts and
+  values are M1d3b and M1d3c; the hand-off's carried values and the
+  shell's wiring (which events a save raises, the pump) no trace can
+  hold; the queue has no shell yet (M3a).
 - **A fact no key of its event holds.** The closure is over each event's
   facts, not every fact of the machine: a key holding a fact no key of its
   event holds still matches a row. The shell does not take such a step

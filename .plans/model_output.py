@@ -2,21 +2,25 @@
 
 `make check-all` runs every exploration in `check-models`, and
 check-records.py needs the same printed counts. A kept output is reused
-only while every Python source a model could read is byte for byte what it
-was when the model ran; otherwise the model runs again. The lists of
-mutants and breakages are left out: a slice adds to them, and no model
-reads them (check-model-output.py holds the models to that).
+only while the model's own sources are byte for byte what they were when it
+ran; otherwise the model runs again. Its sources are its file and every
+Python file beside it that it names, and those they name: an `import`, or
+a file name as `run_path` takes. A change to the records check, the trace
+export or a list of mutants names no model, so it keeps every output; no
+model finds a source any other way (check-model-output.py holds them to
+that).
 
 Usage: python3 -B model_output.py MODEL.py
 """
 
 import hashlib
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-# Sources no model reads, so a change to one keeps every kept output.
+# Sources no model may name: a slice adds to them.
 LISTS = ('check-*-mutations.py', 'check-e2e-breakages.py')
 
 
@@ -26,20 +30,38 @@ def list_p(name):
 KEPT = HERE / '.model-output'
 
 
-def sources_hash(here=HERE):
-    """One hash over the interpreter's version and HERE's sources but the lists."""
-    digest = hashlib.sha256(sys.version.encode())
-    for path in sorted(here.glob('*.py')):
-        if list_p(path.name):
+def names_p(text, path):
+    """Whether TEXT names the Python file PATH: its file name, or an import of it."""
+    return (path.name in text
+            or re.search(rf'^\s*(?:from|import)\s+{re.escape(path.stem)}\b', text, re.M) is not None)
+
+
+def sources(model, here=HERE):
+    """MODEL's file and every Python file in HERE it names, and those they name."""
+    found, waiting = {}, [here / model]
+    others = sorted(here.glob('*.py'))
+    while waiting:
+        path = waiting.pop()
+        if path.name in found or not path.exists():
             continue
-        digest.update(path.name.encode() + b'\0' + path.read_bytes() + b'\0')
+        found[path.name] = path.read_bytes()
+        text = found[path.name].decode(errors='replace')
+        waiting.extend(other for other in others if other.name not in found and names_p(text, other))
+    return found
+
+
+def sources_hash(model, here=HERE):
+    """One hash over the interpreter's version and MODEL's sources."""
+    digest = hashlib.sha256(sys.version.encode())
+    for name, content in sorted(sources(model, here).items()):
+        digest.update(name.encode() + b'\0' + content + b'\0')
     return digest.hexdigest()
 
 
 def run(model, here=HERE, kept=None, echo=True):
     """Run MODEL, echo what it prints, and keep it if it passed. Return the text."""
     kept = here / '.model-output' if kept is None else kept
-    before = sources_hash(here)
+    before = sources_hash(model, here)
     process = subprocess.Popen([sys.executable, '-B', str(here / model)], stdout=subprocess.PIPE, text=True)
     lines = []
     for line in process.stdout:
@@ -63,7 +85,7 @@ def reuse(model, here=HERE, kept=None):
     """Return MODEL's kept output if the sources are unchanged since, else None."""
     kept = here / '.model-output' if kept is None else kept
     out, mark = kept / (model + '.out'), kept / (model + '.hash')
-    if out.exists() and mark.exists() and mark.read_text() == sources_hash(here):
+    if out.exists() and mark.exists() and mark.read_text() == sources_hash(model, here):
         return out.read_text()
     return None
 

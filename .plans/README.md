@@ -111,7 +111,7 @@ modules. All commands in this index run from the **repository root**.
 | [probe-scan-budget.el](probe-scan-budget.el) | Times a scan of 2,000 Notes against the budget; part of `make check-probes` |
 | [check-incoming-http.py](check-incoming-http.py) | One tag-only revision applied from a real, temporary Techo server at the pin: the change, a current-node GET and file-save crash recovery |
 | [server_pin.py](server_pin.py) | The Techo commit the plans and both server probes are checked against |
-| [run_together.py](run_together.py), [model_output.py](model_output.py), [check-run-together.py](check-run-together.py), [check-model-output.py](check-model-output.py) | Run checks side by side; keep each exploration's output so the records check reuses it while no Python source but the lists of mutants and breakages has changed; their specifications |
+| [run_together.py](run_together.py), [model_output.py](model_output.py), [check-run-together.py](check-run-together.py), [check-model-output.py](check-model-output.py) | Run checks side by side; keep each exploration's output so the records check reuses it while the model's own sources (its file and the files it names) are unchanged; their specifications |
 | [check-shell-mutations.py](check-shell-mutations.py) | Mutates the shell's production Elisp in scratch copies, against its ERT suites |
 | [check-store-mutations.py](check-store-mutations.py) | Mutates the store and the shell's rules on it in scratch copies, against the store's ERT suite |
 | [check-e2e-breakages.py](check-e2e-breakages.py) | Breaks the shell on purpose; `make check-e2e` must fail each (`make check-e2e-breakages`, host) |
@@ -157,7 +157,7 @@ Read their bounds before extending a claim.
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
 | [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 158 mutants: 154 killed, 4 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 203 shell ERT specifications; 355 mutants: 353 killed, 2 survived (each equivalent); twenty-five breakages the round trip fails |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 209 shell ERT specifications; 361 mutants: 359 killed, 2 survived (each equivalent); twenty-five breakages the round trip fails |
 | [store.md](store.md), [store-mutations.md](store-mutations.md) | 39 store ERT specifications, the round trip killed at each of its 21 commits in ERT, and at each of its 22 commits and file writes against a real server with both transports, a two-case SIGKILL probe; 67 mutants: 67 killed, 0 survived |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |

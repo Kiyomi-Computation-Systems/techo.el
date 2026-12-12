@@ -523,10 +523,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 203 shell ERT specifications: the shell with a fake
+- `make test` runs 209 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 355 mutants: 353 killed, 2
+- [The mutation record](shell-mutations.md): 361 mutants: 359 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

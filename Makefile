@@ -85,11 +85,11 @@ test: ## Run the named protocol and incoming cases, check the machine traces and
 	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
 	$(PYTHON) -B $(PLANS)/check-model-output.py
 	$(PYTHON) -B $(PLANS)/check-run-together.py
-	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-local-boundary.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -l test/techo-machine-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-store-test.el -f ert-run-tests-batch-and-exit
+	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-local-boundary.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -l test/techo-machine-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-sync-trace-test.el -l test/techo-store-test.el -f ert-run-tests-batch-and-exit
 
 checkdoc: ## Fail on any checkdoc complaint in the package's Elisp, then byte-compile it with warnings as errors
 	@scripts/require-tools "$(GOAL)" $(EMACS)
-	$(BATCH) -L . -l test/techo-lint.el -f techo-lint-batch techo-machine.el techo-store.el techo-http.el techo-note.el techo-sync.el test/techo-machine-test.el test/techo-note-test.el test/techo-http-test.el test/techo-sync-test.el test/techo-store-test.el test/techo-e2e.el test/techo-lint.el
+	$(BATCH) -L . -l test/techo-lint.el -f techo-lint-batch techo-machine.el techo-store.el techo-http.el techo-note.el techo-sync.el test/techo-machine-test.el test/techo-note-test.el test/techo-http-test.el test/techo-sync-test.el test/techo-sync-trace-test.el test/techo-store-test.el test/techo-e2e.el test/techo-lint.el
 
 # Writes the files `test` and `check-models` hold the models to: the named
 # traces (seconds) and the explored keys (minutes, the three machines side by
@@ -107,7 +107,7 @@ machine-tables: ## Generate techo-machine.el's four tables from test/traces/
 
 # Side by side (run_together.py; TECHO_JOBS sets how many at once). Each
 # exploration's output is kept for check-records (model_output.py), which
-# reuses it until a source other than a list of mutants or breakages changes.
+# reuses it until one of that model's own sources changes.
 check-models: ## Run the bounded protocol and incoming state explorations, side by side, and check the machines' explored keys
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
 	$(PYTHON) -B $(PLANS)/run_together.py \
