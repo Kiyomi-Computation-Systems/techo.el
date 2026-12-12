@@ -67,9 +67,9 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1d2, the create's resend cap in the create model, is next**
-  ([milestones.md](milestones.md#m1d-models-and-evidence)). M1d is cut
-  in five; M1d1 is done.
+- **M1d3, the shell's facts and values held to the traces, is next**
+  ([milestones.md](milestones.md#m1d-models-and-evidence)), then M1d4.
+  M1d is cut in five; M1d1 and M1d2 are done; M1d5 (CI) is in review.
 - **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
   specs, the lint, the mutation suites the slice touched and the records
   check, then the host's end-to-end checks. `make check-all` runs before
@@ -104,6 +104,30 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1d2: a create stalls at the model's budget (2026-12-12)
+
+- **Decided by the owner:** a create being sent stalls after the
+  model's 4 requests, its probe counted, like every other write. The
+  shell's own cap (`techo-sync-create-resends`, 6 resends) is gone, and
+  with it the only budget no model explored.
+- **Delivers:** the cap, its counter and its backstop removed; the
+  backoff counts the table's requests; a stall after answered requests
+  says the budget is spent, not that no answer came.
+- **Found on the way:** with the cap gone, two paths met facts no
+  exploration had (three refused probes then a lost create; three lost
+  probes then an older server's 404). The table had no row, so the
+  Note waited for good, a resume or not. The model stalls in both:
+  each is now a named run of the create model, the table has the rows,
+  and one shell spec holds both.
+- **Evidence:** `make test` (620 ERT), the lint, the shell, store and
+  machine suites, the seven explorations, the records check, and the
+  three end-to-end checks on the host; `make check-all` not run.
+  [Shell record](shell-mutations.md).
+- **Nothing resumes a stalled create but the person** (or a login,
+  after a refused key): read from the code, not changed.
+- **Not done, and where it goes:** the stall's words after lost
+  probes ([one-note.md](one-note.md#decisions-to-revisit)).
 
 ### M1 slice M1d1: the models' own specs and two named traces (2026-12-11)
 
@@ -852,7 +876,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 198 shell ERT specifications (84 at the time); the
+- **Evidence:** 200 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

@@ -251,8 +251,9 @@ mark since `6c2d7a1` ("The restore mark").
 - **Done when:** a changed fact or value in the shell fails a model trace,
   and the two model changes fail the models' own suites.
 - **Cut in five** (2026-12-11): **M1d1, done:** the model specs and the
-  named traces (items 38, 39). M1d2: the resend cap in the create model
-  (11). M1d3: the shell's facts and values held to the traces (40).
+  named traces (items 38, 39). **M1d2, done:** the shell's own resend
+  cap removed, so a create stalls at the model's budget of 4 (11; the
+  owner chose the model's number over a model of the shell's). M1d3: the shell's facts and values held to the traces (40).
   M1d4: the blind mutant set and the status-word rule (41, S4). M1d5:
   the Emacs 30.1 run, `make check-guix` and CI (43).
 - Items 11, 38, 39, 40, 41, 43.

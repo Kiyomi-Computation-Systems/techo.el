@@ -564,7 +564,8 @@ the restored database.
   The shell keeps main's behaviour: for a create being sent it counts that
   budget in its own resends, so the table's stall comes where its cap
   (`techo-sync-create-resends`, 7 sends, about a minute of backoff)
-  stopped the Note on main, with main's words (the cap is now a backstop)
+  stopped the Note on main, with main's words (the cap is now a backstop;
+  M1d2 removed it, and a create stalls at the model's 4)
   ([one-note.md](one-note.md#decisions-to-revisit)). Whether a create should
   stall sooner is not decided here.
 - **A fresh client's first mark.** A create or a write sent before a first
