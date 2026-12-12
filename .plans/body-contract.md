@@ -1,6 +1,6 @@
 # The Org contract
 
-Status: **proposed**. Slice 0e of [M0](m0.md): what a Techo node is in an
+Status: **accepted**. Slice 0e of [M0](m0.md): what a Techo node is in an
 Org file, byte for byte. It closes the [review's](reviews/2026-11-29/README.md)
 D1, D2, D3, D4, D5, D7, D10, T2, T6, L5 and L10, and the Org half of D6.
 Other Techo clients inherit this format.

@@ -1,6 +1,6 @@
 # The local boundary
 
-Status: **proposed**, slice 0i of [M0](m0.md), 2026-12-02; its fix round
+Status: **accepted**, slice 0i of [M0](m0.md), 2026-12-02; its fix round
 2026-12-02. The rules at the boundary between the client, the Org files,
 Emacs buffers and the SQLite store. They are fixed in the prototypes and
 held by ERT; they are not production code. M1 builds the store and the

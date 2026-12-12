@@ -53,18 +53,18 @@ This index describes existing files; update it when adding new ones.
 |---|---|
 | [org-format.md](org-format.md) | Managed files/headings, IDs, references, parents, tags and node kinds |
 | [sync.md](sync.md) | Offline saves, merge rules, missing-local records, trash and shared-file deferral |
-| [tags.md](tags.md) | Accepted tag representation/merge decisions; slice 0g's proposed sections: proven, refused and unproven words, when a tag difference goes to review, and the bulk rename/remove command |
+| [tags.md](tags.md) | Accepted tag representation/merge decisions; slice 0g's sections: proven, refused and unproven words, when a tag difference goes to review, and the bulk rename/remove command |
 | [note-create.md](note-create.md) | Frozen offline creation, occupied IDs, refusals, and lost-response recovery from revision 1 |
 | [note-upload.md](note-upload.md) | Existing Note uploads: refusals, the attempt budget, the true merge base from `/revisions`, lifecycle hand-off |
 | [body-contract.md](body-contract.md) | The Org contract: what a node is in an Org file, byte for byte, per kind; local-only text, status, dates, non-Org bodies, prose merge and where each queue step comes from |
 | [identity.md](identity.md) | Identity, credentials and ownership: the account scope, explicit login, the key in `auth-source`, the owner locks, the store's place and busy timeout, and the supervisor table |
 | [operations.md](operations.md) | The operation queue: every outgoing step class, the per-node order, dependencies across nodes, cancel, links and bulk tag commands |
-| [incoming.md](incoming.md) | The incoming machine (slice 0h, proposed): cursor, pages, heads, links fences, the 410 rebuild and settle, rollback proofs, 404 and purge, re-key, applying a node by state, and the durable records |
+| [incoming.md](incoming.md) | The incoming machine (slice 0h, accepted): cursor, pages, heads, links fences, the 410 rebuild and settle, rollback proofs, 404 and purge, re-key, applying a node by state, and the durable records |
 | [one-note.md](one-note.md) | One Note end to end (slice 0k, proposed): the shell around the tables, the round trip, the stops and the waits, the transports measured, what a crash loses, where production differs from a decision, which later slices replace what |
 | [restore-mark.md](restore-mark.md) | The restore mark (slice M1r2, proposed): the guide's five rules as each machine applies them, the node as it was, how a restore is learned and which 0h proofs stay, a server that shows no mark, bounds, the questions for the guide, and what M1r3 implements |
 | [store.md](store.md) | The store (slice M1a, proposed): what is kept and where, the floors, the rules, one transaction per event, the feed's commits, restart, what is claimed about power loss, bounds |
 | [machines.md](machines.md) | Machines as data (slice 0j, proposed): the create, upload and queue transition tables in `../techo-machine.el`, the first production module; the facts and effects they abstract; trace export and replay; what is not covered; incoming, not tabled (decided 2026-12-03; ported in M2a) |
-| [local-boundary.md](local-boundary.md) | The local boundary (slice 0i, proposed): one transaction wrapper, durable worker writes with no hook, live buffers by truename, the scan and its budget, changes made outside Emacs, two clients on one synced tree, product choices J1 to J12 |
+| [local-boundary.md](local-boundary.md) | The local boundary (slice 0i, accepted): one transaction wrapper, durable worker writes with no hook, live buffers by truename, the scan and its budget, changes made outside Emacs, two clients on one synced tree, product choices J1 to J12 |
 | [bootstrap.md](bootstrap.md) | Replay or a scan of all three states plus replay, catch-up and live-feed handoff |
 | [feed-contract.md](feed-contract.md) | What the client relies on from the guide's change feed, what this build does beyond it, and the rollback limit |
 | [server-ask-request-id.md](server-ask-request-id.md) | Proposed ask of the server: a request ID on writes, so a lost reply needs no guessing |

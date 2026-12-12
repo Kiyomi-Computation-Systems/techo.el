@@ -253,11 +253,12 @@ mark since `6c2d7a1` ("The restore mark").
 - **Cut in five** (2026-12-11): **M1d1, done:** the model specs and the
   named traces (items 38, 39). **M1d2, done:** the shell's own resend
   cap removed, so a create stalls at the model's budget of 4 (11; the
-  owner chose the model's number over a model of the shell's). M1d3: the shell's facts and values held to the traces (40), per
-  step through the shell's pure functions (the owner, 2026-12-12), in
-  three: **M1d3a, done:** the export's values and the sync; M1d3b: the
-  create; M1d3c: the upload. The queue waits for its shell (M3a).
-  M1d4: the blind mutant set and the status-word rule (41, S4). **M1d5,
+  owner chose the model's number over a model of the shell's). M1d3: the
+  shell's facts and values held to the traces (40), per step through
+  the shell's pure functions (the owner, 2026-12-12), in three:
+  **M1d3a, done:** the export's values and the sync; M1d3b: the create;
+  M1d3c: the upload. The queue waits for its shell (M3a). M1d4: the
+  blind mutant set (41); **its status-word rule, done** (S4). **M1d5,
   done:** CI runs the specs and the lint on Emacs 30.1, which is the
   30.1 run; `make check-guix` rerun (43).
 - Items 11, 38, 39, 40, 41, 43.

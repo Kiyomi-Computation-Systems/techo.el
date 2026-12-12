@@ -134,6 +134,20 @@ close-out under **Close-outs**, newest first.
 - **Not done, and where it goes:** the create (M1d3b), the upload
   (M1d3c); the unmarked `412`'s judgement, inline in the answer's
   handler, goes with them.
+### M1 slice M1d4a: status words agree with the decisions (2026-12-12)
+
+- **The rule** (`status-agrees` in `check-records.py`, S4): a document
+  that put choices to the owner says "proposed" nowhere once the owner
+  took every one, and "accepted" nowhere before; the plan map's word
+  for a document is the document's own. Four more documents join the
+  form rule: machines, one-note, store, restore-mark.
+- **It failed on five documents** whose choices were all decided on
+  2026-12-02 and 2026-12-03 and which still said "proposed": tags (its
+  0g sections), incoming, body-contract, identity, local-boundary. They
+  say "accepted" now, and the plan map with them.
+- **Evidence:** the rule seen to fail each way (a "proposed" left, the
+  map's word, an "accepted" with the sentence taken out), then
+  `make check-records` with the explorations.
 
 ### M1 slice M1d5: CI on Emacs 30.1 (2026-12-12)
 

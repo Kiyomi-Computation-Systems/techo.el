@@ -1,6 +1,6 @@
 # Incoming: the feed, the cache and what they owe
 
-Status: **proposed**, slice 0h of [M0](m0.md), 2026-12-02. It replaces the
+Status: **accepted**, slice 0h of [M0](m0.md), 2026-12-02. It replaces the
 content-apply design first written here, and the rules
 [feed-contract.md](feed-contract.md) and [bootstrap.md](bootstrap.md) held
 before it. What the guide promises, and what this build does beyond it,
@@ -255,7 +255,7 @@ client starts again from "the first time" ([bootstrap.md](bootstrap.md)).
 
 ### Settling after a rebuild
 
-Status: **proposed**, slice 0h (I1); the mark's hold, M1r2. Settle runs once the new epoch holds
+Status: **accepted**, slice 0h (I1); the mark's hold, M1r2. Settle runs once the new epoch holds
 the node's head and fresh body (or the feed shows it purged, or the client
 caught up with no sign of it). It reads, in this order, what it needs and
 no more: the lookup for every request ID the node keeps (the frozen one,
@@ -299,7 +299,7 @@ distinct answer for a format change" is not needed.
 
 ## Purged with unsent edits: re-key or keep local
 
-Status: **proposed**, slice 0h (I5, O3). A Dead node whose local copy holds
+Status: **accepted**, slice 0h (I5, O3). A Dead node whose local copy holds
 something the server never took: a save that differs from the base, or a
 request whose landing is unknown. The local text is always kept. What
 follows is the owner's choice, **H1**: to ask, decided 2026-12-02.
@@ -373,7 +373,7 @@ and body-contract.md's three-way prose merge do the merging, 0i the write.
 
 ## The durable record
 
-Status: **proposed**, slice 0h (I10). What 0i's SQLite store must hold,
+Status: **accepted**, slice 0h (I10). What 0i's SQLite store must hold,
 per scope; one row each, committed with the page, read or answer that
 makes it. Fields, not a schema. The local boundary's own records are in
 [local-boundary.md](local-boundary.md#the-durable-record-for-m1s-store).
