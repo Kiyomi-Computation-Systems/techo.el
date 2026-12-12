@@ -149,7 +149,8 @@ not found or revoked by a later session."
   :group 'techo)
 
 (defcustom techo-sync-attempt-budget 4
-  "Requests for one frozen write between resumes, as the models count them."
+  "Requests for one frozen write between resumes, as the models count them.
+A create's probe and its reads count too, as its sends do."
   :type 'natnum
   :group 'techo)
 
@@ -158,18 +159,10 @@ not found or revoked by a later session."
   :type '(choice (const :tag "Only when asked" nil) number)
   :group 'techo)
 
-(defcustom techo-sync-create-resends 6
-  "Resends of one create that got no answer before the Note stops.
-The shell's own rule.  Since M1r2 the create table stalls a create whose
-budget is spent: the shell counts that budget, for a create being sent,
-in these resends (`techo-sync--create-budget-spent-p'), so the table
-stalls the Note where this cap would stop it; the cap is a backstop."
-  :type 'natnum
-  :group 'techo)
-
 (defcustom techo-sync-backoff 1.0
   "Seconds before the first resend of a create; each next waits twice as long.
-At most a minute."
+At most a minute.  The waits count the requests of the create's budget
+\(`techo-sync-attempt-budget'), its probe included."
   :type 'number
   :group 'techo)
 
@@ -857,16 +850,6 @@ The token is the one the latest send took (`:live'), as the models'
   (and (plist-get context :token)
        (eql (plist-get context :token) (plist-get record :live))))
 
-(defun techo-sync--create-budget-spent-p (record sends)
-  "Return non-nil when the create RECORD has spent its budget at SENDS requests.
-A create being sent counts its own sends against the shell's cap,
-`techo-sync-create-resends', as before M1r2, so the table's stall comes
-where that cap stopped the Note; its reads count every request against
-`techo-sync-attempt-budget', as the models do."
-  (if (eq (plist-get record :state) 'creating)
-      (> (or (plist-get record :create-sends) 0) techo-sync-create-resends)
-    (>= sends techo-sync-attempt-budget)))
-
 (defun techo-sync--create-agrees-p (record head)
   "Return non-nil when every field RECORD's frozen create sent is in HEAD.
 The models' `agrees', as far as the shell can prove it: no tag
@@ -914,8 +897,9 @@ record before the event."
          (when (and (eq event 'dispatch) (plist-get sync :suspect)) (add 'syncing))
          (when frozen
            (add 'frozen)
-           (when (techo-sync--create-budget-spent-p record sends)
-             (add 'budget-spent)))
+           ;; Every request of the frozen create counts, in every state:
+           ;; its probe, its sends and its reads (the models' `issue').
+           (when (>= sends techo-sync-attempt-budget) (add 'budget-spent)))
          (when (plist-get server :fresh) (add 'fresh))
          (when (plist-get server :keeps) (add 'flag-set))
          (when (plist-get record :covered) (add 'covered))
@@ -1482,8 +1466,7 @@ cannot work out signals `techo-sync-outside-slice'."
           ('write-tags (setq record (techo-sync--save-field record context :tags)))
           ('write-generation (put :generation (1+ (or (plist-get old :generation) 0))))
           ('set-frozen (put :frozen (plist-get old :save))
-                       (put :frozen-hash (plist-get old :hash))
-                       (put :create-sends 0))
+                       (put :frozen-hash (plist-get old :hash)))
           ('clear-frozen (put :frozen nil))
           ('set-request-id (put :rid (techo-sync--need context :rid-new)))
           ('clear-request-id (put :rid nil))
@@ -1758,9 +1741,14 @@ was not read" said))
       ('stalled (cond ((eq (plist-get record :result) 'unauthorized)
                        "the server refused the key (401): log in again")
                       ((and (eq (plist-get record :machine) 'create)
-                            (eq (plist-get record :stage) 'creating))
-                       (format "the create got no answer after %d sends; \
-resume to try again" (or (plist-get record :create-sends) 0)))
+                            (eq (plist-get record :stage) 'creating)
+                            (plist-get record :may-have-landed))
+                       ;; A request of its budget went unanswered: lost, or a
+                       ;; 500 or 504.  The count is every request of the
+                       ;; budget, a probe's included.  A budget the hold's
+                       ;; answered reads spent says so, below.
+                       (format "the create got no answer after %d requests; \
+resume to try again" (or (plist-get record :sends) 0)))
                       ((and (eq (plist-get record :machine) 'create)
                             (eq (plist-get record :stage) 'probing))
                        ;; A probe stalls only once its budget went unanswered,
@@ -1790,7 +1778,7 @@ slice" said))
       (_ (format "%sstate `%s' is not in this slice" said state)))))
 
 (defun techo-sync--backoff-delay (sends)
-  "Return the seconds before a create's resend, after SENDS sends of it."
+  "Return the seconds before a create's resend, after SENDS requests of it."
   (min 60 (* techo-sync-backoff (expt 2 (max 0 (1- sends))))))
 
 (defun techo-sync--mark-read-p (record)
@@ -1858,10 +1846,10 @@ the Note and save again"
           ((eq state 'established) (techo-sync--hand-off id))
           ((and (eq state 'creating) (plist-get record :may-have-landed))
            ;; A create with no answer is sent again, later: the shell's
-           ;; backoff.  Its budget is counted in these sends
-           ;; (`techo-sync--create-budget-spent-p').
+           ;; backoff, longer for each request of its budget.  The table
+           ;; stalls it once that budget is spent.
            (let ((delay (techo-sync--backoff-delay
-                         (or (plist-get record :create-sends) 1))))
+                         (or (plist-get record :sends) 1))))
              (techo-store-put-record techo-sync--store id
                                      (plist-put record :retry-at
                                                 (+ (float-time) delay)))
@@ -2153,40 +2141,32 @@ a restore, the frozen request's own (rule 5)."
 
 (defun techo-sync--send-note (id kind)
   "Send node ID's request of KIND: `probe', `create', `put', `get' or `lookup'.
-A create carries the mark synced to, a PUT its base's.  A create sent
-more than `techo-sync-create-resends' times again stops the Note
-instead."
+A create carries the mark synced to, a PUT its base's."
   (let* ((record (techo-sync-record id))
-         (resends (or (plist-get record :create-sends) 0)))
-    (if (and (eq kind 'create) (> resends techo-sync-create-resends))
-        (techo-sync--stop id (format "the create got no answer after %d sends; \
-resume to try again" resends))
-      (let* ((probe (and (eq kind 'probe) (techo-sync-uuid)))
-             (request (pcase kind
-                        ('probe (techo-sync-probe-request probe))
-                        ('create (techo-sync-create-request
-                                  record (plist-get (techo-store-sync techo-sync--store)
-                                                    :synced)))
-                        ('get (techo-sync-get-request id))
-                        ('lookup (techo-sync-lookup-request (techo-sync--asking record)))
-                        (_ (techo-sync-put-request record))))
-             (rid (pcase kind
-                    ('create (plist-get record :rid))
-                    ('put (plist-get (plist-get record :attempt) :rid))
-                    ('lookup (techo-sync--asking record))))
-             (token (cl-incf techo-sync--tokens)))
-        (setq record (plist-put record :live token))
-        (setq record (plist-put record :in-flight token))
-        (setq record (plist-put record :retry-at nil))
-        (when (eq kind 'create)
-          (setq record (plist-put record :create-sends (1+ resends))))
-        (techo-store-put-record techo-sync--store id record)
-        (techo-sync--send request (format "%s %s" kind (techo-sync--name record))
-                          (lambda (answer token)
-                            ;; The answer, its step and what it sends: one event.
-                            (techo-sync--event
-                             (lambda () (techo-sync--note-answer id kind rid answer token))))
-                          nil token id)))))
+         (probe (and (eq kind 'probe) (techo-sync-uuid)))
+         (request (pcase kind
+                    ('probe (techo-sync-probe-request probe))
+                    ('create (techo-sync-create-request
+                              record (plist-get (techo-store-sync techo-sync--store)
+                                                :synced)))
+                    ('get (techo-sync-get-request id))
+                    ('lookup (techo-sync-lookup-request (techo-sync--asking record)))
+                    (_ (techo-sync-put-request record))))
+         (rid (pcase kind
+                ('create (plist-get record :rid))
+                ('put (plist-get (plist-get record :attempt) :rid))
+                ('lookup (techo-sync--asking record))))
+         (token (cl-incf techo-sync--tokens)))
+    (setq record (plist-put record :live token))
+    (setq record (plist-put record :in-flight token))
+    (setq record (plist-put record :retry-at nil))
+    (techo-store-put-record techo-sync--store id record)
+    (techo-sync--send request (format "%s %s" kind (techo-sync--name record))
+                      (lambda (answer token)
+                        ;; The answer, its step and what it sends: one event.
+                        (techo-sync--event
+                         (lambda () (techo-sync--note-answer id kind rid answer token))))
+                      nil token id)))
 
 (defun techo-sync--note-answer (id kind rid answer token)
   "Feed ANSWER, to node ID's request of KIND with request ID RID, as an event.
@@ -2695,7 +2675,6 @@ In the event open."
                                         (plist-put :stopped nil)
                                         (plist-put :in-flight nil)
                                         (plist-put :retry-at nil)
-                                        (plist-put :create-sends 0)
                                         (plist-put :waiting nil)))
   (when (eq (plist-get record :state) 'stalled)
     (techo-sync--step (plist-get record :id) 'resume)))

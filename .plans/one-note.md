@@ -28,7 +28,8 @@ for the next state and effects, writes the effects into the Note's
 record and sends the one request a send effect names. The answer comes
 back as the next event. **The tables decide every step.** Around them
 the shell keeps a few rules of its own, each named below: it waits
-longer between resends of a create that got no answer, blocks an ID found
+longer between resends of a create that got no answer (the count of
+resends is the table's since M1d2), blocks an ID found
 in two files, decides a remote write again just before it lands, and
 refuses to send what url.el would leak.
 
@@ -463,8 +464,7 @@ decide each Note's step; around them:
   links, purges, `410` and settle (M2a). This slice has one path.
 - **The rest of the tables:** the head read and Decide after a `412`, and
   recovery reads (M2b); re-keying (M3e); the queue's order among Notes and
-  its other steps (M3a); the shell's create resend cap, which since M1r2
-  also sets where the table's budget row stalls a create (M1d).
+  its other steps (M3a).
 - **The rest of the Org contract:** local-only text and its anchors, a
   title after body text, parents, links, `TECHO_ID`, bodies that are not
   Org, props in an upload (M3a to M3d, M4b), the tag preview (M4a).
@@ -477,11 +477,14 @@ decide each Note's step; around them:
 - **Enrol sends nothing**; the next save does.
 - **One stop halts the whole feed**, not just that Note's items.
 - **An open buffer stops the feed** even when it is unmodified.
-- **The attempt budget is the model's, 4,** for the upload and a create's
-  reads. A create being sent counts its budget in the shell's resend cap (6
-  resends, 1 s doubling to 60 s), as before M1r2: the create table's budget
-  row (new in M1r2) stalls a create there, covered or not; the cap is a
-  backstop. Whether a create should stall at the model's 4 is open.
+- **The attempt budget is the model's, 4,** for every write and read,
+  a create being sent included (decided by the owner, 2026-12-12, M1d2:
+  the shell's own cap of 6 resends is gone). The budget counts every
+  request of the frozen create, its probe too; the backoff between
+  resends stays (1 s doubling to 60 s). A resume starts a new budget;
+  nothing else resumes a stalled create. A stall after lost probes
+  says "the create got no answer" though the create itself never went:
+  the words name the frozen create's requests.
 - **The person's next edit sends Org's form** (trimmed title, final
   newline) over another device's, as body-contract.md says.
 - **Login waits in its command** for the server's answers, so the
@@ -502,13 +505,11 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 198 shell ERT specifications: the shell with a fake
+- `make test` runs 200 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 349 mutants: 346 killed, 3
-  survived (each equivalent: one orders Notes no rule orders; one
-  drops the shell's create cap, which the table's budget row now reaches
-  first; one drops the login's check for a dead key, which since M1b3b
+- [The mutation record](shell-mutations.md): 352 mutants: 350 killed, 2
+  survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
   of the mark: read or sent, the sync's facts, its

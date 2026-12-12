@@ -43,10 +43,10 @@ BREAKAGES = (
     (SYNC, 'create-request-id-not-sent', '("Techo-Request-Id" . ,(plist-get record :rid)))',
      '("X-Not-Techo" . ,(plist-get record :rid)))'),
     (SYNC, 'probe-skipped',
-     "             (token (cl-incf techo-sync--tokens)))\n        (setq record (plist-put record :live token))",
-     "             (token (cl-incf techo-sync--tokens)))\n"
-     "        (when (eq kind 'probe) (setq request (techo-sync-create-request record) kind 'create))\n"
-     "        (setq record (plist-put record :live token))"),
+     "         (token (cl-incf techo-sync--tokens)))\n    (setq record (plist-put record :live token))",
+     "         (token (cl-incf techo-sync--tokens)))\n"
+     "    (when (eq kind 'probe) (setq request (techo-sync-create-request record) kind 'create))\n"
+     "    (setq record (plist-put record :live token))"),
     (SYNC, 'race-not-redecided',
      "     ((or (techo-sync-local-edit-p record)\n          (not (eql (plist-get record :generation)\n"
      "                    (plist-get techo-sync--feed :generation))))",
@@ -61,8 +61,8 @@ BREAKAGES = (
     # M1r3: the restore mark.
     (SYNC, 'mark-not-sent-on-a-replace', '     (plist-get record :base-mark))))', '     nil)))'),
     (SYNC, 'mark-not-sent-on-a-create',
-     "('create (techo-sync-create-request\n                                  record (plist-get (techo-store-sync techo-sync--store)\n"
-     "                                                    :synced)))",
+     "('create (techo-sync-create-request\n                              record (plist-get (techo-store-sync techo-sync--store)\n"
+     "                                                :synced)))",
      "('create (techo-sync-create-request record nil))"),
     (HTTP, 'mark-never-read', '    (and (stringp mark) (string-match-p', '    (and nil (stringp mark) (string-match-p'),
     (SYNC, 'restore-not-learned', '             (techo-sync--restore-learned)))', '             (ignore)))'),

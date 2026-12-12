@@ -342,6 +342,19 @@
      (creating save ((not held) (not refused-differs)) creating (set-save))
      (creating flag-set () creating (clear-flag-fresh set-flag))
      (creating dispatch (mark-unheld (not syncing) (not held) frozen
+                         budget-spent fresh (not flag-set) covered
+                         may-have-landed) stalled (set-result set-stage))
+     (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen
+                         budget-spent fresh flag-set covered may-have-landed)
+               stalled
+               (set-result set-stage))
+     (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen
+                         budget-spent (not fresh) flag-set covered) stalled
+               (set-result set-stage))
+     (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen
+                         budget-spent (not fresh) (not flag-set) (not covered)
+                         may-have-landed) stalled (set-result set-stage))
+     (creating dispatch (mark-unheld (not syncing) (not held) frozen
                          (not budget-spent) fresh flag-set covered) creating
                (clear-flag-fresh clear-result set-covered set-sent-unmarked
                 write-request-count send-create))
@@ -360,16 +373,6 @@
                          (not may-have-landed)) creating
                (clear-covered clear-flag-fresh clear-result set-sent-unmarked
                 write-request-count send-create))
-     (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen
-                         budget-spent fresh flag-set covered may-have-landed)
-               stalled
-               (set-result set-stage))
-     (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen
-                         budget-spent (not fresh) flag-set covered) stalled
-               (set-result set-stage))
-     (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen
-                         budget-spent (not fresh) (not flag-set) (not covered)
-                         may-have-landed) stalled (set-result set-stage))
      (creating dispatch ((not mark-unheld) syncing (not held) frozen
                          (not budget-spent) (not fresh) flag-set covered
                          may-have-landed) creating ())
@@ -390,8 +393,8 @@
                         (not fresh) flag-set covered) creating
                (set-may-have-landed))
      (creating restart ((not mark-unheld) (not held) frozen budget-spent
-                        (not fresh) (not flag-set) (not covered)
-                        may-have-landed) creating (set-may-have-landed))
+                        (not fresh) (not flag-set) (not covered)) creating
+               (set-may-have-landed))
      (creating restart ((not mark-unheld) (not held) frozen (not budget-spent)
                         (not fresh) flag-set) creating (set-may-have-landed))
      (creating restart ((not mark-unheld) (not held) frozen (not budget-spent)

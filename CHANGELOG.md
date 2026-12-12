@@ -61,6 +61,9 @@ Note round trip against a disposable server (`make check-e2e`).
 - A Note in a case the client has no rule for waits, says so once, and
   is tried again when something changes; `techo-sync-resume` tries it
   at once. It used to stop.
+- A new Note whose create gets no answer stalls after 4 requests, like
+  every other write, not 7; `techo-sync-resume` sends it again. The
+  option `techo-sync-create-resends` is gone.
 - The build: a Makefile whose `make help` lists every target, and a pinned
   Guix container (Emacs 30.2, Python 3.12) reached through
   `scripts/guix-env`.

@@ -1438,6 +1438,30 @@ def scenarios():
         w = step(w, event)
     assert (w.client.phase, w.client.base, w.client.tag_ack) == ("established", w.server.node, None)
 
+    # M1d2, the shell's own cases once a create being sent counts the model's budget. A fresh client's probe
+    # is refused three times, so the create goes as the fourth request, uncovered, and its answer is lost:
+    # the restart finds the budget spent, the next dispatch stalls, and a resume sends the same create again.
+    fresh = dict(client=Client(keeps=False, fresh=True))
+    w = trace(*start, "busy 1", "deliver 1", "dispatch", "busy 2", "deliver 2", "dispatch", "busy 3",
+              "deliver 3", "dispatch", "drop 4", "restart/timeout", **fresh)
+    assert (w.client.phase, w.client.sends, w.client.covered) == ("creating", ATTEMPT_BUDGET, False)
+    w = step(w, "dispatch")
+    assert (w.client.phase, w.client.stage, w.client.result, w.wire) == ("stalled", "creating", "budget", ())
+    w = step(step(w, "resume"), "dispatch")
+    assert ([(m.kind, m.rid) for m in w.wire], w.client.sends) == ([("create", "c1")], 1)
+
+    # Three probes lost, and an old server answers the fourth with a plain 404: the budget went on the
+    # probes, so the create stalls before it is sent at all, and a resume sends it. The client's first
+    # Note, so it holds no mark yet, and an old server shows none.
+    w = trace(*start, "drop 1", "restart/timeout", "dispatch", "drop 2", "restart/timeout", "dispatch",
+              "drop 3", "restart/timeout", "dispatch", "serve 4", "deliver 4", server=Server(modern=False),
+              client=Client(keeps=False, fresh=True, synced=None))
+    assert (w.client.phase, w.client.sends, w.server.node) == ("creating", ATTEMPT_BUDGET, None)
+    w = step(w, "dispatch")
+    assert (w.client.phase, w.client.stage, w.client.result, w.wire) == ("stalled", "creating", "budget", ())
+    w = step(step(w, "resume"), "dispatch")
+    assert ([(m.kind, m.rid) for m in w.wire], w.client.sends) == ([("create", "c1")], 1)
+
 
 RECOVERY_BOUND = 32
 ENDS = ("empty", "established", "review", "handoff", "refused")
