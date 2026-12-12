@@ -955,6 +955,39 @@ fourth with a plain 404: the create stalls before it is sent at all."
       (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
       (stalled-then-resumed))))
 
+(ert-deftest techo-sync-test-a-resume-gives-a-waiting-create-a-new-budget ()
+  "A resume sends a create that waits or stopped with its budget spent.
+Two cases the table has no row for (M1d2's review): the Note waits or
+stops, having spent its budget.  The person's resume starts a new
+budget, as it does for a stalled Note, so the create goes; without
+that every dispatch after met the spent budget and waited again, for
+good.  Three refused probes, then the create refused too.  And no
+mark held, three probes lost, then `unknown_request'."
+  (cl-flet ((resumed ()
+              (let ((record (techo-sync-test-record)))
+                (should (equal (list (plist-get record :state) (plist-get record :sends)
+                                     (and (or (plist-get record :waiting)
+                                              (plist-get record :stopped))
+                                          t)
+                                     (techo-sync-test-urls))
+                               '(creating 4 t nil))))
+              (techo-sync-resume "n.org")
+              (should (equal (list (plist-get (techo-sync-test-request) :method)
+                                   (plist-get (techo-sync-test-record) :sends)
+                                   (plist-get (techo-sync-test-record) :waiting)
+                                   (plist-get (techo-sync-test-record) :stopped))
+                             '("PUT" 1 nil nil)))))
+    (techo-sync-test-session
+      (techo-sync-test-save (techo-sync-test-text))
+      (dotimes (_ 4)
+        (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable")))))
+      (resumed))
+    (techo-sync-test-session
+      (techo-sync-test-save (techo-sync-test-text))
+      (dotimes (_ 3) (techo-sync-test-reply '(:error timeout)))
+      (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
+      (resumed))))
+
 (ert-deftest techo-sync-test-a-create-resent-waits-longer-each-time ()
   "Each resend of a create with no answer waits twice as long, a minute at most.
 Nothing goes before the wait is over.  The wait counts the requests of

@@ -2669,15 +2669,21 @@ See `techo-sync-resume'."
 
 (defun techo-sync--carry-on (record)
   "Clear RECORD's stop and its wait; a stalled Note takes `resume'.
-In the event open."
-  (techo-store-put-record techo-sync--store (plist-get record :id)
-                          (thread-first record
-                                        (plist-put :stopped nil)
-                                        (plist-put :in-flight nil)
-                                        (plist-put :retry-at nil)
-                                        (plist-put :waiting nil)))
-  (when (eq (plist-get record :state) 'stalled)
-    (techo-sync--step (plist-get record :id) 'resume)))
+A create that waits or stopped starts a new budget, as the table's
+`resume' gives a stalled one: with its budget spent and no row to
+stall it, every dispatch after would wait again.  In the event open."
+  (let ((stalled (eq (plist-get record :state) 'stalled)))
+    (techo-store-put-record
+     techo-sync--store (plist-get record :id)
+     (thread-first (if (and (not stalled) (eq (plist-get record :machine) 'create))
+                       (plist-put record :sends 0)
+                     record)
+                   (plist-put :stopped nil)
+                   (plist-put :in-flight nil)
+                   (plist-put :retry-at nil)
+                   (plist-put :waiting nil)))
+    (when stalled
+      (techo-sync--step (plist-get record :id) 'resume))))
 
 ;;;; Login and the key
 

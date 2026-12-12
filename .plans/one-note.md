@@ -246,7 +246,10 @@ due, `dispatch`; a read due again or a lost answer, `recover` and
 - **The person** is told once: "n.org waits: … Nothing was sent; it is
   tried again when something changes, and M-x techo-sync-resume tries it
   now". A resume clears the wait and the Note takes its turn, as after a
-  stop; with no row still, it waits again and says so.
+  stop; with no row still, it waits again and says so. A create that
+  waits or stopped is resumed with a new budget (M1d2), as a stalled
+  one is: its budget spent, with no row to stall it, met every
+  dispatch after and it waited for good.
 - **Not busy**, and no hold on other Notes: the turn passes on. A
   waiting Note sends no request it is owed.
 - **Kept**: the wait is in the record, so a later session keeps it and
@@ -259,6 +262,21 @@ An answer of the server's with no row still stops the Note, as do a
 save and `restore-learned` with no row, and every other stop above.
 Neither a stopped nor a waiting Note is listed at sign-in; the sync's
 stall alone is.
+
+**Combinations met and not yet explored** (M1d2's review; each is a
+named run of the create model to add, never a row by hand). The first
+three the model stalls and the shell waits on until a resume; the last
+waits on `main` too, and a resume does not free it:
+
+- no mark held, three probes lost, then `unknown_request`: `creating`,
+  `dispatch` (frozen budget-spent fresh flag-set covered
+  may-have-landed mark-unheld);
+- three probes refused (503), then the create refused: `creating`,
+  `fault` (bare live holds-frozen), a stop;
+- an uncovered create at its budget when another Note sets the flag:
+  `creating`, `restart` (frozen budget-spent flag-set may-have-landed);
+- a mark held, a probe lost, then an older server's plain 404:
+  `creating`, `dispatch` (frozen fresh covered may-have-landed).
 
 ## The feed's wire facts, through HTTP
 
@@ -505,10 +523,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 200 shell ERT specifications: the shell with a fake
+- `make test` runs 201 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 352 mutants: 350 killed, 2
+- [The mutation record](shell-mutations.md): 353 mutants: 351 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

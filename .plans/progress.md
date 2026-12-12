@@ -120,7 +120,14 @@ close-out under **Close-outs**, newest first.
   Note waited for good, a resume or not. The model stalls in both:
   each is now a named run of the create model, the table has the rows,
   and one shell spec holds both.
-- **Evidence:** `make test` (620 ERT), the lint, the shell, store and
+- **One review** found the change worse than `main` on three more
+  paths: the Note waited at a spent budget where the table has no row,
+  and a resume kept the count, so it waited again for good. A resume
+  now gives a waiting or stopped create a new budget; spec and mutant
+  added. The paths still wait where the model stalls, and a fourth
+  waits on `main` too: all four are listed in
+  [one-note.md](one-note.md#waiting) for model runs.
+- **Evidence:** `make test` (621 ERT), the lint, the shell, store and
   machine suites, the seven explorations, the records check, and the
   three end-to-end checks on the host; `make check-all` not run.
   [Shell record](shell-mutations.md).
@@ -876,7 +883,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 200 shell ERT specifications (84 at the time); the
+- **Evidence:** 201 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

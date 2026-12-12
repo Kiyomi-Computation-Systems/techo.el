@@ -96,6 +96,9 @@ MUTANTS = (
      "         (when (plist-get server :fresh) (add 'fresh))\n         (when (plist-get server :keeps)",
      "         (when (plist-get server :keeps)"),
     (SYNC, 'sync-resume-keeps-the-count', "(eq event 'resume))", 'nil)'),
+    # M1d2: a create that waits or stopped at its budget is resumed with the count it had.
+    (SYNC, 'resume-keeps-a-waiting-creates-count',
+     "                       (plist-put record :sends 0)\n", '                       record\n'),
     (SYNC, 'sync-server-changed-in-place', '         (server (copy-sequence server))\n', '         (server server)\n'),
     (SYNC, 'sync-attempt-without-hash', '                        :hash (plist-get old :hash)\n',
      '                        :hash nil\n'),
@@ -162,8 +165,8 @@ MUTANTS = (
      '  (let* ((record (techo-sync-record id))'),
     (SYNC, 'sync-malformed-answer-taken', "           (not (natnump (alist-get 'revision (techo-sync--json answer)))))",
      '           nil)'),
-    (SYNC, 'sync-resume-keeps-the-stop', '                                        (plist-put :stopped nil)',
-     '                                        (plist-put :stopped (plist-get record :stopped))'),
+    (SYNC, 'sync-resume-keeps-the-stop', '                   (plist-put :stopped nil)\n',
+     '                   (plist-put :stopped (plist-get record :stopped))\n'),
     (SYNC, 'sync-copy-replaces-the-record', '                (techo-sync--holds-id-p (plist-get same-id :file)',
      '                (and nil (techo-sync--holds-id-p (plist-get same-id :file))'),
     (SYNC, 'sync-move-is-a-new-note', "          ((and same-id (not (equal (plist-get same-id :file) truename)))\n           ;; The Note's file moved",
@@ -417,8 +420,8 @@ MUTANTS = (
      '(plist-get record :stopped)\n                (null techo-sync--key)'),
     (SYNC, 'wait-owed-sent-by-the-pump', '       (not (plist-get record :stopped)) (not (plist-get record :waiting))))',
      '       (not (plist-get record :stopped))))'),
-    (SYNC, 'wait-kept-by-a-resume', '                                        (plist-put :waiting nil)))',
-     '                                        (plist-put :waiting (plist-get record :waiting))))'),
+    (SYNC, 'wait-kept-by-a-resume', '                   (plist-put :waiting nil)))\n    (when stalled',
+     '                   (plist-put :waiting (plist-get record :waiting))))\n    (when stalled'),
     # M1a5: a Note still probing, its probe not settled and nothing in doubt, meets a flag another Note set;
     # the regenerated row no longer asks for a send in doubt.
     (MACHINE, 'unsettled-probe-row-asks-for-doubt',
