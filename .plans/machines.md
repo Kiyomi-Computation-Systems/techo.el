@@ -407,6 +407,8 @@ records, not traces through states. A table would be a split this slice
 chose, not one 0h designed, so the core is ported as it is and held to
 those specs: M1 by the decision, M2a in the re-cut, after M1's store
 ([milestones.md](milestones.md#m2a-the-incoming-core)).
+Narrowed on 2026-12-13 (the owner): M2a ports only the part enrolled
+Notes need.
 
 ## Open
 
