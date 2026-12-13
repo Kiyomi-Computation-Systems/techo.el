@@ -68,10 +68,13 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1's exit is next:** `make check-all`, the host's end-to-end
-  checks and the mutation records
+- **M1's exit ran, 2026-12-13:** `make check-all` whole (with the
+  server at `b5dedaf`), then the host's end-to-end checks at the pin,
+  and the mutation records
   ([milestones.md](milestones.md#m1d-models-and-evidence)). M1d is
   done: M1d1, M1d2, M1d3a, M1d3b, M1d3b2, M1d3c, M1d4, M1d5 and M1d6.
+- **M2a1 is next:** the feed stops halting
+  ([milestones.md](milestones.md#m2a-the-incoming-core)).
 - **For the owner:** a save that only reorders a Note's tags still
   stops the Note in two rare places
   ([one-note.md](one-note.md#waiting)); M1d6 closed the others.
