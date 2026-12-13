@@ -1149,6 +1149,13 @@ text is unchanged; otherwise the refusal's rule or what came back."
 
 ;;; Shared files
 
+(ert-deftest techo-body-a-comment-head-of-two-lines-is-not-the-body ()
+  ;; The head was counted after `nreverse', so as one line: with two
+  ;; comment lines the drawer's :END: was read as body (M1d4's blind set).
+  (let ((text (concat "# -*- mode: org -*-\n# shopping list\n:PROPERTIES:\n"
+                      ":ID: 019ae000-0000-7000-8000-000000000002\n:TECHO_KIND: note\n:END:\nWords.\n")))
+    (should (equal (plist-get (plist-get (techo-body-project text) :value) :body) "Words.\n"))))
+
 (ert-deftest techo-body-file-nodes-agree-with-org ()
   (let ((file (concat "#+title: Tasks\n" (techo-bc-task-at 1 "A.\n** Unmanaged child\nx\n")
                       "* Inbox\n:PROPERTIES:\n:ID: 1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11\n:END:\n"

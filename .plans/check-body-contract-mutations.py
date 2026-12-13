@@ -15,6 +15,7 @@ F = 'body-contract.el'
 # without reading the tests (2026-12-01), adapted where this round rewrote
 # the code they mutated.
 MUTANTS = (
+    ('file-head-counted-after-it-is-reversed', ':level 0 :head (reverse head)', ':level 0 :head (nreverse head)'),
     # What Org's parser reads: local text, titles, the Contact block.
     ('star-alone-is-a-heading', r'techo-body--heading-start-re "\\`\\*+ "', r'techo-body--heading-start-re "\\`\\*+"'),
     ('planning-case-sensitive', '(techo-body--bare (car rest)) t))\n      (setq planning',

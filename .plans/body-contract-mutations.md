@@ -3,18 +3,19 @@
 Mutants of the Org contract prototype, [body-contract.el](body-contract.el), each run
 against the whole ERT suite in [check-body-contract.el](check-body-contract.el).
 
-158 mutants: 158 killed, 0 survived.
+159 mutants: 159 killed, 0 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `check-body-contract.el` 75 tests.
+Baseline: `check-body-contract.el` 76 tests.
 
 ## Killed
 
 | Mutant | File | Verdict | First failing check and tests |
 |---|---|---|---|
+| `file-head-counted-after-it-is-reversed` | `body-contract.el` | killed | check-body-contract.el: `a-comment-head-of-two-lines-is-not-the-body` |
 | `star-alone-is-a-heading` | `body-contract.el` | killed | check-body-contract.el: `agrees-with-org`, `broken-drawers-are-refused`, `file-nodes-agree-with-org` and 24 more |
 | `planning-case-sensitive` | `body-contract.el` | killed | check-body-contract.el: `planning-key-org-does-not-read-is-refused` |
 | `clocks-not-local` | `body-contract.el` | killed | check-body-contract.el: `agrees-with-org`, `broken-drawers-are-refused`, `fuzz-agrees-with-org` and 6 more |

@@ -7,13 +7,13 @@ against a fake server, the round trip killed at every commit among them. Each mu
 the spec written to kill it ([store.md](store.md)). The end-to-end kill sweep and its breakages
 are [one-note.md](one-note.md)'s.
 
-67 mutants: 67 killed, 0 survived.
+68 mutants: 68 killed, 0 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `store-ert` 39 tests.
+Baseline: `store-ert` 40 tests.
 
 ## Killed
 
@@ -67,8 +67,9 @@ Baseline: `store-ert` 39 tests.
 | `guard-is-a-file-error` | `techo-store.el` | killed | store-ert: `a-stray-open-of-the-lock-file-is-refused` |
 | `guard-left-after-release` | `techo-store.el` | killed | store-ert: `a-later-session-keeps-the-store`, `a-probe-stalled-offline-stays-stalled-in-a-later-session`, `a-restart-ends-every-backoff` and 9 more |
 | `lock-identity-unchecked` | `techo-store.el` | killed | store-ert: `a-lock-lost-just-before-a-workers-write-writes-no-file`, `a-lock-lost-while-an-answer-is-taken-writes-no-stop`, `a-lost-lock-stops-an-enrol-before-it-writes` and 4 more |
-| `token-read-from-cache` | `techo-store.el` | killed | store-ert: `a-stray-close-of-the-lock-file-is-noticed` |
-| `token-not-checked` | `techo-store.el` | killed | store-ert: `a-stray-close-of-the-lock-file-is-noticed` |
+| `token-read-from-cache` | `techo-store.el` | killed | store-ert: `a-lock-file-overwritten-in-place-is-noticed`, `a-stray-close-of-the-lock-file-is-noticed` |
+| `token-not-checked` | `techo-store.el` | killed | store-ert: `a-lock-file-overwritten-in-place-is-noticed`, `a-stray-close-of-the-lock-file-is-noticed` |
+| `store-lock-held-on-error` | `techo-store.el` | killed | store-ert: `a-lock-file-overwritten-in-place-is-noticed` |
 | `lock-identity-after-unchecked` | `techo-store.el` | killed | store-ert: `a-lock-file-replaced-while-it-is-taken-is-not-owned` |
 | `not-owner-opens-without-the-lock` | `techo-sync.el` | killed | store-ert: `another-emacs-holding-the-scope-opens-nothing-here` |
 | `lock-not-checked-before-an-event` | `techo-sync.el` | killed | store-ert: `a-lock-lost-while-an-answer-is-taken-writes-no-stop`, `a-lost-lock-stops-an-enrol-before-it-writes`, `a-lost-lock-writes-nothing` and 1 more |

@@ -66,6 +66,15 @@ MUTANTS = (
      "                              identity)",
      "                       (equal (buffer-local-value 'buffer-file-number buffer)\n"
      "                              identity)"),
+    # M1d4: survivors of the third blind set, kept with their blind names.
+    (NOTE, 'note-sync-failure-ignored', '(unless (eq status 0)', '(unless (integerp status)'),
+    (NOTE, 'note-inject-roundtrip-unchecked', '(not (or (eq field :keep)', '(not (or t (eq field :keep)'),
+    (NOTE, 'note-project-kind-accepted', '((not (equal kind "note")) (techo-note--refuse \'outside-slice',
+     '((not (member kind \'("note" "project"))) (techo-note--refuse \'outside-slice'),
+    (NOTE, 'note-head-counted-after-it-is-reversed', '      (list :head (reverse head) :drawer drawer',
+     '      (list :head (nreverse head) :drawer drawer'),
+    (NOTE, 'note-enrol-comments-reversed', "(concat (apply #'concat (nreverse head))",
+     "(concat (apply #'concat head)"),
     # The transports.
     (HTTP, 'http-header-case-kept', 'collect (cons (downcase (match-string 1 line))',
      'collect (cons (match-string 1 line)'),
@@ -91,6 +100,10 @@ MUTANTS = (
     (HTTP, 'http-curl-reads-curlrc', '(list techo-http-curl-program "-q" "--silent"',
      '(list techo-http-curl-program "--silent"'),
     (HTTP, 'http-curl-stderr-kept', '(techo-http--curl-said\n', '(identity\n'),
+    # M1d4: survivors of the third blind set: curl's own lines quoting the body or the bare key.
+    (HTTP, 'http-redact-skips-body', '(dolist (secret (cons (plist-get request :body)', '(dolist (secret (cons nil'),
+    (HTTP, 'http-redact-bare-key-kept', '(dolist (word (split-string (or (cdr (assoc "Authorization"',
+     '(dolist (word (split-string (or (cdr (assoc "authorization"'),
     # The shell: answers, facts, effects.
     (SYNC, 'sync-412-is-a-refusal', "'restored\n                      'precondition-failed))",
      "'restored\n                      'refused))"),
@@ -813,6 +826,9 @@ MUTANTS = (
     (SYNC, 'create-backoff-uncounted',
      '(techo-sync--backoff-delay\n                         (or (plist-get record :sends) 1))))',
      '(techo-sync--backoff-delay 1)))'),
+    # M1d4: a survivor of the third blind set: the request log is bounded as the log is.
+    (SYNC, 'sync-requests-log-unbounded', '              (techo-sync--bounded\n               (cons (list :label label',
+     '              (identity\n               (cons (list :label label'),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',

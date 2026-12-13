@@ -4133,9 +4133,20 @@ A record put again replaces it."
       (techo-store-close store))))
 
 (ert-deftest techo-sync-test-the-logs-are-bounded ()
-  "Each log keeps `techo-sync-log-size' entries."
+  "Each log keeps `techo-sync-log-size' entries.
+Six requests answered, the probe first: the five puts after it are kept."
   (techo-sync-test-session
     (let ((techo-sync-log-size 5))
+      (techo-sync-test-created)
+      (dotimes (i 4)
+        (let ((title (format "Title %d" i)))
+          (techo-sync-test-save (techo-sync-test-text title))
+          (techo-sync-test-reply (techo-sync-test-echoed
+                                  200 (techo-sync-test-node techo-sync-test-id (+ i 2)
+                                                            `((title . ,title)))))))
+      (should (equal (list (length techo-sync-test-sent)
+                           (mapcar (lambda (r) (plist-get r :method)) techo-sync-requests))
+                     (list 6 (make-list 5 "PUT"))))
       (dotimes (i 12) (techo-sync--log 'step "entry %d" i))
       (should (= (length techo-sync-log) 5))
       (should (equal (nth 2 (car techo-sync-log)) "entry 11")))))

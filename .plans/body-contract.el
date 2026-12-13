@@ -571,7 +571,7 @@ node's heading level, 0 for a file; SHAPE and CONTACT are as for
       (techo-body--refuse 'not-managed))
     (let* ((end (or (techo-body--drawer-end lines) (techo-body--refuse 'drawer-invalid)))
            (drawer (techo-body--drawer-parse (seq-take lines (1+ end)))))
-      (list :shape 'file :kind (techo-body--kind drawer 'file) :level 0 :head (nreverse head)
+      (list :shape 'file :kind (techo-body--kind drawer 'file) :level 0 :head (reverse head)   ; not `nreverse': counted below
             :drawer drawer
             :elements (techo-body--classify text (+ (length head) end 1) 0 'file nil config)))))
 
