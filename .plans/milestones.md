@@ -261,7 +261,8 @@ mark since `6c2d7a1` ("The restore mark").
   the four waiting combinations as named runs (M1d3b2);
   **M1d3c, done:** the upload. The queue waits for its shell (M3a). **M1d4, done:**
   the blind mutant set (41: eight gaps closed, one bug fixed) and the
-  status-word rule (S4). **M1d5,
+  status-word rule (S4). **M1d6, done:** a save that only reorders
+  the tags keeps the acknowledgment. **M1d5,
   done:** CI runs the specs and the lint on Emacs 30.1, which is the
   30.1 run; `make check-guix` rerun (43).
 - Items 11, 38, 39, 40, 41, 43.

@@ -4379,8 +4379,15 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
      (idle save-title ((not base-mark-stale) (not reading) (not held)
                        (not flag-set) (not covered) (not refused-differs)) idle
            (write-generation write-title))
+     (idle save-tags (base-mark-stale (not reading) (not held) flag-set
+                      (not refused-differs) ack-kept) idle
+           (set-tag-ack write-generation write-tags))
      (idle save-tags ((not base-mark-stale) (not reading) (not held) flag-set
-                      covered (not refused-differs) ack-kept) idle
+                      (not refused-differs) ack-kept) idle
+           (set-tag-ack write-generation write-tags))
+     (idle save-tags ((not base-mark-stale) (not reading) (not held)
+                      (not flag-set) (not covered) (not refused-differs)
+                      ack-kept) idle
            (set-tag-ack write-generation write-tags))
      (idle save-tags (base-mark-stale (not reading) (not held) flag-set
                       (not refused-differs) (not ack-kept)) idle
@@ -4798,6 +4805,16 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                           (not flag-set) (not covered) (not refused-differs))
               waiting
               (write-generation write-title))
+     (waiting save-tags (base-mark-stale (not reading) (not held) flag-set
+                         covered (not refused-differs) ack-kept) waiting
+              (set-tag-ack write-generation write-tags))
+     (waiting save-tags ((not base-mark-stale) (not reading) (not held)
+                         flag-set (not refused-differs) ack-kept) waiting
+              (set-tag-ack write-generation write-tags))
+     (waiting save-tags ((not base-mark-stale) (not reading) (not held)
+                         (not flag-set) (not covered) (not refused-differs)
+                         ack-kept) waiting
+              (set-tag-ack write-generation write-tags))
      (waiting save-tags (base-mark-stale (not reading) (not held) flag-set
                          covered (not refused-differs) (not ack-kept)) waiting
               (clear-tag-ack write-generation write-tags))
@@ -7363,6 +7380,12 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                            (not flag-set) (not covered) (not refused-differs))
                checking
                (write-generation write-title))
+     (checking save-tags (base-mark-stale reading (not held) flag-set covered
+                          (not refused-differs) ack-kept) checking
+               (set-tag-ack write-generation write-tags))
+     (checking save-tags (base-mark-stale (not reading) held flag-set covered
+                          (not refused-differs) ack-kept) checking
+               (set-tag-ack write-generation write-tags))
      (checking save-tags (base-mark-stale reading (not held) flag-set covered
                           (not refused-differs) (not ack-kept)) checking
                (clear-tag-ack write-generation write-tags))
@@ -10540,6 +10563,9 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
      (looking save-title ((not base-mark-stale) (not reading) (not held)
                           flag-set (not refused-differs)) looking
               (write-generation write-title))
+     (looking save-tags (base-mark-stale (not reading) held flag-set covered
+                         (not refused-differs) ack-kept) looking
+              (set-tag-ack write-generation write-tags))
      (looking save-tags (base-mark-stale reading (not held) flag-set covered
                          (not refused-differs) (not ack-kept)) looking
               (clear-tag-ack write-generation write-tags))
@@ -13000,6 +13026,13 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                          (not flag-set) (not covered) refused-differs
                          (not ack-kept)) idle
               (clear-refused clear-tag-ack write-generation write-tags))
+     (refused save-tags ((not base-mark-stale) (not reading) (not held)
+                         flag-set (not refused-differs) ack-kept) refused
+              (set-tag-ack write-generation write-tags))
+     (refused save-tags ((not base-mark-stale) (not reading) (not held)
+                         (not flag-set) (not covered) (not refused-differs)
+                         ack-kept) refused
+              (set-tag-ack write-generation write-tags))
      (refused flag-set ((not covered)) refused (clear-flag-fresh set-flag))
      (refused retry (syncing (not base-unmarked) (not base-mark-stale) flag-set
                      (not covered)) idle (clear-refused))

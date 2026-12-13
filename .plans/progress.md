@@ -71,13 +71,20 @@ close-out under **Close-outs**, newest first.
 - **M1's exit is next:** `make check-all`, the host's end-to-end
   checks and the mutation records
   ([milestones.md](milestones.md#m1d-models-and-evidence)). M1d is
-  done: M1d1, M1d2, M1d3a, M1d3b, M1d3b2, M1d3c, M1d4 and M1d5.
-- **For the owner, before the exit or with M4a:** a save that only
-  reorders a Note's tags can stop the Note, and the stop sticks
-  ([one-note.md](one-note.md#waiting)).
+  done: M1d1, M1d2, M1d3a, M1d3b, M1d3b2, M1d3c, M1d4, M1d5 and M1d6.
+- **For the owner:** a save that only reorders a Note's tags still
+  stops the Note in two rare places
+  ([one-note.md](one-note.md#waiting)); M1d6 closed the others.
 - **For the owner:** after a second restore and a resume the shell
   forgets a landed ID it had given up on
   ([machines.md](machines.md)); rare, and no second node.
+- **For later** (the owner, 2026-12-13): when the server answers 5xx
+  the client should back off exponentially or break the circuit. Today
+  one Note's write waits twice as long before each resend
+  (`techo-sync-backoff`) and stops after its budget
+  (`techo-sync-attempt-budget`); nothing holds back the client's other
+  Notes and its feed reads while the server is failing. Not yet given
+  to a slice.
 - **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
   specs, the lint, the mutation suites the slice touched and the records
   check, then the host's end-to-end checks. `make check-all` runs before
@@ -113,6 +120,39 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1d6: a tag reorder keeps the acknowledgment (2026-12-13)
+
+- **The bug** (found by M1d3c's review, on `main` since the tags'
+  acknowledgment was kept): a save that only reordered a Note's tags
+  stopped the Note, and the stop stuck.
+- **Delivers:** the shell keeps the acknowledgment the record holds on
+  such a save, only when the fact `ack-kept` says so. 14 named upload
+  runs start as the create's hand-off leaves the record (or from a
+  seed the explorations start from) and reorder at rest, while a PUT
+  is out, while Refused, in a hold's read and lookup, after a restore
+  learnt, after the first mark met, during rule 1's read, and with the
+  flag set after an uncovered request. The upload table gained 10
+  rows and 3 lost `covered` from their guard; no model rule, label,
+  bound or exploration changed. The reorder step goes through the
+  model's own `check`.
+- **Three rounds.** The builder's first closed the reorder at rest;
+  its second, the states with a request out; an independent review
+  then reached the stops after a restore and after the first mark,
+  and showed the model already had a start for them.
+- **The upload's `ack-kept` finding is gone** from the replay; the
+  replays agree on every new step with no new exception.
+- **Still stopping, both reachable and rare:** the lookup during rule
+  1's read, and Refused with the base read before a restore learnt
+  ([one-note.md](one-note.md#waiting)). One row (a PUT out, the flag
+  set elsewhere) no shell path reaches: one request is on the wire at
+  a time; the replay alone holds it.
+- **Evidence:** 254 shell ERT specifications, each new one seen to
+  fail first; the model broken once and all 14 runs seen to fail; the
+  shell, machine, store, operations and tag suites; the records
+  check; the host's round trip, kill sweep and breakages. `make
+  check-all` was not run. [Shell record](shell-mutations.md).
+- **Traps:** one, reproduced ([traps.md](traps.md)).
 
 ### M1 slice M1d3a: the sync's facts and values held to the traces (2026-12-12)
 
@@ -167,7 +207,7 @@ close-out under **Close-outs**, newest first.
 - **Findings** ([machines.md](machines.md)): one a person reaches
   today, the tag reorder that stops a Note
   ([one-note.md](one-note.md#waiting)); three nothing observes yet.
-- **Evidence:** 240 shell ERT specifications; the shell and store
+- **Evidence:** 254 shell ERT specifications; the shell and store
   suites; the records check; the host's round trip, kill sweep and
   breakages. `make check-all` was not run.
 
@@ -190,7 +230,7 @@ close-out under **Close-outs**, newest first.
 - **One spec changed:** a resume giving a waiting create a new budget
   ran on these combinations; it now runs on a table with the rows
   taken out.
-- **Evidence:** 240 shell ERT specifications; the shell, machine,
+- **Evidence:** 254 shell ERT specifications; the shell, machine,
   store, operations and tag suites; the records check; the host's
   round trip, kill sweep and breakages. `make check-all` was not run.
 
@@ -212,7 +252,7 @@ close-out under **Close-outs**, newest first.
   ([machines.md](machines.md)): one finding is reached today, rarely.
 - **Not done:** the four waiting combinations change the create table
   and are the next slice.
-- **Evidence:** 240 shell ERT specifications; the shell suite and its
+- **Evidence:** 254 shell ERT specifications; the shell suite and its
   record rewritten; the tag suite for the two model specs; the records check;
   the host's round trip, kill sweep and breakages. `create.json` grew
   from 352 kB to 1.3 MB; the tables and the explored keys are byte for
@@ -1058,7 +1098,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 240 shell ERT specifications (84 at the time); the
+- **Evidence:** 254 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

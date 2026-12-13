@@ -932,8 +932,10 @@ MUTANTS = (
      "                               :covered (plist-get record :covered)\n                               :landed nil))))",
      "                               :covered nil\n                               :landed nil))))"),
     (SYNC, 'trace-create-tag-ack-stored-as-raw',
-     "                               (plist-get (techo-sync--answer-node event json)\n                                          :tags))))",
-     "                               (plist-get (techo-sync--sent old)\n                                          :tags))))"),
+     "                                      (plist-get (techo-sync--answer-node event json)\n"
+     "                                                 :tags))))",
+     "                                      (plist-get (techo-sync--sent old)\n"
+     "                                                 :tags))))"),
     (SYNC, 'trace-create-stall-stage-always-creating', "((eq (plist-get record :machine) 'create) state)",
      "((eq (plist-get record :machine) 'create) 'creating)"),
     (SYNC, 'trace-create-404-head-unwritten', "    ('not-found 'none)", "    ('not-found nil)"),
@@ -1138,6 +1140,74 @@ MUTANTS = (
     (SYNC, 'trace-upload-stall-stage-after-a-412', "        ((memq event '(precondition-failed revision)) 'checking)",
      "        ((memq event '(precondition-failed revision)) 'waiting)"),
     (SYNC, 'kept-outlives-its-id', "      (when (plist-get record :kept)\n        (let ((rids", "      (when nil\n        (let ((rids"),
+    # M1d6: a save that only reorders the tags keeps the acknowledgment held, as the models' `save_tags' does.
+    (SYNC, 'reorder-drops-the-acknowledgment', "                  (put :tag-ack (plist-get old :tag-ack)))",
+     "                  (put :tag-ack nil))"),
+    # Only with `ack-kept': no row writes `set-tag-ack' on a tag save without it, so only a pure spec meets this.
+    (SYNC, 'reorder-keeps-the-acknowledgment-without-ack-kept',
+     "(cond ((and (eq event 'save-tags) (memq 'ack-kept facts))", "(cond ((eq event 'save-tags)"),
+    # The regenerated rows a reorder after the create's hand-off stands on (no covered mark there): the
+    # flag set, the row put back as it was; the flag clear, the row removed.
+    (MACHINE, 'reorder-after-the-hand-off-row-needs-covered',
+     '     (idle save-tags ((not base-mark-stale) (not reading) (not held) flag-set\n'
+     '                      (not refused-differs) ack-kept) idle\n',
+     '     (idle save-tags ((not base-mark-stale) (not reading) (not held) flag-set\n'
+     '                      covered (not refused-differs) ack-kept) idle\n'),
+    (MACHINE, 'reorder-after-the-hand-off-flag-clear-row-removed',
+     '     (idle save-tags ((not base-mark-stale) (not reading) (not held)\n'
+     '                      (not flag-set) (not covered) (not refused-differs)\n'
+     '                      ack-kept) idle\n'
+     '           (set-tag-ack write-generation write-tags))\n', ''),
+    # The regenerated rows a reorder with an acknowledgment held stands on while a request is out, while
+    # Refused, and in a hold: each removed, or its behaviour changed.
+    (MACHINE, 'reorder-while-a-put-is-out-row-drops-the-acknowledgment',
+     '                         flag-set (not refused-differs) ack-kept) waiting\n'
+     '              (set-tag-ack write-generation write-tags))\n',
+     '                         flag-set (not refused-differs) ack-kept) waiting\n'
+     '              (clear-tag-ack write-generation write-tags))\n'),
+    (MACHINE, 'reorder-while-a-put-is-out-flag-clear-row-removed',
+     '     (waiting save-tags ((not base-mark-stale) (not reading) (not held)\n'
+     '                         (not flag-set) (not covered) (not refused-differs)\n'
+     '                         ack-kept) waiting\n'
+     '              (set-tag-ack write-generation write-tags))\n', ''),
+    (MACHINE, 'reorder-while-held-reading-the-node-row-removed',
+     '     (checking save-tags (base-mark-stale (not reading) held flag-set covered\n'
+     '                          (not refused-differs) ack-kept) checking\n'
+     '               (set-tag-ack write-generation write-tags))\n', ''),
+    (MACHINE, 'reorder-while-held-looking-row-drops-the-acknowledgment',
+     '                         (not refused-differs) ack-kept) looking\n'
+     '              (set-tag-ack write-generation write-tags))\n',
+     '                         (not refused-differs) ack-kept) looking\n'
+     '              (clear-tag-ack write-generation write-tags))\n'),
+    (MACHINE, 'reorder-while-refused-row-leaves-refused',
+     '                         flag-set (not refused-differs) ack-kept) refused\n',
+     '                         flag-set (not refused-differs) ack-kept) idle\n'),
+    (MACHINE, 'reorder-while-refused-flag-clear-row-removed',
+     '     (refused save-tags ((not base-mark-stale) (not reading) (not held)\n'
+     '                         (not flag-set) (not covered) (not refused-differs)\n'
+     '                         ack-kept) refused\n'
+     '              (set-tag-ack write-generation write-tags))\n', ''),
+    # The rows a reorder stands on with the base read before the mark synced to (a restore learnt, or the first
+    # mark met since the hand-off), during rule 1's read, and with the flag set after an uncovered request.
+    (MACHINE, 'reorder-after-a-restore-learnt-row-removed',
+     '     (idle save-tags (base-mark-stale (not reading) (not held) flag-set\n'
+     '                      (not refused-differs) ack-kept) idle\n'
+     '           (set-tag-ack write-generation write-tags))\n', ''),
+    (MACHINE, 'reorder-while-a-put-is-out-after-a-restore-row-drops-the-acknowledgment',
+     '                         covered (not refused-differs) ack-kept) waiting\n'
+     '              (set-tag-ack write-generation write-tags))\n',
+     '                         covered (not refused-differs) ack-kept) waiting\n'
+     '              (clear-tag-ack write-generation write-tags))\n'),
+    (MACHINE, 'reorder-while-a-put-is-out-row-needs-covered',
+     '                         flag-set (not refused-differs) ack-kept) waiting\n',
+     '                         flag-set covered (not refused-differs) ack-kept) waiting\n'),
+    (MACHINE, 'reorder-while-reading-the-node-row-removed',
+     '     (checking save-tags (base-mark-stale reading (not held) flag-set covered\n'
+     '                          (not refused-differs) ack-kept) checking\n'
+     '               (set-tag-ack write-generation write-tags))\n', ''),
+    (MACHINE, 'reorder-while-refused-row-needs-covered',
+     '                         flag-set (not refused-differs) ack-kept) refused\n',
+     '                         flag-set covered (not refused-differs) ack-kept) refused\n'),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',
