@@ -1397,6 +1397,26 @@ the owner reads back from the file, its page cache dropped first."
             (should-not (techo-store-lock-held-p lock)))
         (techo-store-lock-release lock)))))
 
+(ert-deftest techo-store-test-a-lock-file-overwritten-in-place-is-noticed ()
+  "A lock file written over in place from outside: the owner sees it.
+Its device and inode are the ones locked, but its owner row can no
+longer be read, so the token is not shown to be there: not held."
+  (techo-store-test-locks
+    (let* ((scope (expand-file-name "scope" dir))
+           (lock (techo-store-lock-acquire scope))
+           (file (techo-store-lock-file lock))
+           (identity (techo-store--identity file)))
+      (unwind-protect
+          (progn
+            (should (techo-store-lock-held-p lock))
+            (let ((inhibit-file-name-handlers '(techo-store--guard))
+                  (inhibit-file-name-operation 'write-region)
+                  (create-lockfiles nil))
+              (write-region (make-string 4096 ?x) nil file nil 'silent))
+            (should (equal (techo-store--identity file) identity))
+            (should-not (techo-store-lock-held-p lock)))
+        (techo-store-lock-release lock)))))
+
 (ert-deftest techo-store-test-a-lock-file-that-is-no-database-is-an-error ()
   "Busy is a refusal; any other error is an error, and holds nothing."
   (techo-store-test-locks

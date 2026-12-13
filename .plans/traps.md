@@ -1166,3 +1166,17 @@ rule that avoids it.
   with `techo-sync--log` on `format-message`. Reproduced 2026-12-12.
 - **Rule:** build user text with `format`. The container's C locale
   hides this: CI is the check.
+
+## `nreverse` leaves the old variable holding one cell
+
+- **Expected:** `(list :head (nreverse head) ... (length head))` counts
+  every line of the head.
+- **Happened:** it counted 1. `nreverse` reverses in place and the old
+  variable then names the last cell, so a Note file with two comment
+  lines above its drawer had the drawer's last line read as body.
+- **See it again:** `scripts/guix-env emacs -Q --batch --eval '(let ((h
+  (list "a" "b"))) (princ (list (nreverse h) (length h))))'` prints
+  `((b a) 1)`. Reproduced 2026-12-12.
+- **Rule:** after `nreverse`, use only its value. Where the list is
+  read again, use `reverse`. A spec with one item cannot see this:
+  give a list two.

@@ -207,6 +207,11 @@ MUTANTS = (
      '             (equal (caar (techo-store--rows conn "SELECT token FROM owner"))\n'
      '                    (techo-store-lock--token lock)))',
      '             t)', 'a-stray-close-of-the-lock-file-is-noticed'),
+    # M1d4: a survivor of the third blind set: an owner row that cannot be read is no lock held.
+    (STORE, 'store-lock-held-on-error',
+     '                    (techo-store-lock--token lock)))\n         (error nil))))',
+     '                    (techo-store-lock--token lock)))\n         (error t))))',
+     'a-lock-file-overwritten-in-place-is-noticed'),
     (STORE, 'lock-identity-after-unchecked', '(if (and before (equal before (techo-store--identity file)))',
      '(if (and before (progn (techo-store--identity file) t))', 'a-lock-file-replaced-while-it-is-taken-is-not-owned'),
     # M1b3b: the shell on a scope. Another Emacs's lock opens nothing; the lock checked before each event,

@@ -331,12 +331,16 @@ to answer never."
       (delete-file args))))
 
 (ert-deftest techo-http-test-no-failure-carries-the-key ()
-  "Forced failures on both transports: no answer's detail holds the key or the body."
+  "Forced failures on both transports: no detail holds the key or the body.
+Not even curl's own error lines, when they quote the body or the bare key."
   (let* ((request (techo-http-make-request
                    "PUT" "http://127.0.0.1:1/v1/nodes/x"
                    (list (cons "Authorization" (concat "Bearer " techo-http-test-key)))
                    '((password . "a password of mine"))))
          (techo-http-curl-program (techo-http-test-program "cat 1>&2\nexit 7"))
+         (quoting (techo-http-test-program
+                   (format "cat > /dev/null\nprintf 'curl: (7) %%s\\n' '%s' '%s' 1>&2\nexit 7"
+                           (plist-get request :body) techo-http-test-key)))
          (answers
           (unwind-protect
               (list (techo-http-test-call #'techo-http-url-transport request)
@@ -349,11 +353,16 @@ to answer never."
                       "GET" "http://127.0.0.1:1/x"
                       (list (cons "Authorization" (concat "Bearer " techo-http-test-key))
                             (cons "X-Name" "café"))
-                      nil)))
-            (delete-file techo-http-curl-program))))
+                      nil))
+                    (let ((techo-http-curl-program quoting))
+                      (techo-http-test-call #'techo-http-curl-transport request)))
+            (delete-file techo-http-curl-program)
+            (delete-file quoting))))
     (should (equal (mapcar (lambda (a) (plist-get a :error)) answers)
-                   '(no-answer curl not-sent refused)))
+                   '(no-answer curl not-sent refused curl)))
     (should (equal (plist-get (nth 1 answers) :detail) "exit 7: "))
+    (should (equal (plist-get (nth 4 answers) :detail)
+                   "exit 7: curl: (7) [redacted]; curl: (7) [redacted]"))
     (dolist (text (cons (with-current-buffer (messages-buffer) (buffer-string))
                         (mapcar (lambda (a) (format "%S" a)) answers)))
       (should-not (string-search techo-http-test-key text))

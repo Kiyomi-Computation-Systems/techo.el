@@ -360,7 +360,8 @@ From `techo-body--parse-file' and `techo-body--kind'."
                      kind))
             ((not (equal kind "note")) (techo-note--refuse 'outside-slice
                                                            kind)))
-      (list :head (nreverse head) :drawer drawer
+      ;; `reverse', not `nreverse': the head is counted just below.
+      (list :head (reverse head) :drawer drawer
             :elements (techo-note--classify text (+ (length head) end 1))))))
 
 (defun techo-note--render (doc)

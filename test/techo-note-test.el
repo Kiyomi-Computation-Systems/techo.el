@@ -105,7 +105,9 @@
     (techo-note-test-drawer
      ":TECHO_RELATED: [\"019ae000-0000-7000-8000-000000000007\"]") "x\n")
    (concat (techo-note-test-drawer ":TECHO_CONTENT_TYPE: text/markdown")
-           "#+begin_src markdown\n# Hi\n#+end_src\n"))
+           "#+begin_src markdown\n# Hi\n#+end_src\n")
+   (concat ":PROPERTIES:\n:ID: 019ae000-0000-7000-8000-000000000002\n"
+           ":TECHO_KIND: project\n:END:\n#+title: A project\nx\n"))
   "Note texts the port and the prototype both read.")
 
 (defun techo-note-test-pick (value)
@@ -143,10 +145,10 @@
   "A text the slice cannot write back is refused, naming what it holds."
   (should (equal (mapcar (lambda (text)
                            (plist-get (techo-note-project text) :detail))
-                         (last techo-note-test-texts 6))
+                         (last techo-note-test-texts 7))
                  '(local-text title-not-first "TECHO_PARENT" "TECHO_ID"
                               "TECHO_RELATED"
-                              "TECHO_CONTENT_TYPE"))))
+                              "TECHO_CONTENT_TYPE" "project"))))
 
 (ert-deftest techo-note-test-contract-refusals ()
   "The contract's own rules, as the prototype names them."
@@ -193,8 +195,14 @@
                    (techo-note-normal value)))))
 
 (ert-deftest techo-note-test-inject-refuses-what-org-would-misread ()
-  "A body Org would read as a title or a clock, a title with a line break, a NUL."
+  "A body Org would read as a title or a clock, a title with a line break, a NUL.
+A title ending in a CR, which Org trims, would not read back as itself."
   (let ((value (copy-sequence techo-note-test-value)))
+    (should (eq (plist-get (techo-note-inject techo-note-test-text
+                                              (plist-put (copy-sequence value)
+                                                         :title "Shopping\r"))
+                           :refused)
+                'unrepresentable))
     (should (eq (plist-get (techo-note-inject techo-note-test-text
                                               (plist-put (copy-sequence value)
                                                          :body "#+title: x\n"))
@@ -221,10 +229,16 @@
                 'identity-mismatch))))
 
 (ert-deftest techo-note-test-enrols-a-plain-file ()
-  "Enrolment puts the drawer after the comment head; the text projects as a Note."
+  "Enrolment puts the drawer after the comment head, kept in order.
+The text projects as a Note."
   (let* ((id "019ae000-0000-7000-8000-0000000000aa")
          (text (techo-note-enrol-text "# a comment\n#+title: Plain\nWords.\n"
                                       id)))
+    (should
+     (equal (techo-note-enrol-text "# one\n# two\n#+title: Plain\n" id)
+            (concat "# one\n# two\n:PROPERTIES:\n:ID: " id
+                    "\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                    "#+title: Plain\n")))
     (should
      (equal text
             (concat
@@ -234,6 +248,23 @@
     (should (equal (plist-get (techo-note-project text) :value)
                    (list :id id :kind "note" :title "Plain" :body "Words.\n"
                          :content-type "text/org" :tags :keep :props nil)))))
+
+(ert-deftest techo-note-test-a-comment-head-of-two-lines-is-not-the-body ()
+  "Read the body after the drawer, however many comment lines lead the file.
+The head was counted after it was reversed in place, so it counted as
+one line: with two, the drawer's last line was read as body and sent."
+  (let ((text (concat "# -*- mode: org -*-\n# shopping list\n:PROPERTIES:\n"
+                      ":ID: 019ae000-0000-7000-8000-000000000002\n"
+                      ":TECHO_KIND: note\n:END:\nWords.\n")))
+    (should (equal (plist-get (plist-get (techo-note-project text) :value) :body)
+                   "Words.\n"))
+    (should (equal (plist-get (plist-get (techo-body-project text) :value) :body)
+                   "Words.\n"))
+    (should (equal (techo-note-inject
+                    text (list :id "019ae000-0000-7000-8000-000000000002"
+                               :kind "note" :title "" :body "Other words.\n"
+                               :content-type :keep :tags :keep :props nil))
+                   (list :text (string-replace "Words." "Other words." text))))))
 
 (ert-deftest techo-note-test-decodes-strict-utf-8 ()
   "A managed file is UTF-8 with Unix line ends, no BOM and no NUL."
@@ -337,6 +368,24 @@ The file holds the text, and the signal carries the receipt."
                      (secure-hash 'sha256 "new\n")))
       (should (equal (with-temp-buffer (insert-file-contents "n.org") (buffer-string))
                      "new\n")))))
+
+(ert-deftest techo-note-test-a-sync-program-that-exits-non-zero-has-failed ()
+  "The directory sync's own `sync' program exiting 1 is a failed sync.
+A fake `sync' first on the variable `exec-path', and the real sync
+function: the write says the file is replaced, not synced."
+  (techo-note-test-in-directory
+    (make-directory "bin")
+    (with-temp-file "bin/sync" (insert "#!" (executable-find "sh") "\nexit 1\n"))
+    (set-file-modes "bin/sync" #o700)
+    (with-temp-file "n.org" (insert "old\n"))
+    (let ((exec-path (list (expand-file-name "bin")))
+          (techo-note-sync-function #'techo-note--sync))
+      (should (equal (condition-case problem
+                         (progn (techo-note-write "n.org" "new\n") 'synced)
+                       (techo-note-not-synced
+                        (let ((sync (nth 3 problem)))
+                          (list (car sync) (nth 1 sync) (nth 3 sync)))))
+                     '(techo-note-write-failed sync 1))))))
 
 (ert-deftest techo-note-test-write-refuses-a-file-changed-since-the-read ()
   "Another program's write between the read and the rename is kept, and the write stops."

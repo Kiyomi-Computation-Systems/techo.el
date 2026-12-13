@@ -698,7 +698,7 @@ scripts/guix-env sh -c 'make test'                    # includes the ERT file be
 scripts/guix-env python3 -B .plans/check-body-contract-mutations.py
 ```
 
-[check-body-contract.el](check-body-contract.el) holds 75 ERT
+[check-body-contract.el](check-body-contract.el) holds 76 ERT
 specifications on [body-contract.el](body-contract.el):
 
 - **Per kind**, the exact value and residue of a Note, a Task, a Contact,
@@ -753,7 +753,7 @@ specifications on [body-contract.el](body-contract.el):
 named specification is failed by no mutant, and fails on a kill by an
 error rather than an assertion; it passes. The [mutation
 record](body-contract-mutations.md) lists each mutant's first failing
-specifications: 158 mutants: 158 killed, 0 survived. They are logic
+specifications: 159 mutants: 159 killed, 0 survived. They are logic
 mutants written from the contract by the author of the specifications,
 each run against the whole suite; ten of them are the blind set's,
 below. Running them this round found six gaps, each closed with a case
