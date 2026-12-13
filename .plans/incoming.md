@@ -617,8 +617,12 @@ makes that 410 cost reads, not reviews.
   (local-boundary.md, "Not done here"): they are M3e's and M2d's
   ([milestones.md](milestones.md)).
 - **0j**: decided 2026-12-03, the core is not tabled
-  ([machines.md](machines.md#incoming-not-tabled)). M2a ports it as it is,
-  and these specs run against the port.
+  ([machines.md](machines.md#incoming-not-tabled)). M2a ports the part
+  enrolled Notes need (re-cut 2026-12-13,
+  [milestones.md](milestones.md#m2a-the-incoming-core)): the specs for
+  pages, heads and purges run against the port; the cache, links, own
+  writes in the feed, the rollback proofs and settle's merge stay the
+  model's.
 - **0k**: the cursor bound, the wire facts and a 410 through real HTTP.
 
 The superseded content-only design is kept as historical evidence in

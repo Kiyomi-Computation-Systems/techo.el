@@ -278,24 +278,59 @@ person can leave, never lost; the feed runs by itself.
 
 ### M2a. The incoming core
 
-- **Delivers:** [feed_model.py](feed_model.py)'s core ported as it is
-  ([machines.md](machines.md#incoming-not-tabled)): heads and bodies; the
-  edge cache, kept, not yet published; purges and read tombstones; our
-  own writes provisional until a page carries them; the rollback proofs;
-  settle and the rebuild after a 410. A stop holds that node's items, not
-  the whole feed. The tag-aware apply and acknowledgment rules, held today
-  only by the historical models `check-incoming.py` and
-  `check-bootstrap.py`, become named specs of the current core.
-- **Done when:** the 128 named incoming specifications run against the
-  production core, and a 410 settles every node in `make check-e2e`.
+Re-cut on 2026-12-13 (the owner): the core is not ported as it is. M2
+syncs enrolled Notes only, so it takes the part of
+[feed_model.py](feed_model.py) those need and leaves the rest where it
+is first used.
+
+- **Delivers, in two slices:**
+  - **M2a1, the feed stops halting.** A Note that cannot take a remote
+    change (a blocked file, an open buffer, a local edit, a stopped Note,
+    an archive or a move) holds only itself: its record keeps that a
+    newer revision waits, and the cursor moves on. A `node: null` item
+    and a read's `404` mark the Note as gone on the server (M2d shows
+    it). `link` and `unlink` items are passed over. The page checks, the
+    opaque cursor, heads against snapshots and purges are held to the
+    model's named specs for them, replayed from exported calls as M1d3
+    did.
+  - **M2a2, starting again.** On a `410`, and after a restore's sync, the
+    feed replays from no `after` and each Note is read again: as it was,
+    its base stands; changed with no local edit, the read is taken;
+    changed with a local edit, review `restored`. A Note with a request
+    out stays with the hold M1r built.
+  - The tag-aware apply and acknowledgment rules, held today only by the
+    historical models `check-incoming.py` and `check-bootstrap.py`,
+    become named specs of the current core.
+- **Not built, by the owner's decisions of 2026-12-13:**
+  - **No cache of heads and bodies.** A Note's record holds its base; a
+    second schema for every node of the account waits for the slice that
+    shows nodes with no file.
+  - **No rollback proofs and no provisional landings.** They find a
+    database file swapped in by hand, which the guide says it does not
+    cover ("What a restore can still hide"); the restore mark covers
+    `techo restore`. A hand-swapped database goes unseen.
+  - **No edge cache.** Links are M3d's, which fills its cache by one
+    replay from the start.
+  - **No merge after a restore.** Settle's lookups, copy reads and its
+    `merge` and `landed` outcomes are not built: a restore is the
+    operator's rare event.
+  - The mark functions are already production's (the sync table); the
+    scan is M5a's.
+- **Done when:** the model's named specs for pages, heads and purges run
+  against production; in `make check-e2e` a blocked Note no longer stops
+  another Note's change, and a `410` leaves every Note confirmed, taken
+  or in review.
 - Items 34, 35, 36 (one stop halts the feed).
 - **Moved from M1:** the owner decided on 2026-12-03 that M1 ports the
   core. It needs M1's store first, so it is M2's first slice. The owner
-  approved the move on 2026-12-03.
+  approved the move on 2026-12-03, and narrowed the port on 2026-12-13.
 
 ### M2b. Decide and merge after a 412
 
-- **Delivers:** the head read, recovery reads and rule 9's lookups the
+- **Delivers:** first, a remote change written into an open, unmodified
+  buffer (moved from M2c on 2026-12-13: a `412` mostly follows a save,
+  when the file is open, and a merge that cannot be written waits). Then
+  the head read, recovery reads and rule 9's lookups the
   tables already name; Decide; the three-way prose merge with its durable
   undo record, and Myers' diff with a size bound
   ([body-contract.md](body-contract.md#prose-merge)). A review `prose` can
@@ -310,11 +345,13 @@ person can leave, never lost; the feed runs by itself.
 
 ### M2c. Live buffers and the poll
 
-- **Delivers:** a remote change written into an open, unmodified buffer:
-  view kept, no undo step, marked saved from the write's receipt
-  ([local-boundary.md](local-boundary.md#l9-l11-l14-live-buffers)). An open
-  buffer no longer stops the feed. A poll scheduler with back-off and
-  `Retry-After`.
+- **Delivers:** the rest of the live buffers
+  ([local-boundary.md](local-boundary.md#l9-l11-l14-live-buffers); the
+  write into an open, unmodified buffer is M2b's first step): view kept,
+  no undo step, marked saved from the write's receipt. A poll scheduler
+  with back-off and `Retry-After`. While the server answers 5xx the
+  client as a whole backs off, not each Note by itself (the owner,
+  2026-12-13).
 - **Done when:** 0i's live-buffer cases have production twins, and the
   poll runs unattended through `make check-e2e`.
 - Items 36 (an open buffer stops the feed), 37 (the scheduler, live
@@ -332,7 +369,8 @@ person can leave, never lost; the feed runs by itself.
 - Items 18, 27.
 
 **M2 exit:** two devices editing one Note in `make check-e2e` end merged
-or resolved; a 410 and a restart settle every node; the kill matrix
+or resolved; a 410 and a restart leave every Note confirmed, taken or in
+review; the kill matrix
 covers incoming writes.
 
 ## M3, the queue and every kind
