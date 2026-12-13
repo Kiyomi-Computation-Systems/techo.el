@@ -253,10 +253,8 @@
               ())
      (probing fault ((not syncing) (not held) (not bare) (not asked-held)
                      (not no-node) live (not own-write) covered
-                     (not may-have-landed) (not may-have-applied)
-                     (not given-up-open) holds-frozen (not budget-left))
-              creating
-              ())
+                     (not may-have-applied) (not given-up-open) holds-frozen
+                     (not budget-left)) creating ())
      (probing unauthorized (syncing (not held) (not bare) (not asked-held)
                             (not no-node) live (not own-write) covered
                             may-have-landed (not given-up-open) holds-frozen
@@ -342,8 +340,8 @@
      (creating save ((not held) (not refused-differs)) creating (set-save))
      (creating flag-set () creating (clear-flag-fresh set-flag))
      (creating dispatch (mark-unheld (not syncing) (not held) frozen
-                         budget-spent fresh (not flag-set) covered
-                         may-have-landed) stalled (set-result set-stage))
+                         budget-spent fresh covered may-have-landed) stalled
+               (set-result set-stage))
      (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen
                          budget-spent fresh flag-set covered may-have-landed)
                stalled
@@ -352,8 +350,12 @@
                          budget-spent (not fresh) flag-set covered) stalled
                (set-result set-stage))
      (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen
-                         budget-spent (not fresh) (not flag-set) (not covered)
+                         budget-spent (not fresh) flag-set (not covered)
                          may-have-landed) stalled (set-result set-stage))
+     (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen
+                         budget-spent (not fresh) (not flag-set) (not covered))
+               stalled
+               (set-result set-stage))
      (creating dispatch (mark-unheld (not syncing) (not held) frozen
                          (not budget-spent) fresh flag-set covered) creating
                (clear-flag-fresh clear-result set-covered set-sent-unmarked
@@ -381,16 +383,26 @@
                (clear-flag-fresh clear-result set-covered write-request-count
                 send-create))
      (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen
-                         (not budget-spent) fresh (not flag-set) covered
-                         (not may-have-landed)) creating
+                         (not budget-spent) (not fresh) flag-set (not covered))
+               creating
                (clear-covered clear-flag-fresh clear-result write-request-count
                 send-create))
      (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen
-                         (not budget-spent) (not fresh) (not covered)) creating
+                         (not budget-spent) fresh (not flag-set) covered)
+               creating
+               (clear-covered clear-flag-fresh clear-result write-request-count
+                send-create))
+     (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen
+                         (not budget-spent) (not fresh) (not flag-set)
+                         (not covered)) creating
                (clear-covered clear-flag-fresh clear-result write-request-count
                 send-create))
      (creating restart ((not mark-unheld) (not held) frozen budget-spent
                         (not fresh) flag-set covered) creating
+               (set-may-have-landed))
+     (creating restart ((not mark-unheld) (not held) frozen budget-spent
+                        (not fresh) flag-set (not covered) may-have-landed)
+               creating
                (set-may-have-landed))
      (creating restart ((not mark-unheld) (not held) frozen budget-spent
                         (not fresh) (not flag-set) (not covered)) creating
@@ -1572,8 +1584,19 @@
                       (not may-have-landed) may-have-applied given-up-open
                       budget-left) creating (set-may-have-landed))
      (creating fault ((not syncing) (not held) bare (not asked-held)
-                      (not no-node) live (not own-write) (not may-have-landed)
-                      (not may-have-applied) (not given-up-open) budget-left)
+                      (not no-node) live (not own-write) covered
+                      (not may-have-landed) (not may-have-applied)
+                      (not given-up-open) budget-left) creating
+               (clear-may-have-landed))
+     (creating fault ((not syncing) (not held) bare (not asked-held)
+                      (not no-node) live (not own-write) (not covered)
+                      (not may-have-landed) (not may-have-applied)
+                      (not given-up-open) holds-frozen) creating
+               (clear-may-have-landed))
+     (creating fault ((not syncing) (not held) bare (not asked-held)
+                      (not no-node) live (not own-write) (not covered)
+                      (not may-have-landed) (not may-have-applied)
+                      (not given-up-open) (not holds-frozen) budget-left)
                creating
                (clear-may-have-landed))
      (creating fault ((not syncing) (not held) (not bare) (not asked-held)

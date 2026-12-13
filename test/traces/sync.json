@@ -7200,6 +7200,233 @@
    ]
   },
   {
+   "name": "check-note-create.py scenarios #13",
+   "steps": [
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-note-create.py scenarios #14",
+   "steps": [
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-note-create.py scenarios #15",
+   "steps": [
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-note-create.py scenarios #16",
+   "steps": [
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-note-create.py scenarios #17",
+   "steps": [
+    {
+     "after": {
+      "suspect": 1,
+      "sync_round": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 1
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1
+     },
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "round": 1,
+      "shown": 1
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 1
+     },
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
    "name": "check-note-create.py midflight_seeds #1",
    "steps": [
     {
