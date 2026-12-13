@@ -3,9 +3,9 @@
 Each rule names one way the records went stale before the 2026-11-29
 review. Run from anywhere; needs no server. `--no-models` skips the rule
 that reads the seven state explorations' output. That output is reused from
-`make check-models` while no Python source under .plans but the lists of
-mutants and breakages has changed since (model_output.py); otherwise the
-explorations run again (about 45 minutes one after another).
+`make check-models` while the sources a model names are unchanged since
+(model_output.py); a model whose sources changed runs again (the seven
+take about 45 minutes one after another).
 """
 
 import argparse
@@ -220,7 +220,7 @@ MUTATION_RECORDS = {'tag-model-mutations.md': 'check-tag-mutations.py',
                     'shell-mutations.md': 'check-shell-mutations.py',
                     'store-mutations.md': 'check-store-mutations.py'}
 # The shell's ERT suites (slice 0k), counted together as "shell".
-SHELL_TESTS = ('techo-note-test.el', 'techo-http-test.el', 'techo-sync-test.el')
+SHELL_TESTS = ('techo-note-test.el', 'techo-http-test.el', 'techo-sync-test.el', 'techo-sync-trace-test.el')
 SUMMARY = re.compile(r'\d+ mutants: \d+ killed, \d+ survived')
 
 

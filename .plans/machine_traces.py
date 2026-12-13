@@ -31,6 +31,19 @@ Each step is projected to the machine's vocabulary (machines.md):
            clear-F where the value written is a flag or None against a value,
            write-F otherwise; then the requests it sends
 
+A named step of the sync (M1d3) keeps its values beside those five, for the
+shell's replay (test/techo-sync-trace-test.el); the tables read only the five:
+
+  before   the sync's fields before the step, by the model's names
+  after    the same after it
+  answer   the data of the answer the step took that its facts read: the mark
+           it showed (`shown`); a node's judgement that a 412 restored showing
+           none is a sign of a restore (`unmarked`); for the sync's own read,
+           the round it carries (`round`) and its status (`status`)
+
+Each leaves out what holds its default (SYNC_DEFAULTS, ANSWER_DEFAULTS), and
+is left out when nothing is left. Explored keys keep no values.
+
 A trace's state jumps only at a `restore`: where the model restored the
 record after a crash, or a spec set it by hand. Any other jump fails the
 export.
@@ -88,10 +101,11 @@ class Log:
             steps.append({'restore': state, 'why': why})
         self.last = None
 
-    def add(self, state, event, facts, nxt, effects, before=None, after=None, crash=False):
+    def add(self, state, event, facts, nxt, effects, before=None, after=None, crash=False, values=None):
         """One step from BEFORE to AFTER, the record either side. A state that is
         not where the last step left it is a restore: a crash, or a record a
-        spec set by hand; anything else is an error of the export."""
+        spec set by hand; anything else is an error of the export. VALUES, a
+        dict, joins the step beside its five keys (`sync_values`)."""
         steps = self.traces[-1]['steps']
         last = next((s.get('next', s.get('restore')) for s in reversed(steps)), None)
         if crash:
@@ -101,8 +115,9 @@ class Log:
                 f'{self.machine}: {self.traces[-1]["name"]}: a jump from {last} to {state} no step made'
             steps.append({'restore': state, 'why': 'set by hand'})
         one_of_each(self.machine, facts)
-        steps.append({'state': state, 'event': event, 'facts': sorted(facts), 'next': nxt,
-                      'effects': effects})
+        step = {'state': state, 'event': event, 'facts': sorted(facts), 'next': nxt, 'effects': effects}
+        assert not set(step) & set(values or {}), f'{self.machine}: a value named as a key: {sorted(values)}'
+        steps.append(dict(step, **(values or {})))
         self.last = after
         self.moved[self.where] += 1
 
@@ -134,7 +149,7 @@ class Keys:
     def jump(self, state, why='crash'):
         pass
 
-    def add(self, state, event, facts, nxt, effects, before=None, after=None, crash=False):
+    def add(self, state, event, facts, nxt, effects, before=None, after=None, crash=False, values=None):
         one_of_each(self.machine, facts)
         self.keys.add((state, event, tuple(sorted(facts)), nxt, tuple(effects)))
 
@@ -360,9 +375,61 @@ def sync_read_facts(c, mark, read_round, kind):
     return {'mark-same'} if mark == c.synced else set()
 
 
-def sync_step(log, event, c, d, facts, fields, sends=()):
-    """One step of the sync machine, from client C to D."""
-    log.add(sync_state(c), event, facts, sync_state(d), sync_effects(fields, d, sends), c, d)
+# The values a named sync step keeps for the shell's replay (M1d3), each left out when it holds its default here:
+# the models' own defaults for the fields, and an answer that shows no mark, is no sign of a restore, and is a 200.
+SYNC_DEFAULTS = {'suspect': None, 'synced': 0, 'left': frozenset(), 'sync_sends': 0, 'sync_round': 0,
+                 'sync_stalled': None}
+ANSWER_DEFAULTS = {'shown': None, 'unmarked': False, 'status': 200}
+
+
+def plain(value):
+    """VALUE as JSON keeps it: a set of marks as a sorted list."""
+    return sorted(value) if isinstance(value, frozenset) else value
+
+
+def values_of(record, defaults):
+    """RECORD, a dict, less each field that holds its value in DEFAULTS."""
+    return {f: plain(v) for f, v in record.items() if f not in defaults or v != defaults[f]}
+
+
+def sync_values(c, d, answer):
+    """A sync step's values, from client C to D (the module's docstring): the sync's fields either side and
+    the data of the ANSWER, a dict, that its facts read; each left out when nothing differs from its default."""
+    out = {'before': values_of(dict(zip(SYNC_FIELDS, sync_part(c))), SYNC_DEFAULTS),
+           'after': values_of(dict(zip(SYNC_FIELDS, sync_part(d))), SYNC_DEFAULTS),
+           'answer': values_of(answer or {}, ANSWER_DEFAULTS)}
+    return {k: v for k, v in out.items() if v}
+
+
+def read_status(kind):
+    """The status of the sync's own read's answer of KIND: the create and upload models' `mark`, the queue's
+    200, is a 200; a fault or a 401, its own."""
+    if kind in ('mark', 200):
+        return 200
+    assert kind in ('401', '500', '503', '504'), f"the sync's read answered {kind!r}"
+    return int(kind)
+
+
+def sync_step(log, event, c, d, facts, fields, sends=(), answer=None):
+    """One step of the sync machine, from client C to D; ANSWER, the data of the answer it took."""
+    log.add(sync_state(c), event, facts, sync_state(d), sync_effects(fields, d, sends), c, d,
+            values=sync_values(c, d, answer))
+
+
+def sync_answer(log, c, d, mark, unmarked_restored, fields):
+    """An answer's step of the sync, from client C to D: its facts and the data it keeps, from the same MARK
+    and UNMARKED_RESTORED (`sync_answer_facts`)."""
+    sync_step(log, 'answer', c, d, sync_answer_facts(c, mark, unmarked_restored), fields,
+              answer={'shown': mark, 'unmarked': unmarked_restored})
+
+
+def sync_read(log, c, d, mark, read_round, kind, fields):
+    """The sync's own read's step, from client C to D: its facts and the data it keeps, from the same MARK,
+    READ_ROUND and KIND (`sync_read_facts`). A fault's answer carries no round."""
+    answer = {'shown': mark, 'status': read_status(kind)}
+    if isinstance(read_round, int) and not isinstance(read_round, bool):
+        answer['round'] = read_round
+    sync_step(log, 'mark-read', c, d, sync_read_facts(c, mark, read_round, kind), fields, answer=answer)
 
 
 def node_fields(fields):
@@ -568,7 +635,7 @@ def create_take(log, c, d, msg, fields, sent):
     """An answer MSG taking client C to D: a node step and a sync step, or the sync's own read (its token, a
     fault or a 401 to it included)."""
     if msg.token == CREATE_NS['SYNC']:
-        sync_step(log.twin, 'mark-read', c, d, sync_read_facts(c, msg.mark, msg.data, msg.kind), fields)
+        sync_read(log.twin, c, d, msg.mark, msg.data, msg.kind, fields)
         if FAN in fields:
             mid = replace(c, **{f: getattr(d, f) for f in SYNC_FIELDS})
             log.add(c.phase, 'restore-learned', create_facts('restore-learned', mid, d, None), d.phase,
@@ -580,7 +647,7 @@ def create_take(log, c, d, msg, fields, sent):
     log.add(c.phase, event, create_facts(event, c, d, msg), d.phase, create_effects(fields, d, sent), c, d)
     if msg.uid == c.uid:
         unmarked = msg.kind == 'restored' and msg.mark is None
-        sync_step(log.twin, 'answer', c, d, sync_answer_facts(c, msg.mark, unmarked), fields)
+        sync_answer(log.twin, c, d, msg.mark, unmarked, fields)
     else:
         assert sync_part(c) == sync_part(d), "create: another Note's answer changed the sync"
 
@@ -1040,7 +1107,7 @@ def upload_take(log, c, d, msg, fields, sent):
     """An answer MSG taking client C to D: a node step and a sync step, or the sync's own read."""
     U = UPLOAD_NS
     if msg.token == U['SYNC']:
-        sync_step(log.twin, 'mark-read', c, d, sync_read_facts(c, msg.mark, msg.data, msg.kind), fields)
+        sync_read(log.twin, c, d, msg.mark, msg.data, msg.kind, fields)
         if FAN in fields:
             mid = replace(c, **{f: getattr(d, f) for f in SYNC_FIELDS})
             log.add(c.phase, 'restore-learned', upload_facts('restore-learned', mid, d, None), d.phase,
@@ -1051,7 +1118,7 @@ def upload_take(log, c, d, msg, fields, sent):
     event = UPLOAD_ANSWERS[msg.kind]
     log.add(c.phase, event, upload_facts(event, c, d, msg), d.phase, upload_effects(fields, d, sent), c, d)
     unmarked = msg.kind == 'restored' and msg.mark is None and c.mark == c.synced
-    sync_step(log.twin, 'answer', c, d, sync_answer_facts(c, msg.mark, unmarked), fields)
+    sync_answer(log.twin, c, d, msg.mark, unmarked, fields)
 
 
 def upload_watch(log, explored=False):
@@ -1636,7 +1703,7 @@ def queue_watch(log_for, sync_for, explored=False):
         if head == 'deliver':
             a = next(m for m in (Counter(w.wire) - Counter(v.wire)).elements() if isinstance(m, M['Ans']))
             if a.op == 'sync':
-                sync_step(sync_for(), 'mark-read', cb, ca, sync_read_facts(cb, a.mark, a.arg, a.status), cfields)
+                sync_read(sync_for(), cb, ca, a.mark, a.arg, a.status, cfields)
                 if FAN in cfields:
                     # A restore: every node takes `restore-learned`, whether its record changes or not.
                     for n, rb in cb.recs:
@@ -1655,13 +1722,13 @@ def queue_watch(log_for, sync_for, explored=False):
                     assert cb.recs == ca.recs, 'queue: a sync read that learnt no restore changed a node'
                 return
             unmarked = a.code == 'restored' and a.mark is None and not M['stale_copy'](cb, a)
-            sync_step(sync_for(), 'answer', cb, ca, sync_answer_facts(cb, a.mark, unmarked), cfields)
+            sync_answer(sync_for(), cb, ca, a.mark, unmarked, cfields)
         elif head in ('read', 'look', 'ask', 'lookup'):
             # An atomic read: its answer shows the database's mark, read with its data. None is taken while a
             # sync is due or stalled: the gate the sync table's docstring states.
             assert sync_state(cb) == 'synced', f'queue: {label} taken while the sync is {sync_state(cb)}'
             shown = None if w.strips == 'all' else w.server.mark
-            sync_step(sync_for(), 'answer', cb, ca, sync_answer_facts(cb, shown, False), cfields)
+            sync_answer(sync_for(), cb, ca, shown, False, cfields)
         else:
             assert sync_part(cb) == sync_part(ca), f'queue: {label} changed the sync'
         subjects = queue_subjects(w, label, v, cfg)

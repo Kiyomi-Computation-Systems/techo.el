@@ -1,9 +1,11 @@
 """Mutants of slice 0k's shell, each against the shell's whole ERT suite.
 
-The suite is the three ERT files of the shell: the Note file's projection
+The suite is the four ERT files of the shell: the Note file's projection
 and the worker's write (held to the Org contract's prototype), the
 transports (url.el against a loopback server written in the spec, curl as a
-fake program), and the shell through a fake transport. No Techo server:
+fake program), the shell through a fake transport, and (M1d3a) the sync's
+facts and values held to every step of the models' named traces of it
+(test/traces/sync.json, copied with them). No Techo server:
 the end-to-end run is `make check-e2e`, and its own breakages are
 check-e2e-breakages.py. Mutants were written against the code, one guard
 or one value each, before the run showed which spec each fails.
@@ -17,8 +19,10 @@ from mutation_runner import Check, Mutant, Suite, main
 PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 NOTE, HTTP, SYNC, STORE, MACHINE = 'techo-note.el', 'techo-http.el', 'techo-sync.el', 'techo-store.el', 'techo-machine.el'
-TESTS = ('test/techo-note-test.el', 'test/techo-http-test.el', 'test/techo-sync-test.el')
-FILES = ('techo-machine.el', STORE, HTTP, NOTE, SYNC) + TESTS + ('.plans/body-contract.el', '.plans/org-tags.el')
+TESTS = ('test/techo-note-test.el', 'test/techo-http-test.el', 'test/techo-sync-test.el',
+         'test/techo-sync-trace-test.el')
+FILES = (('techo-machine.el', STORE, HTTP, NOTE, SYNC) + TESTS
+         + ('.plans/body-contract.el', '.plans/org-tags.el', 'test/traces/sync.json'))
 ERT = 'shell-ert'
 
 ENROL_EVENT = '    ;; In an event, so under the lock, and before the buffer changes: a\n    ;; lock lost leaves the buffer as it was.\n    (techo-sync--event\n     (lambda ()\n       (unless (techo-sync--enrolled-p (file-truename file))\n         (techo-store-set-field techo-sync--store :enrolled\n                                (cons (file-truename file)\n                                      (techo-sync-field :enrolled))))))\n'
@@ -104,6 +108,16 @@ MUTANTS = (
      "         (when (plist-get server :fresh) (add 'fresh))\n         (when (plist-get server :keeps)",
      "         (when (plist-get server :keeps)"),
     (SYNC, 'sync-resume-keeps-the-count', "(eq event 'resume))", 'nil)'),
+    # M1d3a's review: two changes on keys the models reach and no named trace does.
+    (SYNC, 'sync-stall-keeps-its-first-reason',
+     """          ('set-sync-stalled (put :stalled (if (eq event 'dispatch) "unanswered"
+                                             "401")))""",
+     """          ('set-sync-stalled (put :stalled (or (plist-get sync :stalled)
+                                               (if (eq event 'dispatch) "unanswered"
+                                                 "401"))))"""),
+    (SYNC, 'sync-the-mark-due-on-is-old',
+     "          ((member mark (plist-get sync :left)) '(mark-old))",
+     "          ((member mark (cons (plist-get sync :suspect) (plist-get sync :left))) '(mark-old))"),
     # M1d2: a create that waits or stopped at its budget is resumed with the count it had.
     (SYNC, 'resume-keeps-a-waiting-creates-count',
      "                       (plist-put record :sends 0)\n", '                       record\n'),
@@ -294,8 +308,8 @@ MUTANTS = (
      "(and nil (eq event 'restored) (null (techo-http-mark answer))"),
     (SYNC, 'mark-left-keeps-the-read', '(or (null m) (eq m :unshown) (equal m mark))', '(or (null m) (eq m :unshown))'),
     (SYNC, 'mark-old-round-decides', "((not (eql round (plist-get sync :round))) '(other-round))", "(nil '(other-round))"),
-    (SYNC, 'mark-sync-budget-late', "'dispatch (and (>= (or (plist-get sync :sends) 0)",
-     "'dispatch (and (> (or (plist-get sync :sends) 0)"),
+    (SYNC, 'mark-sync-budget-late', "  (and (>= (or (plist-get sync :sends) 0) techo-sync-attempt-budget)",
+     "  (and (> (or (plist-get sync :sends) 0) techo-sync-attempt-budget)"),
     (SYNC, 'mark-sync-401-unseen', "((eql (plist-get answer :status) 401) '(unauthorized))",
      "((eql (plist-get answer :status) 4010) '(unauthorized))"),
     (SYNC, 'mark-restore-not-learned', '             (techo-sync--restore-learned)))', '             (ignore)))'),
@@ -813,6 +827,23 @@ MUTANTS = (
     (SYNC, 'create-backoff-uncounted',
      '(techo-sync--backoff-delay\n                         (or (plist-get record :sends) 1))))',
      '(techo-sync--backoff-delay 1)))'),
+    # M1d3a: the sync's facts and values, held to every step of the models' named traces
+    # (test/techo-sync-trace-test.el); one per fact family and value helper, written for that file.
+    (SYNC, 'trace-first-mark-not-new', "          ((not (equal mark (plist-get sync :synced))) '(mark-new)))))",
+     "          ((and (plist-get sync :synced) (not (equal mark (plist-get sync :synced)))) '(mark-new)))))"),
+    (SYNC, 'trace-first-mark-by-the-marks-left', "((null (plist-get sync :synced)) '(mark-first))",
+     "((null (plist-get sync :left)) '(mark-first))"),
+    (SYNC, 'trace-sync-budget-counts-rounds', "  (and (>= (or (plist-get sync :sends) 0) techo-sync-attempt-budget)",
+     "  (and (>= (or (plist-get sync :round) 0) techo-sync-attempt-budget)"),
+    (SYNC, 'trace-sync-round-not-counted', "('write-sync-round (put :round (1+ (or (plist-get sync :round) 0))))",
+     "('write-sync-round (put :round 1))"),
+    (SYNC, 'trace-left-forgets-the-old-marks',
+     "                     (append (list (plist-get sync :suspect) (plist-get sync :synced))\n"
+     "                             (plist-get sync :left))))",
+     "                     (append (list (plist-get sync :suspect) (plist-get sync :synced))\n"
+     "                             nil)))"),
+    (SYNC, 'trace-unanswered-stall-read-as-due', "        ((plist-get sync :stalled) 'stalled)",
+     "        ((equal (plist-get sync :stalled) \"401\") 'stalled)\n        ((plist-get sync :stalled) 'due)"),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',
@@ -829,13 +860,16 @@ SUITE = Suite(
            '[techo-store.el](../techo-store.el), each run against the shell\'s ERT suites:\n'
            '[techo-note-test.el](../test/techo-note-test.el) (held to the Org contract\'s prototype),\n'
            '[techo-http-test.el](../test/techo-http-test.el) (url.el against a loopback server\n'
-           'written in the spec) and\n'
-           '[techo-sync-test.el](../test/techo-sync-test.el) (the shell through a fake transport).\n'
+           'written in the spec),\n'
+           '[techo-sync-test.el](../test/techo-sync-test.el) (the shell through a fake transport) and\n'
+           '[techo-sync-trace-test.el](../test/techo-sync-trace-test.el) (the sync\'s facts and values\n'
+           'held to every step of the models\' named traces).\n'
            'No Techo server: the end-to-end run and its deliberate breakages are\n'
            '[one-note.md](one-note.md)\'s.'),
     files=FILES,
     checks=(Check(ERT, 'ert', (EMACS, '-Q', '--batch', '-l', '{dir}/test/techo-note-test.el',
                                '-l', '{dir}/test/techo-http-test.el', '-l', '{dir}/test/techo-sync-test.el',
+                               '-l', '{dir}/test/techo-sync-trace-test.el',
                                '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-'),),
     mutants=tuple(Mutant(name, path, old, new) for path, name, old, new in MUTANTS),
     root=ROOT,
