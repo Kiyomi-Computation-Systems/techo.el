@@ -193,6 +193,14 @@ of VALUES, which the shell cannot compute (`techo-sync--take')."
   "The facts of rule 9's judgement on a head.
 Decide's, adopting it, and whether a refusal stands after either.")
 
+(defun techo-upload-trace-test-decides-p (step)
+  "Return non-nil when the model's judgement on a head decides at STEP.
+One of `techo-upload-trace-test-decisions' holds, or the step reviews
+the node, which is not as it was."
+  (or (seq-intersection (plist-get step :facts) techo-upload-trace-test-decisions)
+      (and (equal (plist-get step :next) "review")
+           (not (techo-upload-trace-test-fact-p step "as-it-was")))))
+
 (defun techo-upload-trace-test-own-live-p (step)
   "Return non-nil when STEP's answer is our latest request's own live answer."
   (and (techo-upload-trace-test-fact-p step "own")
@@ -210,6 +218,7 @@ the shell computes `undecided' and stops before the step \
 made from, as the base."
             ,(lambda (step difference)
                (and (techo-upload-trace-test-fact-p step "given-up-none")
+                    (techo-upload-trace-test-decides-p step)
                     (pcase (car difference)
                       ('facts (techo-upload-trace-test-facts-but-p
                                difference techo-upload-trace-test-decisions '("undecided")))
@@ -240,25 +249,29 @@ stops\").  Learning a landing is M2b's."
 a head read or a resume's settle, a refusal whose rest or a replay at rest \
 recovers a given-up write, a 200 for the ID being looked up.  Its outcome, or \
 the recovered request, is a value the shell cannot write: no request ID went \
-with a head read or a resume, a recovered request is no new freeze, a given-up \
-ID's 200 is not our own.  It stops.  A 200 while looking computes no \
-`given-up-landed' for the ID it marks either, so no row takes it."
+with a head read or a resume, and a recovered request is no new freeze.  It \
+stops.  A given-up ID's 200 while looking computes no `given-up-landed' for the \
+ID it marks, so no row takes it, and its outcome is not our own."
              ,(lambda (step difference)
-                (and (equal (plist-get step :next) "fetching")
-                     (pcase (car difference)
-                       ('facts (and (techo-upload-trace-test-event-p step "applied")
+                (let ((looking (and (techo-upload-trace-test-event-p step "applied")
                                     (equal (plist-get step :state) "looking")
-                                    (techo-upload-trace-test-fact-p step "given-up")
-                                    (techo-upload-trace-test-facts-but-p
-                                     difference '("given-up-landed"))))
-                       ('state (or (techo-upload-trace-test-writes-p
-                                    difference :rid-sent :rid-new 'outcome)
-                                   (and (techo-upload-trace-test-event-p step "applied")
-                                        (equal (plist-get step :state) "looking")
-                                        (techo-upload-trace-test-stops-p difference
-                                                                         "has no row"))))
-                       ('effects (techo-upload-trace-test-unwritten-p
-                                  difference :rid-sent :rid-new 'outcome))))))
+                                    (techo-upload-trace-test-fact-p step "given-up"))))
+                  (and (equal (plist-get step :next) "fetching")
+                       (or looking
+                           (techo-upload-trace-test-event-p step "head" "resume" "refused")
+                           (and (techo-upload-trace-test-event-p step "replayed")
+                                (equal (plist-get step :state) "refused")))
+                       (pcase (car difference)
+                         ('facts (and looking (techo-upload-trace-test-facts-but-p
+                                               difference '("given-up-landed"))))
+                         ('state (if looking
+                                     (techo-upload-trace-test-stops-p difference "has no row")
+                                   (techo-upload-trace-test-writes-p
+                                    difference :rid-sent :rid-new)))
+                         ('effects (if looking
+                                       (techo-upload-trace-test-unwritten-p difference 'outcome)
+                                     (techo-upload-trace-test-unwritten-p
+                                      difference :rid-sent :rid-new))))))))
     (purged-replay (state effects) "M3e"
                    "A replay of a purged node makes the ID dead with its outcome, \
 which the shell cannot write: `techo-sync--outcome' takes a replay's only with \
@@ -365,22 +378,6 @@ in a review reads it, and that stops (`late-answer')."
                                   "unresolved")
                            (eq (nth 1 difference) 'unresolved)
                            (eq (nth 2 difference) t))))
-    (kept-outlives-its-id (:kept taken:kept) "none"
-                          "A given-up request's record stays in the shell's \
-`:kept' once its ID is dropped (`write-given-up'); the model drops it with the \
-ID (`Client.__post_init__').  The shell reads it again for a late answer that \
-names that ID (`techo-sync--upload-answer-facts': its acknowledgment, and \
-whether a refusal stands), where the model has no record of it."
-                          ,(lambda (step difference)
-                             (let ((rids (mapcar (lambda (g) (aref g 0))
-                                                 (techo-upload-trace-test-get
-                                                  (plist-get step :after) :given_up []))))
-                               (and (seq-contains-p (plist-get step :effects) "write-given-up")
-                                    (nth 2 difference)
-                                    (equal (nth 1 difference)
-                                           (seq-filter (lambda (k)
-                                                         (member (plist-get k :rid) rids))
-                                                       (nth 2 difference)))))))
     (dead-refusal-code (:refusal-code taken:refusal-code) "M3e"
                        "A lookup that found the ID landed on a node since purged \
 writes the answer's status, 200, as the refusal code (`set-refusal-code'), where \
@@ -638,16 +635,20 @@ answer."
              ("put" 'put) ("get" 'get) ("lookup" lookup)))
           (t 'put))))
 
-(defun techo-upload-trace-test-sent (data record kind)
+(defun techo-upload-trace-test-sent (data before kind)
   "Return the request ID the shell sent with the request of KIND DATA answers.
-A PUT's, as the answer carries it, or RECORD's frozen request's when
-it names none (a fault, or an answer a spec made by hand); for a
-lookup, the one it asks RECORD's next (`techo-sync--asking'), as the
-model's is; a probe asks a fresh ID the shell keeps none of, and a
-read names none."
-  (pcase kind
-    ('put (or (plist-get data :rid) (plist-get (plist-get record :attempt) :rid)))
-    ('lookup (techo-sync--asking record))))
+BEFORE is the step's record before, the model's.  A PUT's, as the
+answer carries it, or the frozen request's when it names none (a
+fault, or an answer a spec made by hand); for a lookup, the ID the
+model's `asking' gives: the first given-up ID not yet settled, else
+the frozen request's.  A probe asks a fresh ID the shell keeps none
+of, and a read names none."
+  (let ((own (plist-get (techo-upload-trace-test-get before :attempt nil) :rid)))
+    (pcase kind
+      ('put (or (plist-get data :rid) own))
+      ('lookup (let ((open (seq-find (lambda (g) (null (aref g 3)))
+                                     (techo-upload-trace-test-get before :given_up []))))
+                 (if open (aref open 0) own))))))
 
 (defun techo-upload-trace-test-wire (step)
   "Return STEP's answer as the shell meets it, (ANSWER KIND RID), or nil.
@@ -656,8 +657,7 @@ KIND the kind of request it answers (`techo-upload-trace-test-kind')
 and RID the request ID that request was sent with."
   (let* ((data (plist-get step :answer)) (before (plist-get step :before))
          (kind (and data (techo-upload-trace-test-kind data before)))
-         (rid (and data (techo-upload-trace-test-sent
-                         data (techo-upload-trace-test-record before) kind))))
+         (rid (and data (techo-upload-trace-test-sent data before kind))))
     (and data (list (techo-upload-trace-test-answer data rid) kind rid))))
 
 (defun techo-upload-trace-test-steps ()

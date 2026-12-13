@@ -918,8 +918,8 @@ MUTANTS = (
      "(when (cl-find-if (lambda (g) (not (equal (plist-get g :rid)\n"
      "                                                      (plist-get (car open) :rid))))\n                              open)",
      "(when open"),
-    (SYNC, 'trace-create-count-kept-at-a-quiet-step', "                      0))))\n    (list record server (nreverse sends))))",
-     "                      (or (plist-get old :sends) 0)))))\n    (list record server (nreverse sends))))"),
+    (SYNC, 'trace-create-count-kept-at-a-quiet-step', "                      0)))\n      ;; A given-up request is kept",
+     "                      (or (plist-get old :sends) 0))))\n      ;; A given-up request is kept"),
     (SYNC, 'trace-create-ids-forgotten',
      "(put :ids (append (plist-get old :ids)\n                             (list (techo-sync--need context :rid-new)))))",
      "(put :ids (list (techo-sync--need context :rid-new))))"),
@@ -958,6 +958,11 @@ MUTANTS = (
     (SYNC, 'trace-create-set-aside-by-the-sync-alone',
      "  (cl-intersection '(syncing mark-old mark-new)\n                   (techo-sync--note-mark-facts sync answer event)))",
      "  (plist-get sync :suspect))"),
+    # M1d3c: the held lookup's outcome, as the create writes it (the upload's steps that write it write the
+    # base first, which the shell cannot, so only the create's replay compares it).
+    (SYNC, 'trace-create-held-unknown-outcome-unnamed',
+     "           ;; Rule 5: the held request's own lookup, under the new mark.\n           (cons sent 'never))",
+     "           ;; Rule 5: the held request's own lookup, under the new mark.\n           (cons sent nil))"),
     (SYNC, 'trace-create-node-without-its-state', "(list :id (get 'id) :kind (get 'kind) :state (get 'state)",
      "(list :id (get 'id) :kind (get 'kind) :state nil"),
     # M1d3b's review: a head is adopted only as the create made it, and while the save still holds it.
@@ -1097,9 +1102,6 @@ MUTANTS = (
     (SYNC, 'trace-upload-rule-5-base-unread', "        ('not-so-far (plist-get record :head))))))", "        ('not-so-far nil)))))"),
     (SYNC, 'trace-upload-found-at-revision-1', "           (cons sent (if (eq (plist-get record :machine) 'create) 1\n",
      '           (cons sent (if t 1\n'),
-    (SYNC, 'trace-upload-held-unknown-outcome-unnamed',
-     "           ;; Rule 5: the held request's own lookup, under the new mark.\n           (cons sent 'never))",
-     "           ;; Rule 5: the held request's own lookup, under the new mark.\n           (cons sent nil))"),
     (SYNC, 'trace-upload-given-up-without-its-if-match',
      '                               :if-match (plist-get (plist-get record :attempt)\n                                                    :if-match)\n',
      '                               :if-match nil\n'),
@@ -1120,6 +1122,22 @@ MUTANTS = (
     (SYNC, 'trace-upload-attempt-never-cleared', "('clear-attempt (put :attempt nil))", "('clear-attempt nil)"),
     (SYNC, 'trace-upload-head-never-cleared', "('clear-head (put :head nil))", "('clear-head nil)"),
     (SYNC, 'trace-upload-landing-never-in-doubt', "('set-may-have-landed (put :may-have-landed t))", "('set-may-have-landed nil)"),
+    # M1d3c's review: a judgement the decide exception once excused, a value the landing exception once excused,
+    # three guards held by direct specs now, and the drop of a given-up request's record with its ID.
+    (SYNC, 'trace-upload-as-it-was-undecided', "(add 'as-it-was)\n                        (add 'undecided)))",
+     "(progn (add 'as-it-was) (add 'undecided))\n                        (add 'undecided)))"),
+    (SYNC, 'trace-upload-own-replay-past-r-outcome-unwritten',
+     "    (cond ((and (memq event '(created applied replayed)) (memq 'own facts))\n           (cons sent (alist-get 'revision json)))",
+     "    (cond ((and (memq event '(created applied replayed)) (memq 'own facts)\n"
+     "                (or (not (eq event 'replayed)) (memq 'at-revision facts)))\n           (cons sent (alist-get 'revision json)))"),
+    (SYNC, 'trace-upload-rule-1-budget-ignored', "        (when (plist-get server :fresh) (add 'fresh))\n        (when budget (add 'budget-spent)))",
+     "        (when (plist-get server :fresh) (add 'fresh)))"),
+    (SYNC, 'trace-upload-replay-past-r-budget-ignored',
+     "                  (when budget (add 'budget-spent)))))))\n        (when (and attempt (techo-sync--holds save",
+     "                  nil)))))\n        (when (and attempt (techo-sync--holds save"),
+    (SYNC, 'trace-upload-stall-stage-after-a-412', "        ((memq event '(precondition-failed revision)) 'checking)",
+     "        ((memq event '(precondition-failed revision)) 'waiting)"),
+    (SYNC, 'kept-outlives-its-id', "      (when (plist-get record :kept)\n        (let ((rids", "      (when nil\n        (let ((rids"),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',
