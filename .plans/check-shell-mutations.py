@@ -1,12 +1,12 @@
 """Mutants of slice 0k's shell, each against the shell's whole ERT suite.
 
-The suite is the five ERT files of the shell: the Note file's projection
+The suite is the six ERT files of the shell: the Note file's projection
 and the worker's write (held to the Org contract's prototype), the
 transports (url.el against a loopback server written in the spec, curl as a
-fake program), the shell through a fake transport, and (M1d3a, M1d3b) the
-sync's and the create's facts and values held to every step of the models'
-named traces of them (test/traces/sync.json and create.json, copied with
-them). No Techo server:
+fake program), the shell through a fake transport, and (M1d3a, M1d3b, M1d3c)
+the sync's, the create's and the upload's facts and values held to every step
+of the models' named traces of them (test/traces/sync.json, create.json and
+upload.json, copied with them). No Techo server:
 the end-to-end run is `make check-e2e`, and its own breakages are
 check-e2e-breakages.py. Mutants were written against the code, one guard
 or one value each, before the run showed which spec each fails.
@@ -21,9 +21,10 @@ PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 NOTE, HTTP, SYNC, STORE, MACHINE = 'techo-note.el', 'techo-http.el', 'techo-sync.el', 'techo-store.el', 'techo-machine.el'
 TESTS = ('test/techo-note-test.el', 'test/techo-http-test.el', 'test/techo-sync-test.el',
-         'test/techo-sync-trace-test.el', 'test/techo-create-trace-test.el')
+         'test/techo-sync-trace-test.el', 'test/techo-create-trace-test.el', 'test/techo-upload-trace-test.el')
 FILES = (('techo-machine.el', STORE, HTTP, NOTE, SYNC) + TESTS
-         + ('.plans/body-contract.el', '.plans/org-tags.el', 'test/traces/sync.json', 'test/traces/create.json'))
+         + ('.plans/body-contract.el', '.plans/org-tags.el', 'test/traces/sync.json', 'test/traces/create.json',
+            'test/traces/upload.json'))
 ERT = 'shell-ert'
 
 ENROL_EVENT = '    ;; In an event, so under the lock, and before the buffer changes: a\n    ;; lock lost leaves the buffer as it was.\n    (techo-sync--event\n     (lambda ()\n       (unless (techo-sync--enrolled-p (file-truename file))\n         (techo-store-set-field techo-sync--store :enrolled\n                                (cons (file-truename file)\n                                      (techo-sync-field :enrolled))))))\n'
@@ -968,6 +969,157 @@ MUTANTS = (
     (SYNC, 'create-adopt-without-the-save',
      "                          (techo-sync--holds save frozen)\n                          (techo-sync--create-agrees-p record node))",
      "                          (techo-sync--create-agrees-p record node))"),
+    # M1d3c: the upload's facts and values, held to every step of the models' named traces
+    # (test/techo-upload-trace-test.el); one per fact family and value helper, written for that file.
+    # The upload's facts: those every event reads.
+    (SYNC, 'trace-upload-flag-set-read-as-fresh',
+     "      (when (plist-get server :keeps) (add 'flag-set))\n      (when (plist-get record :covered) (add 'covered))\n      (unless",
+     "      (when (plist-get server :fresh) (add 'flag-set))\n      (when (plist-get record :covered) (add 'covered))\n      (unless"),
+    (SYNC, 'trace-upload-covered-forgotten',
+     "      (when (plist-get record :covered) (add 'covered))\n      (unless (equal (plist-get record :base-mark)",
+     "      (unless (equal (plist-get record :base-mark)"),
+    (SYNC, 'trace-upload-held-forgotten',
+     "      (when (plist-get record :held) (add 'held))\n      (when (plist-get record :reading) (add 'reading))",
+     "      (when (plist-get record :reading) (add 'reading))"),
+    (SYNC, 'trace-upload-reading-forgotten', "      (when (plist-get record :reading) (add 'reading))\n", ''),
+    # A save; a send falling due; a timeout; a resume; a restore learnt.
+    (SYNC, 'trace-upload-refused-differs-on-the-old-save',
+     '(after (plist-put (copy-sequence save) key (plist-get new key))))', '(after save))'),
+    (SYNC, 'trace-upload-ack-kept-never', "(when (and (eq event 'save-tags) (plist-get record :tag-ack)",
+     "(when (and nil (eq event 'save-tags) (plist-get record :tag-ack)"),
+    (SYNC, 'trace-upload-dispatch-fresh-ignored',
+     "         (when (plist-get server :fresh) (add 'fresh))\n         (when (and (null attempt) (null (plist-get record :base-mark))",
+     "         (when (and (null attempt) (null (plist-get record :base-mark))"),
+    (SYNC, 'trace-upload-recover-frozen-never', "        ('recover\n         (when attempt (add 'frozen))",
+     "        ('recover\n         (when nil (add 'frozen))"),
+    (SYNC, 'trace-upload-recover-settle-dropped', "         (cond ((eq (plist-get record :state) 'looking)\n                (dolist (fact (techo-sync--settle-facts",
+     "         (cond ((and nil (eq (plist-get record :state) 'looking))\n                (dolist (fact (techo-sync--settle-facts"),
+    (SYNC, 'trace-upload-recover-budget-ignored', "               (budget (add 'budget-spent))))\n        ('resume",
+     "               (nil (add 'budget-spent))))\n        ('resume"),
+    (SYNC, 'trace-upload-resume-settles-on-the-old-count', "                          (plist-get record :may-have-landed) 0))",
+     "                          (plist-get record :may-have-landed)))"),
+    (SYNC, 'trace-upload-restore-budget-ignored',
+     "         (when attempt (add 'frozen))\n         (when budget (add 'budget-spent)))\n        ((guard answer)",
+     "         (when attempt (add 'frozen)))\n        ((guard answer)"),
+    # An answer's facts.
+    (SYNC, 'trace-upload-live-in-any-state',
+     "      (when (and attempt (techo-sync--live-p record context)\n                 (memq (plist-get record :state)\n"
+     "                       '(waiting checking fetching probing looking)))",
+     "      (when (and attempt (techo-sync--live-p record context))"),
+    (SYNC, 'trace-upload-200-to-a-put-unnamed', "                          ((eq kind 'put) 'applied)))",
+     "                          ((eq kind 'create) 'applied)))"),
+    (SYNC, 'trace-upload-unmarked-for-a-stale-base',
+     '           (equal (plist-get record :base-mark) (plist-get sync :synced)))))', '           t)))'),
+    (SYNC, 'trace-upload-503-may-have-applied', "(when (memq (plist-get answer :status) '(500 504)) (add 'may-have-applied))",
+     "(when (memq (plist-get answer :status) '(500 503 504)) (add 'may-have-applied))"),
+    (SYNC, 'trace-upload-own-write-of-any-outcome',
+     "      (when (and outcome attempt (equal (car outcome) (plist-get attempt :rid)))\n        (add 'own-write))",
+     "      (when outcome\n        (add 'own-write))"),
+    (SYNC, 'trace-upload-acknowledged-by-the-frozen-request', "                 (sender (if own (plist-get attempt :value)\n",
+     "                 (sender (if t (plist-get attempt :value)\n"),
+    (SYNC, 'trace-upload-replay-version-at-any-revision',
+     "                            (and node (eql (plist-get node :revision) r)\n",
+     "                            (and node\n"),
+    (SYNC, 'trace-upload-purged-never', "            (if (null node)\n                (add 'purged)", "            (if nil\n                (add 'purged)"),
+    (SYNC, 'trace-upload-own-by-any-id', '(own (and attempt (equal sent (plist-get attempt :rid))))', '(own attempt)'),
+    (SYNC, 'trace-upload-given-up-covered-ignored', "(when (plist-get given :covered) (add 'given-up-covered))", 'nil'),
+    (SYNC, 'trace-upload-maker-in-any-state',
+     "              (when (and (memq (plist-get record :state) '(merging review handoff))\n                         outcome (equal (car outcome) sent))",
+     "              (when (and outcome (equal (car outcome) sent))"),
+    (SYNC, 'trace-upload-no-news-strictly-below', '(when (or (and base r (<= r (plist-get base :revision)))',
+     '(when (or (and base r (< r (plist-get base :revision)))'),
+    (SYNC, 'trace-upload-at-revision-always', "(when (eql (plist-get node :revision) r) (add 'at-revision))", "(add 'at-revision)"),
+    (SYNC, 'trace-upload-unresolved-review-never', "              (when (eq (plist-get record :result) 'unresolved)\n",
+     '              (when nil\n'),
+    (SYNC, 'trace-upload-refusal-cleared-by-its-id-alone',
+     "                                 (or (equal (plist-get refused :rid) sent)\n                                     (techo-sync--at-base-p save node ack)))",
+     "                                 (equal (plist-get refused :rid) sent))"),
+    (SYNC, 'trace-upload-at-rest-refusal-stands-never', '                  (when (and kept version\n',
+     '                  (when (and nil kept version\n'),
+    (SYNC, 'trace-upload-holds-attempt-always',
+     "        (when (and attempt (techo-sync--holds save (plist-get attempt :value)))\n          (add 'holds-attempt))",
+     "        (when attempt\n          (add 'holds-attempt))"),
+    (SYNC, 'trace-upload-landed-covered-ignored', "            (when (plist-get landed :covered) (add 'landed-covered))))", '            nil))'),
+    (SYNC, 'trace-upload-answer-landed-includes-unknown',
+     '        (let ((landed (cl-find-if (lambda (g) (natnump (plist-get g :landed)))',
+     '        (let ((landed (cl-find-if (lambda (g) (plist-get g :landed))'),
+    # Rule 9's settle.
+    (SYNC, 'trace-upload-settle-budget-ignored',
+     "      (when (and attempt (>= sends techo-sync-attempt-budget)) (add 'budget-spent))\n      (cond ((cl-some",
+     "      (cond ((cl-some"),
+    (SYNC, 'trace-upload-settle-unknown-is-landed', "      (cond ((cl-some (lambda (g) (natnump (plist-get g :landed))) given-up)",
+     "      (cond ((cl-some (lambda (g) (plist-get g :landed)) given-up)"),
+    (SYNC, 'trace-upload-settle-held-open-never', "            ((and held (null outcome)) (add 'held-open))",
+     "            ((and nil held (null outcome)) (add 'held-open))"),
+    (SYNC, 'trace-upload-settle-unknown-is-none', "            (given-up (add 'given-up-unknown))", "            (nil (add 'given-up-unknown))"),
+    (SYNC, 'trace-upload-held-never-of-any-outcome', "                           (equal outcome (cons (plist-get attempt :rid) 'never)))",
+     '                           outcome)'),
+    (SYNC, 'trace-upload-true-base-needs-every-send-answered', '                     ((or outcome (not unresolved))\n',
+     '                     ((not unresolved)\n'),
+    # The reads' facts: the head, a fault, a lookup.
+    (SYNC, 'trace-upload-head-acknowledgment-unread',
+     "      (when (and (eq event 'head) attempt\n                 (techo-sync--holds-tags-otherwise",
+     "      (when (and nil (eq event 'head) attempt\n                 (techo-sync--holds-tags-otherwise"),
+    (SYNC, 'trace-upload-fault-while-looking-unsettled',
+     "       ((and (eq event 'fault) (eq state 'looking))\n        (settle given-up (plist-get record :head)))",
+     "       ((and nil (eq event 'fault) (eq state 'looking))\n        (settle given-up (plist-get record :head)))"),
+    (SYNC, 'trace-upload-probe-budget-left-one-late', "             (< sends (1- techo-sync-attempt-budget)))\n        (add 'budget-left)",
+     "             (< sends techo-sync-attempt-budget))\n        (add 'budget-left)"),
+    (SYNC, 'trace-upload-probe-fresh-ignored', "        (add 'budget-left)\n        (when (plist-get server :fresh) (add 'fresh)))",
+     "        (add 'budget-left))"),
+    (SYNC, 'trace-upload-asked-held-with-an-id-to-ask', '             (null (techo-sync--pending given-up)))\n        ;; Rule 5',
+     '             t)\n        ;; Rule 5'),
+    (SYNC, 'trace-upload-marked-without-a-mark', "           (when (plist-get attempt :mark)\n             (add 'marked)",
+     "           (when t\n             (add 'marked)"),
+    (SYNC, 'trace-upload-lookup-budget-ignored',
+     "                  (if (null (techo-sync--answer-node event json)) (add 'purged)\n                    (when budget (add 'budget-spent)))\n                (settle",
+     "                  (if (null (techo-sync--answer-node event json)) (add 'purged)\n                    nil)\n                (settle"),
+    (SYNC, 'trace-upload-unknown-id-kept-asked', "           collect (if (equal (plist-get g :rid) (plist-get asked :rid))\n",
+     '           collect (if nil\n'),
+    (SYNC, 'trace-upload-covered-unknown-id-kept',
+     '           unless (and covered (equal (plist-get g :rid) (plist-get asked :rid)))\n', ''),
+    # The upload's values.
+    (SYNC, 'trace-upload-freeze-if-match-unread', "                        :if-match (plist-get (plist-get old :base) :revision)\n",
+     '                        :if-match nil\n'),
+    (SYNC, 'trace-upload-freeze-mark-is-the-synced', '                        :mark (or (plist-get old :base-mark) synced)\n',
+     '                        :mark synced\n'),
+    (SYNC, 'trace-upload-freeze-forgets-the-node-as-it-was', '                        :was (plist-get old :base)))))',
+     '                        :was nil))))'),
+    (SYNC, 'trace-upload-generation-not-counted', "('write-generation (put :generation (1+ (or (plist-get old :generation) 0))))",
+     "('write-generation (put :generation 1))"),
+    (SYNC, 'trace-upload-title-saved-as-the-body', "('write-title (setq record (techo-sync--save-field record context :title)))",
+     "('write-title (setq record (techo-sync--save-field record context :body)))"),
+    (SYNC, 'trace-upload-rule-1-put-counted-afresh',
+     "                                    (and (memq 'set-attempt effects)\n                                         (not (eq event 'head)))",
+     "                                    (memq 'set-attempt effects)"),
+    (SYNC, 'trace-upload-rule-1-base-unread', "        ('head (techo-sync--node json))\n        ('not-so-far (plist-get record :head))))))",
+     "        ('head nil)\n        ('not-so-far (plist-get record :head))))))"),
+    (SYNC, 'trace-upload-rule-5-base-unread', "        ('not-so-far (plist-get record :head))))))", "        ('not-so-far nil)))))"),
+    (SYNC, 'trace-upload-found-at-revision-1', "           (cons sent (if (eq (plist-get record :machine) 'create) 1\n",
+     '           (cons sent (if t 1\n'),
+    (SYNC, 'trace-upload-held-unknown-outcome-unnamed',
+     "           ;; Rule 5: the held request's own lookup, under the new mark.\n           (cons sent 'never))",
+     "           ;; Rule 5: the held request's own lookup, under the new mark.\n           (cons sent nil))"),
+    (SYNC, 'trace-upload-given-up-without-its-if-match',
+     '                               :if-match (plist-get (plist-get record :attempt)\n                                                    :if-match)\n',
+     '                               :if-match nil\n'),
+    (SYNC, 'trace-upload-found-keeps-the-given-up', "          ((and (eq event 'found) (memq 'live facts)) nil)",
+     "          ((and (eq event 'found) (memq 'live facts)) given-up)"),
+    (SYNC, 'trace-upload-kept-forgets-the-earlier',
+     '           (put :kept (append (plist-get old :kept)\n                              (list (plist-get old :attempt)))))',
+     '           (put :kept (list (plist-get old :attempt))))'),
+    (SYNC, 'trace-upload-refused-without-its-id', '                               :rid (plist-get context :rid-sent))))',
+     '                               :rid nil)))'),
+    (SYNC, 'trace-upload-stall-stage-of-a-lookup', "               (t 'looking)))\n        (t state)))", "               (t state)))\n        (t state)))"),
+    (SYNC, 'trace-upload-stall-stage-of-a-rule-1-read', "         (cond ((memq 'as-it-was facts) 'waiting)",
+     "         (cond ((memq 'as-it-was facts) 'checking)"),
+    (SYNC, 'trace-upload-hold-never-released', "('clear-held (put :held nil))", "('clear-held nil)"),
+    (SYNC, 'trace-upload-rule-1-read-unmarked', "('set-reading (put :reading t))", "('set-reading nil)"),
+    (SYNC, 'trace-upload-covered-never-cleared', "('clear-covered (put :covered nil))", "('clear-covered nil)"),
+    (SYNC, 'trace-upload-flag-never-cleared', "('clear-flag (setq server (plist-put server :keeps nil)))", "('clear-flag nil)"),
+    (SYNC, 'trace-upload-attempt-never-cleared', "('clear-attempt (put :attempt nil))", "('clear-attempt nil)"),
+    (SYNC, 'trace-upload-head-never-cleared', "('clear-head (put :head nil))", "('clear-head nil)"),
+    (SYNC, 'trace-upload-landing-never-in-doubt', "('set-may-have-landed (put :may-have-landed t))", "('set-may-have-landed nil)"),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',
@@ -987,8 +1139,9 @@ SUITE = Suite(
            'written in the spec),\n'
            '[techo-sync-test.el](../test/techo-sync-test.el) (the shell through a fake transport),\n'
            '[techo-sync-trace-test.el](../test/techo-sync-trace-test.el) (the sync\'s facts and values\n'
-           'held to every step of the models\' named traces) and\n'
-           '[techo-create-trace-test.el](../test/techo-create-trace-test.el) (the create\'s, likewise).\n'
+           'held to every step of the models\' named traces),\n'
+           '[techo-create-trace-test.el](../test/techo-create-trace-test.el) (the create\'s, likewise) and\n'
+           '[techo-upload-trace-test.el](../test/techo-upload-trace-test.el) (the upload\'s, likewise).\n'
            'No Techo server: the end-to-end run and its deliberate breakages are\n'
            '[one-note.md](one-note.md)\'s.'),
     files=FILES,
@@ -996,6 +1149,7 @@ SUITE = Suite(
                                '-l', '{dir}/test/techo-http-test.el', '-l', '{dir}/test/techo-sync-test.el',
                                '-l', '{dir}/test/techo-sync-trace-test.el',
                                '-l', '{dir}/test/techo-create-trace-test.el',
+                               '-l', '{dir}/test/techo-upload-trace-test.el',
                                '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-'),),
     mutants=tuple(Mutant(name, path, old, new) for path, name, old, new in MUTANTS),
     root=ROOT,
