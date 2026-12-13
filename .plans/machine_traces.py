@@ -44,6 +44,22 @@ shell's replay (test/techo-sync-trace-test.el); the tables read only the five:
 Each leaves out what holds its default (SYNC_DEFAULTS, ANSWER_DEFAULTS), and
 is left out when nothing is left. Explored keys keep no values.
 
+A named step of the create (M1d3b) keeps the same three, for its own replay
+(test/techo-create-trace-test.el):
+
+  before   the Note's record before the step, by the model's names: every
+           field of the create model's client but the callback counter and the
+           sync's count, round and stall (`create_values`)
+  after    the same after it
+  answer   the answer the step took, as the model's message has it: its kind,
+           token, request ID, echo, mark and data; whether it was another
+           Note's (`other`); and whether the Note judged it a sign of a
+           restore with no mark to read (`unmarked`, as its sync step has it)
+
+Each leaves out what holds its default (the client's own, CREATE_ANSWER_DEFAULTS);
+a payload or a node inside leaves out its fields at their defaults too, but a
+payload keeps its body and a node its revision, so neither is ever empty.
+
 A trace's state jumps only at a `restore`: where the model restored the
 record after a crash, or a spec set it by hand. Any other jump fails the
 export.
@@ -52,7 +68,7 @@ export.
 import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import replace
+from dataclasses import fields as dataclass_fields, replace
 import json
 from pathlib import Path
 from runpy import run_path
@@ -105,7 +121,11 @@ class Log:
         """One step from BEFORE to AFTER, the record either side. A state that is
         not where the last step left it is a restore: a crash, or a record a
         spec set by hand; anything else is an error of the export. VALUES, a
-        dict, joins the step beside its five keys (`sync_values`)."""
+        dict, or a function that makes one, joins the step beside its five keys
+        (`sync_values`, `create_values`): a function, so explored keys, which
+        keep no values, do not pay for them."""
+        if callable(values):
+            values = values()
         steps = self.traces[-1]['steps']
         last = next((s.get('next', s.get('restore')) for s in reversed(steps)), None)
         if crash:
@@ -631,6 +651,51 @@ def create_effects(fields, d, sent):
                       sends_of([m for m in sent if m is None or m.kind != 'sync'], d.phase, CREATE_NS['REQUESTS']))
 
 
+# The values a named create step keeps for the shell's replay (M1d3b; the module's docstring). The callback counter
+# is the shell's own, and the sync's count, round and stall are the sync's steps' to keep.
+CREATE_LEFT_OUT = ('serial', 'sync_sends', 'sync_round', 'sync_stalled')
+CREATE_ANSWER_DEFAULTS = {'rid': None, 'echo': False, 'mark': None, 'data': None, 'other': False,
+                          'unmarked': False}
+
+
+def create_plain(value):
+    """VALUE, a field of the create model's client or an answer's data, as JSON keeps it: a payload or a node less
+    each field at its default, but a payload's body and a node's revision; a review as {'review': reason}; a
+    merge's result by its fields; a set of marks sorted; any other tuple as a list."""
+    C = CREATE_NS
+    if isinstance(value, (C['Payload'], C['Node'])):
+        kept = 'body' if isinstance(value, C['Payload']) else 'revision'
+        return {f.name: create_plain(getattr(value, f.name)) for f in dataclass_fields(value)
+                if f.name == kept or getattr(value, f.name) != f.default}
+    if isinstance(value, C['Review']):
+        return {'review': value.reason}
+    if isinstance(value, C['Doc']):
+        return {'text': value.text, 'tags': create_plain(value.tags), 'title': value.title}
+    if isinstance(value, frozenset):
+        return sorted(value)
+    if isinstance(value, tuple):
+        return [create_plain(v) for v in value]
+    return value
+
+
+def create_values(c, d, msg=None, unmarked=False):
+    """A create step's values, from client C to D, and the data of MSG, the answer it took, if one (the module's
+    docstring), with UNMARKED, the Note's judgement that it is a sign of a restore with no mark to read (as its sync
+    step keeps it); each left out when nothing differs from its default."""
+    defaults = {f.name: f.default for f in dataclass_fields(c) if f.name not in CREATE_LEFT_OUT}
+
+    def record(client):
+        return {f: create_plain(getattr(client, f)) for f, default in defaults.items()
+                if getattr(client, f) != default}
+    out = {'before': record(c), 'after': record(d)}
+    if msg is not None:
+        answer = {'kind': msg.kind, 'token': msg.token, 'rid': msg.rid, 'echo': msg.echo, 'mark': msg.mark,
+                  'data': create_plain(msg.data), 'other': msg.uid != c.uid, 'unmarked': unmarked}
+        out['answer'] = {k: v for k, v in answer.items()
+                         if k not in CREATE_ANSWER_DEFAULTS or v != CREATE_ANSWER_DEFAULTS[k]}
+    return {k: v for k, v in out.items() if v}
+
+
 def create_take(log, c, d, msg, fields, sent):
     """An answer MSG taking client C to D: a node step and a sync step, or the sync's own read (its token, a
     fault or a 401 to it included)."""
@@ -639,14 +704,15 @@ def create_take(log, c, d, msg, fields, sent):
         if FAN in fields:
             mid = replace(c, **{f: getattr(d, f) for f in SYNC_FIELDS})
             log.add(c.phase, 'restore-learned', create_facts('restore-learned', mid, d, None), d.phase,
-                    create_effects(fields, d, sent), c, d)
+                    create_effects(fields, d, sent), c, d, values=lambda: create_values(mid, d))
         else:
             assert same_node(c, d), 'create: a sync read that learnt no restore changed the Note'
         return
     event = CREATE_ANSWERS[msg.kind]
-    log.add(c.phase, event, create_facts(event, c, d, msg), d.phase, create_effects(fields, d, sent), c, d)
+    unmarked = msg.uid == c.uid and msg.kind == 'restored' and msg.mark is None
+    log.add(c.phase, event, create_facts(event, c, d, msg), d.phase, create_effects(fields, d, sent), c, d,
+            values=lambda: create_values(c, d, msg, unmarked))
     if msg.uid == c.uid:
-        unmarked = msg.kind == 'restored' and msg.mark is None
         sync_answer(log.twin, c, d, msg.mark, unmarked, fields)
     else:
         assert sync_part(c) == sync_part(d), "create: another Note's answer changed the sync"
@@ -697,7 +763,8 @@ def create_watch(log, explored=False):
             # The shell restores the record saved before the request went out, then restarts.
             restored = w.previous
             log.add(restored.phase, 'restart', create_facts('restart', restored, d, None), d.phase,
-                    create_effects(fields - {'serial'}, d, ()), restored, d, crash=True)
+                    create_effects(fields - {'serial'}, d, ()), restored, d, crash=True,
+                    values=lambda: create_values(restored, d))
             log.twin.jump(sync_state(d))
             return
         if event is None:
@@ -714,7 +781,8 @@ def create_watch(log, explored=False):
             create_take(log, c, d, delivered(w, v, ns['REQUESTS']), fields, sent)
             return
         assert sync_part(c) == sync_part(d), f'create: {label} changed the sync'
-        log.add(c.phase, event, create_facts(event, c, d, None), d.phase, create_effects(fields, d, sent), c, d)
+        log.add(c.phase, event, create_facts(event, c, d, None), d.phase, create_effects(fields, d, sent), c, d,
+                values=lambda: create_values(c, d))
 
     def direct(c, name, args, d, sent, fields):
         if name == 'receive':
@@ -722,7 +790,8 @@ def create_watch(log, explored=False):
             return
         event = CREATE_ENTRIES[name]
         assert sync_part(c) == sync_part(d), f'create: {name} changed the sync'
-        log.add(c.phase, event, create_facts(event, c, d, None), d.phase, create_effects(fields, d, [sent]), c, d)
+        log.add(c.phase, event, create_facts(event, c, d, None), d.phase, create_effects(fields, d, [sent]), c, d,
+                values=lambda: create_values(c, d))
 
     real['step'] = step
     ns['step'] = step

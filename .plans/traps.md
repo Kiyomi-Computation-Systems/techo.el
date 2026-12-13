@@ -1180,3 +1180,15 @@ rule that avoids it.
 - **Rule:** after `nreverse`, use only its value. Where the list is
   read again, use `reverse`. A spec with one item cannot see this:
   give a list two.
+
+## A checker kept in a scratch folder reads the checkout it sits in
+
+- **Expected:** the mutant site checker, run from a worktree's root,
+  checks that worktree's mutant lists.
+- **Happened:** it printed the main checkout's count. It finds the
+  repository from its own path (`parents[5]`), not from where it runs.
+- **See it again:** from a worktree with more mutants than `main`,
+  `python3 -B /home/kishu/src/techo.el/.plans/reviews/2026-11-29/work/m1d1/sites.py`
+  prints `main`'s count. Reproduced 2026-12-12 (613 for a tree of 622).
+- **Rule:** a helper finds its tree from the working directory, and
+  prints the count it checked, to be read against the tree's own.

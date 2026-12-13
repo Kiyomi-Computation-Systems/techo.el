@@ -451,6 +451,33 @@ due on shows a new mark, not one left behind."
                                        'dispatch (list :sync due))
                      '(syncing flag-set))))))
 
+(ert-deftest techo-sync-test-a-head-is-adopted-only-as-the-create-made-it ()
+  "A head is adopted only as the frozen create made it, while the save holds it.
+After a create that may have landed, with no promise from the server,
+the head is the only proof (the models' `agrees'): the same body and
+title, revision 1, active; and the latest save still the frozen create.
+Anything else is not `adoptable' (M1d3b)."
+  (let* ((value (list :id techo-sync-test-id :kind "note" :title "Shopping"
+                      :body "* apples\n" :content-type "text/org" :tags [] :props nil))
+         (record (list :id techo-sync-test-id :machine 'create :state 'checking
+                       :frozen value :save value :rid "r1" :may-have-landed t
+                       :sends 1 :live 3)))
+    (cl-flet ((adoptable (record fields)
+                (memq 'adoptable
+                      (techo-sync-facts
+                       record nil 'head
+                       (list :answer (techo-sync-test-answer
+                                      200 (techo-sync-test-node techo-sync-test-id 1 fields))
+                             :token 3 :sync techo-store-fresh-sync)))))
+      (should (adoptable record nil))
+      (should-not (adoptable record '((body . "* pears\n"))))
+      (should-not (adoptable record '((title . "Groceries"))))
+      (should-not (adoptable record '((state . "trashed"))))
+      (should-not (adoptable record '((revision . 2))))
+      (should-not (adoptable (plist-put (copy-sequence record) :save
+                                        (plist-put (copy-sequence value) :body "* pears\n"))
+                             nil)))))
+
 (ert-deftest techo-sync-test-counts-requests-as-the-models-do ()
   "A freeze or a resume starts the count, and each send adds one.
 A step that sends none retires it."

@@ -779,6 +779,16 @@ goes no more and the sync stalls."
   (and (>= (or (plist-get sync :sends) 0) techo-sync-attempt-budget)
        '(budget-spent)))
 
+(defun techo-sync-unmarked-restored-p (record sync answer event)
+  "Return non-nil when ANSWER, to EVENT on RECORD, is a sign of a restore.
+A 412 `restored' showing no mark is one when the copy carried the mark
+synced to, SYNC's: a create's always, a PUT's when its base was read
+under that mark.  The Note's judgement, which the sync takes as
+`unmarked-restored' (`techo-sync-sync-answer-facts')."
+  (and (eq event 'restored) (null (techo-http-mark answer))
+       (or (eq (plist-get record :machine) 'create)
+           (equal (plist-get record :base-mark) (plist-get sync :synced)))))
+
 (defun techo-sync-marks-left (sync mark)
   "Return the mark list left behind once the sync's read showed MARK, sorted.
 SYNC is the record before: the mark the answer that brought the sync
@@ -801,6 +811,15 @@ for the sync; `mark-none' for a 412 `restored' that shows no mark."
           ((not (equal mark (plist-get sync :synced))) (push 'mark-new facts)))
     (when (and (eq event 'restored) (null mark)) (push 'mark-none facts))
     (nreverse facts)))
+
+(defun techo-sync-set-aside-p (sync answer event)
+  "Return non-nil when ANSWER, to EVENT, is set aside for its restore mark.
+SYNC is the client's sync record before it.  Rules 3 and 4, before
+anything else, as the models' `judge_mark': a sync due, a mark left
+behind or another mark (`techo-sync--note-mark-facts') sets the answer
+aside, its request still out."
+  (cl-intersection '(syncing mark-old mark-new)
+                   (techo-sync--note-mark-facts sync answer event)))
 
 (defun techo-sync--as-it-was-p (was head)
   "Return non-nil when HEAD is the node WAS as it was when the write was made.
@@ -2195,23 +2214,14 @@ and the request goes again after the shell's backoff."
     (techo-store-put-record techo-sync--store id record)
     (when (plist-get answer :status)
       (techo-sync--sync-answer
-       answer
-       ;; A 412 `restored' showing no mark is a sign of a restore when the
-       ;; copy carried the mark synced to: a create's always, a PUT's when
-       ;; its base was read under that mark.
-       (and (eq event 'restored) (null (techo-http-mark answer))
-            (or (eq (plist-get record :machine) 'create)
-                (equal (plist-get record :base-mark) (plist-get sync :synced))))))
+       answer (techo-sync-unmarked-restored-p record sync answer event)))
     (when (memq 'mark-old (techo-sync-sync-answer-facts sync answer nil))
       (techo-sync--later id (techo-sync--backoff-delay
                              (max 1 (or (plist-get record :sends) 1)))))
     (cond
-     ((cl-intersection '(syncing mark-old mark-new)
-                       (techo-sync--note-mark-facts sync answer event))
-      ;; Rules 3 and 4, before anything else, as the models' `judge_mark':
-      ;; a sync due, a mark left behind or another mark sets the answer
-      ;; aside, its request still out.  Most answer rows of the tables do
-      ;; not name these facts, so the table is not asked.
+     ((techo-sync-set-aside-p sync answer event)
+      ;; Most answer rows of the tables do not name these facts, so the
+      ;; table is not asked.
       (techo-sync--log 'step "%s: %s set aside by its restore mark (%s)"
                        (techo-sync--name record) (or event (plist-get answer :status))
                        (or (techo-http-mark answer) "a sync is due")))

@@ -288,32 +288,57 @@ both has its row. These are outside.
   review reasons and the payloads; a fact the export computes from the
   models' own predicates. A model change that moves no state, effect name or
   fact is invisible here (machine-mutations.md lists the survivors).
-- **The shell's own facts and values, but for the sync's** (M1d3a). A
-  replay through the tables holds the tables, not the shell that
-  computes the facts and writes the values. For the sync of the
-  restore mark each named step now carries the model's record before
-  and after it and the answer's data, and
-  [techo-sync-trace-test.el](../test/techo-sync-trace-test.el) holds
-  the shell to all 1,409: its facts, its state, and the six values
-  its effects write (the mark synced to, the marks left, the mark due
-  on, the count, the round, the stall), each step from the model's own
-  record. They agree everywhere; an exception would be named, and
-  fails once nothing needs it. **What that holds, and what it does
-  not** (the slice's review): the named traces only. Of the 33 sync
-  keys the explorations reach, 13 have no named step: an answer while
-  due showing a new mark or an unmarked `412`; any answer while
-  stalled; the sync's read while stalled showing the first mark, none,
-  or a 401; and its read while synced. A changed fact or value there
-  fails no trace: two such changes survived, and each has a direct spec
-  now. Each key is a named run to add. Values are compared on every
-  step, but only the 294 with an effect exercise the shell's writing.
-  The answer's `unmarked` flag and the read's round are the model's,
-  fed in: the shell's own judgement of them is its callers', which no
-  trace runs, as transport errors and a 5xx to the read are not in the
-  models' traces at all. The create's and the upload's facts and
-  values are M1d3b and M1d3c; the hand-off's carried values and the
-  shell's wiring (which events a save raises, the pump) no trace can
-  hold; the queue has no shell yet (M3a).
+- **The shell's own facts and values, but for the sync's and the
+  create's** (M1d3a, M1d3b). A replay through the tables holds the
+  tables, not the shell that computes the facts and writes the values.
+  So each named step of the sync and of the create carries the model's
+  record before and after it and the answer's data, and two specs
+  files hold the shell to them, each step from the model's own record.
+  - **The sync**
+    ([techo-sync-trace-test.el](../test/techo-sync-trace-test.el)):
+    all 1,423 named steps, 296 with an effect: its facts, its state
+    and the six values its effects write. They agree everywhere, with
+    no exception. Since M1d3b every sync key the explorations reach
+    has a named step (two runs in `check-tag-nodes.py`).
+  - **The create**
+    ([techo-create-trace-test.el](../test/techo-create-trace-test.el)):
+    all 1,167 named steps, 1,096 with an effect: the event the shell
+    gives an answer; its judgement of a `412` `restored` showing no
+    mark; whether its mark sets the answer aside; its facts; its whole
+    step (`techo-sync--take`: facts, table, effects) and the record
+    that step returns; and the 22 values the effects write.
+  - **Fifteen exceptions, each named with its slice,** and each excuses
+    only the difference its reason names; one that nothing needs fails
+    the specs. Not built yet: Decide, adopting a head as the base, a
+    late answer, a revision read, a merge's apply (M2b); the recheck
+    (M4c); a maker's parent, a save of the parent alone, adopting
+    under a parent (M3b); the tag preview (M4a); a Task (M3c). By
+    design: the shell sets a request's token on the wire and never
+    clears it, the model clears it at each answer; no token is matched
+    twice. Three are findings, below. 138 of the 1,167 steps carry an
+    excused difference.
+  - **Findings** (none reached by a person today but the third):
+    `set-result` writes the event's name, so `uncertain-review`, which
+    reads `identity` or `unresolved` there, never holds in the shell
+    (M4c; the upload's `unresolved-review` has the same cause). A
+    replay of a purged node writes no head where the models write
+    "404" (M3e); nothing reads it. When a restore is learnt the shell
+    forgets a landed ID it had given up on, where the models give it
+    back to be asked again: reached today by a second restore and then
+    a resume, and it ends in a review or one more create that
+    `If-None-Match` keeps from making a second node (for the owner).
+    By reading, not by trace: `techo-sync--create-agrees-p` compares
+    no props, the models' `agrees` does (M2b).
+  - **What it does not hold.** The named traces only: of the 2,105
+    create keys the explorations reach, 1,918 have no named step. No
+    named step finds a landed ID on a purged node (the head `gone`).
+    Two guards no shell spec fails without: `frozen` at a learnt
+    restore needing a request ID, and the intended parent read from
+    the save. The sync answer's `unmarked` flag and its read's round
+    are the model's, fed in. Transport errors and a 5xx to the sync's
+    read are in no trace. The upload is M1d3c; the hand-off's carried
+    values and the shell's wiring (which events a save raises, the
+    pump) no trace can hold; the queue has no shell yet (M3a).
 - **A fact no key of its event holds.** The closure is over each event's
   facts, not every fact of the machine: a key holding a fact no key of its
   event holds still matches a row. The shell does not take such a step

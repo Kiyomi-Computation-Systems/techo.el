@@ -11,7 +11,7 @@ Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `check-tag-nodes.py` 329 tests; `check-bootstrap.py` passes; `check-incoming.py` passes; `check-request-traces.py` passes; `check-note-create.py` passes; `check-note-upload.py` passes.
+Baseline: `check-tag-nodes.py` 331 tests; `check-bootstrap.py` passes; `check-incoming.py` passes; `check-request-traces.py` passes; `check-note-create.py` passes; `check-note-upload.py` passes.
 
 ## Survivors
 
@@ -372,7 +372,7 @@ Baseline: `check-tag-nodes.py` 329 tests; `check-bootstrap.py` passes; `check-in
 | `m1r2-create-held-sent-unmarked-taken-as-final` | `check-note-create.py` | killed | check-tag-nodes.py: `create_sent_with_no_mark_is_not_final_after_a_sync` |
 | `m1r2-create-stripped-restored-dropped` | `check-note-create.py` | killed | check-tag-nodes.py: `create_restored_showing_no_mark_brings_a_sync` |
 | `m1r3-upload-answer-taken-while-syncing` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_answer_showing_the_mark_synced_to_is_set_aside_while_a_sync_is_due`, `upload_late_answer_of_the_replaced_database_is_set_aside_while_a_sync_is_due` |
-| `m1r3-create-answer-taken-while-syncing` | `check-note-create.py` | killed | check-tag-nodes.py: `create_late_answer_of_the_replaced_database_is_set_aside_while_a_sync_is_due` |
+| `m1r3-create-answer-taken-while-syncing` | `check-note-create.py` | killed | check-tag-nodes.py: `create_answers_while_a_sync_is_due_or_stalled_settle_nothing`, `create_late_answer_of_the_replaced_database_is_set_aside_while_a_sync_is_due` |
 | `m1r3-upload-unshown-restored-holds-at-once` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_proxy_that_strips_every_mark_stalls_the_sync`, `upload_restored_showing_no_mark_brings_a_sync` |
 | `m1r3-upload-unshown-restored-of-an-older-base-syncs` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_restored_showing_no_mark_to_a_base_from_before_the_sync_holds_it` |
 | `m1r3-upload-sync-never-stalls` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_proxy_that_strips_every_mark_stalls_the_sync`, `upload_sync_whose_read_shows_no_mark_stalls_after_its_budget` |
@@ -387,7 +387,7 @@ Baseline: `check-tag-nodes.py` 329 tests; `check-bootstrap.py` passes; `check-in
 | `m1r4-upload-earlier-round-decides` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_read_of_an_earlier_sync_decides_nothing`, `upload_a_stalled_syncs_late_read_of_an_earlier_round_decides_nothing` |
 | `m1r4-upload-late-read-after-the-stall-ignored` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_stalled_syncs_read_showing_the_mark_synced_to_was_late_not_a_restore`, `upload_a_syncs_read_answered_after_the_stall_decides` |
 | `m1r4-create-dispatch-while-syncing` | `check-note-create.py` | killed | check-tag-nodes.py: `create_dispatch_waits_while_a_sync_is_due` |
-| `m1r4-create-401-to-the-sync-read-unseen` | `check-note-create.py` | killed | check-tag-nodes.py: `create_a_401_to_the_syncs_read_stalls_it_and_a_late_read_decides` |
+| `m1r4-create-401-to-the-sync-read-unseen` | `check-note-create.py` | killed | check-tag-nodes.py: `create_a_401_to_the_syncs_read_stalls_it_and_a_late_read_decides`, `create_a_syncs_read_answered_after_it_stalled_or_decided` |
 | `m1r4-create-earlier-round-decides` | `check-note-create.py` | killed | check-tag-nodes.py: `create_a_read_of_an_earlier_sync_decides_nothing`, `create_a_stalled_syncs_late_reads` |
 | `m1r5-upload-resume-while-syncing-swallowed` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_resume_while_a_sync_is_due_is_kept` |
 | `m1r5-upload-retry-while-syncing-swallowed` | `check-note-upload.py` | killed | check-tag-nodes.py: `upload_a_retry_while_a_sync_is_due_is_kept` |

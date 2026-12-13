@@ -68,9 +68,14 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1d3b, the create's facts and values held to the traces, is next**
-  ([milestones.md](milestones.md#m1d-models-and-evidence)), then M1d3c
-  (the upload). M1d1, M1d2, M1d3a, M1d4 and M1d5 are done.
+- **The four waiting create combinations are next**
+  ([one-note.md](one-note.md#waiting)): named runs of the create model
+  and the rows they give, then M1d3c (the upload)
+  ([milestones.md](milestones.md#m1d-models-and-evidence)). M1d1, M1d2,
+  M1d3a, M1d3b, M1d4 and M1d5 are done.
+- **For the owner:** after a second restore and a resume the shell
+  forgets a landed ID it had given up on
+  ([machines.md](machines.md)); rare, and no second node.
 - **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
   specs, the lint, the mutation suites the slice touched and the records
   check, then the host's end-to-end checks. `make check-all` runs before
@@ -142,6 +147,30 @@ close-out under **Close-outs**, newest first.
 - **Not done, and where it goes:** the create (M1d3b), the upload
   (M1d3c); the unmarked `412`'s judgement, inline in the answer's
   handler, goes with them.
+### M1 slice M1d3b: the create held to the traces (2026-12-13)
+
+- **Delivers:** each named create step carries the model's record
+  before and after it and its answer; `techo-create-trace-test.el`
+  (9 specs) holds the shell to all 1,167: event, the unmarked `412`,
+  the set-aside, facts, the whole step and its record, 22 values. Two
+  judgements taken out of the answer's handler as pure functions,
+  unchanged: `techo-sync-unmarked-restored-p`, `techo-sync-set-aside-p`.
+  Two named runs give the 13 sync keys that had none a named step.
+- **The review** found the first exceptions excused any difference at
+  a matching step: the shell's guard before a merge could be removed
+  and nothing failed. Each now tests the difference its reason names.
+  It also found the adoption check all but unheld; a spec and four
+  mutants hold it.
+- **Fifteen exceptions and four findings**
+  ([machines.md](machines.md)): one finding is reached today, rarely.
+- **Not done:** the four waiting combinations change the create table
+  and are the next slice.
+- **Evidence:** 222 shell ERT specifications; the shell suite and its
+  record rewritten; the tag suite for the two model specs; the records check;
+  the host's round trip, kill sweep and breakages. `create.json` grew
+  from 352 kB to 1.3 MB; the tables and the explored keys are byte for
+  byte the same. `make check-all` was not run.
+
 ### M1 slice M1d4b: the third blind mutant set (2026-12-12)
 
 - **The set:** 40 single changes to the store, the Note port, the transport and
@@ -982,7 +1011,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 212 shell ERT specifications (84 at the time); the
+- **Evidence:** 222 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

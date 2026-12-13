@@ -1,11 +1,12 @@
 """Mutants of slice 0k's shell, each against the shell's whole ERT suite.
 
-The suite is the four ERT files of the shell: the Note file's projection
+The suite is the five ERT files of the shell: the Note file's projection
 and the worker's write (held to the Org contract's prototype), the
 transports (url.el against a loopback server written in the spec, curl as a
-fake program), the shell through a fake transport, and (M1d3a) the sync's
-facts and values held to every step of the models' named traces of it
-(test/traces/sync.json, copied with them). No Techo server:
+fake program), the shell through a fake transport, and (M1d3a, M1d3b) the
+sync's and the create's facts and values held to every step of the models'
+named traces of them (test/traces/sync.json and create.json, copied with
+them). No Techo server:
 the end-to-end run is `make check-e2e`, and its own breakages are
 check-e2e-breakages.py. Mutants were written against the code, one guard
 or one value each, before the run showed which spec each fails.
@@ -20,9 +21,9 @@ PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 NOTE, HTTP, SYNC, STORE, MACHINE = 'techo-note.el', 'techo-http.el', 'techo-sync.el', 'techo-store.el', 'techo-machine.el'
 TESTS = ('test/techo-note-test.el', 'test/techo-http-test.el', 'test/techo-sync-test.el',
-         'test/techo-sync-trace-test.el')
+         'test/techo-sync-trace-test.el', 'test/techo-create-trace-test.el')
 FILES = (('techo-machine.el', STORE, HTTP, NOTE, SYNC) + TESTS
-         + ('.plans/body-contract.el', '.plans/org-tags.el', 'test/traces/sync.json'))
+         + ('.plans/body-contract.el', '.plans/org-tags.el', 'test/traces/sync.json', 'test/traces/create.json'))
 ERT = 'shell-ert'
 
 ENROL_EVENT = '    ;; In an event, so under the lock, and before the buffer changes: a\n    ;; lock lost leaves the buffer as it was.\n    (techo-sync--event\n     (lambda ()\n       (unless (techo-sync--enrolled-p (file-truename file))\n         (techo-store-set-field techo-sync--store :enrolled\n                                (cons (file-truename file)\n                                      (techo-sync-field :enrolled))))))\n'
@@ -285,8 +286,8 @@ MUTANTS = (
      '  (or nil\n      (if'),
     (SYNC, 'review-restore-no-given-up-reset', '(mapcar (lambda (g) (plist-put (copy-sequence g) :landed nil)) given-up))',
      'given-up)'),
-    (SYNC, 'review-create-unmarked-never', "(or (eq (plist-get record :machine) 'create)\n                (equal",
-     '(or nil\n                (equal'),
+    (SYNC, 'review-create-unmarked-never', "(or (eq (plist-get record :machine) 'create)\n           (equal",
+     '(or nil\n           (equal'),
     (SYNC, 'review-bare-final', "                   (not (and (eq (plist-get record :machine) 'create)\n                             (plist-get record :bare)",
      '                   (not (and nil\n                             (plist-get record :bare)'),
     (SYNC, 'review-given-up-unmarked-never', "                  (unless (plist-get sent :mark)\n                    (add 'given-up-unmarked)",
@@ -860,6 +861,83 @@ MUTANTS = (
      "                             nil)))"),
     (SYNC, 'trace-unanswered-stall-read-as-due', "        ((plist-get sync :stalled) 'stalled)",
      "        ((equal (plist-get sync :stalled) \"401\") 'stalled)\n        ((plist-get sync :stalled) 'due)"),
+    # M1d3b: the create's facts and values, held to every step of the models' named traces
+    # (test/techo-create-trace-test.el); one per fact family and value helper, written for that file.
+    (SYNC, 'trace-create-held-forgotten', "      (when (plist-get record :held) (add 'held))\n      (pcase event\n        ('save",
+     "      (pcase event\n        ('save"),
+    (SYNC, 'trace-create-refused-differs-never', "('save (when (and (plist-get record :refused)",
+     "('save (when (and nil (plist-get record :refused)"),
+    (SYNC, 'trace-create-flag-set-read-as-fresh',
+     "         (when (plist-get server :keeps) (add 'flag-set))\n         (when (plist-get record :covered) (add 'covered))\n"
+     "         (when (plist-get record :may-have-landed)",
+     "         (when (plist-get server :fresh) (add 'flag-set))\n         (when (plist-get record :covered) (add 'covered))\n"
+     "         (when (plist-get record :may-have-landed)"),
+    (SYNC, 'trace-create-stage-fact-from-the-state', """('resume (add (intern (format "stage-%s" (plist-get record :stage)))))""",
+     """('resume (add (intern (format "stage-%s" (plist-get record :state)))))"""),
+    (SYNC, 'trace-create-budget-left-one-late', "(when (< sends (1- techo-sync-attempt-budget)) (add 'budget-left))",
+     "(when (< sends techo-sync-attempt-budget) (add 'budget-left))"),
+    (SYNC, 'trace-create-503-may-have-applied',
+     "         (when (memq (plist-get answer :status) '(500 504))\n           (add 'may-have-applied))",
+     "         (when (memq (plist-get answer :status) '(500 503 504))\n           (add 'may-have-applied))"),
+    (SYNC, 'trace-create-mark-none-without-a-restore',
+     "(when (and (eq event 'restored) (null mark)) (push 'mark-none facts))", "(when (null mark) (push 'mark-none facts))"),
+    (SYNC, 'trace-create-no-node-for-any-head', "(when (eq (plist-get record :head) 'none) (add 'no-node))",
+     "(when (plist-get record :head) (add 'no-node))"),
+    (SYNC, 'trace-create-own-without-a-frozen-create', "(when (and frozen rid (equal sent rid)) (add 'own))",
+     "(when (and rid (equal sent rid)) (add 'own))"),
+    (SYNC, 'trace-create-adopts-any-revision', "(eql (plist-get head :revision) 1)", "(natnump (plist-get head :revision))"),
+    (SYNC, 'trace-create-other-open-always',
+     "(when (cl-find-if (lambda (g) (not (equal (plist-get g :rid)\n"
+     "                                                      (plist-get (car open) :rid))))\n                              open)",
+     "(when open"),
+    (SYNC, 'trace-create-count-kept-at-a-quiet-step', "                      0))))\n    (list record server (nreverse sends))))",
+     "                      (or (plist-get old :sends) 0)))))\n    (list record server (nreverse sends))))"),
+    (SYNC, 'trace-create-ids-forgotten',
+     "(put :ids (append (plist-get old :ids)\n                             (list (techo-sync--need context :rid-new)))))",
+     "(put :ids (list (techo-sync--need context :rid-new))))"),
+    (SYNC, 'trace-create-frozen-from-the-context', "('set-frozen (put :frozen (plist-get old :save))",
+     "('set-frozen (put :frozen (plist-get context :value))"),
+    (SYNC, 'trace-create-final-412-outcome-unnamed',
+     "((and (eq event 'precondition-failed) (memq 'live facts))\n           (cons sent 'never))",
+     "((and (eq event 'precondition-failed) (memq 'live facts))\n           (cons sent nil))"),
+    (SYNC, 'trace-create-given-up-uncovered',
+     "                               :covered (plist-get record :covered)\n                               :landed nil))))",
+     "                               :covered nil\n                               :landed nil))))"),
+    (SYNC, 'trace-create-tag-ack-stored-as-raw',
+     "                               (plist-get (techo-sync--answer-node event json)\n                                          :tags))))",
+     "                               (plist-get (techo-sync--sent old)\n                                          :tags))))"),
+    (SYNC, 'trace-create-stall-stage-always-creating', "((eq (plist-get record :machine) 'create) state)",
+     "((eq (plist-get record :machine) 'create) 'creating)"),
+    (SYNC, 'trace-create-404-head-unwritten', "    ('not-found 'none)", "    ('not-found nil)"),
+    (SYNC, 'trace-create-refusal-code-is-the-status',
+     "                (or (alist-get 'code json)\n                    (plist-get (plist-get context :answer) :status))))",
+     "                (or nil\n                    (plist-get (plist-get context :answer) :status))))"),
+    (SYNC, 'trace-create-replay-base-without-the-body',
+     "(plist-put (techo-sync--node (alist-get 'node json)) :body\n                      (plist-get (techo-sync--sent record) :body)))",
+     "(techo-sync--node (alist-get 'node json)))"),
+    (SYNC, 'trace-create-flag-set-unwritten', "('set-flag (setq server (plist-put server :keeps t)))",
+     "('set-flag (setq server (plist-put server :keeps (plist-get server :keeps))))"),
+    (SYNC, 'trace-create-sent-unmarked-unwritten', "('set-sent-unmarked (put :bare t))", "('set-sent-unmarked (put :bare nil))"),
+    (SYNC, 'trace-create-unmarked-for-a-marked-412', "(and (eq event 'restored) (null (techo-http-mark answer))\n       (or",
+     "(and (eq event 'restored)\n       (or"),
+    # M1d3b's review: a head with the outcome known reads as Decide; the set-aside judgement, taken out of the
+    # answer's handler; a node as the shell keeps it, built from the answer.
+    (SYNC, 'trace-create-decide-never-reached', "(cond (outcome (add 'outcome-known) (add 'undecided))",
+     "(cond (nil (add 'outcome-known) (add 'undecided))"),
+    (SYNC, 'trace-create-set-aside-by-the-sync-alone',
+     "  (cl-intersection '(syncing mark-old mark-new)\n                   (techo-sync--note-mark-facts sync answer event)))",
+     "  (plist-get sync :suspect))"),
+    (SYNC, 'trace-create-node-without-its-state', "(list :id (get 'id) :kind (get 'kind) :state (get 'state)",
+     "(list :id (get 'id) :kind (get 'kind) :state nil"),
+    # M1d3b's review: a head is adopted only as the create made it, and while the save still holds it.
+    (SYNC, 'create-adopt-ignores-the-body', "         (equal (plist-get head :body) (plist-get frozen :body))\n",
+     "         t\n"),
+    (SYNC, 'create-adopt-ignores-the-title', "         (equal (plist-get head :title) (plist-get frozen :title))\n",
+     "         t\n"),
+    (SYNC, 'create-adopt-ignores-the-state', "         (equal (plist-get head :state) \"active\")\n", "         t\n"),
+    (SYNC, 'create-adopt-without-the-save',
+     "                          (techo-sync--holds save frozen)\n                          (techo-sync--create-agrees-p record node))",
+     "                          (techo-sync--create-agrees-p record node))"),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',
@@ -877,15 +955,17 @@ SUITE = Suite(
            '[techo-note-test.el](../test/techo-note-test.el) (held to the Org contract\'s prototype),\n'
            '[techo-http-test.el](../test/techo-http-test.el) (url.el against a loopback server\n'
            'written in the spec),\n'
-           '[techo-sync-test.el](../test/techo-sync-test.el) (the shell through a fake transport) and\n'
+           '[techo-sync-test.el](../test/techo-sync-test.el) (the shell through a fake transport),\n'
            '[techo-sync-trace-test.el](../test/techo-sync-trace-test.el) (the sync\'s facts and values\n'
-           'held to every step of the models\' named traces).\n'
+           'held to every step of the models\' named traces) and\n'
+           '[techo-create-trace-test.el](../test/techo-create-trace-test.el) (the create\'s, likewise).\n'
            'No Techo server: the end-to-end run and its deliberate breakages are\n'
            '[one-note.md](one-note.md)\'s.'),
     files=FILES,
     checks=(Check(ERT, 'ert', (EMACS, '-Q', '--batch', '-l', '{dir}/test/techo-note-test.el',
                                '-l', '{dir}/test/techo-http-test.el', '-l', '{dir}/test/techo-sync-test.el',
                                '-l', '{dir}/test/techo-sync-trace-test.el',
+                               '-l', '{dir}/test/techo-create-trace-test.el',
                                '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-'),),
     mutants=tuple(Mutant(name, path, old, new) for path, name, old, new in MUTANTS),
     root=ROOT,
