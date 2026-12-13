@@ -2597,6 +2597,38 @@ class RestoreMarkTests(unittest.TestCase):
                                                   mark=1))
         self.assertEqual((after.suspect, after.synced, after.sync_stalled), (None, 1, None))
 
+    def test_create_answers_while_a_sync_is_due_or_stalled_settle_nothing(self):
+        # M1d3b: while a sync is due or stalled, an answer showing another mark, a restored refusal showing
+        # none, or an answer showing none is set aside: its request stays out, and the sync is as it was.
+        # Sync keys the explorations reach that no named run did.
+        N, M = CREATE["NOTE_ID"], CREATE["Message"]
+        held = CREATE["Client"](phase="checking", uid=N, local=CREATE["Payload"](), frozen=CREATE["Payload"](),
+                                rid="c1", ids=1, live=4, sends=1, covered=True, unresolved=True, held=True,
+                                synced=1, left=frozenset({0}), suspect=2, sync_round=1)
+        creating = replace(held, phase="creating", held=False, synced=0, left=frozenset())
+        for stalled in (None, "unanswered"):
+            for c, msg in ((held, M("404", 4, N, mark=3)), (creating, M("restored", 4, N, None, "c1", True)),
+                           (held, M("503", 4, N))):
+                c = replace(c, sync_stalled=stalled)
+                with self.subTest(stalled=stalled, answer=msg.kind):
+                    self.assertEqual(c.receive(msg), c)
+
+    def test_create_a_syncs_read_answered_after_it_stalled_or_decided(self):
+        # M1d3b: the sync's own read, answered after the sync stalled, its budget spent: the first mark
+        # decides it; no mark leaves it stalled, and a 401 leaves it stalled for the key. Once synced, no read
+        # decides anything, whatever it shows. Sync keys the explorations reach that no named run did.
+        N, M, S = CREATE["NOTE_ID"], CREATE["Message"], CREATE["SYNC"]
+        stalled = CREATE["Client"](synced=None, suspect=1, sync_round=1, sync_sends=4, sync_stalled="unanswered")
+        self.assertEqual(stalled.receive(M("mark", S, N, 1, mark=1)),
+                         replace(stalled, synced=1, suspect=None, sync_sends=0, sync_stalled=None))
+        self.assertEqual(stalled.receive(M("mark", S, N, 1)), stalled)
+        self.assertEqual(stalled.receive(M("401", S, N)), replace(stalled, sync_stalled="401"))
+        synced = CREATE["Client"](synced=1, left=frozenset({0}), sync_round=1)
+        for msg in (M("mark", S, N, 1, mark=2), M("mark", S, N, 1), M("mark", S, N, 1, mark=1),
+                    M("mark", S, N, 0, mark=2), M("401", S, N)):
+            with self.subTest(read=msg):
+                self.assertEqual(synced.receive(msg), synced)
+
     def test_create_a_read_of_an_earlier_sync_decides_nothing(self):
         c = CREATE["Client"](synced=0, suspect=1, sync_round=2)
         self.assertEqual(c.receive(CREATE["Message"]("mark", CREATE["SYNC"], CREATE["NOTE_ID"], 1, mark=0)), c)

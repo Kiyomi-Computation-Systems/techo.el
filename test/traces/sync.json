@@ -4591,6 +4591,234 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_syncs_read_answered_after_it_stalled_or_decided",
+   "steps": [
+    {
+     "after": {
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "round": 1,
+      "shown": 1
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 4,
+      "sync_stalled": "unanswered",
+      "synced": null
+     },
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [
+      "mark-first"
+     ],
+     "next": "synced",
+     "state": "stalled"
+    },
+    {
+     "restore": "stalled",
+     "why": "set by hand"
+    },
+    {
+     "after": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 4,
+      "sync_stalled": "unanswered",
+      "synced": null
+     },
+     "answer": {
+      "round": 1
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 4,
+      "sync_stalled": "unanswered",
+      "synced": null
+     },
+     "effects": [],
+     "event": "mark-read",
+     "facts": [
+      "mark-none"
+     ],
+     "next": "stalled",
+     "state": "stalled"
+    },
+    {
+     "after": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 4,
+      "sync_stalled": "401",
+      "synced": null
+     },
+     "answer": {
+      "status": 401
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 4,
+      "sync_stalled": "unanswered",
+      "synced": null
+     },
+     "effects": [
+      "set-sync-stalled"
+     ],
+     "event": "mark-read",
+     "facts": [
+      "unauthorized"
+     ],
+     "next": "stalled",
+     "state": "stalled"
+    },
+    {
+     "restore": "synced",
+     "why": "set by hand"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "round": 1,
+      "shown": 2
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "round": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "mark-read",
+     "facts": [
+      "mark-none"
+     ],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "round": 1,
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "mark-read",
+     "facts": [
+      "mark-same"
+     ],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "round": 0,
+      "shown": 2
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "mark-read",
+     "facts": [
+      "other-round"
+     ],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "status": 401
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "mark-read",
+     "facts": [
+      "unauthorized"
+     ],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_timeout_during_the_hold_reads_the_node_again #1",
    "steps": [
     {
@@ -5242,6 +5470,163 @@
      ],
      "next": "synced",
      "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py RestoreMarkTests.test_create_answers_while_a_sync_is_due_or_stalled_settle_nothing",
+   "steps": [
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "suspect": 2,
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 3
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "suspect": 2,
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "after": {
+      "suspect": 2,
+      "sync_round": 1
+     },
+     "answer": {
+      "unmarked": true
+     },
+     "before": {
+      "suspect": 2,
+      "sync_round": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [
+      "unmarked-restored"
+     ],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "suspect": 2,
+      "sync_round": 1,
+      "synced": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "suspect": 2,
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "restore": "stalled",
+     "why": "set by hand"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "suspect": 2,
+      "sync_round": 1,
+      "sync_stalled": "unanswered",
+      "synced": 1
+     },
+     "answer": {
+      "shown": 3
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "suspect": 2,
+      "sync_round": 1,
+      "sync_stalled": "unanswered",
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "stalled",
+     "state": "stalled"
+    },
+    {
+     "after": {
+      "suspect": 2,
+      "sync_round": 1,
+      "sync_stalled": "unanswered"
+     },
+     "answer": {
+      "unmarked": true
+     },
+     "before": {
+      "suspect": 2,
+      "sync_round": 1,
+      "sync_stalled": "unanswered"
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [
+      "unmarked-restored"
+     ],
+     "next": "stalled",
+     "state": "stalled"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "suspect": 2,
+      "sync_round": 1,
+      "sync_stalled": "unanswered",
+      "synced": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "suspect": 2,
+      "sync_round": 1,
+      "sync_stalled": "unanswered",
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "stalled",
+     "state": "stalled"
     }
    ]
   },

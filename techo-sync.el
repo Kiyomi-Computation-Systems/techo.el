@@ -779,6 +779,16 @@ goes no more and the sync stalls."
   (and (>= (or (plist-get sync :sends) 0) techo-sync-attempt-budget)
        '(budget-spent)))
 
+(defun techo-sync-unmarked-restored-p (record sync answer event)
+  "Return non-nil when ANSWER, to EVENT on RECORD, is a sign of a restore.
+A 412 `restored' showing no mark is one when the copy carried the mark
+synced to, SYNC's: a create's always, a PUT's when its base was read
+under that mark.  The Note's judgement, which the sync takes as
+`unmarked-restored' (`techo-sync-sync-answer-facts')."
+  (and (eq event 'restored) (null (techo-http-mark answer))
+       (or (eq (plist-get record :machine) 'create)
+           (equal (plist-get record :base-mark) (plist-get sync :synced)))))
+
 (defun techo-sync-marks-left (sync mark)
   "Return the mark list left behind once the sync's read showed MARK, sorted.
 SYNC is the record before: the mark the answer that brought the sync
@@ -2195,13 +2205,7 @@ and the request goes again after the shell's backoff."
     (techo-store-put-record techo-sync--store id record)
     (when (plist-get answer :status)
       (techo-sync--sync-answer
-       answer
-       ;; A 412 `restored' showing no mark is a sign of a restore when the
-       ;; copy carried the mark synced to: a create's always, a PUT's when
-       ;; its base was read under that mark.
-       (and (eq event 'restored) (null (techo-http-mark answer))
-            (or (eq (plist-get record :machine) 'create)
-                (equal (plist-get record :base-mark) (plist-get sync :synced))))))
+       answer (techo-sync-unmarked-restored-p record sync answer event)))
     (when (memq 'mark-old (techo-sync-sync-answer-facts sync answer nil))
       (techo-sync--later id (techo-sync--backoff-delay
                              (max 1 (or (plist-get record :sends) 1)))))
