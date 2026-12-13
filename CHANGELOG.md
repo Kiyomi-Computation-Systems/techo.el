@@ -67,6 +67,8 @@ Note round trip against a disposable server (`make check-e2e`).
 - A buffer left on a deleted file no longer counts as visiting a Note
   that later gets that file's number, which stopped the feed for it.
 - Logged sentences keep a straight apostrophe in every locale.
+- A refused save's request is no longer kept in the Note's record
+  after it is settled; the record grew with each refusal.
 - A new Note in four rare situations after lost or refused requests no
   longer waits for good: it stalls and `techo-sync-resume` sends it, or
   it is sent.

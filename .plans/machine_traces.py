@@ -60,6 +60,16 @@ Each leaves out what holds its default (the client's own, CREATE_ANSWER_DEFAULTS
 a payload or a node inside leaves out its fields at their defaults too, but a
 payload keeps its body and a node its revision, so neither is ever empty.
 
+A named step of the upload (M1d3c) keeps the same three, for its own replay
+(test/techo-upload-trace-test.el), as the create's do (`upload_values`): every
+field of the upload model's client but the sync's count, round and stall; its
+answer as the model's message has it, with the Note's judgement `unmarked`; and
+for a canonical write, the generation it was asked for (`generation`). A
+version or a request inside leaves out its fields at their defaults, but those
+with none (a version's revision and text; a request's generation, text and
+If-Match); a request's `canonical`, its tags' preview, is left out, being made
+from its tags.
+
 A trace's state jumps only at a `restore`: where the model restored the
 record after a crash, or a spec set it by hand. Any other jump fails the
 export.
@@ -68,7 +78,7 @@ export.
 import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import fields as dataclass_fields, replace
+from dataclasses import MISSING, fields as dataclass_fields, replace
 import json
 from pathlib import Path
 from runpy import run_path
@@ -122,8 +132,8 @@ class Log:
         not where the last step left it is a restore: a crash, or a record a
         spec set by hand; anything else is an error of the export. VALUES, a
         dict, or a function that makes one, joins the step beside its five keys
-        (`sync_values`, `create_values`): a function, so explored keys, which
-        keep no values, do not pay for them."""
+        (`sync_values`, `create_values`, `upload_values`): a function, so
+        explored keys, which keep no values, do not pay for them."""
         if callable(values):
             values = values()
         steps = self.traces[-1]['steps']
@@ -1172,6 +1182,57 @@ def upload_effects(fields, d, sent):
                       sends_of([m for m in sent if m is None or m.kind != 'sync'], d.phase, UPLOAD_NS['REQUESTS']))
 
 
+# The values a named upload step keeps for the shell's replay (M1d3c; the module's docstring). The callback token
+# is kept, as the shell keeps the latest send's; the sync's count, round and stall are the sync's steps' to keep.
+UPLOAD_LEFT_OUT = ('sync_sends', 'sync_round', 'sync_stalled')
+UPLOAD_ANSWER_DEFAULTS = {'rid': None, 'echo': False, 'mark': None, 'data': None, 'unmarked': False}
+
+
+def upload_plain(value):
+    """VALUE, a field of the upload model's client or an answer's data, as JSON keeps it: a version or a request
+    less each field at its default (a request less its tags' preview, `canonical`); a review as {'review':
+    reason}; a merge's result by its fields; a set of marks sorted; any other tuple as a list."""
+    U = UPLOAD_NS
+    if isinstance(value, U['Version']):
+        defaults = U['Version']._field_defaults
+        return {f: upload_plain(getattr(value, f)) for f in value._fields
+                if f not in defaults or getattr(value, f) != defaults[f]}
+    if isinstance(value, U['Attempt']):
+        return {f.name: upload_plain(getattr(value, f.name)) for f in dataclass_fields(value)
+                if f.name != 'canonical' and (f.default is MISSING or getattr(value, f.name) != f.default)}
+    if isinstance(value, U['Review']):
+        return {'review': value.reason}
+    if isinstance(value, U['Doc']):
+        return {'text': value.text, 'tags': upload_plain(value.tags), 'title': value.title}
+    if isinstance(value, frozenset):
+        return sorted(value)
+    if isinstance(value, tuple):
+        return [upload_plain(v) for v in value]
+    return value
+
+
+def upload_values(c, d, msg=None, unmarked=False, generation=None):
+    """An upload step's values, from client C to D, and the data of MSG, the answer it took, if one (the module's
+    docstring), with UNMARKED, the Note's judgement that it is a sign of a restore with no mark to read (as its sync
+    step keeps it), and GENERATION, the one a canonical write was asked for; each left out when nothing differs
+    from its default, but a generation."""
+    defaults = {f.name: f.default for f in dataclass_fields(c) if f.name not in UPLOAD_LEFT_OUT}
+
+    def record(client):
+        return {f: upload_plain(getattr(client, f)) for f, default in defaults.items()
+                if getattr(client, f) != default}
+    out = {'before': record(c), 'after': record(d)}
+    if msg is not None:
+        answer = {'kind': msg.kind, 'token': msg.token, 'rid': msg.rid, 'echo': msg.echo, 'mark': msg.mark,
+                  'data': upload_plain(msg.data), 'unmarked': unmarked}
+        out['answer'] = {k: v for k, v in answer.items()
+                         if k not in UPLOAD_ANSWER_DEFAULTS or v != UPLOAD_ANSWER_DEFAULTS[k]}
+    out = {k: v for k, v in out.items() if v}
+    if generation is not None:
+        out['generation'] = generation
+    return out
+
+
 def upload_take(log, c, d, msg, fields, sent):
     """An answer MSG taking client C to D: a node step and a sync step, or the sync's own read."""
     U = UPLOAD_NS
@@ -1180,13 +1241,14 @@ def upload_take(log, c, d, msg, fields, sent):
         if FAN in fields:
             mid = replace(c, **{f: getattr(d, f) for f in SYNC_FIELDS})
             log.add(c.phase, 'restore-learned', upload_facts('restore-learned', mid, d, None), d.phase,
-                    upload_effects(fields, d, sent), c, d)
+                    upload_effects(fields, d, sent), c, d, values=lambda: upload_values(mid, d))
         else:
             assert same_node(c, d), 'upload: a sync read that learnt no restore changed the Note'
         return
     event = UPLOAD_ANSWERS[msg.kind]
-    log.add(c.phase, event, upload_facts(event, c, d, msg), d.phase, upload_effects(fields, d, sent), c, d)
     unmarked = msg.kind == 'restored' and msg.mark is None and c.mark == c.synced
+    log.add(c.phase, event, upload_facts(event, c, d, msg), d.phase, upload_effects(fields, d, sent), c, d,
+            values=lambda: upload_values(c, d, msg, unmarked))
     sync_answer(log.twin, c, d, msg.mark, unmarked, fields)
 
 
@@ -1232,10 +1294,12 @@ def upload_watch(log, explored=False):
         event = upload_event(label)
         sent = list((Counter(v.wire) - Counter(w.wire)).elements())   # a multiset: a second copy is a send
         if label == 'crash':
-            # The shell restores the record saved before the request went out, then recovers.
+            # The shell restores the record saved before the request went out, then recovers. The token the
+            # model recovers with is past every one sent (`World.issued`), as the shell's latest send set it.
             restored = w.previous
             log.add(restored.phase, 'recover', upload_facts('recover', restored, d, None), d.phase,
-                    upload_effects(fields, d, sent), restored, d, crash=True)
+                    upload_effects(fields, d, sent), restored, d, crash=True,
+                    values=lambda: upload_values(replace(restored, token=max(restored.token, w.issued)), d))
             log.twin.jump(sync_state(d))
             return
         if event is None:
@@ -1251,7 +1315,8 @@ def upload_watch(log, explored=False):
             upload_take(log, c, d, delivered(w, v, ns['REQUESTS']), fields, sent)
             return
         assert sync_part(c) == sync_part(d), f'upload: {label} changed the sync'
-        log.add(c.phase, event, upload_facts(event, c, d, None), d.phase, upload_effects(fields, d, sent), c, d)
+        log.add(c.phase, event, upload_facts(event, c, d, None), d.phase, upload_effects(fields, d, sent), c, d,
+                values=lambda: upload_values(c, d))
 
     def direct(c, name, args, d, sent, fields):
         if name == 'receive':
@@ -1260,7 +1325,8 @@ def upload_watch(log, explored=False):
         event = UPLOAD_ENTRIES[name]
         msg = args[0] if name == 'canonical_write' else None
         assert sync_part(c) == sync_part(d), f'upload: {name} changed the sync'
-        log.add(c.phase, event, upload_facts(event, c, d, msg), d.phase, upload_effects(fields, d, [sent]), c, d)
+        log.add(c.phase, event, upload_facts(event, c, d, msg), d.phase, upload_effects(fields, d, [sent]), c, d,
+                values=lambda: upload_values(c, d, generation=msg))
 
     real['step'] = step
     ns['step'] = step

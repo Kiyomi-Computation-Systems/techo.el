@@ -1588,7 +1588,14 @@ cannot work out signals `techo-sync-outside-slice'."
                                     (eq event 'resume))
                                 0
                               (or (plist-get old :sends) 0)))
-                      0))))
+                      0)))
+      ;; A given-up request is kept, as sent, only while its ID is given
+      ;; up, as the models' `Client' keeps it: an ID that leaves the
+      ;; given-up IDs takes its request's record with it.
+      (when (plist-get record :kept)
+        (let ((rids (mapcar (lambda (g) (plist-get g :rid)) (plist-get record :given-up))))
+          (put :kept (seq-filter (lambda (kept) (member (plist-get kept :rid) rids))
+                                 (plist-get record :kept))))))
     (list record server (nreverse sends))))
 
 ;;;; Steps

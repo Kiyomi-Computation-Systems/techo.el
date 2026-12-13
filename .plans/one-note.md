@@ -300,6 +300,21 @@ at the merge M2b builds:
   the echo: `creating`, `created` (live echo holds-frozen budget-left
   own parent-intended).
 
+**A save that only reorders the tags can stop the Note, and the stop
+sticks** (the review of M1d3c, run through the shell; on `main` since
+the tags' acknowledgment was kept). A new Note's tags the server
+stores otherwise (`Work`, `Home` stored `home`, `work`), then the raw
+tags reordered and saved: the upload table has no row for `idle`,
+`save-tags` (flag-set ack-kept), and the Note stops. A resume, or a
+later edit with the new order kept, stops again; the old order put
+back, or another set of tags, frees it. Nothing is sent and nothing is
+lost. The one row for an acknowledgment kept needs `covered`, which
+the hand-off does not carry, and the upload model never starts from a
+hand-off. With `covered` held (an acknowledgment learnt from a save's
+`200`) the row is taken and the step stops on the acknowledgment it
+cannot write. For the owner: a model run from the hand-off, in M1 or
+with M4a's tag preview.
+
 ## The feed's wire facts, through HTTP
 
 Checked on real pages, with both transports:
@@ -545,10 +560,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 227 shell ERT specifications: the shell with a fake
+- `make test` runs 240 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 407 mutants: 405 killed, 2
+- [The mutation record](shell-mutations.md): 482 mutants: 480 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

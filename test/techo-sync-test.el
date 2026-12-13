@@ -794,6 +794,38 @@ Only a differing save sends again."
         (should-not (plist-get (techo-sync-test-record) :given-up))
         (should (eq (plist-get (techo-sync-test-record) :state) 'idle))))))
 
+(ert-deftest techo-sync-test-a-given-up-requests-record-goes-with-its-id ()
+  "A given-up request is kept, as sent, only while its ID is given up.
+Three refused saves keep three; the save that applies drops their IDs,
+and their records with them (the models' `Client'), so the record does
+not grow.  A lookup that settles one ID drops that record alone."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (dolist (n '(1 2 3))
+      (techo-sync-test-save (techo-sync-test-text nil (format "* huge %d\n" n)))
+      (techo-sync-test-reply (techo-sync-test-echoed 413 '((code . "payload_too_large"))))
+      (should (equal (mapcar (lambda (k) (plist-get k :rid))
+                             (plist-get (techo-sync-test-record) :kept))
+                     (mapcar (lambda (g) (plist-get g :rid))
+                             (plist-get (techo-sync-test-record) :given-up))))
+      (should (= (length (plist-get (techo-sync-test-record) :kept)) n)))
+    (techo-sync-test-save (techo-sync-test-text nil "* small\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 2
+                                                      '((body . "* small\n")))))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'idle))
+    (should-not (plist-get (techo-sync-test-record) :given-up))
+    (should-not (plist-get (techo-sync-test-record) :kept)))
+  (should (equal (plist-get (car (techo-sync-apply-effects
+                                  (list :machine 'upload
+                                        :given-up '((:rid "g1" :covered t :landed nil)
+                                                    (:rid "g2" :covered nil :landed nil))
+                                        :kept '((:rid "g1") (:rid "g2")))
+                                  nil '(write-given-up)
+                                  (list :event 'not-so-far :facts '(live) :rid-sent "g1")))
+                            :kept)
+                 '((:rid "g2")))))
+
 (ert-deftest techo-sync-test-no-transition-stops-and-changes-nothing ()
   "A 409 request_id_reused to a create has no row, and stops the Note.
 The stop names state and event; the record is otherwise as it was."
@@ -2546,6 +2578,49 @@ The Note keeps its own stop and its reason."
                                     nil '(write-given-up) context))
                               :given-up)
                    '((:rid "g1" :landed nil) (:rid "g2" :landed nil))))))
+
+(defun techo-sync-test-upload-save ()
+  "Return the latest save of the upload specs below: a Note value."
+  (list :id techo-sync-test-id :kind "note" :title "Shopping" :body "* apples\n"
+        :content-type "text/org" :tags ["work"] :props nil))
+
+(ert-deftest techo-sync-test-rule-1s-read-at-the-budget-is-spent ()
+  "Rule 1's read finds the node as it was, its budget spent: `budget-spent'.
+No named trace of the models reaches it; their explorations do."
+  (let* ((answer (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 7
+                                                                     '((tags . ["work"])))))
+         (node (techo-sync--node (techo-sync--json answer)))
+         (record (list :id techo-sync-test-id :machine 'upload :state 'checking :reading t
+                       :sends 4 :live 5 :save (techo-sync-test-upload-save) :base node
+                       :attempt (list :value (techo-sync-test-upload-save) :rid "r1"
+                                      :if-match 7 :mark "m" :was node))))
+    (should (equal (techo-sync-facts record '(:keeps t) 'head
+                                     (list :answer answer :token 5 :sync '(:synced "m")))
+                   '(flag-set base-mark-stale reading live holds-attempt as-it-was
+                              budget-spent)))))
+
+(ert-deftest techo-sync-test-own-replay-past-its-revision-at-the-budget-is-spent ()
+  "Our own live replay, the node written since the revision it names, budget spent.
+The copy is read back next, so the spent budget is a fact: `budget-spent'.
+No named trace of the models reaches it; their explorations do."
+  (let* ((answer (techo-sync-test-answer
+                  200 `((revision . 8) (node . ,(techo-sync-test-node techo-sync-test-id 9)))
+                  "r1" '("techo-replayed" . "true")))
+         (record (list :id techo-sync-test-id :machine 'upload :state 'waiting :sends 4 :live 5
+                       :save (techo-sync-test-upload-save)
+                       :base (list :revision 7 :tags ["work"] :body "* apples\n"
+                                   :title "Shopping")
+                       :attempt (list :value (techo-sync-test-upload-save) :rid "r1"
+                                      :if-match 7))))
+    (should (memq 'budget-spent
+                  (techo-sync-facts record '(:keeps t) 'replayed
+                                    (list :answer answer :token 5 :rid-sent "r1"))))))
+
+(ert-deftest techo-sync-test-a-412-stall-resumes-with-the-heads-read ()
+  "An upload that stalls at a 412 resumes with the read of the head.
+No named trace of the models reaches it; their explorations do."
+  (should (eq (techo-sync--stage '(:machine upload) 'precondition-failed 'waiting nil)
+              'checking)))
 
 (ert-deftest techo-sync-test-unknown-request-is-final-only-when-every-copy-was-marked ()
   "A given-up ID's `unknown_request' is final only if every copy was marked.
