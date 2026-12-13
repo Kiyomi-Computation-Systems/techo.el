@@ -1192,3 +1192,16 @@ rule that avoids it.
   prints `main`'s count. Reproduced 2026-12-12 (613 for a tree of 622).
 - **Rule:** a helper finds its tree from the working directory, and
   prints the count it checked, to be read against the tree's own.
+
+## The container passes no environment variable in
+
+- **Expected:** `X=seen scripts/guix-env sh -c 'echo $X'` prints `seen`,
+  and a script in a sibling scratch folder can be run by its path.
+- **Happened:** it prints nothing: only `TERM`, `COLORTERM` and `LANG`
+  pass, and the container sees no folder but the checkout it starts in.
+- **See it again:** from a worktree with a scratch folder
+  `m1d3c` beside it, `X=seen scripts/guix-env sh -c 'echo "X=[$X]"; ls
+  ../m1d3c' < /dev/null` prints `X=[]` and "No such file or directory". Reproduced
+  2026-12-13.
+- **Rule:** pipe a scratch script in on stdin, or copy it into the
+  tree, and put its parameters in what is piped, not the environment.

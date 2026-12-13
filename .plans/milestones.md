@@ -259,7 +259,7 @@ mark since `6c2d7a1` ("The restore mark").
   **M1d3a, done:** the export's values and the sync; **M1d3b, done:**
   the create (fifteen named exceptions for slices not built), and
   the four waiting combinations as named runs (M1d3b2);
-  M1d3c: the upload. The queue waits for its shell (M3a). **M1d4, done:**
+  **M1d3c, done:** the upload. The queue waits for its shell (M3a). **M1d4, done:**
   the blind mutant set (41: eight gaps closed, one bug fixed) and the
   status-word rule (S4). **M1d5,
   done:** CI runs the specs and the lint on Emacs 30.1, which is the

@@ -290,11 +290,11 @@ both has its row. These are outside.
   review reasons and the payloads; a fact the export computes from the
   models' own predicates. A model change that moves no state, effect name or
   fact is invisible here (machine-mutations.md lists the survivors).
-- **The shell's own facts and values, but for the sync's and the
-  create's** (M1d3a, M1d3b). A replay through the tables holds the
+- **The shell's own facts and values, but for the sync's, the
+  create's and the upload's** (M1d3a, M1d3b, M1d3c). A replay through the tables holds the
   tables, not the shell that computes the facts and writes the values.
-  So each named step of the sync and of the create carries the model's
-  record before and after it and the answer's data, and two specs
+  So each named step of the sync, the create and the upload carries the model's
+  record before and after it and the answer's data, and three specs
   files hold the shell to them, each step from the model's own record.
   - **The sync**
     ([techo-sync-trace-test.el](../test/techo-sync-trace-test.el)):
@@ -331,6 +331,26 @@ both has its row. These are outside.
     `If-None-Match` keeps from making a second node (for the owner).
     By reading, not by trace: `techo-sync--create-agrees-p` compares
     no props, the models' `agrees` does (M2b).
+  - **The upload**
+    ([techo-upload-trace-test.el](../test/techo-upload-trace-test.el)):
+    all 1,206 named steps, 1,142 with an effect, compared as the
+    create's are. Nine exceptions: Decide and rule 9's judgement on a
+    head, a late answer, a landing read back, a revision read, a
+    merge's apply (M2b); a purged replay (M3e); the recheck (M4c); the
+    canonical write (M4a); and by design the token, which the shell
+    takes on the wire and the model at the step (559 steps). 167 steps
+    carry an excused difference besides the token.
+  - **The upload's findings,** listed apart from the exceptions in the
+    specs file. A save that reorders the raw tags while an
+    acknowledgment is held stops the Note, and the stop sticks
+    ([one-note.md](one-note.md#waiting)): a person reaches it today
+    (for the owner). `unresolved-review` never holds, as the create's
+    `uncertain-review` (M4c). A lookup that finds its ID landed on a
+    purged node writes 200 as the refusal's code where the models
+    write 404; nothing reads it (M3e). A landed given-up ID is
+    forgotten at a sync, as the create's, here only in `fetching`
+    (M2b). Fixed in M1d3c: a given-up request's record stayed after
+    its ID was dropped, so a Note's record grew with each refusal.
   - **What it does not hold.** The named traces only: of the 2,105
     create keys the explorations reach, 1,908 have no named step. Of
     the 11 keys where a landed ID is found on a purged node (the head
@@ -339,9 +359,17 @@ both has its row. These are outside.
     restore needing a request ID, and the intended parent read from
     the save. The sync answer's `unmarked` flag and its read's round
     are the model's, fed in. Transport errors and a 5xx to the sync's
-    read are in no trace. The upload is M1d3c; the hand-off's carried
-    values and the shell's wiring (which events a save raises, the
-    pump) no trace can hold; the queue has no shell yet (M3a).
+    read are in no trace. Of the 2,816 upload keys the explorations
+    reach, 2,603 have no named step, most of them a head read while
+    `checking`. Five upload guards no spec fails without: no news from
+    a replay of a landing already known; `refusal-stands` on our own
+    answer; rule 5's lookup finding a purged node; the landed IDs
+    dropped at a head; rule 1's rewrite of the attempt's mark. The
+    replays run the pure core (the facts, `techo-sync--take`, the
+    effects): what `:agreed` holds, which events a save raises, the
+    pump, the hand-off and its carried values no trace can hold. The
+    upload model never starts from a hand-off. The queue has no shell
+    yet (M3a).
 - **A fact no key of its event holds.** The closure is over each event's
   facts, not every fact of the machine: a key holding a fact no key of its
   event holds still matches a row. The shell does not take such a step
