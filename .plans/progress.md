@@ -34,10 +34,10 @@ close-out under **Close-outs**, newest first.
   ([local-boundary.md](local-boundary.md)); the create and upload machines
   on the server's request ID ([note-create.md](note-create.md),
   [note-upload.md](note-upload.md)).
-- **The server pin is `748a236`** ([server_pin.py](server_pin.py)), Techo
-  `main` after its slice 12, the tags' normalise route, and its PR #38
-  (moved from `6c2d7a1` on 2026-12-06). Both server probes (`make check-server`), `make check-e2e` and
-  its breakages pass there, on the host, 2026-12-06.
+- **The server pin is `4b829a3`** ([server_pin.py](server_pin.py)), Techo
+  `main` after its slice 13, the OpenAPI description, and its PR #42 (moved from
+  `748a236` on 2026-12-13). Both server probes, `make check-e2e` and
+  its breakages pass there, on the host, 2026-12-13.
 - **The models and the tables hold the restore mark** (M1r2,
   [restore-mark.md](restore-mark.md)): a mark kept with every base, a
   sync whose own read gives the mark, nothing settled or sent while it
@@ -68,10 +68,13 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1's exit is next:** `make check-all`, the host's end-to-end
-  checks and the mutation records
+- **M1's exit ran, 2026-12-13:** `make check-all` whole (with the
+  server at `b5dedaf`), then the host's end-to-end checks at the pin,
+  and the mutation records
   ([milestones.md](milestones.md#m1d-models-and-evidence)). M1d is
   done: M1d1, M1d2, M1d3a, M1d3b, M1d3b2, M1d3c, M1d4, M1d5 and M1d6.
+- **M2a1 is next:** the feed stops halting
+  ([milestones.md](milestones.md#m2a-the-incoming-core)).
 - **For the owner:** a save that only reorders a Note's tags still
   stops the Note in two rare places
   ([one-note.md](one-note.md#waiting)); M1d6 closed the others.
@@ -83,8 +86,9 @@ close-out under **Close-outs**, newest first.
   one Note's write waits twice as long before each resend
   (`techo-sync-backoff`) and stops after its budget
   (`techo-sync-attempt-budget`); nothing holds back the client's other
-  Notes and its feed reads while the server is failing. Not yet given
-  to a slice.
+  Notes and its feed reads while the server is failing. The guide at
+  the pin says a `503` has `Retry-After`. M2c's poll carries it
+  ([milestones.md](milestones.md)).
 - **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
   specs, the lint, the mutation suites the slice touched and the records
   check, then the host's end-to-end checks. `make check-all` runs before
@@ -120,6 +124,43 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### The pin moves to 4b829a3 (2026-12-13)
+
+- **Delivers:** the pin at Techo `4b829a3`, moved from `748a236`. The
+  guide there:
+  - names `openapi.yaml` and says the guide stays the contract;
+  - lists four error codes it had left out (`not_a_task`,
+    `wrong_status`, `status_fixed`, `props_too_large`);
+  - says a `503` has `Retry-After`, and adds "query" to the `400`s that
+    show no mark;
+  - takes four sentences this client asked for (Techo PR #42): rule 7
+    keeps what rule 5 holds back; a `DELETE` adds a `purge` change of
+    its own; a revision read's `404` is told apart by reading the node;
+    a merge after a `412` is from the revision expected;
+  - and rules the other way on the fifth: "A write settled under the
+    old mark is not held back", and is not sent again.
+- **The shell agrees with the fifth, by reading, not by a run:** after a
+  restore it holds back only writes still waiting; a settled Note's
+  next write finds its base read before the sync and reads the node
+  first. [incoming.md](incoming.md)'s design looks up the request that
+  made a base; it confirms and never sends again, and the M2 re-cut
+  does not build it.
+- **Citations:** renumbered in two steps (42 at `b5dedaf`, 30 more at
+  `4b829a3`), the text under each unchanged but one: `api.md:186-190`,
+  the `412` sentence, which gained "from the revision you expected".
+- **What this build does, not the guide:** nothing the probes or the
+  models rely on changed. The trace export's script and every library
+  it loads are unchanged (`git diff`, not a run), so the 27 trace files
+  stand. `vendor/circuit` moved to `45697ce`; only its router changed.
+- **Evidence:** on the host, `make check-server` (the probes' records
+  differ only in the revision), `make check-e2e` and
+  `make check-e2e-breakages`, at `4b829a3`; in the container the
+  records check. `make check-all` ran whole at `b5dedaf`, with M1d6;
+  only the guide changed after it.
+- **Fixed on the way:** in a git worktree `make check-server` looked
+  for the server beside the worktree and ignored `TECHO_SERVER`. Both
+  probes now take it, as `make check-e2e` does.
 
 ### M1 slice M1d6: a tag reorder keeps the acknowledgment (2026-12-13)
 

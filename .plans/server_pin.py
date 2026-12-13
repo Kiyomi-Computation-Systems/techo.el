@@ -1,7 +1,10 @@
 """The Techo server commit the client's plans and probes are checked against."""
 
-# `main` after slice 12, the tags' normalise route (9066a81), and the
-# guide's sentences on a sync's mark, links and given-up requests after a
-# restore (#38). Moved from 6c2d7a1, 2026-12-06. Move it in one commit
-# with the probe results and every record check-records.py reads.
-SERVER_PIN = '748a23609658ba84ae81c9a5f154f7c76f36f36e'
+# `main` after slice 13, the OpenAPI description (8b1df9e, #39), and the
+# guide's five sentences a client author asked for (#42): the guide names
+# `openapi.yaml` and stays the contract, lists four error codes it had
+# left out, says a 503 has `Retry-After`, and says a write settled under
+# the old mark is not held back after a restore. Moved from 748a236,
+# 2026-12-13. Move it in one commit with the probe results and every
+# record check-records.py reads.
+SERVER_PIN = '4b829a3bcc24e232c46e1b8f12afdfa6f8bb39f8'

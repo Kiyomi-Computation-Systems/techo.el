@@ -5,7 +5,7 @@ contract. The client's use of them is [incoming.md](incoming.md), proposed
 in slice 0h of [M0](m0.md), 2026-12-02.
 
 The guide is `docs/api.md` in the Techo repository, read at the server pin
-`748a236` ([server_pin.py](server_pin.py)): "Changes" and its "Keeping a
+`4b829a3` ([server_pin.py](server_pin.py)): "Changes" and its "Keeping a
 copy", "Request IDs", "The restore mark", "Links", "Putting a node away",
 "What can go wrong with a node" and "Paging". Anything read from the server's source, tests or
 traces is **what this build does**, labelled so and cited by `file:line` at
@@ -33,7 +33,7 @@ read the client's own way), which the guide has since corrected.
 | `node.snapshot` | The revision of the newest kept content: the body changed after R only if `snapshot` is above R |
 | `410 cursor_expired` | The database was restored from a backup: every cursor from before gets one, on every account. Once more: a cursor saved before this release (48 characters, not 64) gets one, the first time. An absent `after` never does |
 | A hand-swapped file | A cursor expires only if its own change is gone or different; anything read after that page can differ for good; if you know, start again |
-| What stays | No change is ever removed; a deleted node's earlier items stay, with `node: null` |
+| What stays | No change is ever removed; a `DELETE` adds one change of its own, `op` `purge`; a deleted node's earlier items stay, all with `node: null` |
 | Errors | `400 invalid_request` for an `after` that is not a cursor; a cursor of another account gets a `410` or your own items |
 
 ## Keeping a copy: the guide's rules and the client

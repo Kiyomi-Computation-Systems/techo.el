@@ -11,7 +11,7 @@ Techo repository, is the only contract; it is cited by section ("Log in",
 "Authenticate", "`GET /v1/account`", "`GET /v1/keys`", "`POST
 /v1/keys/{id}/revoke`", "`POST /v1/keys/{id}/regenerate`", "A key's
 fields", "Revoke or regenerate", "Errors"). Those sections are the same at
-the pin, `748a236` (and at `6c2d7a1` before it), as at `eec26de`, where this slice read them, but for
+the pin, `4b829a3` (and at `748a236` and `6c2d7a1` before it), as at `eec26de`, where this slice read them, but for
 the error table's rows for request IDs and the restore mark, which nothing
 here uses, and the three sentences that answer this slice's
 [questions](#questions-for-the-guide) (`76314ad`).
@@ -852,7 +852,7 @@ Where the guide is silent; each is in the slice's report to the owner.
 The client is right without them; each sentence would let it do better.
 
 **Answered, and contract at the pin since slice M1r1** (`6c2d7a1`, and
-`748a236` since 2026-12-06; the guide since `76314ad`). The questions stay
+`4b829a3` since 2026-12-13; the guide since `76314ad`). The questions stay
 below as they were asked.
 
 - 1, in "Authenticate": "A key that gets a `401` does not work again,
