@@ -165,7 +165,7 @@ file. A store an earlier session left takes the restart first:
 
 ## Verification
 
-- `make test`: 39 store ERT specifications
+- `make test`: 40 store ERT specifications
   ([techo-store-test.el](../test/techo-store-test.el)): the floors, the
   settings, the wrapper, the write path, the cursor, every kind of value a
   record holds, the schema, SQLite only in the helpers; then the shell on a
@@ -185,7 +185,7 @@ file. A store an earlier session left takes the restart first:
   url.el and with
   curl; a new Emacs on the same files finishes it. One node, created once; the
   final text on the server and in the file; the record at rest.
-- [store-mutations.md](store-mutations.md): 67 mutants: 67 killed, 0 survived.
+- [store-mutations.md](store-mutations.md): 68 mutants: 68 killed, 0 survived.
   `make check-e2e-breakages` adds three the kill sweep must fail.
 
 ## What is claimed about power loss

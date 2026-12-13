@@ -70,7 +70,7 @@ close-out under **Close-outs**, newest first.
   M1 to M2a.
 - **M1d3b, the create's facts and values held to the traces, is next**
   ([milestones.md](milestones.md#m1d-models-and-evidence)), then M1d3c
-  (the upload). M1d1, M1d2, M1d3a and M1d5 are done; M1d4 is in review.
+  (the upload). M1d1, M1d2, M1d3a, M1d4 and M1d5 are done.
 - **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
   specs, the lint, the mutation suites the slice touched and the records
   check, then the host's end-to-end checks. `make check-all` runs before
@@ -142,6 +142,26 @@ close-out under **Close-outs**, newest first.
 - **Not done, and where it goes:** the create (M1d3b), the upload
   (M1d3c); the unmarked `412`'s judgement, inline in the answer's
   handler, goes with them.
+### M1 slice M1d4b: the third blind mutant set (2026-12-12)
+
+- **The set:** 40 single changes to the store, the Note port, the transport and
+  the shell, written by an agent that saw the product files and no test.
+  31 were killed, one more is killed when run alone, and 8 survived.
+- **Each survivor was a real gap,** now a spec and a mutant in the
+  runners: a lock file overwritten in place; a sync program that exits
+  non-zero; an inject whose result is not read back; a kind other than
+  a Note taken; a file's comment lines enrolled in reverse; a key in a
+  failure's body, and a bare one; the request log left to grow.
+- **A bug in the product, found while closing one:** a file whose head
+  held two or more comment lines had its drawer's last lines read as
+  body, and sent. The head was counted after `nreverse` had cut it to
+  one cell ([traps.md](traps.md)). `techo-note--parse` and the
+  prototype use `reverse`; a spec and a mutant hold each.
+- **Evidence:** 212 shell, 40 store and 76 body-contract ERT
+  specifications; the shell, store and body-contract suites with their
+  records rewritten; the records check; the host's round trip, kill
+  sweep and breakages. `make check-all` was not run.
+
 ### M1 slice M1d4a: status words agree with the decisions (2026-12-12)
 
 - **The rule** (`status-agrees` in `check-records.py`, S4): a document
@@ -962,7 +982,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 210 shell ERT specifications (84 at the time); the
+- **Evidence:** 212 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,
@@ -1163,10 +1183,10 @@ close-out under **Close-outs**, newest first.
 ### M0 slice 0e: the Org contract, PR #8 (2026-12-02)
 
 - **Delivers:** [body-contract.md](body-contract.md), proposed; the pure
-  prototype `body-contract.el` (project, inject, merge, steps); 75
+  prototype `body-contract.el` (project, inject, merge, steps); 76
   body-contract ERT specifications in `make test`, with a seeded fuzz
   that uses Org's parser as oracle; its own mutation runner
-  ([record](body-contract-mutations.md): 158 mutants: 158 killed, 0
+  ([record](body-contract-mutations.md): 159 mutants: 159 killed, 0
   survived); five traps, each reproduced.
 - **Closes:** D1, D2, D3, D5, D7, D10, T2, T6, L5, L10 and the Org halves
   of D4 and D6, in design and prototype.

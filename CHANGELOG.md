@@ -67,6 +67,8 @@ Note round trip against a disposable server (`make check-e2e`).
 - A buffer left on a deleted file no longer counts as visiting a Note
   that later gets that file's number, which stopped the feed for it.
 - Logged sentences keep a straight apostrophe in every locale.
+- A Note file with two or more comment lines above its drawer no longer
+  has the drawer's last lines sent as part of its body.
 - CI runs the specs and the lint on Emacs 30.1.
 - The build: a Makefile whose `make help` lists every target, and a pinned
   Guix container (Emacs 30.2, Python 3.12) reached through
