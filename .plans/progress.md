@@ -165,8 +165,8 @@ close-out under **Close-outs**, newest first.
   ([machines.md](machines.md)): one finding is reached today, rarely.
 - **Not done:** the four waiting combinations change the create table
   and are the next slice.
-- **Evidence:** 222 shell ERT specifications; the shell suite, 31 new
-  mutants; the tag suite for the two model specs; the records check;
+- **Evidence:** 222 shell ERT specifications; the shell suite and its
+  record rewritten; the tag suite for the two model specs; the records check;
   the host's round trip, kill sweep and breakages. `create.json` grew
   from 352 kB to 1.3 MB; the tables and the explored keys are byte for
   byte the same. `make check-all` was not run.
