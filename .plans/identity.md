@@ -1,6 +1,6 @@
 # Identity, credentials and ownership
 
-Status: **proposed**. Slice 0f of [M0](m0.md): who this Emacs is to the
+Status: **accepted**. Slice 0f of [M0](m0.md): who this Emacs is to the
 server, where its key lives, and which Emacs may sync. It closes the
 [review's](reviews/2026-11-29/README.md) D8 and L13, and the lock question
 the [production plan](production-worker-and-feed.md#ownership-and-module-contracts)

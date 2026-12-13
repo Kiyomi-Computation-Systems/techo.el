@@ -68,16 +68,17 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **M1d3, the shell's facts and values held to the traces, is next**
-  ([milestones.md](milestones.md#m1d-models-and-evidence)), then M1d4.
-  M1d is cut in five; M1d1, M1d2 and M1d5 (CI) are done.
+- **M1d3b, the create's facts and values held to the traces, is next**
+  ([milestones.md](milestones.md#m1d-models-and-evidence)), then M1d3c
+  (the upload). M1d1, M1d2, M1d3a and M1d5 are done; M1d4 is in review.
 - **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
   specs, the lint, the mutation suites the slice touched and the records
   check, then the host's end-to-end checks. `make check-all` runs before
   a stack of slices merges and at a milestone's exit. The records check
-  reuses the explorations' kept output unless a model or a module beside
-  it changed; a slice that only adds mutants does not run them again
-  (about 45 minutes).
+  reuses an exploration's kept output unless that model's own sources
+  changed (its file and the files it names; M1d3a): a slice that edits
+  the mutants, the records check or the trace export runs none again
+  (about 45 minutes for the seven).
 - **Decided by the owner, 2026-12-09:** `DATA/account` names the scope
   until M5a; the tree lock, `.techo-account`, `techo-adopt` and the
   overlap check go to M5a; the Bearer registration stays global; M1b3b
@@ -105,6 +106,56 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M1 slice M1d3a: the sync's facts and values held to the traces (2026-12-12)
+
+- **The design** (the owner, 2026-12-12): each named step carries the
+  model's record before and after it and the event's data; an ERT file
+  takes each step from the model's own record through the shell's pure
+  functions and compares. Driving the whole shell from a trace was put
+  aside as out of proportion.
+- **Delivers:** the export's `values` (defaults left out; the five keys
+  the tables read are as they were); the sync's 1,409 steps, the queue
+  model's among them, held in
+  [techo-sync-trace-test.el](../test/techo-sync-trace-test.el): facts,
+  state and six values. `techo-sync-sync-dispatch-facts` taken out of
+  the send, unchanged.
+- **The shell and the models agree on every step:** no exception.
+- **One review:** no wrong result, and the claim cut to size. The
+  replay holds named steps; 13 of the 33 sync keys the explorations
+  reach have none ([machines.md](machines.md#what-is-outside-the-tables)).
+  Two changes on such keys survived the whole shell suite (a stall
+  keeping its first reason, so a 401 said "resume"; the mark the sync
+  is due on read as left behind): a direct spec and two mutants now.
+  The kept-output rule also read `import a, b` as one name; fixed, and
+  its guard now refuses the ways a model could find a source unseen.
+- **Evidence:** each comparison broken by hand once and seen to fail;
+  six mutants, one of them killed by the trace test alone; `make
+  check-slice`, the explorations and the three end-to-end checks on
+  the host; `make check-all` not run. `sync.json` grew from 255 kB to
+  410 kB; the tables and the explored keys are byte for byte the same.
+  [Shell record](shell-mutations.md).
+- **Also:** a model's kept output now depends on that model's own
+  sources only, so the records check stops running the seven
+  explorations whenever the trace export or the records check changes,
+  as this slice and the next two do.
+- **Not done, and where it goes:** the create (M1d3b), the upload
+  (M1d3c); the unmarked `412`'s judgement, inline in the answer's
+  handler, goes with them.
+### M1 slice M1d4a: status words agree with the decisions (2026-12-12)
+
+- **The rule** (`status-agrees` in `check-records.py`, S4): a document
+  that put choices to the owner says "proposed" nowhere once the owner
+  took every one, and "accepted" nowhere before; the plan map's word
+  for a document is the document's own. Four more documents join the
+  form rule: machines, one-note, store, restore-mark.
+- **It failed on five documents** whose choices were all decided on
+  2026-12-02 and 2026-12-03 and which still said "proposed": tags (its
+  0g sections), incoming, body-contract, identity, local-boundary. They
+  say "accepted" now, and the plan map with them.
+- **Evidence:** the rule seen to fail each way (a "proposed" left, the
+  map's word, an "accepted" with the sentence taken out), then
+  `make check-records` with the explorations.
 
 ### M1 slice M1d5: CI on Emacs 30.1 (2026-12-12)
 
@@ -911,7 +962,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 203 shell ERT specifications (84 at the time); the
+- **Evidence:** 210 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

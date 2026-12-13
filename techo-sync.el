@@ -771,6 +771,14 @@ being held; the mark synced to.  A restore has none of these."
           ((null (plist-get sync :synced)) '(mark-first))
           ((equal mark (plist-get sync :synced)) '(mark-same)))))
 
+(defun techo-sync-sync-dispatch-facts (sync)
+  "Return the sync table's facts for the sync's own read, about to go.
+SYNC is the client's sync record.  `budget-spent': the reads sent since
+the sync fell due or was resumed reach the attempt budget, so the read
+goes no more and the sync stalls."
+  (and (>= (or (plist-get sync :sends) 0) techo-sync-attempt-budget)
+       '(budget-spent)))
+
 (defun techo-sync-marks-left (sync mark)
   "Return the mark list left behind once the sync's read showed MARK, sorted.
 SYNC is the record before: the mark the answer that brought the sync
@@ -2316,10 +2324,8 @@ then resume")))
 (defun techo-sync--send-sync ()
   "Send the sync's own read, or stall the sync once its budget is spent."
   (let* ((sync (techo-store-sync techo-sync--store))
-         (taken (techo-sync--sync-take
-                 'dispatch (and (>= (or (plist-get sync :sends) 0)
-                                    techo-sync-attempt-budget)
-                                '(budget-spent)))))
+         (taken (techo-sync--sync-take 'dispatch
+                                       (techo-sync-sync-dispatch-facts sync))))
     (cond ((memq 'send-sync (cddr taken))
            (let ((round (plist-get sync :round)))
              (techo-sync--send (techo-sync-sync-request) "sync"
