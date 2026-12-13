@@ -38521,6 +38521,2346 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_after_the_hand_off_keeps_the_acknowledgment",
+   "steps": [
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "covered": true,
+      "ids": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "echo": true,
+      "kind": "201",
+      "mark": 0,
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_after_the_hand_off_on_an_older_server",
+   "steps": [
+    {
+     "after": {
+      "bare": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "keeps": false,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-frozen",
+      "set-request-id",
+      "set-sent-unmarked",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "mark-unheld"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "bare": true,
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "synced": null,
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "kind": "201",
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "bare": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag",
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "bare",
+      "budget-left",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_at_rest_after_a_restore_learnt",
+   "steps": [
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "covered": true,
+      "ids": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "echo": true,
+      "kind": "201",
+      "mark": 0,
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_at_rest_with_a_mark_met_since_the_hand_off",
+   "steps": [
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "covered": true,
+      "ids": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "echo": true,
+      "kind": "201",
+      "mark": 0,
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_a_put_is_out_after_a_restore_learnt",
+   "steps": [
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "covered": true,
+      "ids": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "echo": true,
+      "kind": "201",
+      "mark": 0,
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_a_put_is_out_after_the_flag_is_set_elsewhere",
+   "steps": [
+    {
+     "after": {
+      "bare": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "keeps": false,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-frozen",
+      "set-request-id",
+      "set-sent-unmarked",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "mark-unheld"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "bare": true,
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "synced": null,
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "kind": "201",
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "bare": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag",
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "bare",
+      "budget-left",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_a_put_is_out_keeps_the_acknowledgment",
+   "steps": [
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "covered": true,
+      "ids": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "echo": true,
+      "kind": "201",
+      "mark": 0,
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_a_put_is_out_on_an_older_server",
+   "steps": [
+    {
+     "after": {
+      "bare": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "keeps": false,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-frozen",
+      "set-request-id",
+      "set-sent-unmarked",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "mark-unheld"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "bare": true,
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "synced": null,
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "kind": "201",
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "bare": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag",
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "bare",
+      "budget-left",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_held_looking_keeps_the_acknowledgment",
+   "steps": [
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "covered": true,
+      "ids": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "echo": true,
+      "kind": "201",
+      "mark": 0,
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_held_reading_the_node_keeps_the_acknowledgment",
+   "steps": [
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "covered": true,
+      "ids": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "echo": true,
+      "kind": "201",
+      "mark": 0,
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_reading_the_node_before_the_first_write",
+   "steps": [
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "covered": true,
+      "ids": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "echo": true,
+      "kind": "201",
+      "mark": 0,
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_refused_after_the_flag_is_set_elsewhere",
+   "steps": [
+    {
+     "after": {
+      "bare": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "keeps": false,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-frozen",
+      "set-request-id",
+      "set-sent-unmarked",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "mark-unheld"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "bare": true,
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "synced": null,
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "kind": "201",
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "bare": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag",
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "bare",
+      "budget-left",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_refused_keeps_the_acknowledgment",
+   "steps": [
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "covered": true,
+      "ids": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "echo": true,
+      "kind": "201",
+      "mark": 0,
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-flag",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_refused_on_an_older_server",
+   "steps": [
+    {
+     "after": {
+      "bare": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "keeps": false,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "queued",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-frozen",
+      "set-request-id",
+      "set-sent-unmarked",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "mark-unheld"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "bare": true,
+      "base": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "established",
+      "rid": "c1",
+      "synced": null,
+      "tag_ack": [
+       [
+        "Server Future",
+        "work"
+       ],
+       [
+        "server-future",
+        "work"
+       ]
+      ],
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "data": {
+       "payload": {
+        "body": "A",
+        "tags": [
+         "server-future",
+         "work"
+        ]
+       },
+       "revision": 1
+      },
+      "kind": "201",
+      "rid": "c1",
+      "token": 1
+     },
+     "before": {
+      "bare": true,
+      "frozen": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A",
+       "tags": [
+        "Server Future",
+        "work"
+       ]
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag",
+      "clear-frozen",
+      "clear-head",
+      "set-base",
+      "set-outcome",
+      "set-tag-ack",
+      "write-given-up",
+      "write-maker-parent",
+      "write-request-count"
+     ],
+     "event": "created",
+     "facts": [
+      "bare",
+      "budget-left",
+      "holds-frozen",
+      "live",
+      "own",
+      "parent-intended",
+      "tags-acknowledged"
+     ],
+     "next": "established",
+     "state": "creating"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_401_to_the_syncs_read_stalls_it_and_a_late_read_decides",
    "steps": [
     {

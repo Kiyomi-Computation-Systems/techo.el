@@ -1544,11 +1544,15 @@ cannot work out signals `techo-sync-outside-slice'."
           ('set-outcome (put :outcome (techo-sync--outcome old context json)))
           ('clear-outcome (put :outcome nil))
           ('set-tag-ack
-           (unless (memq 'own facts)
-             (signal 'techo-sync-outside-slice '(tag-ack)))
-           (put :tag-ack (cons (plist-get (techo-sync--sent old) :tags)
-                               (plist-get (techo-sync--answer-node event json)
-                                          :tags))))
+           (cond ((and (eq event 'save-tags) (memq 'ack-kept facts))
+                  ;; The same raw tags as a set: the acknowledgment held
+                  ;; is kept, as the models' `save_tags' keeps it.
+                  (put :tag-ack (plist-get old :tag-ack)))
+                 ((memq 'own facts)
+                  (put :tag-ack (cons (plist-get (techo-sync--sent old) :tags)
+                                      (plist-get (techo-sync--answer-node event json)
+                                                 :tags))))
+                 (t (signal 'techo-sync-outside-slice '(tag-ack)))))
           ('clear-tag-ack (put :tag-ack nil))
           ('write-given-up (put :given-up (techo-sync--given-up old context)))
           ('write-given-up-requests

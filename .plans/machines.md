@@ -235,7 +235,8 @@ bytes); with M1a2's lost probes, 842, 1,488, 565 and 21 (1,173,961); with
 M1a3's two Notes, 843, 1,488, 565 and 21 (1,174,404); with M1a5's
 probe not settled, the same counts, one create row wider (1,174,378);
 with M1d3b2's four waiting runs, 848 create rows, the others unchanged
-(1,175,879). Each
+(1,175,879); with M1d6's tag-reorder runs, 1,498 upload rows
+(1,178,001). Each
 event's rows then name every fact its keys hold: one free in every row, met both
 ways in each, is split on once, both halves keeping the outcome.
 A combination with two facts of one exclusive group is impossible by
@@ -298,13 +299,13 @@ both has its row. These are outside.
   files hold the shell to them, each step from the model's own record.
   - **The sync**
     ([techo-sync-trace-test.el](../test/techo-sync-trace-test.el)):
-    all 1,436 named steps, 299 with an effect: its facts, its state
+    all 1,500 named steps, 311 with an effect: its facts, its state
     and the six values its effects write. They agree everywhere, with
     no exception. Since M1d3b every sync key the explorations reach
     has a named step (two runs in `check-tag-nodes.py`).
   - **The create**
     ([techo-create-trace-test.el](../test/techo-create-trace-test.el)):
-    all 1,218 named steps, 1,141 with an effect: the event the shell
+    all 1,246 named steps, 1,169 with an effect: the event the shell
     gives an answer; its judgement of a `412` `restored` showing no
     mark; whether its mark sets the answer aside; its facts; its whole
     step (`techo-sync--take`: facts, table, effects) and the record
@@ -317,7 +318,7 @@ both has its row. These are outside.
     under a parent (M3b); the tag preview (M4a); a Task (M3c). By
     design: the shell sets a request's token on the wire and never
     clears it, the model clears it at each answer; no token is matched
-    twice. Three are findings, below. 138 of the 1,218 steps carry an
+    twice. Three are findings, below. 138 of the 1,246 steps carry an
     excused difference.
   - **Findings** (none reached by a person today but the third):
     `set-result` writes the event's name, so `uncertain-review`, which
@@ -333,18 +334,15 @@ both has its row. These are outside.
     no props, the models' `agrees` does (M2b).
   - **The upload**
     ([techo-upload-trace-test.el](../test/techo-upload-trace-test.el)):
-    all 1,206 named steps, 1,142 with an effect, compared as the
+    all 1,322 named steps, 1,252 with an effect, compared as the
     create's are. Nine exceptions: Decide and rule 9's judgement on a
     head, a late answer, a landing read back, a revision read, a
     merge's apply (M2b); a purged replay (M3e); the recheck (M4c); the
     canonical write (M4a); and by design the token, which the shell
-    takes on the wire and the model at the step (559 steps). 167 steps
+    takes on the wire and the model at the step (601 steps). 166 steps
     carry an excused difference besides the token.
   - **The upload's findings,** listed apart from the exceptions in the
-    specs file. A save that reorders the raw tags while an
-    acknowledgment is held stops the Note, and the stop sticks
-    ([one-note.md](one-note.md#waiting)): a person reaches it today
-    (for the owner). `unresolved-review` never holds, as the create's
+    specs file. `unresolved-review` never holds, as the create's
     `uncertain-review` (M4c). A lookup that finds its ID landed on a
     purged node writes 200 as the refusal's code where the models
     write 404; nothing reads it (M3e). A landed given-up ID is
@@ -360,7 +358,7 @@ both has its row. These are outside.
     the save. The sync answer's `unmarked` flag and its read's round
     are the model's, fed in. Transport errors and a 5xx to the sync's
     read are in no trace. Of the 2,816 upload keys the explorations
-    reach, 2,603 have no named step, most of them a head read while
+    reach, 2,592 have no named step, most of them a head read while
     `checking`. Five upload guards no spec fails without: no news from
     a replay of a landing already known; `refusal-stands` on our own
     answer; rule 5's lookup finding a purged node; the landed IDs

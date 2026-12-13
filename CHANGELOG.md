@@ -7,6 +7,12 @@ Each release's changes. Dates are UTC.
 No release yet, and nothing for a user to install. Developers can run one
 Note round trip against a disposable server (`make check-e2e`).
 
+### Fixed
+
+- A save that only reorders a Note's tags no longer stops the Note
+  when the server stores those tags otherwise (`Work` kept as `work`).
+  Two rare cases still stop: see `.plans/one-note.md`, "Waiting".
+
 ### Added
 
 - `techo-machine.el`: the create, upload and queue sync machines as pure

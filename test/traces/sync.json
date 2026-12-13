@@ -2544,6 +2544,231 @@
    ]
   },
   {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_after_the_hand_off_keeps_the_acknowledgment #1",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_after_the_hand_off_on_an_older_server #1",
+   "steps": [
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_at_rest_after_a_restore_learnt #1",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_at_rest_with_a_mark_met_since_the_hand_off #1",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_a_put_is_out_after_a_restore_learnt #1",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_a_put_is_out_after_the_flag_is_set_elsewhere #1",
+   "steps": [
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_a_put_is_out_keeps_the_acknowledgment #1",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_a_put_is_out_on_an_older_server #1",
+   "steps": [
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_held_looking_keeps_the_acknowledgment #1",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_held_reading_the_node_keeps_the_acknowledgment #1",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_reading_the_node_before_the_first_write #1",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_refused_after_the_flag_is_set_elsewhere #1",
+   "steps": [
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_refused_keeps_the_acknowledgment #1",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_refused_on_an_older_server #1",
+   "steps": [
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
    "name": "check-tag-nodes.py RestoreMarkTests.test_create_a_401_to_the_syncs_read_stalls_it_and_a_late_read_decides",
    "steps": [
     {
@@ -10653,6 +10878,990 @@
     {
      "answer": {
       "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_after_the_hand_off_keeps_the_acknowledgment #2",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_after_the_hand_off_on_an_older_server #2",
+   "steps": [
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_at_rest_after_a_restore_learnt #2",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "suspect": 1,
+      "sync_round": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 1
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1
+     },
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "round": 1,
+      "shown": 1
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 1
+     },
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_at_rest_with_a_mark_met_since_the_hand_off #2",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_a_put_is_out_after_a_restore_learnt #2",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "suspect": 1,
+      "sync_round": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 1
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1
+     },
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "round": 1,
+      "shown": 1
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 1
+     },
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_a_put_is_out_after_the_flag_is_set_elsewhere #2",
+   "steps": [
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_a_put_is_out_keeps_the_acknowledgment #2",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_a_put_is_out_on_an_older_server #2",
+   "steps": [
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_held_looking_keeps_the_acknowledgment #2",
+   "steps": [
+    {
+     "after": {
+      "suspect": 1,
+      "sync_round": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 1
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1
+     },
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "round": 1,
+      "shown": 1
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 1
+     },
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_held_reading_the_node_keeps_the_acknowledgment #2",
+   "steps": [
+    {
+     "after": {
+      "suspect": 1,
+      "sync_round": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "effects": [
+      "set-sync-due",
+      "write-sync-round"
+     ],
+     "event": "answer",
+     "facts": [
+      "mark-new"
+     ],
+     "next": "due",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 1
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1
+     },
+     "effects": [
+      "write-sync-count",
+      "send-sync"
+     ],
+     "event": "dispatch",
+     "facts": [],
+     "next": "due",
+     "state": "due"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "round": 1,
+      "shown": 1
+     },
+     "before": {
+      "suspect": 1,
+      "sync_round": 1,
+      "sync_sends": 1
+     },
+     "effects": [
+      "clear-sync-due",
+      "clear-sync-stalled",
+      "restore-learned",
+      "write-marks-left",
+      "write-sync-count",
+      "write-synced-mark"
+     ],
+     "event": "mark-read",
+     "facts": [],
+     "next": "synced",
+     "state": "due"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "answer": {
+      "shown": 1
+     },
+     "before": {
+      "left": [
+       0
+      ],
+      "sync_round": 1,
+      "synced": 1
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_reading_the_node_before_the_first_write #2",
+   "steps": [
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_refused_after_the_flag_is_set_elsewhere #2",
+   "steps": [
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_refused_keeps_the_acknowledgment #2",
+   "steps": [
+    {
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "answer": {
+      "shown": 0
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    }
+   ]
+  },
+  {
+   "name": "check-tag-nodes.py OutgoingTests.test_upload_reorder_while_refused_on_an_older_server #2",
+   "steps": [
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
+     },
+     "effects": [],
+     "event": "answer",
+     "facts": [],
+     "next": "synced",
+     "state": "synced"
+    },
+    {
+     "after": {
+      "synced": null
+     },
+     "before": {
+      "synced": null
      },
      "effects": [],
      "event": "answer",

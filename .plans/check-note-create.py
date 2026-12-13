@@ -1371,9 +1371,11 @@ def trace(*events, server=Server(), client=None, bounds=FULL):
     return w
 
 
-def upload_handoff(c):
-    """Carry the observed canonical base, raw local tags and acknowledgment."""
-    upload = run_path(str(Path(__file__).with_name("check-note-upload.py")))
+def upload_handoff(c, upload=None):
+    """Carry the observed canonical base, raw local tags and acknowledgment.
+    UPLOAD: the upload model's namespace to build them in, so a spec's own
+    steps from the hand-off are that model's; by default a fresh one."""
+    upload = upload or run_path(str(Path(__file__).with_name("check-note-upload.py")))
     node = c.base
     base = upload["Version"](node.revision, node.payload.body, node.payload.tags, node.state,
                              node.payload.parent, node.payload.title)

@@ -520,7 +520,8 @@ omitted. Every recovery decision is held to an oracle of ground truth: the
 model's server records which of our IDs made the node, and then revision 1,
 with its state and parent, is the true base. For a covered create the client
 must match it exactly. One trace hands its base to the upload model, which
-delivers the newer save at revision 2.
+delivers the newer save at revision 2; 14 more start the upload
+model's tag-reorder runs from the hand-off (M1d6).
 
 The server half is also held to the Techo server's own traces:
 [check-request-traces.py](check-request-traces.py) replays them and compares

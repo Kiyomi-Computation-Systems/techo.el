@@ -522,6 +522,21 @@ the record and the server are copied, never changed in place."
   (should-error (techo-sync-apply-effects nil nil '(write-given-up) '(:event head))
                 :type 'techo-sync-outside-slice))
 
+(ert-deftest techo-sync-test-a-tag-save-keeps-the-acknowledgment-only-if-kept ()
+  "A tag save's `set-tag-ack' keeps the acknowledgment held only with `ack-kept'.
+The models' `save_tags' keeps it for the same raw tags as a set; with
+no `ack-kept', a step no model makes, the value is beyond the slice."
+  (let ((record (list :tag-ack '(["Work" "Home"] . ["home" "work"])
+                      :save '(:tags ["Home" "Work"]))))
+    (should (equal (plist-get (car (techo-sync-apply-effects
+                                    record nil '(set-tag-ack)
+                                    '(:event save-tags :facts (flag-set ack-kept))))
+                              :tag-ack)
+                   '(["Work" "Home"] . ["home" "work"])))
+    (should-error (techo-sync-apply-effects record nil '(set-tag-ack)
+                                            '(:event save-tags :facts (flag-set)))
+                  :type 'techo-sync-outside-slice)))
+
 (ert-deftest techo-sync-test-values-only-for-our-own-live-answer ()
   "Base, outcome and given-up IDs come only from our own live answer.
 Any other answer's step is beyond the slice."
@@ -1780,6 +1795,396 @@ The guide: read nothing from an echo on a 401."
     (should (equal (plist-get (techo-sync-test-record) :tag-ack) '(["Work"] . ["work"])))
     (should-not (techo-sync-pending-p (techo-sync-test-record)))
     (should-not techo-sync-test-wire)))
+
+(defconst techo-sync-test-ack '(["Work" "Home"] . ["home" "work"])
+  "The acknowledgment of the raw tags `Work', `Home', stored folded.")
+
+(defun techo-sync-test-handed-off (&optional older mark)
+  "Create the Note with the tags `Work', `Home', which the server folds.
+OLDER: a server that keeps no request IDs, its probe's 404 plain and
+its 201 unechoed.  MARK: the 201 shows it.  The upload record takes
+the Note with the acknowledgment, and not the create's `covered'."
+  (techo-sync-test-save (techo-sync-test-text nil nil "[\"Work\",\"Home\"]"))
+  (techo-sync-test-reply (if older (techo-sync-test-answer 404)
+                           (techo-sync-test-answer 404 '((code . "unknown_request")))))
+  (let* ((node (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"]))))
+         (answer (if older (techo-sync-test-answer 201 node)
+                   (techo-sync-test-echoed 201 node))))
+    (techo-sync-test-reply (if mark (techo-sync-test-marked mark answer) answer)))
+  (let ((record (techo-sync-test-record)))
+    (should (eq (plist-get record :machine) 'upload))
+    (should (equal (plist-get record :tag-ack) techo-sync-test-ack))
+    (should-not (plist-get record :covered)))
+  (should (eq (not (plist-get (techo-sync--server-fields) :keeps)) (and older t))))
+
+(defun techo-sync-test-reorder (body state)
+  "Save the Note with BODY and the tags reordered, `Home', `Work'.
+The save is taken in STATE, and keeps the acknowledgment."
+  (techo-sync-test-save (techo-sync-test-text nil body "[\"Home\",\"Work\"]"))
+  (let ((record (techo-sync-test-record)))
+    (should-not (plist-get record :stopped))
+    (should (eq (plist-get record :state) state))
+    (should (equal (plist-get record :tag-ack) techo-sync-test-ack))
+    (should (equal (plist-get (plist-get record :save) :tags) ["Home" "Work"]))))
+
+(defun techo-sync-test-acknowledged (ack)
+  "Fail unless the Note is at rest with ACK and sends nothing."
+  (let ((record (techo-sync-test-record)))
+    (should-not (plist-get record :stopped))
+    (should (eq (plist-get record :state) 'idle))
+    (should (equal (plist-get record :tag-ack) ack))
+    (should-not (techo-sync-pending-p record)))
+  (should-not techo-sync-test-wire))
+
+(defun techo-sync-test-reordered (revision echo)
+  "Reorder the Note's tags `Work', `Home', then edit its body.
+REVISION is the base's; ECHO non-nil answers the edit's PUT with the
+echo.  The reorder is taken and keeps the acknowledgment, sending
+nothing; the edit sends the tags in their new order, and its 200
+acknowledges that order."
+  (techo-sync-test-reorder "* apples\n" 'idle)
+  (should-not techo-sync-test-wire)
+  (techo-sync-test-sends-the-new-order revision echo))
+
+(defun techo-sync-test-sends-the-new-order (revision echo)
+  "Edit the Note's body, keeping the tags' new order, and answer its PUT.
+REVISION is the base's; ECHO non-nil answers with the echo.  The PUT
+carries the tags in their new order, and its 200 acknowledges them."
+  ;; A later edit that keeps the new order: it stopped as the reorder did.
+  (techo-sync-test-save (techo-sync-test-text nil "* pears\n" "[\"Home\",\"Work\"]"))
+  (let* ((put (techo-sync-test-request)) (body (techo-sync-test-body put)))
+    (should (equal (plist-get put :method) "PUT"))
+    (should (equal (techo-sync-test-header put "If-Match") (format "\"%d\"" revision)))
+    (should (equal (alist-get 'tags body) ["Home" "Work"]))
+    (should (equal (alist-get 'body body) "* pears\n")))
+  (let ((node (techo-sync-test-node techo-sync-test-id (1+ revision)
+                                    '((tags . ["home" "work"]) (body . "* pears\n")))))
+    (techo-sync-test-reply (if echo (techo-sync-test-echoed 200 node)
+                             (techo-sync-test-answer 200 node))))
+  (techo-sync-test-acknowledged '(["Home" "Work"] . ["home" "work"])))
+
+(ert-deftest techo-sync-test-a-reorder-keeps-a-puts-acknowledgment ()
+  "A save that only reorders tags a PUT's 200 acknowledged keeps it.
+As the models' `save_tags' keeps it for the same raw tags as a set:
+the step's `set-tag-ack' writes the acknowledgment held."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil nil "[\"Work\",\"Home\"]"))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 2
+                                                      '((tags . ["home" "work"])))))
+    (should (plist-get (techo-sync-test-record) :covered))
+    (techo-sync-test-reordered 2 t)))
+
+(ert-deftest techo-sync-test-a-reorder-keeps-the-creates-acknowledgment ()
+  "A save that only reorders tags the create's 201 acknowledged keeps it.
+The hand-off carries the acknowledgment and not the create's `covered'
+\(note-create.md); the upload model's runs from the hand-off take the
+save (check-tag-nodes.py, `test_upload_reorder_after_the_hand_off_*').
+It stopped the Note, and every later edit that kept the new order."
+  (techo-sync-test-session
+    (techo-sync-test-handed-off)
+    (techo-sync-test-reordered 1 t)))
+
+(ert-deftest techo-sync-test-a-reorder-keeps-an-older-servers-acknowledgment ()
+  "As the create's, on a server that keeps no request IDs: the flag clear.
+The probe's plain 404 and the unechoed 201 leave the flag clear at the
+hand-off; the reorder is taken, and the edit's PUT goes uncovered."
+  (techo-sync-test-session
+    (techo-sync-test-handed-off t)
+    (techo-sync-test-reordered 1 nil)
+    (should-not (plist-get (techo-sync--server-fields) :keeps))))
+
+(ert-deftest techo-sync-test-a-reorder-while-a-put-is-out ()
+  "A reorder while the PUT is out is taken, the acknowledgment kept.
+The PUT's 200 then acknowledges the raw tags it sent, which the latest
+save holds as a set: the reorder is no edit, and nothing more is sent;
+the next edit's PUT carries the new order.  The upload model's
+`test_upload_reorder_while_a_put_is_out_*' (check-tag-nodes.py), on a
+server that keeps request IDs and on one that keeps none."
+  (dolist (older '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-handed-off older)
+      (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
+      (should (equal (alist-get 'tags (techo-sync-test-body (techo-sync-test-request)))
+                     ["Work" "Home"]))
+      (techo-sync-test-reorder "* one\n" 'waiting)
+      (let ((node (techo-sync-test-node techo-sync-test-id 2
+                                        '((tags . ["home" "work"]) (body . "* one\n")))))
+        (techo-sync-test-reply (if older (techo-sync-test-answer 200 node)
+                                 (techo-sync-test-echoed 200 node))))
+      (techo-sync-test-acknowledged techo-sync-test-ack)
+      (techo-sync-test-sends-the-new-order 2 (not older)))))
+
+(ert-deftest techo-sync-test-a-reorder-while-refused ()
+  "A reorder while Refused is taken, the acknowledgment kept.
+The refused request still holds the latest save, its tags as a set, so
+the Note stays Refused and sends nothing; an edit that differs is sent
+with the new order.  The upload model's `test_upload_reorder_while_\
+refused_*' (check-tag-nodes.py), with and without request IDs."
+  (dolist (older '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-handed-off older)
+      (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
+      (let ((too-large '((code . "payload_too_large"))))
+        (techo-sync-test-reply (if older (techo-sync-test-answer 413 too-large)
+                                 (techo-sync-test-echoed 413 too-large))))
+      (should (eq (plist-get (techo-sync-test-record) :state) 'refused))
+      (techo-sync-test-reorder "* one\n" 'refused)
+      (should-not techo-sync-test-wire)
+      (techo-sync-test-sends-the-new-order 1 (not older)))))
+
+(defun techo-sync-test-reorder-in-a-hold (state)
+  "Reorder the Note's tags while its PUT is held after a restore, in STATE.
+In `checking' its node's read is out, in `looking' its lookup.  The
+hold goes on: the held PUT goes again with its frozen tags, `Work',
+`Home', under the new mark, and its 200 acknowledges them; the next
+edit's PUT carries the new order."
+  (techo-sync-test-synced techo-sync-test-m0)
+  (techo-sync-test-handed-off nil techo-sync-test-m0)
+  (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
+  (let ((rid (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id"))
+        (as-it-was (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"])))))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1 (techo-sync-test-echoed 412 '((code . "restored")))))
+    (techo-sync-test-read-mark techo-sync-test-m1)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (when (eq state 'looking)
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1 (techo-sync-test-answer 200 as-it-was))))
+    (should (plist-get (techo-sync-test-record) :held))
+    (techo-sync-test-reorder "* one\n" state)
+    (when (eq state 'checking)
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1 (techo-sync-test-answer 200 as-it-was))))
+    (should (string-search "/v1/requests/" (car (techo-sync-test-urls))))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1
+                            (techo-sync-test-answer 404 '((code . "unknown_request")))))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (list (techo-sync-test-header put "Techo-Request-Id")
+                           (techo-sync-test-header put "Techo-Mark")
+                           (alist-get 'tags (techo-sync-test-body put)))
+                     (list rid techo-sync-test-m1 ["Work" "Home"]))))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1
+                            (techo-sync-test-echoed
+                             200 (techo-sync-test-node techo-sync-test-id 2
+                                                       '((tags . ["home" "work"])
+                                                         (body . "* one\n"))))))
+    (should-not (plist-get (techo-sync-test-record) :held))
+    (techo-sync-test-acknowledged techo-sync-test-ack)
+    (techo-sync-test-sends-the-new-order 2 t)))
+
+(ert-deftest techo-sync-test-a-reorder-while-held-reading-the-node ()
+  "A reorder while a held PUT's node is read again is taken, the ack kept.
+The upload model's `test_upload_reorder_while_held_reading_the_node_\
+keeps_the_acknowledgment' (check-tag-nodes.py)."
+  (techo-sync-test-session
+    (techo-sync-test-reorder-in-a-hold 'checking)))
+
+(ert-deftest techo-sync-test-a-reorder-while-held-looking ()
+  "A reorder while a held PUT's lookup is out is taken, the acknowledgment kept.
+The upload model's `test_upload_reorder_while_held_looking_keeps_the_\
+acknowledgment' (check-tag-nodes.py)."
+  (techo-sync-test-session
+    (techo-sync-test-reorder-in-a-hold 'looking)))
+
+(defun techo-sync-test-feed-page ()
+  "Return the feed's empty page."
+  (techo-sync-test-answer 200 '((items . []) (cursor . "c0") (latest . ((seq . 0))))))
+
+(defun techo-sync-test-other-node ()
+  "Return the second Note's node at revision 1."
+  (techo-sync-test-node techo-sync-test-other-id 1))
+
+(defun techo-sync-test-restore-learnt (how)
+  "Learn a restore, the mark m1, while the Note rests on a base read at m0.
+HOW is `feed', the feed's page showing it, or `note', a second Note's
+create answered showing it; that create is held and goes on."
+  (cl-flet ((m1 (answer) (techo-sync-test-marked techo-sync-test-m1 answer)))
+    (pcase how
+      ('feed
+       (techo-sync-poll)
+       (techo-sync-test-reply (m1 (techo-sync-test-feed-page)))
+       (techo-sync-test-read-mark techo-sync-test-m1)
+       (techo-sync-test-reply (m1 (techo-sync-test-feed-page))))
+      ('note
+       (techo-sync-test-save (techo-sync-test-other-text) "o.org")
+       (techo-sync-test-reply (m1 (techo-sync-test-echoed 201 (techo-sync-test-other-node))))
+       (techo-sync-test-read-mark techo-sync-test-m1)
+       ;; The second Note's create is held: no node, as before it; its
+       ;; lookup; the create again.
+       (techo-sync-test-reply (m1 (techo-sync-test-answer 404 '((code . "not_found")))))
+       (techo-sync-test-reply (m1 (techo-sync-test-answer 404 '((code . "unknown_request")))))
+       (techo-sync-test-reply (m1 (techo-sync-test-echoed 201 (techo-sync-test-other-node)))))))
+  (should-not techo-sync-test-wire)
+  (let ((record (techo-sync-test-record)))
+    (should (equal (list (plist-get record :state) (plist-get record :stopped)
+                         (plist-get record :base-mark) (techo-sync-test-sync :synced))
+                   (list 'idle nil techo-sync-test-m0 techo-sync-test-m1)))))
+
+(defun techo-sync-test-first-mark-met ()
+  "Meet the first mark, m0, on a second Note's create, after the hand-off.
+The Note rests on a base read with no mark (rule 1)."
+  (techo-sync-test-save (techo-sync-test-other-text) "o.org")
+  (techo-sync-test-reply (techo-sync-test-marked
+                          techo-sync-test-m0 (techo-sync-test-echoed 201 (techo-sync-test-other-node))))
+  (techo-sync-test-read-mark techo-sync-test-m0)
+  (dotimes (_ 3)
+    (when techo-sync-test-wire
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m0
+                              (techo-sync-test-echoed 201 (techo-sync-test-other-node))))))
+  (should-not techo-sync-test-wire)
+  (let ((record (techo-sync-test-record)))
+    (should (equal (list (plist-get record :state) (plist-get record :stopped)
+                         (plist-get record :base-mark) (techo-sync-test-sync :synced))
+                   (list 'idle nil nil techo-sync-test-m0)))))
+
+(defun techo-sync-test-put-lands (as-it-was tags body &optional restored)
+  "Answer the Note's PUT, which carries TAGS and BODY, until it lands.
+AS-IT-WAS is its base's node.  RESTORED: the PUT carries the mark m0
+to a database restored to m1, whose 412 holds it; its node is read
+again, as it was, its lookup says `unknown_request', and it goes again
+under m1.  Otherwise the PUT follows rule 1's read of its node, all at
+m0.  Its 200 lands."
+  (let* ((mark (if restored techo-sync-test-m1 techo-sync-test-m0))
+         (revision (alist-get 'revision as-it-was)))
+    (cl-flet ((marked (answer) (techo-sync-test-marked mark answer)))
+      (unless restored
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+        (techo-sync-test-reply (marked (techo-sync-test-answer 200 as-it-was))))
+      (let* ((put (techo-sync-test-request))
+             (rid (techo-sync-test-header put "Techo-Request-Id")))
+        (should (equal (list (plist-get put :method)
+                             (techo-sync-test-header put "Techo-Mark")
+                             (techo-sync-test-header put "If-Match")
+                             (alist-get 'tags (techo-sync-test-body put))
+                             (alist-get 'body (techo-sync-test-body put)))
+                       (list "PUT" techo-sync-test-m0 (format "\"%d\"" revision) tags body)))
+        (when restored
+          (techo-sync-test-reply (marked (techo-sync-test-echoed 412 '((code . "restored")))))
+          (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+          (techo-sync-test-reply (marked (techo-sync-test-answer 200 as-it-was)))
+          (techo-sync-test-reply (marked (techo-sync-test-answer
+                                          404 '((code . "unknown_request")))))
+          (let ((again (techo-sync-test-request)))
+            (should (equal (list (techo-sync-test-header again "Techo-Request-Id")
+                                 (techo-sync-test-header again "Techo-Mark")
+                                 (alist-get 'tags (techo-sync-test-body again)))
+                           (list rid mark tags)))))
+        (techo-sync-test-reply
+         (marked (techo-sync-test-echoed
+                  200 (techo-sync-test-node techo-sync-test-id (1+ revision)
+                                            `((tags . ["home" "work"]) (body . ,body))))))))))
+
+(ert-deftest techo-sync-test-a-reorder-after-a-restore-learnt-at-rest ()
+  "A reorder at rest, the base read before a restore learnt since, is taken.
+The restore learnt from the feed, or from a second Note's answer; the
+base the hand-off's, or a PUT's after it.  The next edit's PUT carries
+the old mark and the new order: held, then sent again, it lands, and
+its 200 acknowledges the new order.  The upload model's
+`test_upload_reorder_at_rest_after_a_restore_learnt' and, with no PUT
+since the hand-off, `..._with_a_mark_met_since_the_hand_off'."
+  (dolist (case '((feed nil) (note nil) (feed put)))
+    (techo-sync-test-session
+      (techo-sync-test-synced techo-sync-test-m0)
+      (techo-sync-test-handed-off nil techo-sync-test-m0)
+      (let ((base (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"])))))
+        (when (cadr case)
+          (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
+          (setq base (techo-sync-test-node techo-sync-test-id 2
+                                           '((tags . ["home" "work"]) (body . "* one\n"))))
+          (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m0
+                                                         (techo-sync-test-echoed 200 base))))
+        (techo-sync-test-restore-learnt (car case))
+        (techo-sync-test-reorder (alist-get 'body base) 'idle)
+        (should-not techo-sync-test-wire)
+        (techo-sync-test-save (techo-sync-test-text nil "* pears\n" "[\"Home\",\"Work\"]"))
+        (techo-sync-test-put-lands base ["Home" "Work"] "* pears\n" t)
+        (techo-sync-test-acknowledged '(["Home" "Work"] . ["home" "work"]))))))
+
+(ert-deftest techo-sync-test-a-reorder-at-rest-with-a-mark-met-since-the-hand-off ()
+  "A reorder at rest, the first mark met since the hand-off, is taken.
+The next edit's node is read first (rule 1); its PUT carries the new
+order, and its 200 acknowledges it.  The upload model's
+`test_upload_reorder_at_rest_with_a_mark_met_since_the_hand_off'."
+  (techo-sync-test-session
+    (techo-sync-test-handed-off)
+    (techo-sync-test-first-mark-met)
+    (techo-sync-test-reorder "* apples\n" 'idle)
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-save (techo-sync-test-text nil "* pears\n" "[\"Home\",\"Work\"]"))
+    (techo-sync-test-put-lands (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"])))
+                               ["Home" "Work"] "* pears\n")
+    (techo-sync-test-acknowledged '(["Home" "Work"] . ["home" "work"]))))
+
+(ert-deftest techo-sync-test-a-reorder-while-reading-the-node-before-the-first-write ()
+  "A reorder during rule 1's read of the node is taken.
+The read shows the node as it was, so the PUT goes with its frozen
+tags, and its 200 acknowledges them; the next edit's PUT carries the
+new order.  The upload model's
+`test_upload_reorder_while_reading_the_node_before_the_first_write'."
+  (techo-sync-test-session
+    (techo-sync-test-handed-off)
+    (techo-sync-test-first-mark-met)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
+    (should (plist-get (techo-sync-test-record) :reading))
+    (techo-sync-test-reorder "* one\n" 'checking)
+    (techo-sync-test-put-lands (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"])))
+                               ["Work" "Home"] "* one\n")
+    (techo-sync-test-acknowledged techo-sync-test-ack)
+    (techo-sync-test-sends-the-new-order 2 t)))
+
+(ert-deftest techo-sync-test-a-reorder-while-a-put-is-out-after-a-restore-learnt ()
+  "A reorder while a PUT with the mark before a restore is out is taken.
+The PUT is held, sent again with its frozen tags under the new mark,
+and lands; its 200 acknowledges them; the next edit's PUT carries the
+new order.  The upload model's
+`test_upload_reorder_while_a_put_is_out_after_a_restore_learnt'."
+  (techo-sync-test-session
+    (techo-sync-test-synced techo-sync-test-m0)
+    (techo-sync-test-handed-off nil techo-sync-test-m0)
+    (techo-sync-test-restore-learnt 'feed)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
+    (techo-sync-test-reorder "* one\n" 'waiting)
+    (techo-sync-test-put-lands (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"])))
+                               ["Work" "Home"] "* one\n" t)
+    (techo-sync-test-acknowledged techo-sync-test-ack)
+    (techo-sync-test-sends-the-new-order 2 t)))
+
+(ert-deftest techo-sync-test-a-body-and-a-reorder-in-one-save-after-a-restore ()
+  "A save of a new body and the tags reordered, after a restore, is taken whole.
+Its PUT carries the old mark and the new order: held, then sent again,
+it lands, and its 200 acknowledges the new order."
+  (techo-sync-test-session
+    (techo-sync-test-synced techo-sync-test-m0)
+    (techo-sync-test-handed-off nil techo-sync-test-m0)
+    (techo-sync-test-restore-learnt 'feed)
+    (techo-sync-test-reorder "* one\n" 'waiting)
+    (techo-sync-test-put-lands (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"])))
+                               ["Home" "Work"] "* one\n" t)
+    (techo-sync-test-acknowledged '(["Home" "Work"] . ["home" "work"]))))
+
+(ert-deftest techo-sync-test-a-reorder-while-refused-after-the-flag-is-set-elsewhere ()
+  "A reorder while Refused, its request uncovered and the flag set since, is taken.
+A server that kept no request IDs refused it; a second Note's echo set
+the flag.  An edit that differs is sent, covered, with the new order.
+The upload model's
+`test_upload_reorder_while_refused_after_the_flag_is_set_elsewhere'."
+  (techo-sync-test-session
+    (techo-sync-test-handed-off t)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
+    (techo-sync-test-reply (techo-sync-test-answer 413 '((code . "payload_too_large"))))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'refused))
+    (techo-sync-test-save (techo-sync-test-other-text) "o.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-other-node)))
+    (should (plist-get (techo-sync--server-fields) :keeps))
+    (should-not (plist-get (techo-sync-test-record) :covered))
+    (techo-sync-test-reorder "* one\n" 'refused)
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-sends-the-new-order 1 t)))
 
 (ert-deftest techo-sync-test-a-props-change-stops-an-upload ()
   "The upload machine sends no props: a changed TECHO_AT stops the Note."

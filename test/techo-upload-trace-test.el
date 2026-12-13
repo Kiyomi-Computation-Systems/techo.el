@@ -406,18 +406,7 @@ asked again under the new mark (M1r4).  The upload meets it only in \
                                          (seq-remove (lambda (g)
                                                        (equal (plist-get g :rid)
                                                               (aref outcome 0)))
-                                                     (nth 1 difference)))))))
-    (ack-kept (state effects) "none"
-              "A save of the same raw tags as a set while an acknowledgment is \
-held keeps it (`ack-kept', `set-tag-ack'); the shell writes an acknowledgment \
-only from its own request's answer, so it stops the Note on such a save."
-              ,(lambda (step difference)
-                 (and (techo-upload-trace-test-event-p step "save-tags")
-                      (techo-upload-trace-test-fact-p step "ack-kept")
-                      (pcase (car difference)
-                        ('state (techo-upload-trace-test-writes-p difference 'tag-ack))
-                        ('effects (techo-upload-trace-test-unwritten-p
-                                   difference 'tag-ack)))))))
+                                                     (nth 1 difference))))))))
   "Where the shell differs from a model's step in code it runs today.
 Findings of M1d3c, reported for a decision, not gaps a later slice
 closes.  Each entry is as `techo-upload-trace-test-exceptions' has

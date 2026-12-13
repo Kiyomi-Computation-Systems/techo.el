@@ -730,6 +730,220 @@ class OutgoingTests(unittest.TestCase):
         after, _ = client.receive(reply)
         self.assertEqual((after.state, after.tag_ack), ("clean", (("Server Future", "work"), ("server-future", "work"))))
 
+    # M1d6: a reorder of the tags the create's 201 acknowledged, from the record the create's hand-off leaves
+    # (note-create.md: the base, the latest save and the tag correspondence, not the create's covered mark). The
+    # flag and the mark are the server's: the upload's world has the create's.
+    RAW, REORDERED, STORED = ("Server Future", "work"), ("work", "Server Future"), ("server-future", "work")
+
+    def handed_off(self, server, client):
+        """The create of RAW, from CLIENT queued, established on SERVER; then the upload world its hand-off
+        leaves (`upload_handoff`), built in UPLOAD, so the steps from it are the upload model's."""
+        local = CREATE["Payload"](tags=self.RAW)
+        created = CREATE["trace"]("connect", "dispatch", "serve 1", "deliver 1", server=server,
+                                  client=replace(client, uid=CREATE["NOTE_ID"], phase="queued", local=local)).client
+        self.assertEqual((created.phase, created.tag_ack, created.keeps, created.covered),
+                         ("established", (self.RAW, self.STORED), server.modern, server.modern))
+        w = CREATE["upload_handoff"](created, UPLOAD)
+        if not server.modern:
+            w = self.old(client=w.client, history=w.history, seen=w.seen)
+        c = w.client
+        self.assertEqual((c.local, c.tags, c.base.tags, c.tag_ack, c.keeps, c.covered, c.state),
+                         (created.local.body, self.RAW, self.STORED, created.tag_ack, created.keeps, False, "clean"))
+        return w
+
+    REORDER = "tags reordered"
+
+    def reordered(self, w, bounds=None):
+        """The person's save of the tags REORDERED, taken as `edges` takes a tag save, through `UPLOAD["step"]`, so
+        the model's own `check` judges the step. No label of TAGS reorders: this one is the spec's, for this step
+        alone. Then the tag save's checks again, and the acknowledgment held, kept: the same raw tags as a set."""
+        c = w.client
+        UPLOAD["TAGS"][self.REORDER] = self.REORDERED
+        try:
+            w = UPLOAD["step"](w, self.REORDER, bounds or UPLOAD["FULL"])
+        finally:
+            del UPLOAD["TAGS"][self.REORDER]
+        d = w.client
+        self.assertEqual((d.tags, d.generation, d.local, d.attempt), (self.REORDERED, c.generation + 1, c.local,
+                                                                       c.attempt))
+        self.assertEqual((d.tag_ack, d.phase), ((self.RAW, self.STORED), c.phase))
+        return w
+
+    def stepped(self, w, *events, bounds=None):
+        for event in events:
+            w = UPLOAD["step"](w, event, bounds or UPLOAD["FULL"])
+        return w
+
+    def answered(self, w, bounds=None):
+        """The oldest request on the wire served, and its answer delivered."""
+        m = next(m for m in w.wire if m.kind in UPLOAD["REQUESTS"])
+        return self.stepped(w, f"serve {m.token}", f"deliver {m.token}", bounds=bounds)
+
+    def rested(self, w, tags, bounds=None):
+        """Answer what goes out until the Note rests, a hold's reads and lookups included: every PUT carries the
+        raw TAGS, and the last one's 200 acknowledges them. Return the world after."""
+        base, puts = w.client.base.revision, []
+        while w.wire:
+            puts += [m for m in w.wire if m.kind == "put" and m not in puts]
+            w = self.answered(w, bounds)
+        self.assertTrue(puts)
+        self.assertEqual({(m.data.tags, m.data.expected) for m in puts}, {(tags, base)})
+        self.assertEqual((w.client.state, w.client.base.revision, w.client.base.tags, w.client.tag_ack),
+                         ("clean", base + 1, self.STORED, (tags, self.STORED)))
+        return w
+
+    def sent_reordered(self, w, text, bounds=None):
+        """Save TEXT and send it: its PUT carries the tags in their new order, and its 200 acknowledges that
+        order. Return the world after."""
+        w = self.rested(self.stepped(w, f"save {text}", "dispatch", bounds=bounds), self.REORDERED, bounds)
+        self.assertEqual(w.client.covered, w.client.keeps)   # a new freeze: covered on a set flag
+        return w
+
+    def reorder_then_edit(self, w, bounds=None, text="B"):
+        """At rest: reorder, then save TEXT and send it. The acknowledgment is kept, so the reorder is no edit."""
+        w = self.reordered(w, bounds)
+        self.assertEqual((w.client.state, w.wire), ("clean", ()))
+        return self.sent_reordered(w, text, bounds)
+
+    def reorder_while_waiting(self, w, text="B", bounds=None):
+        """Save TEXT and send it; reorder while its PUT is out. Its 200, after the reorder, acknowledges the raw
+        tags it sent, which the latest save holds as a set: the reorder is no edit, and nothing more is sent
+        until the next save, whose PUT carries the new order."""
+        w = self.stepped(w, f"save {text}", "dispatch", bounds=bounds)
+        self.assertEqual((w.client.phase, w.wire[0].data.tags), ("waiting", self.RAW))
+        w = self.rested(self.reordered(w, bounds), self.RAW, bounds)
+        return self.sent_reordered(w, "A" if text == "B" else "B", bounds)
+
+    def reorder_while_refused(self, w):
+        """Save the body the server refuses (413); reorder while Refused. The refused request still holds the
+        latest save, as a set, so the Note stays Refused and sends nothing; a save that differs (B) is sent,
+        with the new order."""
+        w = self.answered(self.stepped(w, "save huge", "dispatch"))
+        self.assertEqual((w.client.phase, w.client.refused.tags), ("refused", self.RAW))
+        w = self.reordered(w)
+        self.assertEqual((w.client.phase, w.client.refused.tags, w.wire), ("refused", self.RAW, ()))
+        return self.sent_reordered(w, "B")
+
+    RESTORING = UPLOAD["Bounds"](peers=0, refusable=False, restores=1)
+
+    def held(self, w):
+        """Back the server up, save B and send it, then restore the server: the PUT's 412 shows the new mark, the
+        sync reads it, and the request is held (rule 5), its node read again."""
+        w = self.stepped(w, "backup", "save B", "dispatch", "restore", bounds=self.RESTORING)
+        w = self.stepped(self.answered(w, self.RESTORING), "sync", "serve 0", "deliver 0", bounds=self.RESTORING)
+        self.assertEqual((w.client.phase, w.client.held, w.client.attempt.tags, w.wire[0].kind),
+                         ("checking", True, self.RAW, "get"))
+        return w
+
+    def hold_goes_on(self, w):
+        """The rest of the hold: the node as it was, its lookup `unknown_request', and the held request sent
+        again, its raw tags as frozen, under the new mark. Its 200 acknowledges them; the next save (A) sends the
+        new order."""
+        while w.client.held:
+            w = self.answered(w, self.RESTORING)
+        (put,) = w.wire
+        self.assertEqual((put.kind, put.data.tags, put.mark, w.client.synced), ("put", self.RAW, 1, 1))
+        return self.sent_reordered(self.rested(w, self.RAW, self.RESTORING), "A", self.RESTORING)
+
+    def first_mark_since(self, w):
+        """The hand-off's world as the exploration seed BEFORE[1] has its marks: the base held with none, and a
+        mark met since, on another Note's answer, so the base is from before the mark synced to (rule 1). The
+        rest is the hand-off's, its acknowledgment held."""
+        seed = UPLOAD["BEFORE"][1]
+        w = replace(w, client=replace(w.client, mark=None, synced=0))
+        self.assertEqual((w.client.mark, w.client.synced, w.mark, w.modern, w.client.keeps),
+                         (seed.client.mark, seed.client.synced, seed.mark, seed.modern, seed.client.keeps))
+        self.assertEqual(w.client.tag_ack, (self.RAW, self.STORED))
+        return w
+
+    def restore_learnt_at_rest(self, w):
+        """From the hand-off: save B, sent twice (a timeout's copy); the live copy lands; the server is backed up
+        and restored, a fresh mark; the other copy's answer (a replay) shows the new mark at rest, set aside, and
+        the sync reads it. The Note rests on a base read under the old mark, its acknowledgment held:
+        `UPLOAD["step"]` events only."""
+        w = self.stepped(w, "save B", "dispatch", "recover", "serve 2", "deliver 2", "backup", "restore",
+                         "serve 1", "deliver 1", "sync", "serve 0", "deliver 0", bounds=self.RESTORING)
+        self.assertEqual((w.client.state, w.client.mark, w.client.synced, w.client.tag_ack, w.client.covered, w.wire),
+                         ("clean", 0, 1, (self.RAW, self.STORED), True, ()))
+        return w
+
+    def flag_set_elsewhere(self, w):
+        """The server upgraded, and another Note's answer echoed: the flag set, this Note's request uncovered."""
+        w = self.stepped(w, "upgrade", "elsewhere")
+        self.assertEqual((w.client.keeps, w.client.covered), (True, False))
+        return w
+
+    FLAG_SET = (CREATE["Server"](), CREATE["Client"]())
+    # The flag clear: the create went uncovered and its 201 had no echo; so does the PUT's 200.
+    FLAG_CLEAR = (CREATE["Server"](modern=False, mark=None), CREATE["Client"](keeps=False, synced=None))
+
+    def test_upload_reorder_after_the_hand_off_keeps_the_acknowledgment(self):
+        w = self.reorder_then_edit(self.handed_off(*self.FLAG_SET))
+        self.assertTrue(w.client.keeps)
+
+    def test_upload_reorder_after_the_hand_off_on_an_older_server(self):
+        w = self.reorder_then_edit(self.handed_off(*self.FLAG_CLEAR))
+        self.assertFalse(w.client.keeps)
+
+    def test_upload_reorder_while_a_put_is_out_keeps_the_acknowledgment(self):
+        self.assertTrue(self.reorder_while_waiting(self.handed_off(*self.FLAG_SET)).client.keeps)
+
+    def test_upload_reorder_while_a_put_is_out_on_an_older_server(self):
+        self.assertFalse(self.reorder_while_waiting(self.handed_off(*self.FLAG_CLEAR)).client.keeps)
+
+    def test_upload_reorder_while_refused_keeps_the_acknowledgment(self):
+        self.assertTrue(self.reorder_while_refused(self.handed_off(*self.FLAG_SET)).client.keeps)
+
+    def test_upload_reorder_while_refused_on_an_older_server(self):
+        self.assertFalse(self.reorder_while_refused(self.handed_off(*self.FLAG_CLEAR)).client.keeps)
+
+    def test_upload_reorder_while_held_reading_the_node_keeps_the_acknowledgment(self):
+        # A hold needs a mark: a server without request IDs shows none, so the flag is set here.
+        w = self.reordered(self.held(self.handed_off(*self.FLAG_SET)), self.RESTORING)
+        self.assertEqual((w.client.phase, w.client.held), ("checking", True))
+        self.hold_goes_on(w)
+
+    def test_upload_reorder_while_held_looking_keeps_the_acknowledgment(self):
+        w = self.answered(self.held(self.handed_off(*self.FLAG_SET)), self.RESTORING)
+        self.assertEqual((w.client.phase, w.client.held, w.wire[0].kind), ("looking", True, "lookup"))
+        w = self.reordered(w, self.RESTORING)
+        self.assertEqual((w.client.phase, w.client.held), ("looking", True))
+        self.hold_goes_on(w)
+
+    def test_upload_reorder_at_rest_with_a_mark_met_since_the_hand_off(self):
+        # The base from before the mark: the next save's node is read first (rule 1), then its PUT goes.
+        w = self.first_mark_since(self.handed_off(*self.FLAG_SET))
+        w = self.reorder_then_edit(w)
+        self.assertEqual((w.client.mark, w.client.synced), (0, 0))
+
+    def test_upload_reorder_while_reading_the_node_before_the_first_write(self):
+        w = self.stepped(self.first_mark_since(self.handed_off(*self.FLAG_SET)), "save B", "dispatch")
+        self.assertEqual((w.client.phase, w.client.reading, w.wire[0].kind), ("checking", True, "get"))
+        w = self.reordered(w)
+        self.assertEqual((w.client.phase, w.client.reading), ("checking", True))
+        self.sent_reordered(self.rested(w, self.RAW), "A")
+
+    def test_upload_reorder_at_rest_after_a_restore_learnt(self):
+        # The next PUT carries the old mark: its 412 shows the new one, and it is held, then sent again.
+        self.reorder_then_edit(self.restore_learnt_at_rest(self.handed_off(*self.FLAG_SET)), self.RESTORING, "A")
+
+    def test_upload_reorder_while_a_put_is_out_after_a_restore_learnt(self):
+        w = self.restore_learnt_at_rest(self.handed_off(*self.FLAG_SET))
+        self.reorder_while_waiting(w, "A", self.RESTORING)
+
+    def test_upload_reorder_while_refused_after_the_flag_is_set_elsewhere(self):
+        w = self.answered(self.stepped(self.handed_off(*self.FLAG_CLEAR), "save huge", "dispatch"))
+        w = self.flag_set_elsewhere(w)
+        w = self.reordered(w)
+        self.assertEqual((w.client.phase, w.client.covered), ("refused", False))
+        self.sent_reordered(w, "B")
+
+    def test_upload_reorder_while_a_put_is_out_after_the_flag_is_set_elsewhere(self):
+        w = self.flag_set_elsewhere(self.stepped(self.handed_off(*self.FLAG_CLEAR), "save B", "dispatch"))
+        self.assertEqual((w.client.phase, w.client.covered), ("waiting", False))
+        w = self.rested(self.reordered(w), self.RAW)
+        self.sent_reordered(w, "A")
+
     def test_upload_kind_refusal_is_a_409(self):
         w = UPLOAD["trace"]("save kind", "dispatch", "serve 1", "deliver 1")
         self.assertEqual((w.client.state, w.client.error, len(w.history)), ("refused", "409", 1))

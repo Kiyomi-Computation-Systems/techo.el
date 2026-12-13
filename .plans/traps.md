@@ -1205,3 +1205,17 @@ rule that avoids it.
   2026-12-13.
 - **Rule:** pipe a scratch script in on stdin, or copy it into the
   tree, and put its parameters in what is piped, not the environment.
+
+## A model helper that loads a model builds in its own namespace
+
+- **Expected:** `CREATE["upload_handoff"](c)`, called from a spec, gives
+  a client of the spec's own `UPLOAD["Client"]`.
+- **Happened:** it is another class. The helper loads the upload model
+  with `run_path`, a third namespace, so the trace export neither
+  watches steps from its objects nor turns their values into plain
+  data.
+- **See it again:**
+  `scripts/guix-env sh -c 'cd .plans && python3 -B -c "from runpy import run_path; T=run_path(\"check-tag-nodes.py\"); C,U=T[\"CREATE\"],T[\"UPLOAD\"]; c=C[\"trace\"](\"capture\",\"connect\",\"dispatch\",\"serve 1\",\"deliver 1\").client; print(isinstance(C[\"upload_handoff\"](c).client,U[\"Client\"]), isinstance(C[\"upload_handoff\"](c,U).client,U[\"Client\"]))"' < /dev/null`
+  prints `False True`. Reproduced 2026-12-13.
+- **Rule:** build a named run's start in the namespace the spec drives:
+  pass it to the helper.
