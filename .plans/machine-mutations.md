@@ -100,13 +100,13 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | `sync-guard-inverted` | `techo-machine.el` | killed | techo-machine-test.el: `sync-deterministic`, `sync-every-key-taken`, `sync-replay` (run against techo-machine-test.el alone) |
 | `sync-unmarked-restored-row-removed` | `techo-machine.el` | killed | techo-machine-test.el: `sync-every-key-taken`, `sync-replay` (run against techo-machine-test.el alone) |
 | `sync-answer-while-due-settles` | `techo-machine.el` | killed | techo-machine-test.el: `sync-every-key-taken`, `sync-replay` (run against techo-machine-test.el alone) |
-| `sync-state-undeclared` | `techo-machine.el` | killed | techo-machine-test.el: `sync-every-key-taken`, `sync-rows-well-formed` (run against techo-machine-test.el alone) |
+| `sync-state-undeclared` | `techo-machine.el` | killed | techo-machine-test.el: `sync-every-key-taken`, `sync-replay`, `sync-rows-well-formed` (run against techo-machine-test.el alone) |
 | `sync-fact-unused` | `techo-machine.el` | killed | techo-machine-test.el: `sync-vocabulary-used` (run against techo-machine-test.el alone) |
 | `sync-literal-unwitnessed` | `techo-machine.el` | killed | techo-machine-test.el: `sync-events-name-their-facts`, `sync-literals-witnessed` (run against techo-machine-test.el alone) |
 | `sync-effect-undeclared` | `techo-machine.el` | killed | techo-machine-test.el: `sync-effects-declared` (run against techo-machine-test.el alone) |
 | `sync-state-unreached` | `techo-machine.el` | killed | techo-machine-test.el: `sync-design-vocabulary`, `sync-reachable`, `sync-vocabulary-used` (run against techo-machine-test.el alone) |
 | `queue-sends-while-syncing` | `techo-machine.el` | killed | techo-machine-test.el: `queue-every-key-taken` (run against techo-machine-test.el alone) |
-| `sync-late-read-after-the-stall-ignored` | `techo-machine.el` | killed | techo-machine-test.el: `sync-every-key-taken` (run against techo-machine-test.el alone) |
+| `sync-late-read-after-the-stall-ignored` | `techo-machine.el` | killed | techo-machine-test.el: `sync-every-key-taken`, `sync-replay` (run against techo-machine-test.el alone) |
 | `sync-earlier-round-decides` | `techo-machine.el` | killed | techo-machine-test.el: `sync-every-key-taken`, `sync-replay` (run against techo-machine-test.el alone) |
 | `sync-closure-literal-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `sync-no-row-for-an-unmet-neighbour`, `sync-no-row-guesses` (run against techo-machine-test.el alone) |
 | `sync-stalled-earlier-round-decides` | `techo-machine.el` | killed | techo-machine-test.el: `sync-every-key-taken`, `sync-replay` (run against techo-machine-test.el alone) |

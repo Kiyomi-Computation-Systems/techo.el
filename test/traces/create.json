@@ -59409,6 +59409,2505 @@
    ]
   },
   {
+   "name": "check-note-create.py scenarios #13",
+   "steps": [
+    {
+     "after": {
+      "fresh": true,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "queued",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "fresh": true,
+      "keeps": false,
+      "synced": null
+     },
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "fresh": true,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "queued",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "fresh",
+      "mark-unheld"
+     ],
+     "next": "probing",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 2,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 2,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 3,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 3,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 3,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 3,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 3,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 4,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 4,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 3,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 4,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "answer": {
+      "kind": "unknown",
+      "rid": "q4",
+      "token": 4
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 4,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 4,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "set-flag"
+     ],
+     "event": "not-so-far",
+     "facts": [
+      "covered",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "stalled",
+      "result": "budget",
+      "rid": "c1",
+      "sends": 4,
+      "stage": "creating",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 4,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "budget-spent",
+      "covered",
+      "flag-set",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "stalled",
+     "state": "creating"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "stage": "creating",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "stalled",
+      "result": "budget",
+      "rid": "c1",
+      "sends": 4,
+      "stage": "creating",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "clear-result",
+      "write-request-count"
+     ],
+     "event": "resume",
+     "facts": [
+      "stage-creating"
+     ],
+     "next": "creating",
+     "state": "stalled"
+    },
+    {
+     "after": {
+      "bare": true,
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "live": 5,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "stage": "creating",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "stage": "creating",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "set-sent-unmarked",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "fresh",
+      "frozen",
+      "mark-unheld",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-note-create.py scenarios #14",
+   "steps": [
+    {
+     "after": {
+      "fresh": true,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "queued",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "fresh": true,
+      "keeps": false,
+      "synced": null
+     },
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "fresh": true,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "queued",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "fresh",
+      "mark-unheld"
+     ],
+     "next": "probing",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "kind": "503",
+      "rid": "q1",
+      "token": 1
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [],
+     "event": "fault",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 2,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "kind": "503",
+      "rid": "q2",
+      "token": 2
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 2,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [],
+     "event": "fault",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 3,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 3,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 3,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "kind": "503",
+      "rid": "q3",
+      "token": 3
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 3,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 3,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [],
+     "event": "fault",
+     "facts": [
+      "covered",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "creating",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "bare": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 4,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 4,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 3,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-result",
+      "set-sent-unmarked",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "mark-unheld"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "after": {
+      "bare": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 4,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "answer": {
+      "kind": "503",
+      "rid": "c1",
+      "token": 4
+     },
+     "before": {
+      "bare": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 4,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 4,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-may-have-landed"
+     ],
+     "event": "fault",
+     "facts": [
+      "bare",
+      "holds-frozen",
+      "live"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "after": {
+      "bare": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "stalled",
+      "result": "budget",
+      "rid": "c1",
+      "sends": 4,
+      "stage": "creating",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "bare": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 4,
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "budget-spent",
+      "frozen"
+     ],
+     "next": "stalled",
+     "state": "creating"
+    },
+    {
+     "after": {
+      "bare": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "stage": "creating",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "bare": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "stalled",
+      "result": "budget",
+      "rid": "c1",
+      "sends": 4,
+      "stage": "creating",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-result",
+      "write-request-count"
+     ],
+     "event": "resume",
+     "facts": [
+      "stage-creating"
+     ],
+     "next": "creating",
+     "state": "stalled"
+    },
+    {
+     "after": {
+      "bare": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 5,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "stage": "creating",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "bare": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "stage": "creating",
+      "synced": null,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-result",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-note-create.py scenarios #15",
+   "steps": [
+    {
+     "after": {
+      "fresh": true,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "fresh": true,
+      "keeps": false
+     },
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "fresh": true,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "fresh"
+     ],
+     "next": "probing",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 2,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "answer": {
+      "kind": "503",
+      "rid": "q2",
+      "token": 2
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 2,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [],
+     "event": "fault",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 3,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 3,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 3,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "answer": {
+      "kind": "503",
+      "rid": "q3",
+      "token": 3
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 3,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 3,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [],
+     "event": "fault",
+     "facts": [
+      "covered",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 4,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 4,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 3,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-result",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "after": {
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "live": 4,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 4,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 4,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 4,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "set-flag"
+     ],
+     "event": "flag-set",
+     "facts": [],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "after": {
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 4,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "live": 4,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 4,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "budget-spent",
+      "flag-set",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "after": {
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "stalled",
+      "result": "budget",
+      "rid": "c1",
+      "sends": 4,
+      "stage": "creating",
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 4,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "set-result",
+      "set-stage"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "budget-spent",
+      "flag-set",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "stalled",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-note-create.py scenarios #16",
+   "steps": [
+    {
+     "after": {
+      "fresh": true,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "fresh": true,
+      "keeps": false
+     },
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "fresh": true,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "fresh"
+     ],
+     "next": "probing",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 2,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "write-request-count",
+      "send-probe"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "probing",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 2,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "answer": {
+      "kind": "404",
+      "rid": "q2",
+      "token": 2
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 2,
+      "local": {
+       "body": "A"
+      },
+      "phase": "probing",
+      "rid": "c1",
+      "sends": 2,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "clear-flag"
+     ],
+     "event": "not-found",
+     "facts": [
+      "budget-left",
+      "covered",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "probing"
+    },
+    {
+     "after": {
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "live": 3,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 3,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "fresh": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "keeps": false,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 2,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "clear-covered",
+      "clear-flag-fresh",
+      "clear-result",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "fresh",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    }
+   ]
+  },
+  {
+   "name": "check-note-create.py scenarios #17",
+   "steps": [
+    {
+     "after": {
+      "local": {
+       "body": "A"
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "set-identity",
+      "set-save"
+     ],
+     "event": "capture",
+     "facts": [],
+     "next": "queued",
+     "state": "empty"
+    },
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "before": {
+      "local": {
+       "body": "A"
+      },
+      "phase": "queued",
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "clear-may-have-landed",
+      "clear-outcome",
+      "clear-refusal-code",
+      "clear-result",
+      "set-covered",
+      "set-frozen",
+      "set-request-id",
+      "write-maker-parent",
+      "write-request-count",
+      "write-request-ids",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "flag-set"
+     ],
+     "next": "creating",
+     "state": "queued"
+    },
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "live": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001"
+     },
+     "effects": [
+      "set-may-have-landed"
+     ],
+     "event": "restart",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "live": 2,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 2,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "clear-flag-fresh",
+      "clear-result",
+      "set-covered",
+      "write-request-count",
+      "send-create"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "may-have-landed"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "live": 2,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 2,
+      "suspect": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "answer": {
+      "data": [
+       1,
+       null
+      ],
+      "echo": true,
+      "kind": "replay",
+      "mark": 1,
+      "rid": "c1",
+      "token": 2
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "live": 2,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 2,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [],
+     "event": "replayed",
+     "facts": [
+      "budget-left",
+      "covered",
+      "echo",
+      "holds-frozen",
+      "live",
+      "mark-new",
+      "may-have-landed",
+      "own",
+      "purged"
+     ],
+     "next": "creating",
+     "state": "creating"
+    },
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "held": true,
+      "ids": 1,
+      "left": [
+       0
+      ],
+      "local": {
+       "body": "A"
+      },
+      "phase": "checking",
+      "rid": "c1",
+      "sends": 2,
+      "synced": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "left": [
+       0
+      ],
+      "live": 2,
+      "local": {
+       "body": "A"
+      },
+      "phase": "creating",
+      "rid": "c1",
+      "sends": 2,
+      "synced": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "clear-head",
+      "clear-outcome",
+      "set-held",
+      "write-given-up"
+     ],
+     "event": "restore-learned",
+     "facts": [
+      "frozen"
+     ],
+     "next": "checking",
+     "state": "creating"
+    },
+    {
+     "after": {
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "held": true,
+      "ids": 1,
+      "left": [
+       0
+      ],
+      "live": 3,
+      "local": {
+       "body": "A"
+      },
+      "phase": "checking",
+      "rid": "c1",
+      "sends": 3,
+      "synced": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "held": true,
+      "ids": 1,
+      "left": [
+       0
+      ],
+      "local": {
+       "body": "A"
+      },
+      "phase": "checking",
+      "rid": "c1",
+      "sends": 2,
+      "synced": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "write-request-count",
+      "send-get"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "held",
+      "may-have-landed"
+     ],
+     "next": "checking",
+     "state": "checking"
+    },
+    {
+     "after": {
+      "covered": true,
+      "detail": "none",
+      "frozen": {
+       "body": "A"
+      },
+      "held": true,
+      "ids": 1,
+      "left": [
+       0
+      ],
+      "local": {
+       "body": "A"
+      },
+      "phase": "looking",
+      "rid": "c1",
+      "sends": 3,
+      "synced": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "answer": {
+      "kind": "404",
+      "mark": 1,
+      "token": 3
+     },
+     "before": {
+      "covered": true,
+      "frozen": {
+       "body": "A"
+      },
+      "held": true,
+      "ids": 1,
+      "left": [
+       0
+      ],
+      "live": 3,
+      "local": {
+       "body": "A"
+      },
+      "phase": "checking",
+      "rid": "c1",
+      "sends": 3,
+      "synced": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "set-head"
+     ],
+     "event": "not-found",
+     "facts": [
+      "covered",
+      "held",
+      "holds-frozen",
+      "live",
+      "may-have-landed"
+     ],
+     "next": "looking",
+     "state": "checking"
+    },
+    {
+     "after": {
+      "covered": true,
+      "detail": "none",
+      "frozen": {
+       "body": "A"
+      },
+      "held": true,
+      "ids": 1,
+      "left": [
+       0
+      ],
+      "live": 4,
+      "local": {
+       "body": "A"
+      },
+      "phase": "looking",
+      "rid": "c1",
+      "sends": 4,
+      "synced": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "before": {
+      "covered": true,
+      "detail": "none",
+      "frozen": {
+       "body": "A"
+      },
+      "held": true,
+      "ids": 1,
+      "left": [
+       0
+      ],
+      "local": {
+       "body": "A"
+      },
+      "phase": "looking",
+      "rid": "c1",
+      "sends": 3,
+      "synced": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "write-request-count",
+      "send-lookup"
+     ],
+     "event": "dispatch",
+     "facts": [
+      "covered",
+      "flag-set",
+      "frozen",
+      "held",
+      "may-have-landed"
+     ],
+     "next": "looking",
+     "state": "looking"
+    },
+    {
+     "after": {
+      "covered": true,
+      "detail": "404",
+      "frozen": {
+       "body": "A"
+      },
+      "ids": 1,
+      "left": [
+       0
+      ],
+      "local": {
+       "body": "A"
+      },
+      "outcome": [
+       "c1",
+       1
+      ],
+      "phase": "handoff",
+      "rid": "c1",
+      "sends": 4,
+      "synced": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "answer": {
+      "data": [
+       1,
+       null
+      ],
+      "kind": "found",
+      "mark": 1,
+      "rid": "c1",
+      "token": 4
+     },
+     "before": {
+      "covered": true,
+      "detail": "none",
+      "frozen": {
+       "body": "A"
+      },
+      "held": true,
+      "ids": 1,
+      "left": [
+       0
+      ],
+      "live": 4,
+      "local": {
+       "body": "A"
+      },
+      "phase": "looking",
+      "rid": "c1",
+      "sends": 4,
+      "synced": 1,
+      "uid": "019ae000-0000-7000-8000-000000000001",
+      "unresolved": true
+     },
+     "effects": [
+      "clear-held",
+      "set-flag",
+      "set-head",
+      "set-outcome",
+      "write-given-up",
+      "write-maker-parent"
+     ],
+     "event": "found",
+     "facts": [
+      "asked-held",
+      "covered",
+      "held",
+      "holds-frozen",
+      "live",
+      "may-have-landed",
+      "no-node",
+      "purged"
+     ],
+     "next": "handoff",
+     "state": "looking"
+    }
+   ]
+  },
+  {
    "name": "check-note-create.py midflight_seeds #1",
    "steps": [
     {

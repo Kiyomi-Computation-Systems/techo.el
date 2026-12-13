@@ -469,6 +469,33 @@ MUTANTS = (
      '     (probing dispatch ((not mark-unheld) (not syncing) (not held) frozen\n'
      '                        (not budget-spent) (not fresh) flag-set covered\n'
      '                        may-have-landed) creating\n'),
+    # M1d3b2: four combinations where the Note waited (or stopped), each a named run of the create model now;
+    # the regenerated rows the shell takes there, each put back as it was or removed.
+    (MACHINE, 'waited-lost-probes-flag-set-row-not-flag-set',
+     '     (creating dispatch (mark-unheld (not syncing) (not held) frozen\n'
+     '                         budget-spent fresh covered may-have-landed) stalled\n'
+     '               (set-result set-stage))\n',
+     '     (creating dispatch (mark-unheld (not syncing) (not held) frozen\n'
+     '                         budget-spent fresh (not flag-set) covered\n'
+     '                         may-have-landed) stalled (set-result set-stage))\n'),
+    (MACHINE, 'waited-refused-create-at-its-budget-row-removed',
+     '     (creating fault ((not syncing) (not held) bare (not asked-held)\n'
+     '                      (not no-node) live (not own-write) (not covered)\n'
+     '                      (not may-have-landed) (not may-have-applied)\n'
+     '                      (not given-up-open) holds-frozen) creating\n'
+     '               (clear-may-have-landed))\n', ''),
+    (MACHINE, 'waited-restart-on-a-flag-set-since-row-removed',
+     '     (creating restart ((not mark-unheld) (not held) frozen budget-spent\n'
+     '                        (not fresh) flag-set (not covered) may-have-landed)\n'
+     '               creating\n'
+     '               (set-may-have-landed))\n', ''),
+    (MACHINE, 'waited-fresh-clear-flag-in-doubt-row-not-in-doubt',
+     '     (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen\n'
+     '                         (not budget-spent) fresh (not flag-set) covered)\n'
+     '               creating\n',
+     '     (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen\n'
+     '                         (not budget-spent) fresh (not flag-set) covered\n'
+     '                         (not may-have-landed)) creating\n'),
     # M1b1: the login's checks. Plain http: off this machine (I9); the store is one account's; a fresh key
     # not kept is revoked or named (I5); the key goes to no other address (I6).
     (SYNC, 'plain-http-login-goes', "    (cond (problem (techo-sync--log 'user \"Not logged in: %s.\" problem)",
@@ -909,6 +936,9 @@ MUTANTS = (
     (SYNC, 'trace-create-stall-stage-always-creating', "((eq (plist-get record :machine) 'create) state)",
      "((eq (plist-get record :machine) 'create) 'creating)"),
     (SYNC, 'trace-create-404-head-unwritten', "    ('not-found 'none)", "    ('not-found nil)"),
+    # M1d3b2: a named step finds a landed ID on a purged node now (a held lookup's hit).
+    (SYNC, 'trace-create-purged-landing-head-none', "    ('found (or (techo-sync--answer-node 'found json) 'gone))",
+     "    ('found (or (techo-sync--answer-node 'found json) 'none))"),
     (SYNC, 'trace-create-refusal-code-is-the-status',
      "                (or (alist-get 'code json)\n                    (plist-get (plist-get context :answer) :status))))",
      "                (or nil\n                    (plist-get (plist-get context :answer) :status))))"),

@@ -1462,6 +1462,66 @@ def scenarios():
     w = step(step(w, "resume"), "dispatch")
     assert ([(m.kind, m.rid) for m in w.wire], w.client.sends) == ([("create", "c1")], 1)
 
+    # M1d3b2, the four combinations the shell met where no row took its own event, so the Note waited
+    # (one-note.md, "Waiting"): no exploration went this deep. No mark held, three probes lost, then a server
+    # that shows no mark answers the fourth unknown_request: the flag is set, still fresh, and the budget went
+    # on the probes, so the create stalls before it is sent; a resume sends it, with no mark.
+    w = trace(*start, "drop 1", "restart/timeout", "dispatch", "drop 2", "restart/timeout", "dispatch",
+              "drop 3", "restart/timeout", "dispatch", "serve 4", "deliver 4", server=Server(mark=None),
+              client=Client(keeps=False, fresh=True, synced=None))
+    assert (w.client.phase, w.client.sends, w.client.keeps, w.client.fresh, w.client.synced) == \
+        ("creating", ATTEMPT_BUDGET, True, True, None)
+    w = step(w, "dispatch")
+    assert (w.client.phase, w.client.stage, w.client.result, w.wire) == ("stalled", "creating", "budget", ())
+    w = step(step(w, "resume"), "dispatch")
+    assert ([(m.kind, m.rid, m.mark) for m in w.wire], w.client.sends, w.client.bare) == \
+        ([("create", "c1", None)], 1, True)
+
+    # Three probes refused, so the create goes as the fourth request, uncovered and with no mark, and is
+    # refused too: a 503 is not applied, so the create stays to be sent again, nothing in doubt; its budget
+    # is spent, so the next dispatch stalls, and a resume sends it again.
+    w = trace(*start, "busy 1", "deliver 1", "dispatch", "busy 2", "deliver 2", "dispatch", "busy 3", "deliver 3",
+              "dispatch", "busy 4", "deliver 4", client=Client(keeps=False, fresh=True, synced=None))
+    assert (w.client.phase, w.client.sends, w.client.covered, w.client.bare, w.client.unresolved, w.wire) == \
+        ("creating", ATTEMPT_BUDGET, False, True, False, ())
+    w = step(w, "dispatch")
+    assert (w.client.phase, w.client.stage, w.client.result, w.wire) == ("stalled", "creating", "budget", ())
+    w = step(step(w, "resume"), "dispatch")
+    assert ([(m.kind, m.rid) for m in w.wire], w.client.sends) == ([("create", "c1")], 1)
+
+    # A probe lost and two refused, so the create goes as the fourth request, uncovered; its answer is lost
+    # while another Note's write sets the flag. The restart takes it as any lost answer, still uncovered: a
+    # flag set after a send covers none sent before. With its budget spent, the next dispatch stalls.
+    w = trace(*start, "drop 1", "restart/timeout", "dispatch", "busy 2", "deliver 2", "dispatch", "busy 3",
+              "deliver 3", "dispatch", "drop 4", "elsewhere", "restart/timeout", **fresh)
+    assert (w.client.phase, w.client.sends, w.client.keeps, w.client.covered, w.client.unresolved, w.client.live) == \
+        ("creating", ATTEMPT_BUDGET, True, False, True, None)
+    w = step(w, "dispatch")
+    assert (w.client.phase, w.client.stage, w.client.result, w.wire) == ("stalled", "creating", "budget", ())
+
+    # A mark held, the probe lost, then an older server answers the second with a plain 404: the flag is
+    # clear, still fresh. The dispatch sends the create, uncovered, and clears fresh.
+    w = trace(*start, "drop 1", "restart/timeout", "dispatch", "serve 2", "deliver 2", server=Server(modern=False),
+              **fresh)
+    assert (w.client.phase, w.client.sends, w.client.keeps, w.client.fresh, w.client.covered) == \
+        ("creating", 2, False, True, True)
+    w = step(w, "dispatch")
+    assert ([(m.kind, m.rid) for m in w.wire], w.client.sends, w.client.covered, w.client.fresh) == \
+        ([("create", "c1")], 3, False, False)
+
+    # A held lookup finds the create's own ID landed on a node since purged: the create made the node before
+    # the backup, a peer purged it, the server was restored; the copy sent again is replayed, the node shown
+    # none, under the new mark, which a sync learns. Held, the node read again is a 404; the lookup's hit is
+    # the ID's landing, and the node gone: the ID is dead, a hand-off, the head "404".
+    restore = Bounds(peers=1, restores=1)
+    w = trace(*start, "serve 1", "drop 1", "peer purge", "backup", "restore", "restart/timeout", "dispatch",
+              "serve 2", "deliver 2", "sync", "serve 0", "deliver 0", "dispatch", "serve 3", "deliver 3", "dispatch",
+              "serve 4", bounds=restore)
+    assert (w.client.phase, w.client.held, w.client.detail, [(m.kind, m.rid, m.data[1]) for m in w.wire]) == \
+        ("looking", True, "none", [("found", "c1", None)])
+    w = step(w, "deliver 4", restore)
+    assert (w.client.phase, w.client.held, w.client.detail, w.client.outcome) == ("handoff", False, "404", ("c1", 1))
+
 
 RECOVERY_BOUND = 32
 ENDS = ("empty", "established", "review", "handoff", "refused")

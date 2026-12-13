@@ -67,6 +67,9 @@ Note round trip against a disposable server (`make check-e2e`).
 - A buffer left on a deleted file no longer counts as visiting a Note
   that later gets that file's number, which stopped the feed for it.
 - Logged sentences keep a straight apostrophe in every locale.
+- A new Note in four rare situations after lost or refused requests no
+  longer waits for good: it stalls and `techo-sync-resume` sends it, or
+  it is sent.
 - A Note file with two or more comment lines above its drawer no longer
   has the drawer's last lines sent as part of its body.
 - CI runs the specs and the lint on Emacs 30.1.

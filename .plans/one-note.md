@@ -263,26 +263,42 @@ save and `restore-learned` with no row, and every other stop above.
 Neither a stopped nor a waiting Note is listed at sign-in; the sync's
 stall alone is.
 
-**Combinations met and not yet explored** (M1d2's review; each is a
-named run of the create model to add, never a row by hand). The first
-three the model stalls and the shell waits on until a resume; the last
-waits on `main` too, and a resume does not free it:
+**Four combinations met and since explored** (M1d2's review met them;
+M1d3b2 took each in as a named run of the create model, never a row
+by hand; the create table has five rows more, 848). The shell does
+there what the model does, each a spec, and none waits now:
 
-- no mark held, three probes lost, then `unknown_request`: `creating`,
-  `dispatch` (frozen budget-spent fresh flag-set covered
-  may-have-landed mark-unheld);
-- three probes refused (503), then the create refused: `creating`,
-  `fault` (bare live holds-frozen), a stop;
-- an uncovered create at its budget when another Note sets the flag:
-  `creating`, `restart` (frozen budget-spent flag-set may-have-landed);
-- a mark held, a probe lost, then an older server's plain 404:
-  `creating`, `dispatch` (frozen fresh covered may-have-landed).
+- **no mark held, three probes lost, then `unknown_request`:** the
+  create stalls at its budget, and a resume sends it;
+- **three probes refused (503), then the create refused:** the refusal
+  is taken, the create to be sent again; its budget is spent, so the
+  next dispatch stalls, and a resume sends it;
+- **an uncovered create at its budget when another Note sets the
+  flag:** the lost answer is taken, the create still uncovered, and the
+  next dispatch stalls. The shell reaches it by its own events: a
+  stalled create resumed, and a second Note's create answered between
+  its sends (the slice's review; a spec runs that path);
+- **a mark held, a probe lost, then an older server's plain 404:** the
+  create is sent, uncovered.
 
-M1d3b ran each as a named run of the create model and took none in:
-the model reaches all four, each is a key no corpus had, and each
-would add a row to the create table. The model stalls on the first,
-sends the second's refused create again, takes the third's restart,
-and sends the fourth's create uncovered. They are the next slice's.
+Three more steps changed with them, each met by the same runs: a
+probe refused at the last request after a lost one goes on to the
+create, where it stopped; and two dispatches at a spent budget stall.
+
+**Combinations met and not yet explored** (the review of M1d3b2, each
+run through the shell; each is a named run of the create model to
+add, never a row by hand). Both stop the Note with the node made on
+the server, and both stop on `main` before this slice too; a resume
+sends the create again, the server's `412` is read, and the Note stops
+at the merge M2b builds:
+
+- a mark held, then a `201` with no echo to an uncovered create (an
+  older server's likely answer, and what follows the fourth
+  combination above): `creating`, `created` (live holds-frozen own
+  parent-intended, with may-have-landed or budget-left);
+- a mark held, a second Note's uncovered create answered `201` with
+  the echo: `creating`, `created` (live echo holds-frozen budget-left
+  own parent-intended).
 
 ## The feed's wire facts, through HTTP
 
@@ -529,10 +545,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 222 shell ERT specifications: the shell with a fake
+- `make test` runs 227 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 402 mutants: 400 killed, 2
+- [The mutation record](shell-mutations.md): 407 mutants: 405 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

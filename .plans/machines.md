@@ -233,7 +233,9 @@ closed over each event's facts (M1r3), 793, 1,384, 565 and 21; with M1r4's
 hold runs and its review's specs, 839, 1,488, 565 and 21 (the file 1,173,410
 bytes); with M1a2's lost probes, 842, 1,488, 565 and 21 (1,173,961); with
 M1a3's two Notes, 843, 1,488, 565 and 21 (1,174,404); with M1a5's
-probe not settled, the same counts, one create row wider (1,174,378). Each
+probe not settled, the same counts, one create row wider (1,174,378);
+with M1d3b2's four waiting runs, 848 create rows, the others unchanged
+(1,175,879). Each
 event's rows then name every fact its keys hold: one free in every row, met both
 ways in each, is split on once, both halves keeping the outcome.
 A combination with two facts of one exclusive group is impossible by
@@ -296,13 +298,13 @@ both has its row. These are outside.
   files hold the shell to them, each step from the model's own record.
   - **The sync**
     ([techo-sync-trace-test.el](../test/techo-sync-trace-test.el)):
-    all 1,423 named steps, 296 with an effect: its facts, its state
+    all 1,436 named steps, 299 with an effect: its facts, its state
     and the six values its effects write. They agree everywhere, with
     no exception. Since M1d3b every sync key the explorations reach
     has a named step (two runs in `check-tag-nodes.py`).
   - **The create**
     ([techo-create-trace-test.el](../test/techo-create-trace-test.el)):
-    all 1,167 named steps, 1,096 with an effect: the event the shell
+    all 1,218 named steps, 1,141 with an effect: the event the shell
     gives an answer; its judgement of a `412` `restored` showing no
     mark; whether its mark sets the answer aside; its facts; its whole
     step (`techo-sync--take`: facts, table, effects) and the record
@@ -315,7 +317,7 @@ both has its row. These are outside.
     under a parent (M3b); the tag preview (M4a); a Task (M3c). By
     design: the shell sets a request's token on the wire and never
     clears it, the model clears it at each answer; no token is matched
-    twice. Three are findings, below. 138 of the 1,167 steps carry an
+    twice. Three are findings, below. 138 of the 1,218 steps carry an
     excused difference.
   - **Findings** (none reached by a person today but the third):
     `set-result` writes the event's name, so `uncertain-review`, which
@@ -330,8 +332,9 @@ both has its row. These are outside.
     By reading, not by trace: `techo-sync--create-agrees-p` compares
     no props, the models' `agrees` does (M2b).
   - **What it does not hold.** The named traces only: of the 2,105
-    create keys the explorations reach, 1,918 have no named step. No
-    named step finds a landed ID on a purged node (the head `gone`).
+    create keys the explorations reach, 1,908 have no named step. Of
+    the 11 keys where a landed ID is found on a purged node (the head
+    `gone`), one has a named step since M1d3b2.
     Two guards no shell spec fails without: `frozen` at a learnt
     restore needing a request ID, and the intended parent read from
     the save. The sync answer's `unmarked` flag and its read's round
