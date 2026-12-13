@@ -278,6 +278,12 @@ waits on `main` too, and a resume does not free it:
 - a mark held, a probe lost, then an older server's plain 404:
   `creating`, `dispatch` (frozen fresh covered may-have-landed).
 
+M1d3b ran each as a named run of the create model and took none in:
+the model reaches all four, each is a key no corpus had, and each
+would add a row to the create table. The model stalls on the first,
+sends the second's refused create again, takes the third's restart,
+and sends the fourth's create uncovered. They are the next slice's.
+
 ## The feed's wire facts, through HTTP
 
 Checked on real pages, with both transports:
@@ -523,10 +529,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 212 shell ERT specifications: the shell with a fake
+- `make test` runs 222 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 371 mutants: 369 killed, 2
+- [The mutation record](shell-mutations.md): 402 mutants: 400 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

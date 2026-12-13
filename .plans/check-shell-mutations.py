@@ -920,6 +920,24 @@ MUTANTS = (
     (SYNC, 'trace-create-sent-unmarked-unwritten', "('set-sent-unmarked (put :bare t))", "('set-sent-unmarked (put :bare nil))"),
     (SYNC, 'trace-create-unmarked-for-a-marked-412', "(and (eq event 'restored) (null (techo-http-mark answer))\n       (or",
      "(and (eq event 'restored)\n       (or"),
+    # M1d3b's review: a head with the outcome known reads as Decide; the set-aside judgement, taken out of the
+    # answer's handler; a node as the shell keeps it, built from the answer.
+    (SYNC, 'trace-create-decide-never-reached', "(cond (outcome (add 'outcome-known) (add 'undecided))",
+     "(cond (nil (add 'outcome-known) (add 'undecided))"),
+    (SYNC, 'trace-create-set-aside-by-the-sync-alone',
+     "  (cl-intersection '(syncing mark-old mark-new)\n                   (techo-sync--note-mark-facts sync answer event)))",
+     "  (plist-get sync :suspect))"),
+    (SYNC, 'trace-create-node-without-its-state', "(list :id (get 'id) :kind (get 'kind) :state (get 'state)",
+     "(list :id (get 'id) :kind (get 'kind) :state nil"),
+    # M1d3b's review: a head is adopted only as the create made it, and while the save still holds it.
+    (SYNC, 'create-adopt-ignores-the-body', "         (equal (plist-get head :body) (plist-get frozen :body))\n",
+     "         t\n"),
+    (SYNC, 'create-adopt-ignores-the-title', "         (equal (plist-get head :title) (plist-get frozen :title))\n",
+     "         t\n"),
+    (SYNC, 'create-adopt-ignores-the-state', "         (equal (plist-get head :state) \"active\")\n", "         t\n"),
+    (SYNC, 'create-adopt-without-the-save',
+     "                          (techo-sync--holds save frozen)\n                          (techo-sync--create-agrees-p record node))",
+     "                          (techo-sync--create-agrees-p record node))"),
     # The store (M1a: SQLite). Its own rules are check-store-mutations.py's; these three keep what the
     # shell puts, the sync record it starts from, and the order of its Notes.
     (STORE, 'store-record-not-replaced', 'ON CONFLICT (id) DO UPDATE SET record = excluded.record"',
