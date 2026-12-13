@@ -35,7 +35,7 @@ takes an event the client raises itself ([one-note.md](one-note.md#waiting)).
    tests against production modules.
 
 Techo merged slice 8, the change feed, on 2026-11-29. The server pin is
-`b5dedaf` ([server_pin.py](server_pin.py)), moved from `748a236` on
+`4b829a3` ([server_pin.py](server_pin.py)), moved from `748a236` on
 2026-12-13 (from `6c2d7a1` on 2026-12-06, from `453cf48` in M1 slice M1r1, and from `eec26de` in M0
 slice 0g); the [contract record](feed-contract.md)
 holds what the client relies on. The recorded HTTP result below was rerun at
