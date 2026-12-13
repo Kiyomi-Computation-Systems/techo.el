@@ -34,10 +34,10 @@ close-out under **Close-outs**, newest first.
   ([local-boundary.md](local-boundary.md)); the create and upload machines
   on the server's request ID ([note-create.md](note-create.md),
   [note-upload.md](note-upload.md)).
-- **The server pin is `748a236`** ([server_pin.py](server_pin.py)), Techo
-  `main` after its slice 12, the tags' normalise route, and its PR #38
-  (moved from `6c2d7a1` on 2026-12-06). Both server probes (`make check-server`), `make check-e2e` and
-  its breakages pass there, on the host, 2026-12-06.
+- **The server pin is `b5dedaf`** ([server_pin.py](server_pin.py)), Techo
+  `main` after its slice 13, the OpenAPI description (moved from
+  `748a236` on 2026-12-13). Both server probes, `make check-e2e` and
+  its breakages pass there, on the host, 2026-12-13.
 - **The models and the tables hold the restore mark** (M1r2,
   [restore-mark.md](restore-mark.md)): a mark kept with every base, a
   sync whose own read gives the mark, nothing settled or sent while it
@@ -83,8 +83,9 @@ close-out under **Close-outs**, newest first.
   one Note's write waits twice as long before each resend
   (`techo-sync-backoff`) and stops after its budget
   (`techo-sync-attempt-budget`); nothing holds back the client's other
-  Notes and its feed reads while the server is failing. Not yet given
-  to a slice.
+  Notes and its feed reads while the server is failing. The guide at
+  the pin says a `503` has `Retry-After`. M2c's poll carries it
+  ([milestones.md](milestones.md)).
 - **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
   specs, the lint, the mutation suites the slice touched and the records
   check, then the host's end-to-end checks. `make check-all` runs before
@@ -120,6 +121,28 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### The pin moves to b5dedaf (2026-12-13)
+
+- **Delivers:** the pin at Techo `b5dedaf`. The guide there names
+  `openapi.yaml` and says the guide stays the contract; lists four
+  error codes it had left out (`not_a_task`, `wrong_status`,
+  `status_fixed`, `props_too_large`); says a `503` has `Retry-After`;
+  and adds "query" to the `400`s that show no mark. 42 citations
+  renumbered: 38 of the guide, moved 4 lines with their text unchanged,
+  and 4 of `app.sls`. No record quotes a sentence the guide changed.
+- **What this build does, not the guide:** nothing the probes or the
+  models rely on changed. The trace export's script and every library
+  it loads are unchanged (`git diff`, not a run), so the 27 trace files
+  stand. `vendor/circuit` moved to `45697ce`; only its router changed.
+- **Evidence:** on the host, both server probes (their records differ
+  only in the revision), `make check-e2e` and `make check-e2e-breakages`;
+  in the container `make test`, `make checkdoc`, `make check-models` and
+  the records check. The mutation suites were not rerun: only comments
+  and records changed.
+- **Fixed on the way:** in a git worktree `make check-server` looked
+  for the server beside the worktree and ignored `TECHO_SERVER`. Both
+  probes now take it, as `make check-e2e` does.
 
 ### M1 slice M1d6: a tag reorder keeps the acknowledgment (2026-12-13)
 

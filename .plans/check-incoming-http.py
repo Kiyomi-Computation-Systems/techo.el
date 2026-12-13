@@ -56,7 +56,7 @@ def listening(process):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--server', type=Path, default=HERE.parent.parent / 'techo')
+    parser.add_argument('--server', type=Path, default=Path(os.environ.get('TECHO_SERVER') or HERE.parent.parent / 'techo'))
     parser.add_argument('--revision', default=SERVER_PIN)
     parser.add_argument('--report', type=Path)
     args = parser.parse_args()
