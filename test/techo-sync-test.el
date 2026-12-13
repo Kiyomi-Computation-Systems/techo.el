@@ -1113,9 +1113,10 @@ sends the same create."
 (ert-deftest techo-sync-test-a-lost-create-at-its-budget-on-a-flag-set-since-stalls ()
   "An uncovered create at its budget, lost after the flag was set, stalls.
 A probe lost and two refused, so the create goes as the fourth request,
-on a clear flag: uncovered.  While it is out the server's flag is set,
-as another Note's echo would set it; the shell has one request out at
-a time, so the spec sets it.  The lost answer is taken, as the create
+on a clear flag: uncovered.  While it is out the flag is set by hand,
+the shortest way to these facts; the spec of a second Note's echo
+between a create's sends reaches them by the shell's own events.
+The lost answer is taken, as the create
 model takes it: the create stays uncovered, since a flag set after a
 send covers none sent before, and may have landed.  Before M1d3b2 no
 row took it, and the Note waited.  Its budget is spent, so the dispatch
@@ -1271,6 +1272,50 @@ one)."
   "Return the second Note's file text: the Note's, under the other ID."
   (string-replace techo-sync-test-id techo-sync-test-other-id (techo-sync-test-text)))
 
+(ert-deftest techo-sync-test-a-second-notes-echo-between-a-creates-sends-stalls-it ()
+  "A flag set between an uncovered create's sends does not cover it.
+No mark held.  Three probes refused, so the create goes fourth,
+uncovered, and is lost: it stalls.  Resumed, it goes again and is lost
+again.  While it waits its backoff a second Note's create is answered
+with the echo, which sets the flag.  The first Note's sends up to its
+budget are lost too: the restart is taken, the create still uncovered,
+and the dispatch after stalls.  Before M1d3b2 no row took that restart,
+and the Note waited (the slice's review)."
+  (techo-sync-test-session
+    (let ((techo-sync-backoff 1000)
+          (due (lambda ()
+                 (techo-store-put-record
+                  techo-sync--store techo-sync-test-id
+                  (plist-put (techo-sync-record techo-sync-test-id) :retry-at nil))
+                 (techo-sync--pump))))
+      (techo-sync-test-save (techo-sync-test-text))
+      (dotimes (_ 3)
+        (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable")))))
+      (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
+      (techo-sync-test-reply '(:error timeout))
+      (funcall due)
+      (should (eq (plist-get (techo-sync-test-record) :state) 'stalled))
+      (techo-sync-resume "n.org")
+      (funcall due)
+      (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
+      (techo-sync-test-reply '(:error timeout))
+      (should (null techo-sync-test-wire))
+      (techo-sync-test-save (techo-sync-test-other-text) "o.org")
+      (techo-sync-test-reply
+       (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-other-id 1)))
+      (should (techo-sync-field :keeps))
+      (dotimes (_ 3)
+        (funcall due)
+        (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
+        (techo-sync-test-reply '(:error timeout)))
+      (funcall due)
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (plist-get record :sends)
+                             (plist-get record :covered)
+                             (plist-get record :may-have-landed)
+                             (plist-get record :waiting) techo-sync-test-wire)
+                       '(stalled 4 nil t nil nil)))))))
+
 (ert-deftest techo-sync-test-two-new-notes-sharing-the-flag-are-created ()
   "Two new Notes in a new store: each is created, one node each, no stop.
 The flag, and whether it is fresh, are the server's: the Notes share
@@ -1393,8 +1438,8 @@ no other Note, a page of the feed asked for meanwhile."
 
 (defun techo-sync-test-table-without (machine state event &optional fact)
   "Return MACHINE's table with no row for STATE and EVENT.
-With FACT, only the rows whose guard holds FACT go.  A spec's table, for
-a combination of facts no model met that the shell cannot reach today."
+With FACT, only the rows whose guard holds FACT go.  A spec's table, to
+show what the shell does where no row takes a step."
   (plist-put (copy-sequence machine) :rows
              (seq-remove (lambda (row) (and (eq (nth 0 row) state) (eq (nth 1 row) event)
                                             (or (null fact) (memq fact (nth 2 row)))))

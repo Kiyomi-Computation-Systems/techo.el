@@ -68,11 +68,9 @@ close-out under **Close-outs**, newest first.
 - **The re-cut is accepted** (2026-12-03): [milestones.md](milestones.md),
   with its two "decided against" items and the incoming port moved from
   M1 to M2a.
-- **The four waiting create combinations are next**
-  ([one-note.md](one-note.md#waiting)): named runs of the create model
-  and the rows they give, then M1d3c (the upload)
+- **M1d3c, the upload's facts and values held to the traces, is next**
   ([milestones.md](milestones.md#m1d-models-and-evidence)). M1d1, M1d2,
-  M1d3a, M1d3b, M1d4 and M1d5 are done.
+  M1d3a, M1d3b, M1d3b2, M1d4 and M1d5 are done.
 - **For the owner:** after a second restore and a resume the shell
   forgets a landed ID it had given up on
   ([machines.md](machines.md)); rare, and no second node.
@@ -147,6 +145,29 @@ close-out under **Close-outs**, newest first.
 - **Not done, and where it goes:** the create (M1d3b), the upload
   (M1d3c); the unmarked `412`'s judgement, inline in the answer's
   handler, goes with them.
+### M1 slice M1d3b2: the four waiting create combinations (2026-12-13)
+
+- **Delivers:** five named runs of the create model: the four
+  combinations M1d2's review met ([one-note.md](one-note.md#waiting))
+  and a held lookup that finds a landed ID on a purged node. The create
+  table has five rows more (848); the upload's, the queue's and the
+  sync's are unchanged, as are the explored keys.
+- **The shell's code is unchanged; what it does there is not.** Where
+  it waited or stopped it now stalls, or sends, as the model does: four
+  specs, each seen to fail on the old table. The replays agree on every
+  new step, with no new exception.
+- **The review** ran the third combination through the shell's own
+  events, which the builder had said could not be done; that path is
+  a spec now. It met two more combinations with no row, both stops
+  after an uncovered create's `201` with a mark held, both on `main`
+  too ([one-note.md](one-note.md#waiting)).
+- **One spec changed:** a resume giving a waiting create a new budget
+  ran on these combinations; it now runs on a table with the rows
+  taken out.
+- **Evidence:** 227 shell ERT specifications; the shell, machine,
+  store, operations and tag suites; the records check; the host's
+  round trip, kill sweep and breakages. `make check-all` was not run.
+
 ### M1 slice M1d3b: the create held to the traces (2026-12-13)
 
 - **Delivers:** each named create step carries the model's record
@@ -165,7 +186,7 @@ close-out under **Close-outs**, newest first.
   ([machines.md](machines.md)): one finding is reached today, rarely.
 - **Not done:** the four waiting combinations change the create table
   and are the next slice.
-- **Evidence:** 222 shell ERT specifications; the shell suite and its
+- **Evidence:** 227 shell ERT specifications; the shell suite and its
   record rewritten; the tag suite for the two model specs; the records check;
   the host's round trip, kill sweep and breakages. `create.json` grew
   from 352 kB to 1.3 MB; the tables and the explored keys are byte for
@@ -1011,7 +1032,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 222 shell ERT specifications (84 at the time); the
+- **Evidence:** 227 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,
