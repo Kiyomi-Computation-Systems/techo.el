@@ -169,7 +169,8 @@ close-out under **Close-outs**, newest first.
 - **CI failed on a spec the slice did not touch:** the scan's timing
   spec counted a garbage collection that grew with the specs added. It
   now keeps collection out of what it times; the local-boundary suite
-  kills as before (117 mutants: 114 killed, 3 survived).
+  kills as before, its counts unchanged
+  ([record](local-boundary-mutations.md)).
 - **Traps:** two, reproduced ([traps.md](traps.md)): checkdoc and a
   later verb; a timing spec and the collector. Not recorded, seen once: a shell mutant timed out while
   the host's breakages ran beside the suite.
