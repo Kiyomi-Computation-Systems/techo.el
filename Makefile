@@ -17,7 +17,7 @@ GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
 
 # One physical line: check-help reads it with awk, and fails if it ends in
 # a backslash.
-.PHONY: help check-help check-guix check-guix-inside test checkdoc machine-traces machine-tables check-models check-probes check-mutations mutation-records check-records check-tag-normalization check-server check-e2e check-e2e-kills check-e2e-breakages check-slice check-all
+.PHONY: help check-help check-guix check-guix-inside test checkdoc machine-traces machine-tables check-models check-probes check-mutations mutation-records check-records check-tag-normalization check-server check-e2e check-e2e-kills check-e2e-breakages renumber-citations check-slice check-all
 
 .DEFAULT_GOAL := help
 
@@ -188,6 +188,15 @@ check-tag-normalization: ## (host) Hold tag-normalize.el to the server's own tag
 check-server: check-tag-normalization ## (host) Run both probes against a real Techo server at the pin in .plans/server_pin.py
 	@scripts/require-tools "$(GOAL)" guix git
 	scripts/server-env python3 -B $(PLANS)/check-incoming-http.py
+
+# When the pin moves: each `file:line` citation of the server is found again
+# at the pin and rewritten where its text is unchanged; one whose text
+# changed is printed for a person. It tests itself first.
+renumber-citations: ## (host) Renumber the records' server citations from commit FROM to the pin; APPLY=1 writes
+	@scripts/require-tools "$(GOAL)" guix git
+	@test -n "$(FROM)" || { echo "renumber-citations: give FROM=<the commit the citations are at now>" >&2; exit 2; }
+	scripts/server-env python3 -B $(PLANS)/renumber-citations.py --self-test
+	scripts/server-env python3 -B $(PLANS)/renumber-citations.py --from $(FROM) $(if $(APPLY),--apply)
 
 # A disposable server at the pin (temporary database, account and port),
 # then Emacs in batch through test/techo-e2e.el: once with url.el, and once

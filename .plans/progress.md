@@ -125,6 +125,22 @@ close-out under **Close-outs**, newest first.
 
 ## Close-outs
 
+### A pin move renumbers its citations by `make` (2026-12-13)
+
+- **Delivers:** `make renumber-citations FROM=<old pin>` (host;
+  [renumber-citations.py](renumber-citations.py)). Each `file:line`
+  citation of the server is found again at the pin and rewritten where
+  the text under it is unchanged. One whose text changed, or whose name
+  fits two server files, is printed and left for a person. Nothing is
+  written without `APPLY=1`. This ledger's close-outs are history and
+  are not renumbered.
+- **Evidence:** its self-test, on a server and a record made for it,
+  runs before every use. Replayed on the records as they were before
+  today's pin move, from `748a236` to `4b829a3`, it gives the citations
+  now held and names the one cited by hand, the `412` sentence.
+- **Not done:** a bare range after a citation and a citation into
+  `vendor/circuit` are not renumbered; a submodule that moved is named.
+
 ### The pin moves to 4b829a3 (2026-12-13)
 
 - **Delivers:** the pin at Techo `4b829a3`, moved from `748a236`. The

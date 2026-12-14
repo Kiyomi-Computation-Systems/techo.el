@@ -6,5 +6,6 @@
 # left out, says a 503 has `Retry-After`, and says a write settled under
 # the old mark is not held back after a restore. Moved from 748a236,
 # 2026-12-13. Move it in one commit with the probe results and every
-# record check-records.py reads.
+# record check-records.py reads; `make renumber-citations FROM=<old pin>`
+# renumbers the records' line citations.
 SERVER_PIN = '4b829a3bcc24e232c46e1b8f12afdfa6f8bb39f8'
