@@ -5,7 +5,7 @@ contract. The client's use of them is [incoming.md](incoming.md), proposed
 in slice 0h of [M0](m0.md), 2026-12-02.
 
 The guide is `docs/api.md` in the Techo repository, read at the server pin
-`4b829a3` ([server_pin.py](server_pin.py)): "Changes" and its "Keeping a
+`fc17c17` ([server_pin.py](server_pin.py)): "Changes" and its "Keeping a
 copy", "Request IDs", "The restore mark", "Links", "Putting a node away",
 "What can go wrong with a node" and "Paging". Anything read from the server's source, tests or
 traces is **what this build does**, labelled so and cited by `file:line` at
