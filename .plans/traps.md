@@ -1232,3 +1232,19 @@ rule that avoids it.
   file: one complaint, for `holds`. Reproduced 2026-12-13.
 - **Rule:** when checkdoc names a verb that is not the first word,
   reword the clause; do not make the later verb imperative.
+
+## A timing spec counts a garbage collection as large as the whole session
+
+- **Expected:** `techo-lb-scan-2000-notes-in-chunks-with-no-mode-hook`
+  times the scan's worst chunk, so adding specs to another suite cannot
+  fail it.
+- **Happened:** it failed three times running on CI once M2a1a added
+  1,200 lines of shell specs, and passed in the container. One
+  collection fell in a chunk, and a collection costs as the session's
+  heap, every suite loaded.
+- **See it again:** with every suite of `make test` loaded, time the
+  scan as the spec does: worst chunk 64 ms, 42 ms of it one collection;
+  with `gc-cons-threshold` at `most-positive-fixnum`, 4 ms. Reproduced
+  2026-12-14.
+- **Rule:** a spec that bounds a pause binds `gc-cons-threshold` high
+  around what it times, or the bound measures the suite's size.

@@ -166,8 +166,12 @@ close-out under **Close-outs**, newest first.
   mutants this slice's; the records check; the host's round trip (269
   checks a transport, a second Note in it), kill sweep and breakages.
   `make check-all` was not run.
-- **Traps:** one, reproduced ([traps.md](traps.md)): checkdoc and a
-  later verb. Not recorded, seen once: a shell mutant timed out while
+- **CI failed on a spec the slice did not touch:** the scan's timing
+  spec counted a garbage collection that grew with the specs added. It
+  now keeps collection out of what it times; the local-boundary suite
+  kills as before (117 mutants: 114 killed, 3 survived).
+- **Traps:** two, reproduced ([traps.md](traps.md)): checkdoc and a
+  later verb; a timing spec and the collector. Not recorded, seen once: a shell mutant timed out while
   the host's breakages ran beside the suite.
 
 ### A pin move renumbers its citations by `make` (2026-12-13)
