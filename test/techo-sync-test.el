@@ -619,12 +619,16 @@ Tags compare as sets; what the server keeps unnormalised is no edit."
     (should-not (techo-sync-caught-up-p (page "c" 4 (item 2) (item 3))))))
 
 (ert-deftest techo-sync-test-what-the-feed-does-with-an-item ()
-  "Skip what is not ours or held, apply to a clean Note, stop on the rest."
+  "Skip what is not ours, held, a link or gone; apply to a clean Note.
+A Note that cannot take the item is behind, a deleted node marks its
+Note gone, a node alive brings a gone Note back, and only an op the
+guide does not list stops the feed."
   (let* ((base '(:revision 3 :state "active" :parent nil :body "b\n" :title "t"
                            :tags []))
          (clean (list :machine 'upload :state 'idle :base base
                       :save '(:body "b\n" :title "t" :tags [])
                       :agreed '(:body "b\n" :title "t" :tags [])))
+         (gone (plist-put (copy-sequence clean) :gone "deleted"))
          (item (lambda (op revision snapshot &optional node)
                  `((op . ,op) (id . "a")
                    (node . ,(or node `((id . "a") (state . "active") (parent . :null)
@@ -638,28 +642,74 @@ Tags compare as sets; what the server keeps unnormalised is no edit."
     (should (equal (techo-sync-item-action (funcall item "tags" 4 3) clean) '(apply)))
     (should (eq (car (techo-sync-item-action (funcall item "frobnicate" 4 4) clean))
                 'stop))
+    (should (eq (car (techo-sync-item-action (funcall item "frobnicate" 4 4) gone))
+                'stop))
     (should (eq (car (techo-sync-item-action (funcall item "purge" 5 3 :null) clean))
-                'stop))
-    (should (eq (car (techo-sync-item-action (funcall item "link" 4 4) clean)) 'stop))
-    (should (eq (car (techo-sync-item-action
-                      (funcall item "update" 4 4)
-                      (plist-put (copy-sequence clean) :save
-                                 '(:body "mine\n" :title "t" :tags []))))
-                'stop))
-    (should (eq (car (techo-sync-item-action
-                      (funcall item "update" 4 4)
-                      (plist-put (copy-sequence clean) :in-flight 9)))
-                'stop))
-    (should (eq (car (techo-sync-item-action
-                      (funcall item "update" 4 4)
-                      (plist-put (copy-sequence clean) :state 'refused)))
-                'stop))
-    (should (eq (car (techo-sync-item-action
-                      (funcall item "trash" 4 3 '((id . "a") (state . "trashed")
-                                                  (parent . :null) (revision . 4)
-                                                  (snapshot . 3)))
-                      clean))
-                'stop))))
+                'gone))
+    (should (equal (techo-sync-item-action (funcall item "purge" 5 3 :null) gone)
+                   '(skip . "gone on the server")))
+    (dolist (alive (list (funcall item "update" 5 5) (funcall item "link" 5 5)))
+      (should (eq (car (techo-sync-item-action alive gone)) 'back)))
+    (dolist (op '("link" "unlink"))
+      (should (eq (car (techo-sync-item-action (funcall item op 4 4) clean)) 'skip)))
+    (should (equal (techo-sync-item-action (funcall item "update" 4 4)
+                                           (plist-put (copy-sequence clean) :stopped "x"))
+                   '(behind . "the Note is stopped")))
+    (should (equal (techo-sync-item-action (funcall item "update" 3 3)
+                                           (plist-put (copy-sequence clean) :stopped "x"))
+                   '(skip . "held")))
+    (should (equal (techo-sync-item-action (funcall item "update" 4 4)
+                                           (plist-put (copy-sequence clean) :conflict "m"))
+                   '(behind . "the Note's ID is in two files")))
+    (dolist (edited (list (plist-put (copy-sequence clean) :save
+                                     '(:body "mine\n" :title "t" :tags []))
+                          (plist-put (copy-sequence clean) :in-flight 9)
+                          (plist-put (copy-sequence clean) :state 'refused)))
+      (should (eq (car (techo-sync-item-action (funcall item "update" 4 4) edited))
+                  'behind)))
+    (should (equal (techo-sync-item-action
+                    (funcall item "trash" 4 3 '((id . "a") (state . "trashed")
+                                                (parent . :null) (revision . 4)
+                                                (snapshot . 3)))
+                    clean)
+                   '(behind . "the Note was trash on the server; that is not in this \
+slice")))))
+
+(ert-deftest techo-sync-test-a-note-behind-is-settled-by-its-base ()
+  "The highest revision known to wait is kept, with the newest words.
+So is the highest read that showed a cause only a read sees, which no
+read is asked for again (`:tried').  A base at that revision or past
+it settles it, and none is added where none was.  A Note gone on the
+server is not behind."
+  (should (equal (techo-sync-behind-after nil 2 "a") '(:revision 2 :why "a")))
+  (should (equal (techo-sync-behind-after '(:revision 3 :why "a") 2 "b")
+                 '(:revision 3 :why "b")))
+  (should (equal (techo-sync-behind-after '(:revision 3 :why "a") nil "b")
+                 '(:revision 3 :why "b")))
+  (should (equal (techo-sync-behind-after '(:revision 3 :why "a") 4 "b")
+                 '(:revision 4 :why "b")))
+  (should (equal (techo-sync-behind-after '(:revision 3 :why "a") 4 "b" 4)
+                 '(:revision 4 :why "b" :tried 4)))
+  (should (equal (techo-sync-behind-after '(:revision 3 :why "a" :tried 3) 4 "b")
+                 '(:revision 4 :why "b" :tried 3)))
+  (should (equal (techo-sync-behind-after '(:revision 3 :why "a") nil "b" 5)
+                 '(:revision 5 :why "b" :tried 5)))
+  (should (techo-sync-catch-up-p '(:behind (:revision 3 :why "a" :tried 2))))
+  (should-not (techo-sync-catch-up-p '(:behind (:revision 3 :why "a" :tried 3))))
+  (should-not (techo-sync-catch-up-p '(:behind (:revision 3 :why "a") :gone "deleted")))
+  (cl-flet ((settled (base)
+              (plist-get (techo-sync-behind-settled
+                          (list :base (list :revision base)
+                                :behind (list :revision 3 :why "a")))
+                         :behind)))
+    (should (equal (mapcar #'settled '(2 3 4)) '((:revision 3 :why "a") nil nil))))
+  (should (equal (techo-sync-behind-settled (list :base '(:revision 4)))
+                 (list :base '(:revision 4))))
+  (should (equal (techo-sync-behind-settled (list :behind '(:revision 1 :why "a")))
+                 (list :behind '(:revision 1 :why "a"))))
+  (should (techo-sync-behind-p '(:behind (:revision 2 :why "a"))))
+  (should-not (techo-sync-behind-p '(:behind (:revision 2 :why "a") :gone "deleted")))
+  (should-not (techo-sync-behind-p '(:base (:revision 2)))))
 
 (defconst techo-sync-test-shell-events
   '((create capture save dispatch restart resume restore-learned created replayed
@@ -3448,29 +3498,6 @@ Then the cursor moves."
     (should-not (techo-sync-pending-p (techo-sync-test-record)))
     (should-not techo-sync-test-wire)))
 
-(ert-deftest techo-sync-test-a-save-during-the-node-read-is-kept ()
-  "A save made while the feed reads the node is kept and sent.
-The file keeps it and the feed stops with a message."
-  (techo-sync-test-session
-    (techo-sync-test-created)
-    (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))
-    (let ((after-save-hook (list #'techo-sync--after-save)))
-      (techo-sync-poll)
-      (techo-sync-test-reply (techo-sync-test-page 2 2))
-      (with-current-buffer (find-file-noselect "n.org")
-        (goto-char (point-max)) (insert "* MY LOCAL LINE\n") (save-buffer) (kill-buffer))
-      (techo-sync-test-reply (techo-sync-test-answer
-                              200 (techo-sync-test-node
-                                   techo-sync-test-id 2
-                                   '((title . "Errands") (body . "* bread\n"))))))
-    (should (string-search "MY LOCAL LINE" (techo-sync-test-bytes "n.org")))
-    (should (techo-sync-test-said "saved while the server's version was read"
-                                  (techo-sync-feed-stop)))
-    (should (= 1 (plist-get (plist-get (techo-sync-test-record) :base) :revision)))
-    (should (string-search "MY LOCAL LINE"
-                           (alist-get 'body (techo-sync-test-body
-                                             (techo-sync-test-request)))))))
-
 (ert-deftest techo-sync-test-a-remote-body-without-a-newline-sends-nothing ()
   "A server value that only normalises differently sends nothing back.
 A body with no final newline and a title with spaces at its ends are
@@ -3492,43 +3519,6 @@ written in Org's form."
     (should-not (techo-sync-test-puts))
     (should-not techo-sync-test-wire)))
 
-(ert-deftest techo-sync-test-an-open-buffer-stops-the-feed ()
-  "A Note open in a buffer is not written: the feed stops and the cursor stays."
-  (techo-sync-test-session
-    (techo-sync-test-created)
-    (let ((buffer (find-file-noselect "n.org")))
-      (unwind-protect
-          (progn
-            (techo-sync-poll)
-            (techo-sync-test-reply (techo-sync-test-page 2 2))
-            (should (techo-sync-test-said "open in a buffer" (techo-sync-feed-stop)))
-            (should (equal (techo-sync-field :cursor) "c0"))
-            (should-not techo-sync-test-wire))
-        (kill-buffer buffer)))))
-
-(ert-deftest techo-sync-test-a-file-changed-on-disk-stops-the-feed ()
-  "A file another program changed is not written over: the feed stops."
-  (techo-sync-test-session
-    (techo-sync-test-created)
-    (with-temp-file "n.org" (insert (techo-sync-test-text nil "* theirs\n")))
-    (techo-sync-poll)
-    (techo-sync-test-reply (techo-sync-test-page 2 2))
-    (should (techo-sync-test-said "changed on disk" (techo-sync-feed-stop)))
-    (should (equal (techo-sync-field :cursor) "c0"))
-    (should (string-suffix-p "* theirs\n" (techo-sync-test-bytes "n.org")))
-    (should-not techo-sync-test-wire)))
-
-(ert-deftest techo-sync-test-a-deleted-file-stops-the-feed-once ()
-  "An enrolled Note's file is gone: one named stop, and no page is asked again."
-  (techo-sync-test-session
-    (techo-sync-test-created)
-    (delete-file "n.org")
-    (techo-sync-poll)
-    (techo-sync-test-reply (techo-sync-test-page 2 1))
-    (should (techo-sync-test-said "is gone" (techo-sync-feed-stop)))
-    (should-not techo-sync-test-wire)
-    (should-not (techo-sync-busy-p))))
-
 (ert-deftest techo-sync-test-any-error-in-a-page-stops-the-feed-once ()
   "An error the feed does not expect stops it once; nothing loops."
   (techo-sync-test-session
@@ -3547,11 +3537,12 @@ written in Org's form."
     (should-not (techo-sync-busy-p))))
 
 (ert-deftest techo-sync-test-a-failed-write-moves-no-base ()
-  "A write refused before its rename (a hard link) stops the feed.
+  "A write refused before its rename (a hard link) leaves the Note behind.
 Neither base nor agreement moves.  Its intent stays till the next poll,
-which finds the file as it was and retires it (L4).  Since M1c2 the
-feed stops on a hard link before the write; that check is stubbed to
-find nothing, so the write's own refusal is what stops it."
+which finds the file as it was and retires it (L4), then reads the
+Note again.  Since M1c2 a hard link holds the Note back before the
+write; that check is stubbed to find nothing, so the write's own
+refusal is what holds it."
   (techo-sync-test-session
     (techo-sync-test-created)
     (add-name-to-file "n.org" "other-name.org")
@@ -3562,11 +3553,18 @@ find nothing, so the write's own refusal is what stops it."
         (techo-sync-test-reply (techo-sync-test-answer
                                 200 (techo-sync-test-node techo-sync-test-id 2
                                                           '((body . "* bread\n"))))))
-      (should (techo-sync-test-said "the write of n.org failed" (techo-sync-feed-stop)))
-      (should (equal (techo-sync-test-without :intent (techo-sync-test-record)) before))
+      (should (techo-sync-test-said "\\`the write of n.org failed"
+                                    (techo-sync-test-behind :why)))
+      (should-not (techo-sync-feed-stop))
+      (should (equal (techo-sync-test-without
+                      :behind (techo-sync-test-without :intent (techo-sync-test-record)))
+                     before))
       (should (plist-get (techo-sync-test-record) :intent))
+      (delete-file "other-name.org")
       (techo-sync-poll)
-      (should (equal (techo-sync-test-record) (append before '(:intent nil)))))))
+      (should (equal (techo-sync-test-without :behind (techo-sync-test-record))
+                     (append before '(:intent nil))))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url)))))))
 
 ;;;; Write intents (M1c1)
 
@@ -3627,10 +3625,11 @@ bytes written."
 
 (ert-deftest techo-sync-test-a-failed-sync-after-the-rename-is-not-agreed ()
   "A sync that fails after the rename leaves the write intended, not agreed.
-The file holds the server's text; the base, the agreement and the
-cursor stay, and the feed stops, saying so.  The next poll syncs the
-file and its directory and acknowledges the write before the page is
-asked; the page, asked again, skips the item."
+The file holds the server's text; the base and the agreement stay, and
+the Note is behind, saying so; the cursor moves on.  The next poll
+syncs the file and its directory and acknowledges the write before
+anything is asked, which settles the Note: no read of it comes before
+the page."
   (techo-sync-test-session
     (techo-sync-test-created)
     (let ((before (techo-sync-test-record)) (synced nil)
@@ -3645,10 +3644,10 @@ asked; the page, asked again, skips the item."
                      (mapcar (lambda (key) (plist-get before key)) keys)))
       (should (equal (plist-get (plist-get (techo-sync-test-record) :intent) :after)
                      (techo-sync-test-hash (techo-sync-test-bytes "n.org"))))
-      (should (equal (techo-sync-feed-stop)
-                     "n.org holds the server's version, but its sync failed: the next \
-poll tries again"))
-      (should (equal (techo-sync-field :cursor) "c0"))
+      (should (equal (techo-sync-test-behind)
+                     '(:revision 2 :why "n.org holds the server's version, but its sync \
+failed: the next poll tries again")))
+      (should (equal (list (techo-sync-feed-stop) (techo-sync-field :cursor)) '(nil "c1")))
       (should-not techo-sync-test-wire)
       (let ((techo-note-sync-function (lambda (paths) (push paths synced))))
         (techo-sync-poll)
@@ -3656,35 +3655,15 @@ poll tries again"))
         (let ((record (techo-sync-test-record)))
           (should (equal (list (plist-get record :intent)
                                (plist-get (plist-get record :base) :revision)
-                               (plist-get record :agreed-hash))
-                         (list nil 2 (techo-sync-test-hash (techo-sync-test-bytes "n.org"))))))
-        (techo-sync-test-reply (techo-sync-test-page 2 2))
+                               (plist-get record :agreed-hash)
+                               (plist-get record :behind))
+                         (list nil 2 (techo-sync-test-hash (techo-sync-test-bytes "n.org"))
+                               nil))))
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c1"))))
+        (techo-sync-test-reply (techo-sync-test-empty-page 1))
         (should-not (techo-sync-feed-stop))
         (should (equal (techo-sync-field :cursor) "c1"))
         (should-not techo-sync-test-wire)))))
-
-(ert-deftest techo-sync-test-an-intent-not-decided-stops-the-feed-at-its-item ()
-  "A write not acknowledged is no change on disk: the feed says it waits.
-Its sync fails again at the next poll: the intent stays, the person is
-told, and the page stops at the Note's item, saying the next poll tries
-again."
-  (techo-sync-test-session
-    (techo-sync-test-created)
-    (let ((techo-note-sync-function
-           (lambda (_) (signal 'techo-note-write-failed '(sync)))))
-      (techo-sync-poll)
-      (techo-sync-test-reply (techo-sync-test-page 2 2))
-      (techo-sync-test-reply (techo-sync-test-read-answer))
-      (techo-sync-poll)
-      (should (plist-get (techo-sync-test-record) :intent))
-      (should (techo-sync-test-logged "\\`n\\.org holds the server's version, but its \
-sync failed again"))
-      (techo-sync-test-reply (techo-sync-test-page 3 3)))
-    (should (equal (techo-sync-feed-stop)
-                   "a write of the server's version into n.org is not acknowledged \
-yet: the next poll tries again"))
-    (should (equal (techo-sync-field :cursor) "c0"))
-    (should-not techo-sync-test-wire)))
 
 (ert-deftest techo-sync-test-one-notes-recovery-failing-leaves-the-others ()
   "One Note's recovery that fails is logged; the next Note's is still decided.
@@ -3787,19 +3766,21 @@ Another owner is stubbed: `user-uid' answers another user's ID."
         ('file-unwritable (set-file-modes "n.org" #o644))
         ('directory-unwritable (set-file-modes "." #o755))))))
 
-(defun techo-sync-test-stopped-as (bytes)
-  "Return the feed's stop, the Note's block and intent, and more.
-Then whether n.org's bytes are BYTES, the cursor and the wire."
+(defun techo-sync-test-held-as (bytes)
+  "Return the feed's stop, why the Note is behind, its block and intent, and more.
+Then whether n.org's bytes are BYTES, the cursor and the URLs on the
+wire."
   (let ((record (techo-sync-test-record)))
-    (list (techo-sync-feed-stop) (plist-get record :blocked)
+    (list (techo-sync-feed-stop) (techo-sync-test-behind :why) (plist-get record :blocked)
           (plist-get record :intent) (equal (techo-sync-test-bytes "n.org") bytes)
-          (techo-sync-field :cursor) techo-sync-test-wire)))
+          (techo-sync-field :cursor) (techo-sync-test-urls))))
 
-(ert-deftest techo-sync-test-a-blocked-write-stops-the-feed-before-the-read ()
-  "A write a cause blocks stops the feed before the node is read.
-Nothing is written, no intent is kept, and the record keeps the cause.
-The stop names the file, the cause and its reason.  Each cause is real
-but another owner (`techo-sync-test-blocking')."
+(ert-deftest techo-sync-test-a-blocked-write-holds-its-note-before-the-read ()
+  "A write a cause blocks holds its Note back before the node is read.
+Nothing is written, no intent is kept, and the record keeps the cause;
+the cursor moves on.  The Note is behind in words that name the file,
+the cause and its reason.  Each cause is real but another owner
+\(`techo-sync-test-blocking')."
   (dolist (reason (mapcar #'car techo-sync-test-blocked-words))
     (techo-sync-test-session
       (techo-sync-test-created)
@@ -3808,15 +3789,15 @@ but another owner (`techo-sync-test-blocking')."
          reason (lambda ()
                   (techo-sync-poll)
                   (techo-sync-test-reply (techo-sync-test-page 2 2))))
-        (should (equal (cons reason (techo-sync-test-stopped-as bytes))
-                       (list reason
+        (should (equal (cons reason (techo-sync-test-held-as bytes))
+                       (list reason nil
                              (alist-get reason techo-sync-test-blocked-words)
-                             reason nil t "c0" nil)))))))
+                             reason nil t "c1" nil)))))))
 
 (ert-deftest techo-sync-test-a-block-found-at-the-write-stops-it-before-the-intent ()
   "A cause that comes while the node is read stops the write before its intent.
 Nothing is written, no intent is committed, and the record keeps the
-cause.  Each cause is real but another owner."
+cause; the Note is behind.  Each cause is real but another owner."
   (dolist (reason (mapcar #'car techo-sync-test-blocked-words))
     (techo-sync-test-session
       (techo-sync-test-created)
@@ -3826,16 +3807,17 @@ cause.  Each cause is real but another owner."
         (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
         (techo-sync-test-blocking
          reason (lambda () (techo-sync-test-reply (techo-sync-test-read-answer))))
-        (should (equal (cons reason (techo-sync-test-stopped-as bytes))
-                       (list reason
+        (should (equal (cons reason (techo-sync-test-held-as bytes))
+                       (list reason nil
                              (alist-get reason techo-sync-test-blocked-words)
-                             reason nil t "c0" nil)))))))
+                             reason nil t "c1" nil)))))))
 
 (ert-deftest techo-sync-test-a-block-is-kept-till-its-cause-is-gone ()
   "A block stays on the record while its cause stands, and goes after.
-A poll that finds the same cause stops the feed again and writes no
-record.  Once the cause is gone, the next poll drops the block before
-the node is read, and the write goes on.  A real hard link."
+A poll that finds the same cause keeps the Note behind, reads nothing
+for it and writes no record.  Once the cause is gone, the next poll
+drops the block before the node is read, and the write goes on.  A
+real hard link."
   (techo-sync-test-session
     (techo-sync-test-created)
     (let ((bytes (techo-sync-test-bytes "n.org")) (puts nil)
@@ -3843,28 +3825,28 @@ the node is read, and the write goes on.  A real hard link."
       (add-name-to-file "n.org" "other-name.org")
       (techo-sync-poll)
       (techo-sync-test-reply (techo-sync-test-page 2 2))
-      (should (equal (techo-sync-test-stopped-as bytes)
-                     (list words 'file-hard-linked nil t "c0" nil)))
+      (should (equal (techo-sync-test-held-as bytes)
+                     (list nil words 'file-hard-linked nil t "c1" nil)))
       (advice-add 'techo-store-put-record :before
                   (lambda (_store id _record) (push id puts))
                   '((name . techo-sync-test-puts)))
       (unwind-protect
           (progn (techo-sync-poll)
-                 (techo-sync-test-reply (techo-sync-test-page 2 2)))
+                 (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c1"))))
+                 (techo-sync-test-reply (techo-sync-test-empty-page 1)))
         (advice-remove 'techo-store-put-record 'techo-sync-test-puts))
-      (should (equal (cons puts (techo-sync-test-stopped-as bytes))
-                     (list nil words 'file-hard-linked nil t "c0" nil)))
+      (should (equal (cons puts (techo-sync-test-held-as bytes))
+                     (list nil nil words 'file-hard-linked nil t "c1" nil)))
       (delete-file "other-name.org")
       (techo-sync-poll)
-      (techo-sync-test-reply (techo-sync-test-page 2 2))
       (should (equal (list (techo-sync-test-urls)
                            (plist-get (techo-sync-test-record) :blocked))
                      (list (list (techo-sync-test-node-url)) nil)))
       (techo-sync-test-reply (techo-sync-test-read-answer))
-      (should (equal (list (techo-sync-feed-stop) (techo-sync-field :cursor)
+      (should (equal (list (techo-sync-feed-stop) (techo-sync-test-behind)
                            (plist-get (plist-get (techo-sync-test-record) :base)
                                       :revision))
-                     '(nil "c1" 2)))
+                     '(nil nil 2)))
       (should (string-search "bread" (techo-sync-test-bytes "n.org"))))))
 
 (ert-deftest techo-sync-test-an-acknowledged-write-drops-a-block ()
@@ -3890,10 +3872,10 @@ the block."
 
 (ert-deftest techo-sync-test-a-newer-auto-save-file-defers-the-write ()
   "An auto-save file newer than the Note's defers the write (J10).
-Before the read and again before the intent: the feed stops, naming
-it; nothing is written, and neither an intent nor a block is kept.  A
-cause that blocks the write is told first.  Once the auto-save file is
-gone, the write goes on.  Real files."
+Before the read and again before the intent: the Note is behind,
+naming it; nothing is written, and neither an intent nor a block is
+kept.  A cause that blocks the write is told first.  Once the auto-save
+file is gone, the write goes on.  Real files."
   (techo-sync-test-session
     (techo-sync-test-created)
     (let* ((bytes (techo-sync-test-bytes "n.org"))
@@ -3909,34 +3891,999 @@ recover it with M-x recover-file, or delete the auto-save file, then poll again"
         (auto-save 10)
         (techo-sync-poll)
         (techo-sync-test-reply (techo-sync-test-page 2 2))
-        (should (equal (techo-sync-test-stopped-as bytes)
-                       (list words nil nil t "c0" nil)))
+        (should (equal (techo-sync-test-held-as bytes)
+                       (list nil words nil nil t "c1" nil)))
         (techo-sync-test-blocking
          'file-hard-linked
          (lambda ()
            (techo-sync-poll)
-           (techo-sync-test-reply (techo-sync-test-page 2 2))))
-        (should (equal (techo-sync-test-stopped-as bytes)
-                       (list (alist-get 'file-hard-linked
-                                        techo-sync-test-blocked-words)
-                             'file-hard-linked nil t "c0" nil)))
+           (techo-sync-test-reply (techo-sync-test-empty-page 1))))
+        (should (equal (techo-sync-test-held-as bytes)
+                       (list nil (alist-get 'file-hard-linked
+                                            techo-sync-test-blocked-words)
+                             'file-hard-linked nil t "c1" nil)))
         (auto-save -10)
         (techo-sync-poll)
-        (techo-sync-test-reply (techo-sync-test-page 2 2))
         (should (equal (list (techo-sync-test-urls)
                              (plist-get (techo-sync-test-record) :blocked))
                        (list (list (techo-sync-test-node-url)) nil)))
         (auto-save 10)
         (techo-sync-test-reply (techo-sync-test-read-answer))
-        (should (equal (techo-sync-test-stopped-as bytes)
-                       (list words nil nil t "c0" nil)))
+        (should (equal (techo-sync-test-held-as bytes)
+                       (list nil words nil nil t "c1"
+                             (list (techo-sync-test-page-url "c1")))))
+        (techo-sync-test-reply (techo-sync-test-empty-page 1))
         (delete-file "#n.org#")
         (techo-sync-poll)
-        (techo-sync-test-reply (techo-sync-test-page 2 2))
         (techo-sync-test-reply (techo-sync-test-read-answer))
-        (should (equal (list (techo-sync-feed-stop) (techo-sync-field :cursor))
-                       '(nil "c1")))
+        (techo-sync-test-reply (techo-sync-test-empty-page 1))
+        (should (equal (list (techo-sync-feed-stop) (techo-sync-test-behind)
+                             (techo-sync-field :cursor) techo-sync-test-wire)
+                       '(nil nil "c1" nil)))
         (should (string-search "bread" (techo-sync-test-bytes "n.org")))))))
+
+;;;; A Note that cannot take a change holds only itself (M2a1a)
+
+(defun techo-sync-test-two-notes ()
+  "Make two Notes at revision 1: n.org, then o/o.org in a directory of its own.
+o.org's ID comes after n.org's in the store's order."
+  (techo-sync-test-created)
+  (make-directory "o")
+  (techo-sync-test-save (techo-sync-test-other-text) "o/o.org")
+  (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                      techo-sync-test-other-id 1))))
+
+(defun techo-sync-test-item (seq id revision &optional op fields)
+  "Return the feed item SEQ, by OP: node ID at REVISION, its snapshot too.
+FIELDS, an alist, change its node; FIELDS :null makes the node null."
+  `((seq . ,seq) (op . ,(or op "update")) (id . ,id) (revision . ,revision)
+    (node . ,(if (eq fields :null)
+                 :null
+               (let ((node (copy-tree `((id . ,id) (state . "active") (parent . :null)
+                                        (title . "Shopping") (content_type . "text/org")
+                                        (tags . []) (revision . ,revision)
+                                        (snapshot . ,revision)))))
+                 (dolist (field fields node)
+                   (setf (alist-get (car field) node) (cdr field))))))))
+
+(defun techo-sync-test-items (&rest items)
+  "Return a page of ITEMS; its cursor is \"c\" and its last seq, its latest that seq."
+  (let ((last (alist-get 'seq (car (last items)))))
+    (techo-sync-test-answer 200 `((items . ,(vconcat items))
+                                  (cursor . ,(format "c%d" last))
+                                  (latest . ((seq . ,last)))))))
+
+(defun techo-sync-test-both-changed (&optional revision op fields)
+  "Return the next page: n.org at REVISION, 2 by default, by OP; then o.org at 2.
+FIELDS change n.org's node.  Its seqs follow the stored seq."
+  (let ((seq (1+ (techo-sync-field :seq))))
+    (techo-sync-test-items
+     (techo-sync-test-item seq techo-sync-test-id (or revision 2) op fields)
+     (techo-sync-test-item (1+ seq) techo-sync-test-other-id 2))))
+
+(defun techo-sync-test-other-url ()
+  "Return the URL of the second Note's node."
+  (concat "http://techo.test/v1/nodes/" techo-sync-test-other-id))
+
+(defun techo-sync-test-page-url (cursor)
+  "Return the URL of the page after CURSOR."
+  (format "http://techo.test/v1/changes?after=%s&limit=50" cursor))
+
+(defun techo-sync-test-other-read ()
+  "Return the answer to o.org's node read: revision 2, its body new."
+  (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-other-id 2
+                                                    '((body . "* bread\n")))))
+
+(defun techo-sync-test-empty-page (seq)
+  "Return an empty page, its cursor and its latest at SEQ."
+  (techo-sync-test-answer 200 `((items . []) (cursor . ,(format "c%d" seq))
+                                (latest . ((seq . ,seq))))))
+
+(defun techo-sync-test-behind (&optional key id)
+  "Return the Note's `:behind', or node ID's; with KEY, that key of it."
+  (let ((behind (plist-get (techo-sync-record (or id techo-sync-test-id)) :behind)))
+    (if key (plist-get behind key) behind)))
+
+(defun techo-sync-test-told (regexp)
+  "Return how many lines shown to the person match REGEXP."
+  (seq-count (lambda (l) (and (memq (nth 1 l) '(stop wait refused user))
+                              (techo-sync-test-said regexp (nth 2 l))))
+             techo-sync-log))
+
+(defun techo-sync-test-sync-fails-for-n (paths)
+  "Fail a sync of PATHS unless they are o.org's: n.org's sync fails."
+  (unless (string-search "/o/" (car paths))
+    (signal 'techo-note-write-failed '(sync))))
+
+(cl-defun techo-sync-test-holds-only-itself (words &key page read around revision)
+  "Poll a page with a change to each Note, while n.org cannot take its own.
+PAGE is the page, `techo-sync-test-both-changed' by default; AROUND,
+when given, is called with a function that polls and answers; READ,
+when given, answers n.org's node read.  Check that n.org ends behind
+at REVISION, 2 by default, in words matching WORDS, its base as it
+was; that o.org, after it in the page, takes its change; and that the
+cursor moves on, the feed not stopped."
+  (let ((base (plist-get (techo-sync-test-record) :base)) (seq nil))
+    (funcall (or around #'funcall)
+             (lambda ()
+               (techo-sync-poll)
+               (setq seq (+ 2 (techo-sync-field :seq)))
+               (techo-sync-test-reply (or page (techo-sync-test-both-changed revision)))
+               (when read
+                 (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+                 (techo-sync-test-reply read))
+               (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
+               (techo-sync-test-reply (techo-sync-test-other-read))))
+    (should (equal (techo-sync-test-behind :revision) (or revision 2)))
+    (should (techo-sync-test-said words (techo-sync-test-behind :why)))
+    (should (equal (plist-get (techo-sync-test-record) :base) base))
+    (should (string-search "bread" (techo-sync-test-bytes "o/o.org")))
+    (should (= 2 (plist-get (plist-get (techo-sync-record techo-sync-test-other-id) :base)
+                            :revision)))
+    (should (equal (list (techo-sync-field :cursor) (techo-sync-field :seq)
+                         (techo-sync-feed-stop))
+                   (list (format "c%d" seq) seq nil)))))
+
+(ert-deftest techo-sync-test-a-stopped-note-holds-only-itself ()
+  "A stopped Note does not take its newer revision: only it is held back.
+Its record keeps the revision that waits and why; the other Note's
+change later in the page is taken, and the cursor moves on."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-test-save (replace-regexp-in-string
+                           ":END:" ":TECHO_AT: 2026-12-01\n:END:" (techo-sync-test-text) t t))
+    (should (plist-get (techo-sync-test-record) :stopped))
+    (techo-sync-test-holds-only-itself "\\`the Note is stopped\\'")))
+
+(ert-deftest techo-sync-test-a-note-in-two-files-holds-only-itself ()
+  "A Note whose ID is in two files (J9) is held back alone."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (copy-file "n.org" "m.org")
+    (techo-sync-saved "m.org")
+    (should (plist-get (techo-sync-test-record) :conflict))
+    (techo-sync-test-holds-only-itself "\\`the Note's ID is in two files\\'")))
+
+(ert-deftest techo-sync-test-a-local-edit-holds-only-its-note ()
+  "A Note with a local edit not agreed, a refused save, is held back alone."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'refused))
+    (techo-sync-test-holds-only-itself
+     "`refused' with a local edit or a request not settled")))
+
+(ert-deftest techo-sync-test-an-archive-or-a-move-holds-only-its-note ()
+  "A Note archived or moved on the server is held back alone.
+Its item's node is in another state, or under another parent."
+  (dolist (change '(("archive" (state . "archived"))
+                    ("move" (parent . "019ae000-0000-7000-8000-0000000000ff"))))
+    (techo-sync-test-session
+      (techo-sync-test-two-notes)
+      (techo-sync-test-holds-only-itself
+       (format "\\`the Note was %s on the server" (car change))
+       :page (techo-sync-test-both-changed 2 (car change) (cdr change))))))
+
+(ert-deftest techo-sync-test-a-gone-file-holds-only-its-note ()
+  "An enrolled Note whose file is gone is held back alone.
+Once the page is applied nothing more is asked."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (delete-file "n.org")
+    (techo-sync-test-holds-only-itself "n\\.org, is gone: restore it, or forget it")
+    (should-not techo-sync-test-wire)
+    (should-not (techo-sync-busy-p))))
+
+(ert-deftest techo-sync-test-an-open-buffer-holds-only-its-note ()
+  "A Note open in a buffer is not written: only it is held back.
+Its file stays as it was, and the person can ask why it is behind."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((bytes (techo-sync-test-bytes "n.org")) (buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-test-holds-only-itself "\\`n\\.org is open in a buffer")
+            (should (equal (techo-sync-test-bytes "n.org") bytes))
+            (should (equal (techo-sync-behind "n.org")
+                           "revision 2 waits: n.org is open in a buffer: close it, \
+then poll again"))
+            (should-not (techo-sync-behind "o/o.org"))
+            (should-not (techo-sync-test-behind :tried))
+            (should-not techo-sync-test-wire))
+        (kill-buffer buffer)))))
+
+(ert-deftest techo-sync-test-a-write-not-acknowledged-holds-only-its-note ()
+  "A Note whose last write is not acknowledged is held back alone.
+Its directory sync failed, and fails again at the next poll, which
+says so: its intent stays.  Its newer revision is held back too."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((techo-note-sync-function #'techo-sync-test-sync-fails-for-n))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (plist-get (techo-sync-test-record) :intent))
+      (techo-sync-test-holds-only-itself
+       "\\`a write of the server's version into n\\.org is not acknowledged yet: the \
+next poll tries again\\'"
+       :revision 3)
+      (should (plist-get (techo-sync-test-record) :intent))
+      (should (techo-sync-test-logged "\\`n\\.org holds the server's version, but its \
+sync failed again")))))
+
+(ert-deftest techo-sync-test-a-file-changed-on-disk-holds-only-its-note ()
+  "A file another program changed is not written over: only its Note is held back."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (with-temp-file "n.org" (insert (techo-sync-test-text nil "* theirs\n")))
+    (techo-sync-test-holds-only-itself "\\`n\\.org changed on disk since its last agreement")
+    (should (string-suffix-p "* theirs\n" (techo-sync-test-bytes "n.org")))))
+
+(ert-deftest techo-sync-test-a-blocked-write-holds-only-its-note ()
+  "A cause that blocks n.org's write holds back only n.org, before its read.
+The record keeps the cause.  A hard link, a read-only file and a
+read-only directory are real; another owner is stubbed for n.org
+alone, since a stubbed `user-uid' would block o.org too."
+  (dolist (reason (mapcar #'car techo-sync-test-blocked-words))
+    (techo-sync-test-session
+      (techo-sync-test-two-notes)
+      (techo-sync-test-holds-only-itself
+       (concat "\\`" (regexp-quote (alist-get reason techo-sync-test-blocked-words)) "\\'")
+       :around (if (eq reason 'file-owner)
+                   (let ((real (symbol-function 'techo-note-blocked)))
+                     (lambda (function)
+                       (cl-letf (((symbol-function 'techo-note-blocked)
+                                  (lambda (file)
+                                    (if (string-suffix-p "/n.org" file) 'file-owner
+                                      (funcall real file)))))
+                         (funcall function))))
+                 (lambda (function) (techo-sync-test-blocking reason function))))
+      (should (equal (list reason (plist-get (techo-sync-test-record) :blocked))
+                     (list reason reason))))))
+
+(ert-deftest techo-sync-test-a-newer-auto-save-file-holds-only-its-note ()
+  "An auto-save file newer than n.org defers its write: only n.org is held back."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (write-region "unsaved\n" nil "#n.org#" nil 'silent)
+    (set-file-times "#n.org#" (time-add (file-attribute-modification-time
+                                         (file-attributes "n.org"))
+                                        10))
+    (techo-sync-test-holds-only-itself "\\`n\\.org has unsaved work in its auto-save file")))
+
+(ert-deftest techo-sync-test-a-save-during-the-node-read-holds-only-its-note ()
+  "A save made while the feed reads n.org's node is kept and sent.
+The file keeps it, n.org is held back with the read's revision
+waiting, and o.org's change is taken."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))
+    (let ((after-save-hook (list #'techo-sync--after-save)))
+      (techo-sync-test-holds-only-itself
+       "\\`n\\.org was saved while the server's version was read"
+       :read (lambda (_request)
+               (with-current-buffer (find-file-noselect "n.org")
+                 (goto-char (point-max)) (insert "* MY LOCAL LINE\n") (save-buffer)
+                 (kill-buffer))
+               (techo-sync-test-answer 200 (techo-sync-test-node
+                                            techo-sync-test-id 2
+                                            '((title . "Errands") (body . "* bread\n")))))))
+    (should (string-search "MY LOCAL LINE" (techo-sync-test-bytes "n.org")))
+    (should (string-search "MY LOCAL LINE"
+                           (alist-get 'body (techo-sync-test-body
+                                             (techo-sync-test-request)))))))
+
+(ert-deftest techo-sync-test-a-value-org-cannot-hold-holds-only-its-note ()
+  "A server version n.org cannot hold, a title on two lines, holds back only it."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-holds-only-itself
+       "\\`the server's version cannot be written into n\\.org: unrepresentable :title"
+       :read (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 2
+                                                               '((title . "two\nlines")))))
+      (should (equal (techo-sync-test-bytes "n.org") bytes)))))
+
+(ert-deftest techo-sync-test-a-failed-write-holds-only-its-note ()
+  "A write refused before its rename holds back only n.org.
+Its intent stays, as before, for the next poll to retire.  The hard
+link that makes the worker refuse is real; the check before it,
+which would find it first, is stubbed to find nothing."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (add-name-to-file "n.org" "other-name.org")
+    (cl-letf (((symbol-function 'techo-note-blocked) #'ignore))
+      (techo-sync-test-holds-only-itself "\\`the write of n\\.org failed: "
+                                         :read (techo-sync-test-read-answer)))
+    (should (plist-get (techo-sync-test-record) :intent))))
+
+(ert-deftest techo-sync-test-a-failed-sync-holds-only-its-note ()
+  "A directory sync that fails after n.org's rename holds back only n.org.
+The file holds the server's version, nothing is agreed, and the
+intent stays."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((techo-note-sync-function #'techo-sync-test-sync-fails-for-n))
+      (techo-sync-test-holds-only-itself
+       "\\`n\\.org holds the server's version, but its sync failed: the next poll tries \
+again\\'"
+       :read (techo-sync-test-read-answer)))
+    (should (string-search "bread" (techo-sync-test-bytes "n.org")))
+    (should (plist-get (techo-sync-test-record) :intent))))
+
+(ert-deftest techo-sync-test-a-failed-node-read-holds-only-its-note ()
+  "A node read refused by a 4xx but 401, 404 or 429 holds back only n.org.
+The revision that waits is its item's."
+  (dolist (answer (list (techo-sync-test-answer 403 '((code . "forbidden")))
+                        (techo-sync-test-answer 400 '((code . "invalid_request")))
+                        (techo-sync-test-answer 409 '((code . "conflict")))))
+    (techo-sync-test-session
+      (techo-sync-test-two-notes)
+      (techo-sync-test-holds-only-itself
+       (format "\\`the read of its node answered %s " (plist-get answer :status))
+       :read answer))))
+
+(ert-deftest techo-sync-test-a-deleted-node-marks-its-note-gone ()
+  "An item whose node is null marks its Note gone on the server; the feed goes on.
+The person is told once; the file and the base stay.  A later poll
+does not try the Note again, though it was behind, and passes over
+its items that show no node."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((bytes (techo-sync-test-bytes "n.org")) (buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-poll)
+            (techo-sync-test-reply (techo-sync-test-page 2 2))
+            (should (techo-sync-test-behind))
+            (techo-sync-poll)
+            (techo-sync-test-reply
+             (techo-sync-test-items
+              (techo-sync-test-item 2 techo-sync-test-id 3 "purge" :null)
+              (techo-sync-test-item 3 techo-sync-test-other-id 2)))
+            (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
+            (techo-sync-test-reply (techo-sync-test-other-read)))
+        (kill-buffer buffer))
+      (should (string-search "bread" (techo-sync-test-bytes "o/o.org")))
+      (should (techo-sync-test-said "deleted" (plist-get (techo-sync-test-record) :gone)))
+      (should (= 1 (techo-sync-test-told "\\`n\\.org is gone on the server")))
+      (should (techo-sync-test-said "\\`gone on the server: " (techo-sync-behind "n.org")))
+      (should (equal (list (techo-sync-field :cursor) (techo-sync-feed-stop)
+                           (techo-sync-test-bytes "n.org")
+                           (plist-get (plist-get (techo-sync-test-record) :base) :revision))
+                     (list "c3" nil bytes 1)))
+      ;; Closed now, but gone: not tried again, and its later items with
+      ;; no node are passed over.
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c3"))))
+      (techo-sync-test-reply (techo-sync-test-items
+                              (techo-sync-test-item 4 techo-sync-test-id 4 "purge" :null)))
+      (should (equal (list (techo-sync-field :cursor) techo-sync-test-wire
+                           (techo-sync-test-bytes "n.org"))
+                     (list "c4" nil bytes))))))
+
+(ert-deftest techo-sync-test-a-read-answering-404-marks-its-note-gone ()
+  "A 404 to the read of n.org's node marks it gone on the server.
+o.org's change after it is taken, and the cursor moves on."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-both-changed))
+    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
+    (techo-sync-test-reply (techo-sync-test-other-read))
+    (should (techo-sync-test-said "404 not_found" (plist-get (techo-sync-test-record) :gone)))
+    (should (= 1 (techo-sync-test-told "\\`n\\.org is gone on the server")))
+    (should-not (techo-sync-test-behind))
+    (should (string-search "bread" (techo-sync-test-bytes "o/o.org")))
+    (should (equal (list (techo-sync-field :cursor) (techo-sync-feed-stop)) '("c2" nil)))))
+
+(ert-deftest techo-sync-test-link-items-are-passed-over ()
+  "A `link' or `unlink' item is passed over: no read, no hold, and the feed goes on."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply
+     (techo-sync-test-items (techo-sync-test-item 1 techo-sync-test-id 2 "link")
+                            (techo-sync-test-item 2 techo-sync-test-id 3 "unlink")
+                            (techo-sync-test-item 3 techo-sync-test-other-id 2)))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
+    (techo-sync-test-reply (techo-sync-test-other-read))
+    (should (equal (list (techo-sync-test-behind) (plist-get (techo-sync-test-record) :gone)
+                         (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                         (techo-sync-field :cursor) (techo-sync-feed-stop)
+                         techo-sync-test-wire)
+                   '(nil nil 1 "c3" nil nil)))))
+
+(ert-deftest techo-sync-test-what-stops-the-whole-feed-still-does ()
+  "An op the guide does not list, a refused page or a malformed one stops the feed.
+The cursor stays; no Note is behind, and the other Note's change after
+it is not read."
+  (dolist (page (list (techo-sync-test-items
+                       (techo-sync-test-item 1 techo-sync-test-id 2 "frobnicate")
+                       (techo-sync-test-item 2 techo-sync-test-other-id 2))
+                      (techo-sync-test-answer 500 '((code . "internal")))
+                      (techo-sync-test-items
+                       (techo-sync-test-item 2 techo-sync-test-id 2)
+                       (techo-sync-test-item 3 techo-sync-test-other-id 2))))
+    (techo-sync-test-session
+      (techo-sync-test-two-notes)
+      (techo-sync-poll)
+      (techo-sync-test-reply page)
+      (should (techo-sync-feed-stop))
+      (should (equal (list (techo-sync-field :cursor) techo-sync-test-wire
+                           (techo-sync-test-behind)
+                           (techo-sync-test-behind nil techo-sync-test-other-id))
+                     '("c0" nil nil nil))))))
+
+(ert-deftest techo-sync-test-a-note-behind-catches-up-at-the-next-poll ()
+  "Its cause gone, the next poll reads a Note behind before it asks the page.
+The read is written as a feed item's is, and the Note is no longer
+behind; then the page is asked, after the cursor that moved on.  A
+poll after that asks the page first."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect (techo-sync-test-holds-only-itself "open in a buffer")
+        (kill-buffer buffer)))
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-read-answer))
+    (should (string-search "bread" (techo-sync-test-bytes "n.org")))
+    (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                         (techo-sync-test-behind) (techo-sync-behind "n.org"))
+                   '(2 nil nil)))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2"))))
+    (techo-sync-test-reply (techo-sync-test-empty-page 2))
+    (should-not techo-sync-test-wire)
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2"))))))
+
+(ert-deftest techo-sync-test-a-poll-kept-during-a-page-catches-up-before-its-page ()
+  "A poll during a page is kept: after the page, a Note behind is read first.
+Then the page is asked."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn (techo-sync-poll)
+                 (techo-sync-test-reply (techo-sync-test-both-changed))
+                 (should (techo-sync-test-behind)))
+        (kill-buffer buffer)))
+    ;; o.org's read is out: the poll is kept.
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-other-read))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-read-answer))
+    (should (equal (list (techo-sync-test-behind) (techo-sync-test-urls))
+                   (list nil (list (techo-sync-test-page-url "c2")))))))
+
+(ert-deftest techo-sync-test-a-note-no-longer-behind-at-its-turn-is-not-read ()
+  "A Note the poll judged ready but no longer behind at its turn is not read.
+Forgotten while another Note's read is out; or caught up, between a
+poll kept during a page and its turn after it, by the page itself."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((n (find-file-noselect "n.org")) (o (find-file-noselect "o/o.org")))
+      (unwind-protect
+          (progn (techo-sync-poll)
+                 (techo-sync-test-reply (techo-sync-test-both-changed)))
+        (kill-buffer n)
+        (kill-buffer o)))
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-forget "o/o.org")
+    (techo-sync-test-reply (techo-sync-test-read-answer))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2")))))
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-poll)
+            (techo-sync-test-reply (techo-sync-test-page 2 2))
+            (should (techo-sync-test-behind))
+            (techo-sync-poll)
+            (techo-sync-test-reply
+             (techo-sync-test-items (techo-sync-test-item 2 techo-sync-test-other-id 2)
+                                    (techo-sync-test-item 3 techo-sync-test-id 3)))
+            (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url)))))
+        (kill-buffer buffer)))
+    ;; A poll kept during the page judges n.org ready; the page then
+    ;; takes its item and catches it up.
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-other-read))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-answer
+                            200 (techo-sync-test-node techo-sync-test-id 3
+                                                      '((body . "* bread\n")))))
+    (should (equal (list (techo-sync-test-behind) (techo-sync-test-urls))
+                   (list nil (list (techo-sync-test-page-url "c3")))))))
+
+(ert-deftest techo-sync-test-a-catch-up-that-fails-holds-only-its-note ()
+  "A Note behind that still cannot take its revision stays behind, in fresh words.
+The other Notes behind are tried, and the page is asked.  A cause found
+before the read reads nothing; a read that fails leaves the Note for
+the next poll.  The person is told when the words change, not each time."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((n (find-file-noselect "n.org")) (o (find-file-noselect "o/o.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-poll)
+            (techo-sync-test-reply (techo-sync-test-both-changed))
+            (should (equal (list (techo-sync-test-behind :revision)
+                                 (techo-sync-test-behind :revision techo-sync-test-other-id)
+                                 techo-sync-test-wire)
+                           '(2 2 nil)))
+            (kill-buffer o)
+            (techo-sync-poll)
+            (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
+            (techo-sync-test-reply (techo-sync-test-other-read))
+            (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2"))))
+            (techo-sync-test-reply (techo-sync-test-empty-page 2))
+            (should (string-search "bread" (techo-sync-test-bytes "o/o.org")))
+            (should-not (techo-sync-test-behind nil techo-sync-test-other-id))
+            (should (techo-sync-test-said "open in a buffer" (techo-sync-test-behind :why)))
+            (should (= 1 (techo-sync-test-told "\\`n\\.org is behind the server"))))
+        (kill-buffer n)
+        (when (buffer-live-p o) (kill-buffer o))))
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-answer 403 '((code . "forbidden"))))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2"))))
+    (should (equal (techo-sync-test-behind :revision) 2))
+    (should (techo-sync-test-said "answered 403" (techo-sync-test-behind :why)))
+    (should (= 2 (techo-sync-test-told "\\`n\\.org is behind the server")))))
+
+(ert-deftest techo-sync-test-a-notes-own-write-settles-behind-once-caught-up ()
+  "A Note's own write that lands at the revision waiting, or past it, settles it.
+One that lands short of it does not.  An upload's PUT, and a create's
+hand-off, which carries a revision waiting past its own.  `:behind' is
+put on by hand: a stand-in for a page shown while the request was out."
+  (cl-flet ((behind (revision)
+              (techo-store-put-record
+               techo-sync--store techo-sync-test-id
+               (plist-put (techo-sync-test-record) :behind
+                          (list :revision revision :why "a stand-in")))))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+      (behind 3)
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                          techo-sync-test-id 2
+                                                          '((body . "* one\n")))))
+      (should (equal (techo-sync-test-behind :revision) 3))
+      (techo-sync-test-save (techo-sync-test-text nil "* two\n"))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                          techo-sync-test-id 3
+                                                          '((body . "* two\n")))))
+      (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                           (techo-sync-test-behind))
+                     '(3 nil))))
+    (dolist (revision '(1 2))
+      (techo-sync-test-session
+        (techo-sync-test-save (techo-sync-test-text))
+        (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
+        (behind revision)
+        (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                            techo-sync-test-id 1)))
+        (should (equal (list revision (plist-get (techo-sync-test-record) :machine)
+                             (techo-sync-test-behind :revision))
+                       (list revision 'upload (and (= revision 2) 2))))))))
+
+;;;; Round two of M2a1a: a Note back, a read once, errors, pauses, late holds
+
+(defun techo-sync-test-stand-in-stop ()
+  "Stop the Note by hand, its file as agreed: a stand-in for any stop."
+  (techo-sync--event (lambda () (techo-sync--stop techo-sync-test-id "a stand-in stop"))))
+
+(defun techo-sync-test-other-put-out ()
+  "Save a local edit to o.org; its PUT stays out on the wire."
+  (techo-sync-test-save (string-replace "* apples\n" "* mine\n" (techo-sync-test-other-text))
+                        "o/o.org")
+  (should (equal (plist-get (techo-sync-test-request) :method) "PUT")))
+
+(defun techo-sync-test-other-put-answer ()
+  "Return the answer to o.org's PUT: revision 3, its body as saved."
+  (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-other-id 3
+                                                    '((body . "* mine\n")))))
+
+(ert-deftest techo-sync-test-a-gone-note-whose-node-shows-alive-comes-back ()
+  "A later item that shows a gone Note's node alive brings it back.
+Its record is gone no more, the person is told once, and the item is
+taken as any Note's is: here read and written."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-both-changed))
+    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+    (techo-sync-test-reply (techo-sync-test-other-read))
+    (should (plist-get (techo-sync-test-record) :gone))
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2"))))
+    (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-item 3 techo-sync-test-id 3)))
+    (should (equal (list (plist-get (techo-sync-test-record) :gone) (techo-sync-test-urls))
+                   (list nil (list (techo-sync-test-node-url)))))
+    (should (= 1 (techo-sync-test-told "\\`n\\.org is on the server again")))
+    (techo-sync-test-reply (techo-sync-test-answer
+                            200 (techo-sync-test-node techo-sync-test-id 3
+                                                      '((body . "* bread\n")))))
+    (should (string-search "bread" (techo-sync-test-bytes "n.org")))
+    (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                         (techo-sync-field :cursor) (techo-sync-feed-stop))
+                   '(3 "c3" nil)))))
+
+(ert-deftest techo-sync-test-an-archived-note-is-read-once-per-revision ()
+  "A Note archived on the server is read once for the revision that waits.
+The read shows it archived: nothing is written and the base stays.  The
+read is kept (`:tried'), so later polls neither read nor judge it again,
+and its words stay; a later item at a newer revision lets one read
+more."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-test-holds-only-itself
+     "\\`the Note was archive on the server"
+     :page (techo-sync-test-both-changed 2 "archive" '((state . "archived"))))
+    (let ((bytes (techo-sync-test-bytes "n.org")) (reads 0))
+      (cl-flet ((polls (revision)
+                  (setq reads 0)
+                  (dotimes (_ 3)
+                    (techo-sync-poll)
+                    (when (equal (techo-sync-test-urls) (list (techo-sync-test-node-url)))
+                      (cl-incf reads)
+                      (techo-sync-test-reply
+                       (techo-sync-test-answer
+                        200 (techo-sync-test-node techo-sync-test-id revision
+                                                  '((state . "archived")
+                                                    (body . "* archived text\n"))))))
+                    (should (equal (techo-sync-test-urls)
+                                   (list (techo-sync-test-page-url
+                                          (format "c%d" (techo-sync-field :seq))))))
+                    (techo-sync-test-reply (techo-sync-test-empty-page
+                                            (techo-sync-field :seq))))))
+        (polls 2)
+        (should (equal (list reads (techo-sync-test-behind :tried)
+                             (techo-sync-test-bytes "n.org")
+                             (plist-get (plist-get (techo-sync-test-record) :base) :state))
+                       (list 1 2 bytes "active")))
+        (should (techo-sync-test-said "archived, trashed or moved"
+                                      (techo-sync-test-behind :why)))
+        ;; Nor judged again: a file cause that comes meanwhile leaves the
+        ;; read's words.
+        (let ((buffer (find-file-noselect "n.org")))
+          (unwind-protect
+              (progn
+                (techo-sync-poll)
+                (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2"))))
+                (techo-sync-test-reply (techo-sync-test-empty-page 2))
+                (should (techo-sync-test-said "archived, trashed or moved"
+                                              (techo-sync-test-behind :why))))
+            (kill-buffer buffer)))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-items
+                                (techo-sync-test-item 3 techo-sync-test-id 3 "update"
+                                                      '((state . "archived")))))
+        (polls 3)
+        (should (equal (list reads (techo-sync-test-behind :revision)
+                             (techo-sync-test-behind :tried) (techo-sync-test-bytes "n.org"))
+                       (list 1 3 3 bytes)))))))
+
+(ert-deftest techo-sync-test-a-value-org-cannot-hold-is-read-once-per-revision ()
+  "A server version n.org cannot hold, shown by a read, is not read again.
+The page's own read keeps its revision (`:tried'): the polls after it
+read nothing for n.org."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((two-lines (techo-sync-test-answer 200 (techo-sync-test-node
+                                                  techo-sync-test-id 2
+                                                  '((title . "two\nlines")))))
+          (reads 0))
+      (techo-sync-test-holds-only-itself "cannot be written into n\\.org" :read two-lines)
+      (should (equal (techo-sync-test-behind :tried) 2))
+      (dotimes (_ 3)
+        (techo-sync-poll)
+        (when (equal (techo-sync-test-urls) (list (techo-sync-test-node-url)))
+          (cl-incf reads)
+          (techo-sync-test-reply two-lines))
+        (techo-sync-test-reply (techo-sync-test-empty-page 2)))
+      (should (= reads 0)))))
+
+(ert-deftest techo-sync-test-an-error-judging-a-note-holds-only-that-note ()
+  "An error while a poll judges a Note behind leaves only that Note behind.
+Its words name the error; the other Note behind is read and the page
+asked, and the feed is not stopped.  The error is stubbed."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((n (find-file-noselect "n.org")) (o (find-file-noselect "o/o.org")))
+      (unwind-protect
+          (progn (techo-sync-poll)
+                 (techo-sync-test-reply (techo-sync-test-both-changed)))
+        (kill-buffer n)
+        (kill-buffer o)))
+    (let ((real (symbol-function 'techo-note-buffers)))
+      (cl-letf (((symbol-function 'techo-note-buffers)
+                 (lambda (file)
+                   (if (string-suffix-p "/n.org" file) (error "Something unexpected")
+                     (funcall real file)))))
+        (techo-sync-poll)))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
+    (techo-sync-test-reply (techo-sync-test-other-read))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2"))))
+    (should (techo-sync-test-said "\\`it could not be judged: Something unexpected"
+                                  (techo-sync-test-behind :why)))
+    (should (equal (list (techo-sync-feed-stop) (techo-sync-test-behind nil techo-sync-test-other-id))
+                   '(nil nil)))))
+
+(ert-deftest techo-sync-test-an-unreadable-file-holds-only-its-note ()
+  "A Note whose file cannot be read is held back alone, at its item and at a poll.
+A real file mode."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (set-file-modes "n.org" #o000)
+    (unwind-protect
+        (progn
+          (techo-sync-test-holds-only-itself "\\`n\\.org cannot be read")
+          (techo-sync-poll)
+          (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2"))))
+          (should (techo-sync-test-said "\\`n\\.org cannot be read" (techo-sync-test-behind :why)))
+          (should-not (techo-sync-feed-stop)))
+      (set-file-modes "n.org" #o644))))
+
+(ert-deftest techo-sync-test-a-node-read-the-server-did-not-answer-pauses-the-feed ()
+  "No answer, a 401, a 429 or a 5xx to a node read ends the feed's turn.
+The Note does not fall behind, the page's cursor is not kept, nothing
+more is asked, and one line says so; the next poll asks the page
+again.  After a 401 the key is gone, and the line says to log in.  A
+catch-up read's leaves the Note behind as it was, and the page is
+asked; a catch-up read's 401 pauses the feed as a page read's does."
+  (dolist (answer (list '(:error timeout)
+                        (techo-sync-test-answer 401 '((code . "unauthorized")))
+                        (techo-sync-test-answer 429 '((code . "rate_limited")))
+                        (techo-sync-test-answer 500 '((code . "internal")))
+                        (techo-sync-test-answer 503 '((code . "unavailable")))))
+    (techo-sync-test-session
+      (techo-sync-test-two-notes)
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-both-changed))
+      (techo-sync-test-reply answer)
+      (should (equal (list (plist-get answer :status) techo-sync-test-wire
+                           (techo-sync-field :cursor) (techo-sync-test-behind)
+                           (techo-sync-test-behind nil techo-sync-test-other-id)
+                           (techo-sync-feed-stop) (techo-sync-busy-p))
+                     (list (plist-get answer :status) nil "c0" nil nil nil nil)))
+      (should (= 1 (techo-sync-test-told
+                    "\\`the read of n\\.org got no answer the feed can take")))
+      (if (eql (plist-get answer :status) 401)
+          (should (and (null techo-sync--key)
+                       (techo-sync-test-logged "(401 unauthorized): log in again")))
+        (techo-sync-poll)
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c0")))))))
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect (techo-sync-test-holds-only-itself "open in a buffer")
+        (kill-buffer buffer)))
+    (let ((behind (techo-sync-test-behind)))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable"))))
+      (should (equal (list (techo-sync-test-urls) (techo-sync-test-behind)
+                           (techo-sync-field :cursor))
+                     (list (list (techo-sync-test-page-url "c2")) behind "c2")))
+      (should (= 1 (techo-sync-test-told
+                    "\\`the catch-up read of n\\.org got no answer the feed can take")))
+      (techo-sync-test-reply (techo-sync-test-empty-page 2))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-answer 401 '((code . "unauthorized"))))
+      (should (equal (list techo-sync-test-wire (techo-sync-test-behind)) (list nil behind)))
+      (should (techo-sync-test-logged "\\`the read of n\\.org got no answer the feed can \
+take (401 unauthorized): log in again")))))
+
+(ert-deftest techo-sync-test-a-catch-up-read-a-down-server-fails-still-asks-the-page ()
+  "A catch-up read answered 500 at every poll does not keep the page unasked.
+That Note stays behind as it was, the other Note behind is not read
+in that poll, and the page brings that other Note its change."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((n (find-file-noselect "n.org")) (o (find-file-noselect "o/o.org")))
+      (unwind-protect
+          (progn (techo-sync-poll)
+                 (techo-sync-test-reply (techo-sync-test-both-changed)))
+        (kill-buffer n)
+        (kill-buffer o)))
+    (let ((behind (techo-sync-test-behind)))
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2"))))
+      (techo-sync-test-reply (techo-sync-test-items
+                              (techo-sync-test-item 3 techo-sync-test-other-id 3)))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
+      (techo-sync-test-reply (techo-sync-test-answer
+                              200 (techo-sync-test-node techo-sync-test-other-id 3
+                                                        '((body . "* bread\n")))))
+      (should (string-search "bread" (techo-sync-test-bytes "o/o.org")))
+      (should (equal (list (techo-sync-test-behind nil techo-sync-test-other-id)
+                           (techo-sync-test-behind) (techo-sync-field :cursor)
+                           techo-sync-test-wire)
+                     (list nil behind "c3" nil)))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c3")))))))
+
+(ert-deftest techo-sync-test-a-poll-during-a-catch-up-read-reads-the-note-once ()
+  "A poll while a Note's catch-up read is out does not read it again.
+The read shows it archived, a cause only a read sees: the Note the new
+poll judged ready is passed over, and the page is asked."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-test-holds-only-itself
+     "\\`the Note was archive on the server"
+     :page (techo-sync-test-both-changed 2 "archive" '((state . "archived"))))
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-answer
+                            200 (techo-sync-test-node techo-sync-test-id 2
+                                                      '((state . "archived")))))
+    (should (equal (list (techo-sync-test-behind :tried) (techo-sync-test-urls))
+                   (list 2 (list (techo-sync-test-page-url "c2")))))))
+
+(ert-deftest techo-sync-test-a-gone-note-back-is-taken-as-no-longer-gone ()
+  "A gone Note shown alive by an item it holds, or by a link item, is not read.
+It comes back, and the item is taken as for a Note not gone: held, or
+passed over."
+  (dolist (item (list (techo-sync-test-item 1 techo-sync-test-id 1)
+                      (techo-sync-test-item 1 techo-sync-test-id 2 "link")))
+    (techo-sync-test-session
+      (techo-sync-test-two-notes)
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (plist-put (techo-sync-test-record) :gone "deleted"))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-items item))
+      (should (equal (list (alist-get 'op item) (plist-get (techo-sync-test-record) :gone)
+                           techo-sync-test-wire (techo-sync-field :cursor))
+                     (list (alist-get 'op item) nil nil "c1"))))))
+
+(ert-deftest techo-sync-test-a-note-falls-behind-at-its-nodes-revision ()
+  "A Note held by its own record falls behind at its item's node's revision.
+The node is as it is now, past the item's own revision."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-test-stand-in-stop)
+    (techo-sync-poll)
+    (let ((item (techo-sync-test-item 1 techo-sync-test-id 3)))
+      (setf (alist-get 'revision item) 2)
+      (techo-sync-test-reply (techo-sync-test-items item)))
+    (should (equal (techo-sync-test-behind) '(:revision 3 :why "the Note is stopped")))))
+
+(ert-deftest techo-sync-test-a-held-note-behind-is-told-at-the-poll-and-not-read ()
+  "A Note behind, stopped or in two files, is told so as the poll judges it.
+It is neither read nor written.  Another Note's request is out at the
+poll, so the words are the judge's, before any turn on the wire."
+  (dolist (hold '(stopped copied))
+    (techo-sync-test-session
+      (techo-sync-test-two-notes)
+      (let ((buffer (find-file-noselect "n.org")))
+        (unwind-protect (techo-sync-test-holds-only-itself "open in a buffer")
+          (kill-buffer buffer)))
+      (let ((bytes (techo-sync-test-bytes "n.org")))
+        (if (eq hold 'stopped)
+            (techo-sync-test-stand-in-stop)
+          (copy-file "n.org" "m.org")
+          (techo-sync-saved "m.org"))
+        (techo-sync-test-other-put-out)
+        (techo-sync-poll)
+        (should (equal (list hold (techo-sync-test-behind :why))
+                       (list hold (if (eq hold 'stopped) "the Note is stopped"
+                                    "the Note's ID is in two files"))))
+        (techo-sync-test-reply (techo-sync-test-other-put-answer))
+        (should (equal (list hold (techo-sync-test-urls) (techo-sync-test-bytes "n.org"))
+                       (list hold (list (techo-sync-test-page-url "c2")) bytes)))))))
+
+(ert-deftest techo-sync-test-a-note-whose-copy-is-gone-catches-up-at-the-poll ()
+  "A Note behind while its ID was in two files catches up once the copy is gone.
+The poll settles the conflict as it judges the Note, and reads it."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (copy-file "n.org" "m.org")
+    (techo-sync-saved "m.org")
+    (techo-sync-test-holds-only-itself "\\`the Note's ID is in two files\\'")
+    (delete-file "m.org")
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-read-answer))
+    (should (equal (list (plist-get (techo-sync-test-record) :conflict) (techo-sync-test-behind)
+                         (plist-get (plist-get (techo-sync-test-record) :base) :revision))
+                   '(nil nil 2)))))
+
+(ert-deftest techo-sync-test-a-note-copied-after-it-was-judged-is-not-read ()
+  "A Note judged ready that is in two files by its turn falls behind, unread.
+Another Note's request is out when the poll judges it; a copy of its
+file is saved meanwhile.  A copy saved and removed again by then
+holds nothing: its conflict is settled, and the Note read."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect (techo-sync-test-holds-only-itself "open in a buffer")
+        (kill-buffer buffer)))
+    (techo-sync-test-other-put-out)
+    (techo-sync-poll)
+    (copy-file "n.org" "m.org")
+    (techo-sync-saved "m.org")
+    (delete-file "m.org")
+    (techo-sync-test-reply (techo-sync-test-other-put-answer))
+    (should (equal (list (techo-sync-test-urls) (plist-get (techo-sync-test-record) :conflict))
+                   (list (list (techo-sync-test-node-url)) nil))))
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect (techo-sync-test-holds-only-itself "open in a buffer")
+        (kill-buffer buffer)))
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-other-put-out)
+      (techo-sync-poll)
+      (copy-file "n.org" "m.org")
+      (techo-sync-saved "m.org")
+      (techo-sync-test-reply (techo-sync-test-other-put-answer))
+      (should (equal (list (techo-sync-test-urls) (techo-sync-test-behind :why)
+                           (techo-sync-test-bytes "n.org"))
+                     (list (list (techo-sync-test-page-url "c2"))
+                           "the Note's ID is in two files" bytes))))))
+
+(ert-deftest techo-sync-test-a-note-stopped-or-copied-during-its-read-is-not-written ()
+  "A Note in two files, or stopped, while its node is read falls behind, unwritten.
+A catch-up read, then the page; a page's read, then the next item."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect (techo-sync-test-holds-only-itself "open in a buffer")
+        (kill-buffer buffer)))
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (copy-file "n.org" "m.org")
+      (techo-sync-saved "m.org")
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (equal (list (techo-sync-test-behind :why) (techo-sync-test-bytes "n.org")
+                           (techo-sync-test-urls))
+                     (list "the Note's ID is in two files" bytes
+                           (list (techo-sync-test-page-url "c2")))))))
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-holds-only-itself
+       "\\`the Note is stopped\\'"
+       :read (lambda (_request)
+               (techo-sync-test-stand-in-stop)
+               (techo-sync-test-read-answer)))
+      (should (equal (techo-sync-test-bytes "n.org") bytes)))))
+
+(ert-deftest techo-sync-test-a-note-forgotten-while-its-read-is-out-is-passed-over ()
+  "A Note forgotten while the feed reads its node is passed over; the feed goes on.
+A catch-up read, then the page; a page's read, then the next item."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect (techo-sync-test-holds-only-itself "open in a buffer")
+        (kill-buffer buffer)))
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-forget "n.org")
+    (techo-sync-test-reply (techo-sync-test-read-answer))
+    (should (equal (list (techo-sync-feed-stop) (techo-sync-test-urls))
+                   (list nil (list (techo-sync-test-page-url "c2"))))))
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-both-changed))
+    (techo-sync-forget "n.org")
+    (techo-sync-test-reply (techo-sync-test-read-answer))
+    (should (equal (list (techo-sync-feed-stop) (techo-sync-test-urls))
+                   (list nil (list (techo-sync-test-other-url)))))
+    (techo-sync-test-reply (techo-sync-test-other-read))
+    (should (equal (techo-sync-field :cursor) "c2"))))
 
 ;;;; Login, enrolment and the session
 
@@ -5562,8 +6509,8 @@ failed again" (car told)))
 (ert-deftest techo-sync-test-a-write-cut-and-then-changed-is-dropped-at-open ()
   "An intent whose file holds other bytes, or is gone, is dropped at the open.
 One line names the file, and the restart's own line does not; the next
-page stops on the change.  A file that differs with no intent is still
-named by the restart."
+page holds the Note back on the change.  A file that differs with no
+intent is still named by the restart."
   (dolist (change '(edited gone))
     (techo-sync-test-scoped
       (techo-sync-test-on-disk)
@@ -5581,7 +6528,7 @@ version into it: that write is dropped")
       (techo-sync-poll)
       (techo-sync-test-reply (techo-sync-test-page 2 2 10))
       (should (techo-sync-test-said (if (eq change 'gone) "is gone" "changed on disk")
-                                    (techo-sync-feed-stop)))
+                                    (techo-sync-test-behind :why)))
       (when (eq change 'edited)
         ;; No intent now: the restart names the file.
         (should (equal (techo-sync-test-reopened)
@@ -5686,7 +6633,7 @@ not removed: ")))))
 
 (ert-deftest techo-sync-test-a-blocked-note-is-named-at-the-open ()
   "A Note whose write a cause blocks is named when its store opens.
-One line, in the words the feed stopped with.  A real hard link."
+One line, in the words it was held back with.  A real hard link."
   (techo-sync-test-scoped
     (techo-sync-test-on-disk)
     (add-name-to-file "n.org" "other-name.org")
@@ -5744,6 +6691,127 @@ the store's record still holds the block."
                                    :blocked)
                         'file-owner))
           (techo-store-close store))))))
+
+;;;; A Note behind across a restart (M2a1a)
+
+(ert-deftest techo-sync-test-a-kill-before-the-pages-cursor-loses-no-note-behind ()
+  "A kill after a Note fell behind, before the page's cursor, loses nothing.
+The record keeps that it is behind; the page, read again from the old
+cursor, keeps it so and passes over what it applied; then the cursor
+moves on."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (make-directory "o")
+    (techo-sync-test-save (techo-sync-test-other-text) "o/o.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                        techo-sync-test-other-id 1)))
+    (let ((buffer (find-file-noselect "n.org"))
+          (page (techo-sync-test-items (techo-sync-test-item 10 techo-sync-test-id 2)
+                                       (techo-sync-test-item 11 techo-sync-test-other-id 2))))
+      (unwind-protect
+          (progn
+            (should (catch 'techo-sync-test-killed
+                      (cl-letf (((symbol-function 'techo-sync--page-done)
+                                 (lambda () (throw 'techo-sync-test-killed t))))
+                        (techo-sync-poll)
+                        (techo-sync-test-reply page)
+                        (techo-sync-test-reply (techo-sync-test-other-read))
+                        nil)))
+            (should (equal (list (techo-sync-test-behind :revision) (techo-sync-field :cursor))
+                           '(2 "c9")))
+            (techo-sync-test-reopened)
+            (techo-sync-test-key-again)
+            (should (equal (techo-sync-test-behind :revision) 2))
+            (techo-sync-poll)
+            (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c9"))))
+            (techo-sync-test-reply page)
+            (should (equal (list (techo-sync-test-behind :revision) (techo-sync-field :cursor)
+                                 (techo-sync-field :seq) techo-sync-test-wire
+                                 (plist-get (plist-get (techo-sync-record
+                                                        techo-sync-test-other-id)
+                                                       :base)
+                                            :revision))
+                           '(2 "c11" 11 nil 2))))
+        (kill-buffer buffer)))))
+
+(ert-deftest techo-sync-test-a-note-is-kept-behind-or-gone-only-under-the-lock ()
+  "Keeping a Note behind, gone or back checks the scope's lock first.
+The lock is lost as the cause is found: an open buffer (stubbed), a
+node deleted, and a gone Note's node shown alive.  The session ends,
+and the store's record is as it was."
+  (dolist (cause '(:behind :gone :back))
+    (techo-sync-test-scoped
+      (techo-sync-test-on-disk)
+      (when (eq cause :back)
+        (techo-store-put-record techo-sync--store techo-sync-test-id
+                                (plist-put (techo-sync-test-record) :gone "deleted")))
+      (let ((lost nil) (held (symbol-function 'techo-store-lock-held-p))
+            (action (symbol-function 'techo-sync-item-action)))
+        (cl-letf (((symbol-function 'techo-store-lock-held-p)
+                   (lambda (lock) (and (not lost) (funcall held lock))))
+                  ((symbol-function 'techo-note-buffers)
+                   (lambda (_) (setq lost t) (list (current-buffer))))
+                  ((symbol-function 'techo-sync-item-action)
+                   (lambda (item record)
+                     (let ((got (funcall action item record)))
+                       (when (memq (car got) '(gone back)) (setq lost t))
+                       got))))
+          (techo-sync-poll)
+          (techo-sync-test-reply
+           (techo-sync-test-items (techo-sync-test-item 10 techo-sync-test-id 2 nil
+                                                        (and (eq cause :gone) :null)))))
+        (should (equal (list cause lost techo-sync--store) (list cause t nil)))
+        (techo-sync-test-restart)
+        (let ((store (techo-store-open (expand-file-name "store.db"
+                                                         (techo-sync-test-scope)))))
+          (unwind-protect
+              (let ((record (techo-store-record store techo-sync-test-id)))
+                (should (equal (list cause (plist-get record :behind) (plist-get record :gone))
+                               (list cause nil (and (eq cause :back) "deleted")))))
+            (techo-store-close store)))))))
+
+(defun techo-sync-test-behind-on-disk ()
+  "In a store on disk, put the Note behind: open in a buffer at a page."
+  (techo-sync-test-on-disk)
+  (let ((buffer (find-file-noselect "n.org")))
+    (unwind-protect
+        (progn (techo-sync-poll)
+               (techo-sync-test-reply (techo-sync-test-items
+                                       (techo-sync-test-item 10 techo-sync-test-id 2))))
+      (kill-buffer buffer)))
+  (should (techo-sync-test-behind)))
+
+(ert-deftest techo-sync-test-a-conflict-is-settled-only-under-the-lock ()
+  "A poll that finds a Note's copy gone checks the scope's lock before it settles.
+The lock is lost before the poll: the session ends, and the store's
+record keeps its conflict."
+  (techo-sync-test-scoped
+    (techo-sync-test-behind-on-disk)
+    (copy-file "n.org" "m.org")
+    (techo-sync-saved "m.org")
+    (should (plist-get (techo-sync-test-record) :conflict))
+    (delete-file "m.org")
+    (cl-letf (((symbol-function 'techo-store-lock-held-p) #'ignore))
+      (techo-sync-poll))
+    (should-not techo-sync--store)
+    (techo-sync-test-restart)
+    (let ((store (techo-store-open (expand-file-name "store.db" (techo-sync-test-scope)))))
+      (unwind-protect
+          (should (plist-get (techo-store-record store techo-sync-test-id) :conflict))
+        (techo-store-close store)))))
+
+(ert-deftest techo-sync-test-a-lock-lost-while-a-poll-judges-ends-the-session ()
+  "A lock lost while a poll judges a Note behind ends the session.
+No store is opened again for the Note's words."
+  (techo-sync-test-scoped
+    (techo-sync-test-behind-on-disk)
+    (delete-file "n.org")
+    (let ((opens 0) (open (symbol-function 'techo-sync--open-scope)))
+      (cl-letf (((symbol-function 'techo-store-lock-held-p) #'ignore)
+                ((symbol-function 'techo-sync--open-scope)
+                 (lambda (account) (cl-incf opens) (funcall open account))))
+        (techo-sync-poll))
+      (should (equal (list opens techo-sync--store) '(0 nil))))))
 
 (provide 'techo-sync-test)
 

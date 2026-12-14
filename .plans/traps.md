@@ -1219,3 +1219,16 @@ rule that avoids it.
   prints `False True`. Reproduced 2026-12-13.
 - **Rule:** build a named run's start in the namespace the spec drives:
   pass it to the helper.
+
+## checkdoc reads a later verb in a docstring's first line as the first
+
+- **Expected:** a first line that opens with an imperative verb passes
+  checkdoc, whatever verbs follow it.
+- **Happened:** `"Return why RECORD's Note holds back its item."` is
+  refused: "Probably "holds" should be imperative "hold"". With
+  `reaches` in the same place it passes.
+- **See it again:** give two functions those first lines and run
+  `techo-lint-batch` ([techo-lint.el](../test/techo-lint.el)) on the
+  file: one complaint, for `holds`. Reproduced 2026-12-13.
+- **Rule:** when checkdoc names a verb that is not the first word,
+  reword the clause; do not make the later verb imperative.

@@ -73,8 +73,15 @@ close-out under **Close-outs**, newest first.
   and the mutation records
   ([milestones.md](milestones.md#m1d-models-and-evidence)). M1d is
   done: M1d1, M1d2, M1d3a, M1d3b, M1d3b2, M1d3c, M1d4, M1d5 and M1d6.
-- **M2a1 is next:** the feed stops halting
+- **M2a1a is done** (2026-12-14): a Note the feed cannot bring up to
+  date holds only itself. **M2a1b is next:** the page checks, heads and
+  purges held to the feed model's named specs
   ([milestones.md](milestones.md#m2a-the-incoming-core)).
+- **For the owner:** the server's guide moved on `main` to `fc17c17`
+  (the planning session's account, 2026-12-14, not yet read here):
+  request IDs' rule 7, the flag and the probe, is removed, and three
+  smaller rules changed. The pin is still `4b829a3`. Proposed: move
+  the pin, then take the flag and the probe out in a slice of its own.
 - **For the owner:** a save that only reorders a Note's tags still
   stops the Note in two rare places
   ([one-note.md](one-note.md#waiting)); M1d6 closed the others.
@@ -124,6 +131,44 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M2 slice M2a1a: a Note holds only itself on the feed (2026-12-14)
+
+- **Delivers:** a Note that cannot take its feed item is marked behind
+  on its record (`:behind`, the revision that waits and why) and the
+  feed goes on, its cursor too. Each poll judges the Notes behind
+  again and reads those that can catch up, before it asks the page. A
+  deleted node, or a read's `404`, marks the Note gone (`:gone`); a
+  later item showing the node alive lifts it (the owner, 2026-12-13).
+  `link` and `unlink` items are passed over. `techo-sync-behind FILE`
+  says why. No model, table or trace changed: this is shell code
+  ([one-note.md](one-note.md#the-stops), [store.md](store.md#the-feeds-commits)).
+- **What still stops the whole feed:** a page the client cannot read, a
+  `410`, an op the guide does not list, a mark left behind, an error in
+  the shell. A page item's read the server did not answer pauses it.
+- **Three rounds.** Two read-only reviews followed the first build.
+  The first found a `404` that marked a Note gone for good, a read at
+  every poll for a cause only a read shows, one unreadable file
+  stopping the feed, a `401` mid-page blamed on the Notes, and four
+  guards no spec held. The second found one Note's failing catch-up
+  read keeping the page from every other Note, a store write at the
+  poll with no lock check, a double read, and three more guards.
+  Neither found a lost update.
+- **Left:** a page item whose read fails at every poll holds the page
+  (M2c's back-off); a delete racing a page tells the person gone,
+  back, gone; `:gone` is not carried through a create's hand-off, which
+  no path was found to reach.
+- **For M2a1b**, found by its plan: a missing `snapshot` skips the body
+  read; an empty page below `latest.seq` is taken as caught up; an
+  unknown op stops the feed where the guide says "this node changed".
+- **Evidence:** 293 shell ERT specifications, each new one seen to
+  fail first; the [shell record](shell-mutations.md), 58 of its
+  mutants this slice's; the records check; the host's round trip (269
+  checks a transport, a second Note in it), kill sweep and breakages.
+  `make check-all` was not run.
+- **Traps:** one, reproduced ([traps.md](traps.md)): checkdoc and a
+  later verb. Not recorded, seen once: a shell mutant timed out while
+  the host's breakages ran beside the suite.
 
 ### A pin move renumbers its citations by `make` (2026-12-13)
 
@@ -204,7 +249,7 @@ close-out under **Close-outs**, newest first.
   ([one-note.md](one-note.md#waiting)). One row (a PUT out, the flag
   set elsewhere) no shell path reaches: one request is on the wire at
   a time; the replay alone holds it.
-- **Evidence:** 254 shell ERT specifications, each new one seen to
+- **Evidence:** 293 shell ERT specifications, each new one seen to
   fail first; the model broken once and all 14 runs seen to fail; the
   shell, machine, store, operations and tag suites; the records
   check; the host's round trip, kill sweep and breakages. `make
@@ -264,7 +309,7 @@ close-out under **Close-outs**, newest first.
 - **Findings** ([machines.md](machines.md)): one a person reaches
   today, the tag reorder that stops a Note
   ([one-note.md](one-note.md#waiting)); three nothing observes yet.
-- **Evidence:** 254 shell ERT specifications; the shell and store
+- **Evidence:** 293 shell ERT specifications; the shell and store
   suites; the records check; the host's round trip, kill sweep and
   breakages. `make check-all` was not run.
 
@@ -287,7 +332,7 @@ close-out under **Close-outs**, newest first.
 - **One spec changed:** a resume giving a waiting create a new budget
   ran on these combinations; it now runs on a table with the rows
   taken out.
-- **Evidence:** 254 shell ERT specifications; the shell, machine,
+- **Evidence:** 293 shell ERT specifications; the shell, machine,
   store, operations and tag suites; the records check; the host's
   round trip, kill sweep and breakages. `make check-all` was not run.
 
@@ -309,7 +354,7 @@ close-out under **Close-outs**, newest first.
   ([machines.md](machines.md)): one finding is reached today, rarely.
 - **Not done:** the four waiting combinations change the create table
   and are the next slice.
-- **Evidence:** 254 shell ERT specifications; the shell suite and its
+- **Evidence:** 293 shell ERT specifications; the shell suite and its
   record rewritten; the tag suite for the two model specs; the records check;
   the host's round trip, kill sweep and breakages. `create.json` grew
   from 352 kB to 1.3 MB; the tables and the explored keys are byte for
@@ -1155,7 +1200,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 254 shell ERT specifications (84 at the time); the
+- **Evidence:** 293 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

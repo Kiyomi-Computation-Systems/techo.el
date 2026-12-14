@@ -155,29 +155,81 @@ J9, [local-boundary.md](local-boundary.md)) blocks both, names both
 files, and keeps the original's record; once one file no longer holds
 the ID, the other syncs again. **A moved file** keeps its record.
 
-**On the feed** (the cursor stays; the next `techo-sync-poll` tries the
-same page again; one message, no loop):
+**On the feed, a Note holds only itself** (M2a1a). A Note that cannot
+take its item is behind: its record keeps the highest revision known to
+wait and why (`:behind`, [store.md](store.md#the-feeds-commits)), the
+person is told once, and the feed goes on to the next item and moves its
+cursor. `techo-sync-behind FILE` gives the words.
 
-| What | |
+| What holds the Note | |
 |---|---|
 | The Note was saved while the server's version was read | its save is then sent, and meets a `412` |
 | The Note is open in a buffer | close it, then poll |
 | The file changed on disk since its last agreement | 0i's detection and the merge are M5b's and M2b's |
-| The file of an enrolled Note is gone | restore it, or forget it |
+| The file of an enrolled Note is gone, or cannot be read | restore it, make it readable, or forget it |
 | A local edit not yet agreed, or a request not settled | 0c's Decide is M2b's |
-| The node was deleted (`node: null`, a purge) | re-keying is M3e's |
-| A `link` or `unlink` item | the edge cache is M2a's |
-| An op the guide does not list | the guide says "this node changed"; the slice stops instead |
+| The Note is stopped, or its ID is in two files | |
 | Archived, trashed or moved | the queue's rebase is M3a's |
-| `410` | starting again is M2a's |
-| A malformed page, a refused page, a failed node read, a value Org cannot hold, a failed write, any other error | |
+| A blocked or deferred write, a value Org cannot hold, a failed write | |
+| A node read refused (`400`, `403`, `409`, another `4xx`) | |
+| An error judging the Note at a poll | its words name the error |
+
+**Catching up.** At each poll, before the page is asked, each Note
+behind is judged again by its record and its file. One whose cause
+stands stays behind, in fresh words, and nothing is read for it. The
+others are read one at a time, in the store's order, and written as a
+feed item is. A Note's own hold is checked again just before its read
+and again before the write. A base that reaches the revision that
+waits, by a write of the Note's own too, clears `:behind`.
+
+**One read per revision** where only a read shows the cause (archived,
+trashed or moved; a value Org cannot hold): the record keeps the
+revision read (`:tried`), and the poll reads the Note again only once
+a newer revision waits.
+
+**Gone on the server.** A `node: null` item (a purge) or a read's `404`
+marks the Note gone (`:gone`): the feed brings it nothing more, a poll
+tries it no more, and its own writes go as they would. A later item
+that shows the node alive lifts the mark, and the item is taken as any
+Note's. Re-keying is M3e's; showing it is M2d's.
+
+**Passed over:** a `link` or `unlink` item, and the read of a Note
+forgotten while it was out. The guide's rule 2 says never to skip a
+link item; this client keeps no links until M3d, which fills its cache
+by one replay from the start
+([milestones.md](milestones.md#m2a-the-incoming-core)).
+
+**A page item's read the server did not answer pauses the feed:** no
+answer, a `401`, a `429` or a `5xx` ends the feed's turn. The Note is
+not behind for it, the cursor is not kept, and the next poll asks the
+page again; items already applied are skipped, their base at the
+item's revision. After a `401` the person logs in again. A read that
+fails at every poll holds the page there: the back-off is M2c's.
+
+**A catch-up read the server did not answer** (none, a `429`, a `5xx`)
+leaves that Note as it was, drops the rest of that poll's catch-up
+reads and asks the page: a server that is down costs one read a poll,
+and one Note's read cannot keep the page from the others. A `401`
+pauses the feed.
+
+**Known noise:** a node deleted after its page was read tells the
+person gone, back, gone, once for each of its items; the end is right.
+
+**What still stops the whole feed** (the cursor stays; the next
+`techo-sync-poll` tries the same page again; one message, no loop):
+
+| What | |
+|---|---|
+| An op the guide does not list | the guide says "this node changed"; the slice stops instead (M2a1b) |
+| `410` | starting again is M2a2's |
+| A malformed page, a refused page, a mark left behind, an error in the shell | |
 
 **Not enrolled is not a stop:** items of other nodes are skipped; this
 client keeps no copy of them. **A poll during a page** is kept until the
 page ends.
 
-**A write that is blocked** stops the feed before the node is read, and
-again just before the intent (M1c2): the file has a second hard link
+**A write that is blocked** holds the Note back before the node is read,
+and again just before the intent (M1c2; only the Note since M2a1a): the file has a second hard link
 (`file-hard-linked`), belongs to another user (`file-owner`), is read-only
 (`file-unwritable`) or sits in a read-only directory
 (`directory-unwritable`), in that order. One sentence names the file, the
@@ -188,9 +240,9 @@ keeps nothing: recover it or delete it, then poll again. The auto-save
 name is built from the enrolled path, so one made through a symbolic-link
 alias is not found.
 
-**A directory sync that fails after the rename** stops the feed (M1c1):
-the file holds the server's version, nothing is agreed, and the write
-intent stays. The next poll syncs the file and its directory and
+**A directory sync that fails after the rename** leaves the Note behind
+(M1c1; M2a1a): the file holds the server's version, nothing is agreed,
+and the write intent stays. The next poll syncs the file and its directory and
 acknowledges the write before it asks the page
 ([store.md](store.md#the-feeds-commits)). A save made meanwhile goes with
 the old base, meets a `412` and stops the Note, and the intent is then
@@ -468,7 +520,7 @@ the slice named ([milestones.md](milestones.md)).
 | The scope is the account, as a directory, locks and a marker ([identity.md](identity.md#scope)) | The scope directory and the scope lock (M1b3b). With no Techo directory yet, `DATA/account` names the account where `.techo-account` will: one data directory is one account's. No tree lock, `techo-adopt` or overlap check; a second Emacs is told, and tries again only on a command, not every 60 seconds | M5a, with the tree (the owner, 2026-12-09) |
 | The data directory's refusals ([identity.md](identity.md#location)) | `techo-data-directory` holds only the login-wait file (M1b3a). Remote or synced, it is not used and the wait holds for the session. The store is in it since M1b3b, and a refused directory opens nothing. The two grounds that need a Techo directory are not checked | M5a, with the tree |
 | A key is dropped from `auth-source` where the backend can ([identity.md](identity.md#logout-and-a-key-that-is-dead)) | Done, and said truthfully when it cannot (M1b2); checked only against a netrc file, which cannot delete | A backend that deletes, when one is in the container |
-| Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | A hard link, another owner, a read-only file or a read-only directory stops the feed with its reason, kept on the Note's record as `:blocked` and shown at the store's open (M1c2). The Note still holds the feed; no snapshot of the file's state is kept, the check is taken afresh at each poll. `buffer-read-only`, `text-read-only` and `file-encoding` are not reviews yet | M2a, to move past a blocked Note; M2c, with live buffers |
+| Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | A hard link, another owner, a read-only file or a read-only directory holds the Note back with its reason, kept on the Note's record as `:blocked` and shown at the store's open (M1c2). The Note holds only itself and the feed goes on (M2a1a); no snapshot of the file's state is kept, the check is taken afresh at each poll. `buffer-read-only`, `text-read-only` and `file-encoding` are not reviews yet | M2c, with live buffers |
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Done (M1c1): a write intent, and recovery at the open and at each poll | |
 | The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
 
@@ -523,8 +575,12 @@ decide each Note's step; around them:
 - **The store:** SQLite since M1a ([store.md](store.md)); the scope and the
   locks (M1b, [identity.md](identity.md)); write intents, so a kill between a
   file write and its commit is recovered (M1c1, done).
-- **The incoming core** (0h), ported whole: provisional landings, heads,
-  links, purges, `410` and settle (M2a). This slice has one path.
+- **The incoming core** (0h), the part enrolled Notes need (the re-cut
+  of 2026-12-13, [milestones.md](milestones.md#m2a-the-incoming-core)):
+  a Note holds only itself and purges mark it gone (M2a1a, done); the
+  page checks, heads and purges held to the model's specs (M2a1b);
+  starting again on a `410` (M2a2). Provisional landings, rollback
+  proofs and a cache of heads are not built.
 - **The rest of the tables:** the head read and Decide after a `412`, and
   recovery reads (M2b); re-keying (M3e); the queue's order among Notes and
   its other steps (M3a).
@@ -538,8 +594,8 @@ decide each Note's step; around them:
 ## Decisions to revisit
 
 - **Enrol sends nothing**; the next save does.
-- **One stop halts the whole feed**, not just that Note's items.
-- **An open buffer stops the feed** even when it is unmodified.
+- **An open buffer holds its Note behind** even when it is unmodified
+  (M2c). One stop no longer halts the whole feed (M2a1a).
 - **The attempt budget is the model's, 4,** for every write and read,
   a create being sent included (decided by the owner, 2026-12-12, M1d2:
   the shell's own cap of 6 resends is gone). The budget counts every
@@ -568,10 +624,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 254 shell ERT specifications: the shell with a fake
+- `make test` runs 293 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 497 mutants: 495 killed, 2
+- [The mutation record](shell-mutations.md): 555 mutants: 553 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

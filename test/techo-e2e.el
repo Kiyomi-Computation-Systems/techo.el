@@ -9,8 +9,10 @@
 ;; text is in every script; a save creates it; a later save replaces
 ;; it; a remote edit polled from `/v1/changes' is written into the
 ;; closed file, byte for byte; a server value that only normalises
-;; differently sends nothing; then every stop, the race of a save
-;; against the feed's read, the feed's wire facts and the measurements.
+;; differently sends nothing; then every stop, a Note held back while
+;; another's change is applied and caught up once freed (M2a1a), the
+;; race of a save against the feed's read, the feed's wire facts and
+;; the measurements.
 ;;
 ;; Every check is named.  The first that fails prints "E2E FAILED" and
 ;; Emacs exits 1.  At the end one line, "TECHO_E2E_RESULT {json}",
@@ -215,6 +217,15 @@ The buffer is killed after the save is sent."
   "Check the feed stopped for NAME; return the stop."
   (let ((why (techo-sync-feed-stop)))
     (techo-e2e-check (concat "the feed stops: " name) why)
+    why))
+
+(defun techo-e2e-behind (id name)
+  "Check that node ID's Note is behind for NAME, the feed not stopped.
+Return why it is behind."
+  (let ((why (plist-get (plist-get (techo-sync-record id) :behind) :why)))
+    (techo-e2e-check (concat "the Note is behind, and the feed goes on: " name)
+      (and why (null (techo-sync-feed-stop)))
+      (techo-sync-record id) (techo-sync-feed-stop))
     why))
 
 ;;;; The round trip
@@ -484,44 +495,75 @@ written in Org's form."
     (string-suffix-p "#+title: Errands\nfour\n" (techo-e2e-bytes (techo-e2e-file "a.org")))))
 
 (defun techo-e2e-open-buffer (id)
-  "Check the Note ID: an open buffer stops the feed; closed, the edit is in."
+  "Check the Note ID: with an open buffer, only that Note is held back.
+A second Note is made, and a poll passes its create.  The other device
+edits the open Note, then the second: in one page, the second Note's
+change, after the open Note's in it, is applied and the cursor moves
+on, while the open Note is behind.  Closed, it catches up at the next
+poll, read before the page."
   (let* ((file (techo-e2e-file "a.org")) (buffer (find-file-noselect file))
-         (bytes (techo-e2e-bytes file)) (cursor (techo-sync-field :cursor)))
+         (two (techo-e2e-new-note "two.org" (concat "#+title: Two " techo-e2e-scripts
+                                                    "\n* one\n")))
+         (bytes (techo-e2e-bytes file)) (cursor nil) (mark nil))
+    ;; Past the second Note's create: an item shows the node as it is
+    ;; now, so a create item still to come would carry its change
+    ;; before the open Note's.
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (setq cursor (techo-sync-field :cursor))
     (techo-e2e-edit id "Errands" "five\n")
+    (techo-e2e-edit two "Two" "* two\n")
+    (setq mark (techo-e2e-mark))
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "open buffer: the stop says so"
-      (string-match-p "open in a buffer" (or (techo-e2e-feed-stop "open buffer") "")))
-    (techo-e2e-check "open buffer: the file and the cursor stay"
-      (and (equal (techo-e2e-bytes file) bytes) (equal (techo-sync-field :cursor) cursor)))
+    (techo-e2e-check "open buffer: a page, then the second Note's read, and none for the open one"
+      (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)))
+      (techo-e2e-since mark))
+    (techo-e2e-check "open buffer: the second Note's change, later in the page, is applied"
+      (string-suffix-p "#+title: Two\n* two\n" (techo-e2e-bytes (techo-e2e-file "two.org")))
+      (techo-e2e-bytes (techo-e2e-file "two.org")))
+    (techo-e2e-check "open buffer: the open Note is behind, saying so"
+      (string-match-p "open in a buffer" (or (techo-e2e-behind id "open buffer") "")))
+    (techo-e2e-check "open buffer: its file stays, and the cursor moves on"
+      (and (equal (techo-e2e-bytes file) bytes) (not (equal (techo-sync-field :cursor) cursor))))
     (kill-buffer buffer)
+    (setq mark (techo-e2e-mark))
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "closed, the edit is applied"
-      (and (null (techo-sync-feed-stop)) (string-suffix-p "five\n" (techo-e2e-bytes file))))))
+    (techo-e2e-check "closed, it catches up: its read, then the page"
+      (equal (techo-e2e-since mark) '(("GET" "/v1/nodes/ID" 200) ("GET" "/v1/changes" 200)))
+      (techo-e2e-since mark))
+    (techo-e2e-check "closed, the edit is applied, and the Note is no longer behind"
+      (and (null (techo-sync-feed-stop)) (null (plist-get (techo-sync-record id) :behind))
+           (string-suffix-p "five\n" (techo-e2e-bytes file)))
+      (techo-sync-record id))
+    (techo-sync-forget (techo-e2e-file "two.org"))))
 
 (defun techo-e2e-changed-on-disk (id)
-  "Check the Note ID: a file changed outside Emacs stops the feed till put back."
+  "Check the Note ID: a file changed outside Emacs is not written till put back."
   (let* ((file (techo-e2e-file "a.org")) (bytes (techo-e2e-bytes file))
          (cursor (techo-sync-field :cursor)))
     (techo-e2e-replace-externally file (concat bytes "a line from another program\n"))
     (techo-e2e-edit id "Errands" "six\n")
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "changed on disk: the stop says so"
-      (string-match-p "changed on disk" (or (techo-e2e-feed-stop "changed on disk") "")))
-    (techo-e2e-check "changed on disk: the other program's line and the cursor stay"
+    (techo-e2e-check "changed on disk: the Note is behind, saying so"
+      (string-match-p "changed on disk" (or (techo-e2e-behind id "changed on disk") "")))
+    (techo-e2e-check "changed on disk: the other program's line stays; the cursor moves on"
       (and (string-suffix-p "a line from another program\n" (techo-e2e-bytes file))
-           (equal (techo-sync-field :cursor) cursor)))
+           (not (equal (techo-sync-field :cursor) cursor))))
     (techo-e2e-replace-externally file bytes)
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "put back, the edit is applied"
-      (and (null (techo-sync-feed-stop)) (string-suffix-p "six\n" (techo-e2e-bytes file))))))
+    (techo-e2e-check "put back, it catches up: the edit is applied"
+      (and (null (techo-sync-feed-stop)) (null (plist-get (techo-sync-record id) :behind))
+           (string-suffix-p "six\n" (techo-e2e-bytes file)))
+      (techo-sync-record id))))
 
 (defun techo-e2e-race ()
   "Check a save made during the feed's node read: nothing is lost.
-The file keeps it, the feed stops, the save is sent and meets a 412."
+The file keeps it, the Note is behind, the save is sent and meets a
+412."
   (let* ((id (techo-e2e-new-note "d.org" (concat "#+title: Race\n* " techo-e2e-scripts "\n")))
          (file (techo-e2e-file "d.org")) (done nil) (mark nil))
     (techo-sync-poll)
@@ -541,8 +583,8 @@ The file keeps it, the feed stops, the save is sent and meets a 412."
     (unwind-protect (progn (techo-sync-poll) (techo-e2e-wait))
       (advice-remove 'techo-sync--send 'techo-e2e-race))
     (techo-e2e-check "race: the save came during the read" done)
-    (techo-e2e-check "race: the feed stops, naming the save"
-      (string-match-p "saved while" (or (techo-e2e-feed-stop "race") "")))
+    (techo-e2e-check "race: the Note is behind, naming the save"
+      (string-match-p "saved while" (or (techo-e2e-behind id "race") "")))
     (techo-e2e-check "race: the file keeps the local line"
       (string-search "MY LOCAL LINE" (techo-e2e-bytes file)))
     (techo-e2e-check "race: the save is sent, and meets the server's newer version"
@@ -558,7 +600,7 @@ The file keeps it, the feed stops, the save is sent and meets a 412."
     (techo-e2e-wait)))
 
 (defun techo-e2e-pending-edit ()
-  "A refused local save is a local edit: a newer server version stops the feed."
+  "A refused local save is a local edit: the Note is behind a newer version."
   (let* ((id (techo-e2e-new-note "e.org" "#+title: Pending\n* body\n"))
          (file (techo-e2e-file "e.org")) (cursor nil))
     (techo-sync-poll)
@@ -576,11 +618,11 @@ The file keeps it, the feed stops, the save is sent and meets a 412."
     (techo-e2e-edit id "Pending" "* theirs\n")
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "pending: the feed stops on the local edit"
-      (string-match-p "local edit" (or (techo-e2e-feed-stop "pending") "")))
-    (techo-e2e-check "pending: the file and the cursor stay"
+    (techo-e2e-check "pending: the Note is behind on the local edit"
+      (string-match-p "local edit" (or (techo-e2e-behind id "pending") "")))
+    (techo-e2e-check "pending: the file stays, and the cursor moves on"
       (and (string-search (make-string 1001 ?x) (techo-e2e-bytes file))
-           (equal (techo-sync-field :cursor) cursor)))
+           (not (equal (techo-sync-field :cursor) cursor))))
     (techo-sync-forget file)
     (techo-sync-poll)
     (techo-e2e-wait)
@@ -612,7 +654,7 @@ Forgotten, the Note's items are skipped."
       (and (null (techo-sync-feed-stop)) (not (equal (techo-sync-field :cursor) cursor))))))
 
 (defun techo-e2e-purge ()
-  "A Note deleted on the server stops the feed."
+  "A Note deleted on the server is marked gone, and the feed carries on."
   (let* ((id (techo-e2e-new-note "c.org" "#+title: Doomed\nbody\n"))
          (file (techo-e2e-file "c.org")) (cursor nil))
     (techo-sync-poll)
@@ -630,13 +672,16 @@ Forgotten, the Note's items are skipped."
            204))
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "purge: the stop says deleted"
-      (string-match-p "deleted" (or (techo-e2e-feed-stop "purge") "")))
+    (techo-e2e-check "purge: the Note is gone on the server, saying deleted, the feed not stopped"
+      (and (string-match-p "deleted" (or (plist-get (techo-sync-record id) :gone) ""))
+           (string-prefix-p "gone on the server: " (or (techo-sync-behind file) ""))
+           (null (techo-sync-feed-stop)))
+      (techo-sync-record id) (techo-sync-feed-stop))
     (techo-e2e-check "purge: an item with node null came"
       (cl-some (lambda (i) (eq (alist-get 'node i) :null))
                (alist-get 'items (plist-get (car techo-e2e-pages) :json))))
-    (techo-e2e-check "purge: the cursor stays, the file is kept"
-      (and (equal (techo-sync-field :cursor) cursor) (file-exists-p file)))
+    (techo-e2e-check "purge: the cursor moves on, the file is kept"
+      (and (not (equal (techo-sync-field :cursor) cursor)) (file-exists-p file)))
     (techo-sync-forget file)
     (techo-sync-poll)
     (techo-e2e-wait)
