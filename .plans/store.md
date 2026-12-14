@@ -103,6 +103,26 @@ in effect, and the stored cursor never ahead of an item not applied:
 A kill before 3 leaves the old cursor: the next poll reads the page again,
 and an item applied already is skipped, its base at the item's revision.
 
+**A Note that cannot take its item** (M2a1a,
+[one-note.md](one-note.md#the-stops)) commits on its record, before 3, in
+place of step 2:
+
+- **`:behind (:revision N :why WORDS [:tried M])`**: the highest revision
+  known to wait and the words the person was told. `:tried` is the
+  revision of a read that showed a cause only a read sees; no catch-up
+  read goes while it is at or above `:revision`. Written only when it
+  changes. Cleared, in the commit that moves the base, once the base
+  reaches `:revision`.
+- **`:gone WORDS`**: the node was deleted, or its read answered `404`.
+  Lifted, in a commit of its own, when an item shows the node alive.
+
+Each is a commit of its own with the scope's lock checked first, but a
+`:behind` set while the pump picks the feed's next read, which is part
+of the pump's event. So a kill loses nothing: the page is read again,
+or the record says the Note is behind and the next poll tries it. A
+node read the server did not answer commits nothing, the cursor
+neither.
+
 **Differs from the milestone's words**, "a page's decisions and its cursor in
 one commit": one transaction across a page would be held across node reads
 and file writes. Each item commits as it lands instead, and the cursor last.
@@ -113,7 +133,8 @@ the store next opens and at each poll, before the page is asked, by the
 file's bytes: those it held before, the write never happened and the intent
 is retired; those the write meant, the file and its directory are synced,
 then the write is acknowledged; anything else, the intent is dropped and the
-file named. While an intent stands the feed stops at that Note's item.
+file named. While an intent stands the Note is behind at its item, and the
+feed goes on (M2a1a).
 
 ## Restart
 

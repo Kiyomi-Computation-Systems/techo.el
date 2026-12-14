@@ -47,8 +47,19 @@
 ;; cursor and applies the one case this slice has, a newer revision of
 ;; an enrolled Note that is closed and not locally edited: read the
 ;; node, decide again just before the write, write the file by the
-;; worker's write.  Anything else stops the feed with a message, and
-;; the cursor stays where it was.
+;; worker's write.
+;;
+;; A Note that cannot take its item holds only itself (slice M2a1a):
+;; its record keeps the highest revision known to wait and why
+;; (`:behind'), committed before the page's cursor, and the feed goes
+;; on.  At each poll, before the page is asked, each Note behind is
+;; judged again, and read and written if it can take it now
+;; (`techo-sync--judge-behind').  A node deleted on the server, or read
+;; as a 404, marks its Note gone (`:gone'); `link' and `unlink' items
+;; are passed over.  Only an answer the feed cannot read stops the
+;; whole feed, with a message, and the cursor stays where it was: a
+;; refused or malformed page, a 410, an op the guide does not list, a
+;; mark left behind, an error in the shell.
 ;;
 ;; Write intents (slice M1c1, `.plans/local-boundary.md', L2 to L4).
 ;; Before the worker's write a commit of its own puts the intent on the
@@ -60,8 +71,8 @@
 ;;
 ;; Blocked writes (slice M1c2, `.plans/local-boundary.md', L3, J10).
 ;; Before the node is read, and again before the intent, a hard link,
-;; another owner, a read-only file or a read-only directory stops the
-;; feed, naming the cause; nothing is written.  The cause is kept on
+;; another owner, a read-only file or a read-only directory holds the
+;; Note back, naming the cause; nothing is written.  The cause is kept on
 ;; the Note's record (`:blocked') and named when the store opens, until
 ;; a poll finds it gone (`techo-sync--write-problem').  An auto-save
 ;; file newer than the Note's defers the write, and keeps nothing.
@@ -242,7 +253,8 @@ The key goes to no other address (`techo-sync--session-key').")
   "The last callback token handed out.")
 
 (defvar techo-sync--feed nil
-  "The feed: a plist of :wanted, :stop, :page, :items, :again, :generations.")
+  "The feed: a plist of :wanted, :stop, :page, :items, :again, :generation.
+And :catch-up, the Notes behind to read before the next page.")
 
 (defvar techo-sync--timer nil
   "The poll timer, while one runs.")
@@ -455,7 +467,7 @@ by itself.  A file whose record holds a write intent is not named: a
 worker's write cut before its acknowledgement looks the same, and the
 recovery after the restart decides it (`techo-sync--recover-intents').
 A Note whose record keeps a cause that blocks the worker's write
-\(`:blocked') is named, in the words the feed stopped with.  One
+\(`:blocked') is named, in the words it was held back with.  One
 event."
   (techo-sync--event
    (lambda ()
@@ -1600,7 +1612,8 @@ cannot work out signals `techo-sync-outside-slice'."
         (let ((rids (mapcar (lambda (g) (plist-get g :rid)) (plist-get record :given-up))))
           (put :kept (seq-filter (lambda (kept) (member (plist-get kept :rid) rids))
                                  (plist-get record :kept))))))
-    (list record server (nreverse sends))))
+    ;; A base the step made may hold the revision the feed left waiting.
+    (list (techo-sync-behind-settled record) server (nreverse sends))))
 
 ;;;; Steps
 
@@ -1899,20 +1912,25 @@ the Note and save again"
   "Start node ID's upload record from its established create record.
 The base, with its state and parent, the latest save, the agreement
 and the tag correspondence go to the upload machine, as note-create.md
-says."
+says.  So do a revision the feed left waiting past the base
+\(`:behind') and a node gone on the server (`:gone')."
   (let ((created (techo-sync-record id)))
     (techo-store-put-record
      techo-sync--store id
-     (list :id id :file (plist-get created :file) :hash (plist-get created :hash)
-           :machine 'upload :state (plist-get techo-machine-upload :initial)
-           :save (plist-get created :save) :base (plist-get created :base)
-           :agreed (plist-get created :agreed)
-           :agreed-hash (plist-get created :agreed-hash)
-           :tag-ack (plist-get created :tag-ack) :ids (plist-get created :ids)
-           :outcome (plist-get created :outcome) :live (plist-get created :live)
-           ;; The base was read under the mark synced to (rule 1).
-           :base-mark (plist-get (techo-store-sync techo-sync--store) :synced)
-           :sends 0 :generation 0))
+     (append
+      (list :id id :file (plist-get created :file) :hash (plist-get created :hash)
+            :machine 'upload :state (plist-get techo-machine-upload :initial)
+            :save (plist-get created :save) :base (plist-get created :base)
+            :agreed (plist-get created :agreed)
+            :agreed-hash (plist-get created :agreed-hash)
+            :tag-ack (plist-get created :tag-ack) :ids (plist-get created :ids)
+            :outcome (plist-get created :outcome) :live (plist-get created :live)
+            ;; The base was read under the mark synced to (rule 1).
+            :base-mark (plist-get (techo-store-sync techo-sync--store) :synced)
+            :sends 0 :generation 0)
+      ;; The step that made the base settled `:behind' already.
+      (cl-loop for key in '(:behind :gone)
+               when (plist-get created key) append (list key (plist-get created key)))))
     (techo-sync--log 'step "%s: created at revision %s; the upload machine \
 takes it" (techo-sync--name created)
                      (plist-get (plist-get created :base) :revision))))
@@ -2048,12 +2066,13 @@ Note due a send, then a page of the feed."
         (techo-sync--pump-work)))))
 
 (defun techo-sync--pump-work ()
-  "Put the next request of the work on the wire: an owed one, a due one, a page.
+  "Put the next request on the wire: an owed one, a due one, then the feed's.
 A Note whose turn sends nothing, because its step stopped or stalled
 it or made it wait, leaves the wire to the next: each Note takes one
 turn, until a request is out.  A waiting Note whose facts changed
 takes the event it waits on again first, then its turn, if it is due
-one."
+one.  The feed's is a behind Note's read, or a page
+\(`techo-sync--feed-ask')."
   (let ((taken nil) (id nil))
     (while (and (not techo-sync--out)
                 (setq id (techo-sync--next-work taken)))
@@ -2071,7 +2090,7 @@ one."
                (plist-get techo-sync--feed :wanted)
                (not (plist-get techo-sync--feed :stop))
                (not (plist-get techo-sync--feed :page)))
-      (techo-sync--send-page))))
+      (techo-sync--feed-ask))))
 
 (defun techo-sync--next-work (taken)
   "Return the next Note to take a turn on the wire, none of TAKEN; or nil.
@@ -2521,10 +2540,13 @@ nor takes a lock."
 
 (defun techo-sync--conflict-settled (record)
   "Clear RECORD's ID conflict when the other file no longer has its ID.
-Return the record as it is now."
+Return the record as it is now.  Outside an event, the scope's lock is
+checked first (`techo-sync--check-lock'); inside one, the event's
+check holds."
   (let ((other (plist-get record :conflict)))
     (if (and other (not (techo-sync--holds-id-p other (plist-get record :id))))
         (let ((cleared (plist-put (copy-sequence record) :conflict nil)))
+          (unless techo-sync--in-event (techo-sync--check-lock))
           (techo-store-put-record techo-sync--store (plist-get record :id)
                                   cleared)
           (techo-sync--log 'user "%s: %s no longer holds its ID; syncing again"
@@ -3723,42 +3745,97 @@ acknowledgment, or another state than the upload machine's `idle'."
             (null (plist-get record :tag-ack))
             (not (techo-sync-pending-p record)))))
 
+(defun techo-sync-note-hold (record)
+  "Return why RECORD's Note cannot take a server version now, or nil.
+Judged by the record alone: it is stopped, its ID is in two files, or
+it has a local edit or a request not settled."
+  (cond ((plist-get record :stopped) "the Note is stopped")
+        ((plist-get record :conflict) "the Note's ID is in two files")
+        ((techo-sync-local-edit-p record)
+         (format "a newer version came while the Note is `%s' with a local edit \
+or a request not settled; merging is not in this slice"
+                 (plist-get record :state)))))
+
 (defun techo-sync-item-action (item record)
   "Return what the feed does with ITEM given its node's RECORD.
-\(skip . WHY), (stop . WHY) or (apply . FETCH), FETCH non-nil when the
-body changed past the base, so the node must be read."
-  (let ((op (alist-get 'op item))
-        (node (techo-sync--node (alist-get 'node item)))
-        (base (plist-get record :base)))
+\(skip . WHY); (stop . WHY), which stops the whole feed; (behind . WHY)
+when the Note cannot take it now; (gone . WHY) when its node is
+deleted; (back . WHY) when a Note gone shows its node alive again, to
+take the item afresh once it is no longer gone; or (apply . FETCH),
+FETCH non-nil when the body changed past the base, so the node must
+be read.  A Note gone takes no item that shows no node, and a `link'
+or `unlink' item is passed over."
+  (let* ((op (alist-get 'op item))
+         (node (techo-sync--node (alist-get 'node item)))
+         (base (plist-get record :base))
+         (hold (techo-sync-note-hold record)))
     (cond ((null record) '(skip . "not enrolled"))
           ((not (member op techo-sync-ops))
            (cons 'stop (format "an op the guide does not list: %s" op)))
+          ((plist-get record :gone)
+           (if node '(back . "its node is on the server again")
+             '(skip . "gone on the server")))
           ((null node)
-           (cons 'stop "the node was deleted on the server; re-keying is not \
-in this slice"))
+           (cons 'gone (format "its node was deleted on the server (%s)" op)))
           ((member op '("link" "unlink"))
-           (cons 'stop "a link changed; links are not in this slice"))
+           '(skip . "a link changed; links are not in this slice"))
           ((and base (>= (plist-get base :revision) (plist-get node :revision)))
            '(skip . "held"))
-          ((plist-get record :stopped) (cons 'stop "the Note is stopped"))
-          ((plist-get record :conflict)
-           (cons 'stop "the Note's ID is in two files"))
-          ((techo-sync-local-edit-p record)
-           (cons 'stop (format "a newer version came while the Note is `%s' \
-with a local edit or a request not settled; merging is not in this slice"
-                               (plist-get record :state))))
+          (hold (cons 'behind hold))
           ((not (and (equal (plist-get node :state) (plist-get base :state))
                      (equal (plist-get node :parent) (plist-get base :parent))))
-           (cons 'stop (format "the Note was %s on the server; that is not in \
+           (cons 'behind (format "the Note was %s on the server; that is not in \
 this slice" op)))
           (t (cons 'apply (> (or (plist-get node :snapshot) 0)
                              (plist-get base :revision)))))))
 
+(defun techo-sync-behind-p (record)
+  "Return non-nil when RECORD's Note is behind the server, and not gone.
+A newer revision of it waits (`:behind'), and a poll tries it again."
+  (and (plist-get record :behind) (not (plist-get record :gone))))
+
+(defun techo-sync-catch-up-p (record)
+  "Return non-nil when a poll is to read RECORD's Note again: behind, not gone.
+Not while the last read of it, at the revision that waits or past it,
+showed a cause only a read sees (`:tried'): a newer revision waiting
+lets one read more."
+  (let ((behind (plist-get record :behind)))
+    (and (techo-sync-behind-p record)
+         (< (or (plist-get behind :tried) 0) (plist-get behind :revision)))))
+
+(defun techo-sync-behind-after (behind revision why &optional tried)
+  "Return a Note's `:behind' once REVISION waits for WHY; BEHIND is its last.
+The highest revision known to wait is kept: REVISION nil adds none.
+WHY is what the person is told.  TRIED, given when a read of the
+node at that revision showed a cause only a read sees, is kept as
+`:tried', the revision raised to it at least; else the last one's."
+  (let ((tried (or tried (plist-get behind :tried))))
+    (append (list :revision (max (or revision 0) (or (plist-get behind :revision) 0)
+                                 (or tried 0))
+                  :why why)
+            (and tried (list :tried tried)))))
+
+(defun techo-sync-read-unanswered-p (status)
+  "Return non-nil when a node read's STATUS is no answer the feed can take.
+None at all, a 401, a 429 or a 5xx: the server did not answer for the
+Note, so the Note is not behind for it."
+  (or (null status) (memql status '(401 429)) (>= status 500)))
+
+(defun techo-sync-behind-settled (record)
+  "Return RECORD with no `:behind' once its base is at the revision that waits.
+Changed in place, and only then; none is added where none was."
+  (let ((behind (plist-get record :behind)))
+    (if (and behind (>= (or (plist-get (plist-get record :base) :revision) 0)
+                        (plist-get behind :revision)))
+        (plist-put record :behind nil)
+      record)))
+
 ;;;###autoload
 (defun techo-sync-poll ()
   "Ask the feed what changed since the stored cursor, and apply it.
-A stopped feed starts again from the same cursor.  During a page, the
-poll is kept for when the page ends.  When no store opens, return why
+First each Note behind the server is tried again.  A stopped feed
+starts again from the same cursor.  During a page, the poll is kept
+for when the page ends.  When no store opens, return why
 \(`techo-sync--command')."
   (interactive)
   (techo-sync--command #'techo-sync--poll))
@@ -3770,17 +3847,32 @@ poll is kept for when the page ends.  When no store opens, return why
 (defun techo-sync--poll ()
   "Ask the feed what changed, the store open first; see `techo-sync-poll'.
 The worker's writes not acknowledged are decided before the page is
-asked (`techo-sync--recover-intents')."
+asked (`techo-sync--recover-intents'), and then each Note behind the
+server is judged again (`techo-sync--judge-behind')."
   (techo-sync--open)
   (techo-sync--recover-intents)
   (if (plist-get techo-sync--feed :page)
       (setq techo-sync--feed (plist-put techo-sync--feed :again t))
     (setq techo-sync--feed (list :wanted t)))
+  (techo-sync--judge-behind)
   (techo-sync--pump))
 
 (defun techo-sync-feed-stop ()
   "Return why the feed stopped, or nil."
   (plist-get techo-sync--feed :stop))
+
+(defun techo-sync-behind (file)
+  "Return why FILE's Note does not hold the server's newest version, or nil.
+In words for the person: its node gone on the server (`:gone'), or a
+newer revision waiting (`:behind').  With no store open, nil: no store
+is opened."
+  (let ((record (and techo-sync--store (techo-sync--record-of-file file))))
+    (cond ((plist-get record :gone)
+           (format "gone on the server: %s" (plist-get record :gone)))
+          ((plist-get record :behind)
+           (format "revision %s waits: %s"
+                   (plist-get (plist-get record :behind) :revision)
+                   (plist-get (plist-get record :behind) :why))))))
 
 (defun techo-sync--feed-stop (why)
   "Stop the feed and say WHY.  The stored cursor stays where it was."
@@ -3807,6 +3899,136 @@ on up, and the feed is not stopped, since the session was closed."
                     (lambda (answer _token)
                       (techo-sync--feed-guarded
                         (techo-sync--page-answer answer)))))
+
+(defun techo-sync--judge-behind ()
+  "Judge again each Note behind the server, for this poll.
+In the store's order, by its record and its file as a feed item is
+\(`techo-sync-note-hold', `techo-sync--file-problem',
+`techo-sync--write-problem'): one whose cause stands stays behind, in
+fresh words, and nothing is read for it; the others are read before
+the next page (`:catch-up', `techo-sync--feed-ask').  A Note gone on
+the server is not judged, nor one whose last read showed a cause only
+a read sees (`techo-sync-catch-up-p').  An error judging one Note
+leaves it behind, its words naming the error, and the others go on;
+no store open still goes up.  Outside any event, as the feed's items
+are."
+  (let ((ready nil))
+    (techo-sync--feed-guarded
+      (dolist (id (techo-store-ids techo-sync--store))
+        (let ((record (techo-sync-record id)))
+          (when (techo-sync-catch-up-p record)
+            (condition-case problem
+                (let* ((record (techo-sync--conflict-settled record))
+                       (why (or (techo-sync-note-hold record)
+                                (techo-sync--file-problem record)
+                                (techo-sync--write-problem id record))))
+                  (if why
+                      (techo-sync--fall-behind id nil why)
+                    (push id ready)))
+              (techo-sync-not-open (signal (car problem) (cdr problem)))
+              (error (techo-sync--fall-behind
+                      id nil (format "it could not be judged: %s"
+                                     (error-message-string problem)))))))))
+    (unless (plist-get techo-sync--feed :stop)
+      (setq techo-sync--feed (plist-put techo-sync--feed :catch-up (nreverse ready))))))
+
+(defun techo-sync--feed-ask ()
+  "Put the feed's next request on the wire: a behind Note's read, then the page.
+The Notes the poll judged ready to catch up (`:catch-up') are read
+first, one at a time in the store's order, each once
+\(`techo-sync--read-node').  One no longer to be read is passed over
+\(`techo-sync-catch-up-p'): caught up since, gone, forgotten, or just
+read by an earlier poll's catch-up and shown to hold a cause only a
+read sees.  One whose own record holds it now, stopped or in two files
+\(`techo-sync-note-hold'), stays behind, unread.  The page is asked
+once none is left.  In the pump's event."
+  (let ((id nil))
+    (while (and (null id) (plist-get techo-sync--feed :catch-up))
+      (let* ((next (car (plist-get techo-sync--feed :catch-up)))
+             (record (techo-sync-record next)))
+        (setq techo-sync--feed (plist-put techo-sync--feed :catch-up
+                                          (cdr (plist-get techo-sync--feed :catch-up))))
+        (when (techo-sync-catch-up-p record)
+          (let ((hold (techo-sync-note-hold (techo-sync--conflict-settled record))))
+            (if hold
+                (techo-sync--fall-behind next nil hold)
+              (setq id next))))))
+    (if id
+        (techo-sync--read-node id (techo-sync-record id) nil)
+      (techo-sync--send-page))))
+
+(defun techo-sync--fall-behind (id revision why &optional tried)
+  "Keep on node ID's record that REVISION waits, and WHY it was not taken.
+The feed then goes on past the Note, which holds only itself.  The
+record's `:behind' keeps the highest revision known to wait, REVISION
+nil for none new, the newest words, and TRIED, a read's revision that
+showed a cause only a read sees (`techo-sync-behind-after').  It is
+committed only when it changes and before the page's cursor: a kill
+loses nothing, for the page is read again or the record says the Note
+is behind.  Outside an event, a commit of its own, the scope's lock
+checked first (`techo-sync--check-lock'); inside one, the pump's,
+part of it.  The person is told when the words change."
+  (let* ((record (techo-sync-record id))
+         (old (plist-get record :behind))
+         (behind (techo-sync-behind-after old revision why tried)))
+    (when record
+      (unless (equal behind old)
+        (unless techo-sync--in-event (techo-sync--check-lock))
+        (techo-store-put-record techo-sync--store id (plist-put record :behind behind)))
+      (techo-sync--log (if (equal why (plist-get old :why)) 'step 'user)
+                       "%s is behind the server, revision %s waits: %s"
+                       (techo-sync--name record) (plist-get behind :revision) why))))
+
+(defun techo-sync--gone (id why)
+  "Mark node ID's Note gone on the server, for WHY.
+The feed then carries on.  Its record keeps it (`:gone'): later items
+of it are passed over, and a poll tries it no more.  Nothing else of
+the Note changes: its own writes go as they would.  A commit of its
+own, the scope's lock checked first (`techo-sync--check-lock').  The
+person is told."
+  (let ((record (techo-sync-record id)))
+    (when record
+      (techo-sync--check-lock)
+      (techo-store-put-record techo-sync--store id (plist-put record :gone why))
+      (techo-sync--log 'user "%s is gone on the server (%s): the feed brings it \
+nothing more" (techo-sync--name record) why))))
+
+(defun techo-sync--come-back (id)
+  "Lift node ID's mark of a node gone on the server, alive again in an item.
+A commit of its own, the scope's lock checked first
+\(`techo-sync--check-lock').  The person is told."
+  (let ((record (techo-sync-record id)))
+    (techo-sync--check-lock)
+    (techo-store-put-record techo-sync--store id (plist-put record :gone nil))
+    (techo-sync--log 'user "%s is on the server again: the feed brings it changes \
+again" (techo-sync--name record))))
+
+(defun techo-sync--feed-pause (id record answer)
+  "End the feed's turn: node ID's read, RECORD's, got ANSWER, not one to take.
+No answer, a 401, a 429 or a 5xx (`techo-sync-read-unanswered-p'): the
+Note is not behind for it, and the page's cursor is not kept, so the
+next poll asks again, as after a page with no answer.  After a 401 the
+person logs in again."
+  (let ((status (plist-get answer :status))
+        (code (alist-get 'code (techo-sync--json answer))))
+    (setq techo-sync--feed nil)
+    (techo-sync--log 'user "the read of %s got no answer the feed can take (%s%s): %s"
+                     (if record (techo-sync--name record) id)
+                     (or status (plist-get answer :error)) (if code (concat " " code) "")
+                     (if (eql status 401) "log in again, then poll" "poll again later"))))
+
+(defun techo-sync--catch-up-unanswered (id record answer)
+  "Ask the page next: node ID's catch-up read, RECORD's, got ANSWER, untaken.
+No answer, a 429 or a 5xx: the Note stays behind as it was, nothing is
+committed, and no other Note is read in this poll, so a server down
+costs one read; the next poll tries them again."
+  (let ((code (alist-get 'code (techo-sync--json answer))))
+    (setq techo-sync--feed (plist-put techo-sync--feed :catch-up nil))
+    (techo-sync--log 'user "the catch-up read of %s got no answer the feed can take \
+\(%s%s): the page is asked, and the next poll tries it again"
+                     (if record (techo-sync--name record) id)
+                     (or (plist-get answer :status) (plist-get answer :error))
+                     (if code (concat " " code) ""))))
 
 (defun techo-sync--feed-marked-p (answer)
   "Return non-nil when the feed may take ANSWER, judged by its mark first.
@@ -3857,7 +4079,11 @@ cursor is old; starting again is not in this slice"
              (techo-sync--feed-next)))))
 
 (defun techo-sync--feed-next ()
-  "Apply the page's items in order, until one needs the wire or the page ends."
+  "Apply the page's items in order, until one needs the wire or the page ends.
+A Note that cannot take its item falls behind, and the next item is
+applied (`techo-sync--fall-behind'); a node deleted marks its Note
+gone (`techo-sync--gone'), and a node alive brings a gone Note back
+\(`techo-sync--come-back')."
   (let ((done nil))
     (while (not done)
       (let ((item (car (plist-get techo-sync--feed :items))))
@@ -3870,15 +4096,28 @@ cursor is old; starting again is not in this slice"
                  (record (let ((r (techo-sync-record id)))
                            (and r (techo-sync--conflict-settled r))))
                  (action (techo-sync-item-action item record)))
+            (when (eq (car action) 'back)
+              ;; Gone no more: the item is taken as any Note's.
+              (techo-sync--come-back id)
+              (setq action (techo-sync-item-action
+                            item (plist-put (copy-sequence record) :gone nil))))
             (pcase (car action)
               ('skip nil)
               ('stop (setq done t) (techo-sync--feed-stop (cdr action)))
-              (_ (setq done t) (techo-sync--feed-apply item (cdr action))))))))))
+              ('behind (techo-sync--fall-behind
+                        id (alist-get 'revision (alist-get 'node item)) (cdr action)))
+              ('gone (techo-sync--gone id (cdr action)))
+              (_ (setq done (techo-sync--feed-apply item (cdr action)))))))))))
+
+(defun techo-sync--feed-go-on ()
+  "Go on with the page being applied, if any: its next item."
+  (when (plist-get techo-sync--feed :page)
+    (techo-sync--feed-next)))
 
 (defun techo-sync--file-problem (record)
   "Return why RECORD's file cannot take a server version now, or nil.
 It must exist, be open in no buffer, hold no write not yet
-acknowledged, and hold the bytes last agreed."
+acknowledged, be readable, and hold the bytes last agreed."
   (let ((file (plist-get record :file)))
     (cond ((not (file-exists-p file))
            (format "the file of an enrolled Note, %s, is gone: restore it, or \
@@ -3889,6 +4128,9 @@ forget it" (file-name-nondirectory file)))
           ((plist-get record :intent)
            (format "a write of the server's version into %s is not acknowledged \
 yet: the next poll tries again" (file-name-nondirectory file)))
+          ((not (file-readable-p file))
+           (format "%s cannot be read: make it readable, then poll again"
+                   (file-name-nondirectory file)))
           ((not (equal (plist-get (techo-note-read file) :hash)
                        (plist-get record :agreed-hash)))
            (format "%s changed on disk since its last agreement with the \
@@ -3941,42 +4183,79 @@ with M-x recover-file, or delete the auto-save file, then poll again"
 (defun techo-sync--feed-apply (item fetch)
   "Bring ITEM's newer version to its closed file; read the node first when FETCH.
 Nothing is read or written while the file cannot take it
-\(`techo-sync--file-problem', `techo-sync--write-problem')."
+\(`techo-sync--file-problem', `techo-sync--write-problem'): the Note
+falls behind instead.  Return non-nil when the node is read, whose
+answer goes on with the page; nil when the item is done."
   (let* ((id (alist-get 'id item)) (record (techo-sync-record id))
+         (node (techo-sync--node (alist-get 'node item)))
          (problem (or (techo-sync--file-problem record)
                       (techo-sync--write-problem id record))))
     ;; What the record was when the item was decided, to decide again
     ;; just before the write.
     (setq techo-sync--feed (plist-put techo-sync--feed :generation
                                       (plist-get record :generation)))
-    (cond (problem (techo-sync--feed-stop problem))
-          (fetch
-           (techo-sync--send
-            (techo-http-make-request "GET" (techo-sync--url (concat "/v1/nodes/" id))
-                                     nil nil)
-            (format "read %s" (techo-sync--name record))
-            (lambda (answer _token)
-              (techo-sync--feed-guarded (techo-sync--fetched id answer)))))
+    (cond (problem (techo-sync--fall-behind id (plist-get node :revision) problem)
+                   nil)
+          (fetch (techo-sync--read-node id record (plist-get node :revision))
+                 t)
           (t (techo-sync--write-target
-              id (plist-put (techo-sync--node (alist-get 'node item)) :body
-                            (plist-get (plist-get record :base) :body)))))))
+              id (plist-put node :body (plist-get (plist-get record :base) :body)))
+             nil))))
 
-(defun techo-sync--fetched (id answer)
-  "Write into its file the node ID as ANSWER, a node read, gives it."
-  (cond ((not (techo-sync--feed-marked-p answer)))
-        ((eql (plist-get answer :status) 200)
-         (techo-sync--write-target id (techo-sync--node (techo-sync--json answer))))
-        (t (techo-sync--feed-stop
-            (format "the read of %s answered %s %s; that is not in this slice" id
-                    (or (plist-get answer :status) (plist-get answer :error))
-                    (or (alist-get 'code (techo-sync--json answer)) ""))))))
+(defun techo-sync--read-node (id record revision)
+  "Read node ID, RECORD's, for the feed; `techo-sync--fetched' takes the answer.
+REVISION is the revision known to wait, or nil.  The write is decided
+against RECORD's generation now, as the read is sent."
+  (let ((generation (plist-get record :generation)))
+    (techo-sync--send
+     (techo-http-make-request "GET" (techo-sync--url (concat "/v1/nodes/" id)) nil nil)
+     (format "read %s" (techo-sync--name record))
+     (lambda (answer _token)
+       (techo-sync--feed-guarded
+         (techo-sync--fetched id answer generation revision))))))
 
-(defun techo-sync--write-target (id node)
-  "Write NODE, a newer version of node ID, into its file; then go on.
-Decided again just before the write, from the record as it is now:
-not locally edited, no request out, the same save as when the item was
-decided, the file's bytes those last agreed, and nothing that blocks
-or defers the write (`techo-sync--write-problem').  Then the write
+(defun techo-sync--fetched (id answer generation revision)
+  "Write into its file the node ID as ANSWER, a node read, gives it.
+GENERATION is its record's when the read was sent, to decide again
+just before the write; REVISION is the revision known to wait, or nil.
+No answer the feed can take, no answer at all, a 401, a 429 or a 5xx,
+leaves the Note as it was: for a page's read, or a 401, it ends the
+feed's turn (`techo-sync--feed-pause'); for a catch-up read, the
+page is asked next (`techo-sync--catch-up-unanswered').  A Note
+forgotten meanwhile is passed over.  A 404 marks the Note gone on the
+server (`techo-sync--gone'); any other answer but a 200 leaves it
+behind (`techo-sync--fall-behind').  Then the page being applied goes
+on."
+  (when (techo-sync--feed-marked-p answer)
+    (let ((status (plist-get answer :status)) (record (techo-sync-record id)))
+      (if (techo-sync-read-unanswered-p status)
+          (if (or (eql status 401) (plist-get techo-sync--feed :page))
+              (techo-sync--feed-pause id record answer)
+            (techo-sync--catch-up-unanswered id record answer))
+        (cond
+         ((null record)
+          (techo-sync--log 'step "%s, read for the feed, is no longer synced" id))
+         ((eql status 200)
+          (setq techo-sync--feed (plist-put techo-sync--feed :generation generation))
+          (techo-sync--write-target id (techo-sync--node (techo-sync--json answer)) t))
+         ((eql status 404)
+          (techo-sync--gone id (format "its node read answered 404 %s"
+                                       (or (alist-get 'code (techo-sync--json answer)) ""))))
+         (t
+          (techo-sync--fall-behind
+           id revision
+           (format "the read of its node answered %s %s; that is not in this slice"
+                   status (or (alist-get 'code (techo-sync--json answer)) "")))))
+        (techo-sync--feed-go-on)))))
+
+(defun techo-sync--write-target (id node &optional fresh)
+  "Write NODE, a newer version of node ID, into its file.
+FRESH is non-nil when NODE came from a read of the node.  Decided
+again just before the write, from the record as it is now: not
+locally edited, no request out, the same save as when the item was
+decided, not stopped and in no second file (`techo-sync-note-hold'),
+the file's bytes those last agreed, and nothing that blocks or defers
+the write (`techo-sync--write-problem').  Then the write
 intent commits alone: the file's hash as read, the hash of the bytes
 to be written, NODE and the mark it was read under.  Then the
 worker's write (`techo-note-write'),
@@ -3984,12 +4263,17 @@ checked against the file as read just before; only then is NODE the
 base and the written text's projection agreed, in a commit of its own
 that clears the intent, the write's acknowledgement
 \(`techo-sync--acknowledge').  No store transaction is open across the
-write.  A directory sync that fails after the rename leaves the file
-holding NODE, and nothing agreed: the intent stays, and the feed stops
-till the next poll decides it (`techo-sync--recover-intents').  So
-does a write that fails before its rename.  The scope's lock is
-checked just before the intent (`techo-sync--check-lock'): a writer
-that lost it writes no file."
+write.  A Note that cannot take NODE falls behind, NODE's revision
+waiting (`techo-sync--fall-behind'); when only a read could show why,
+another state or parent or a value its file cannot hold, a FRESH read
+is kept so the poll does not read it again (`:tried').  A directory
+sync that fails after the rename leaves the file holding NODE, and
+nothing agreed: the intent stays, and the Note is behind till the
+next poll decides it
+\(`techo-sync--recover-intents').  So does a write that fails before
+its rename.  The scope's lock is checked just before the intent
+\(`techo-sync--check-lock'): a writer that lost it writes no file.
+The caller goes on with the feed."
   (let* ((record (techo-sync-record id)) (base (plist-get record :base))
          (file (plist-get record :file))
          (problem (or (techo-sync--file-problem record)
@@ -4002,19 +4286,26 @@ that lost it writes no file."
      ((or (techo-sync-local-edit-p record)
           (not (eql (plist-get record :generation)
                     (plist-get techo-sync--feed :generation))))
-      (techo-sync--feed-stop
+      (techo-sync--fall-behind
+       id (plist-get node :revision)
        (format "%s was saved while the server's version was read; merging is \
 not in this slice" (file-name-nondirectory file))))
-     (problem (techo-sync--feed-stop problem))
+     ((techo-sync-note-hold record)
+      (techo-sync--fall-behind id (plist-get node :revision) (techo-sync-note-hold record)))
+     (problem (techo-sync--fall-behind id (plist-get node :revision) problem))
      ((not (and (equal (plist-get node :state) (plist-get base :state))
                 (equal (plist-get node :parent) (plist-get base :parent))))
-      (techo-sync--feed-stop "the Note was archived, trashed or moved; that is \
-not in this slice"))
+      (techo-sync--fall-behind id (plist-get node :revision)
+                               "the Note was archived, trashed or moved; that is \
+not in this slice"
+                               (and fresh (plist-get node :revision))))
      ((plist-get injected :refused)
-      (techo-sync--feed-stop
+      (techo-sync--fall-behind
+       id (plist-get node :revision)
        (format "the server's version cannot be written into %s: %s %s"
                (file-name-nondirectory file) (plist-get injected :refused)
-               (or (plist-get injected :detail) ""))))
+               (or (plist-get injected :detail) ""))
+       (and fresh (plist-get node :revision))))
      ((techo-store-in-transaction-p techo-sync--store)
       (error "Techo: a file write inside a store transaction"))
      (t
@@ -4035,20 +4326,21 @@ not in this slice"))
               (condition-case problem
                   (techo-note-write file text (plist-get read :attributes))
                 (techo-note-not-synced
-                 (techo-sync--feed-stop
+                 (techo-sync--fall-behind
+                  id (plist-get node :revision)
                   (format "%s holds the server's version, but its sync failed: \
 the next poll tries again" (file-name-nondirectory file)))
                  nil)
                 (techo-note-error
-                 (techo-sync--feed-stop
+                 (techo-sync--fall-behind
+                  id (plist-get node :revision)
                   (format "the write of %s failed: %S"
                           (file-name-nondirectory file) problem))
                  nil)))
         (when receipt
           (techo-sync--acknowledge id record intent text (plist-get receipt :hash))
           (techo-sync--log 'step "%s: revision %s written from the server"
-                           (techo-sync--name record) (plist-get node :revision))
-          (techo-sync--feed-next)))))))
+                           (techo-sync--name record) (plist-get node :revision))))))))
 
 (defun techo-sync--acknowledge (id record intent text hash)
   "Acknowledge the worker's write of TEXT, of bytes hashing to HASH.
@@ -4056,12 +4348,15 @@ INTENT is the write's.  Its node, the server's version written,
 becomes the base of RECORD, node ID's, under the mark it was read
 under, and TEXT's projection its save and its agreement; the write
 intent is cleared, and any block (`:blocked'): the write is done.  A
-commit of its own, outside any transaction."
+revision that waited and the base now holds is settled
+\(`techo-sync-behind-settled').  A commit of its own, outside any
+transaction."
   (let ((agreed (plist-get (techo-note-project text) :value)))
     (techo-store-put-record
      techo-sync--store id
      (thread-first record
                    (plist-put :base (plist-get intent :node))
+                   (techo-sync-behind-settled)
                    ;; The mark the node was read under, kept by the
                    ;; intent: a recovery can come after another mark.
                    (plist-put :base-mark (plist-get intent :mark))
@@ -4093,8 +4388,9 @@ into it was not decided: %s; the next poll tries again"
 (defun techo-sync--recover-intent (id record)
   "Decide the write intent of RECORD, node ID's, by its file's bytes now.
 Still those it held before the write: the write never happened, and
-the intent is retired (L4); the cursor did not move, so the next page
-applies the item again.  Those the write meant: the file a link
+the intent is retired (L4): a kill cut it, so the cursor did not move
+and the next page applies the item again; or it failed, so the Note
+is behind and the poll reads it again.  Those the write meant: the file a link
 names and its directory are synced, then the write is acknowledged
 as the feed does (`techo-sync--acknowledge'); a sync that fails
 keeps the intent, and is logged.  Anything else, a file gone,
@@ -4166,7 +4462,9 @@ removed: %s" file (error-message-string problem)))))))))
 An empty page keeps the stored cursor, which it gives back.  The
 cursor and the seq commit together, once every item of the page is
 applied, each in a commit of its own: a kill before leaves the page
-to be read again, and an item applied already is then skipped, held."
+to be read again, and an item applied already is then skipped, held,
+and a Note behind already is kept so.  A poll kept during the page
+asks again, its Notes to catch up first."
   (let* ((page (plist-get techo-sync--feed :page))
          (items (alist-get 'items page))
          (last (and (> (length items) 0) (aref items (1- (length items))))))
@@ -4177,7 +4475,8 @@ to be read again, and an item applied already is then skipped, held."
       (techo-store-set-field techo-sync--store :cursor (alist-get 'cursor page)))
     (setq techo-sync--feed
           (list :wanted (or (not (techo-sync-caught-up-p page))
-                            (plist-get techo-sync--feed :again))))
+                            (plist-get techo-sync--feed :again))
+                :catch-up (plist-get techo-sync--feed :catch-up)))
     (techo-sync--log 'page "a page of %d items applied; %s" (length items)
                      (if (plist-get techo-sync--feed :wanted) "more to ask"
                        "caught up"))))

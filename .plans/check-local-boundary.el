@@ -756,7 +756,12 @@ unquoted first, since `file-truename' keeps the prefix."
               (techo-lb-test-put (expand-file-name (format "n%04d.org" i) dir)
                                  (techo-lb-test-note (format "019ae000-0000-7000-8000-%012d" i)
                                                      (concat "* H\nBody " (make-string 2000 ?x) "\n"))))
-            (let* ((scan (techo-probe-scan db dir)) (worst (plist-get scan :worst)))
+            ;; No collection during the scan: one costs as the whole session's
+            ;; heap, every suite loaded, and on a slow machine passed the bound
+            ;; by itself (40 of 60 ms here; the scan's worst chunk is 4 ms).
+            (let* ((scan (let ((gc-cons-threshold most-positive-fixnum))
+                           (techo-probe-scan db dir)))
+                   (worst (plist-get scan :worst)))
               (should (equal (list hooks yields (techo-lb-value db "SELECT count(*) FROM local")
                                    (and (numberp worst) (< worst (* 4 techo-lb-scan-chunk-budget))))
                              '(0 199 2000 t)))))

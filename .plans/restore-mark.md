@@ -652,7 +652,7 @@ restores the server three times ([one-note.md](one-note.md#verification)).
   and a base is stale only when a restore met the Note at rest.
 - **A merge after a restore** (a node not as it was): M2b. The Note
   stops, nothing sent.
-- **The incoming core's start again**: M2a. The feed stops at the `410`.
+- **The incoming core's start again**: M2a2. The feed stops at the `410`.
 - **The queue's rows** (`took-landing`, `sent-mark-stale`, its holds and
   the mark on links, unlinks and tag commands): M3a.
 - **A hold met by anything but its own answers** (the M1r3 review's F1):

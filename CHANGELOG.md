@@ -7,6 +7,14 @@ Each release's changes. Dates are UTC.
 No release yet, and nothing for a user to install. Developers can run one
 Note round trip against a disposable server (`make check-e2e`).
 
+### Changed
+
+- A Note that cannot take a change from the server (open in a buffer,
+  edited locally, stopped, archived, a file that cannot be written) no
+  longer stops the feed for every other Note. It is marked behind and
+  tried again at each poll; `techo-sync-behind` says why. A Note whose
+  node was deleted on the server is marked gone.
+
 ### Fixed
 
 - A save that only reorders a Note's tags no longer stops the Note
