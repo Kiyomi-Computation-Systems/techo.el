@@ -34,10 +34,11 @@ close-out under **Close-outs**, newest first.
   ([local-boundary.md](local-boundary.md)); the create and upload machines
   on the server's request ID ([note-create.md](note-create.md),
   [note-upload.md](note-upload.md)).
-- **The server pin is `4b829a3`** ([server_pin.py](server_pin.py)), Techo
-  `main` after its slice 13, the OpenAPI description, and its PR #42 (moved from
-  `748a236` on 2026-12-13). Both server probes, `make check-e2e` and
-  its breakages pass there, on the host, 2026-12-13.
+- **The server pin is `fc17c17`** ([server_pin.py](server_pin.py)), Techo
+  `main` after its slice 13, the OpenAPI description, and its guide
+  PRs #42 to #47 (moved from `4b829a3` on 2026-12-14). Both server
+  probes, `make check-e2e`, its kill sweep and its breakages pass
+  there, on the host, 2026-12-14.
 - **The models and the tables hold the restore mark** (M1r2,
   [restore-mark.md](restore-mark.md)): a mark kept with every base, a
   sync whose own read gives the mark, nothing settled or sent while it
@@ -77,11 +78,15 @@ close-out under **Close-outs**, newest first.
   date holds only itself. **M2a1b is next:** the page checks, heads and
   purges held to the feed model's named specs
   ([milestones.md](milestones.md#m2a-the-incoming-core)).
-- **For the owner:** the server's guide moved on `main` to `fc17c17`
-  (the planning session's account, 2026-12-14, not yet read here):
-  request IDs' rule 7, the flag and the probe, is removed, and three
-  smaller rules changed. The pin is still `4b829a3`. Proposed: move
-  the pin, then take the flag and the probe out in a slice of its own.
+- **The guide at the pin has no rule 7** of request IDs (the pin moved
+  to `fc17c17`, 2026-12-14): no flag, no probe, no "uncovered" request.
+  The client still builds all three, which is more careful than the
+  guide asks and not wrong. **Taking them out is planned next, before
+  M2a1b** (the owner, 2026-12-14). Also to check there, by reading the
+  guide's new text against the models: a write never goes without a
+  mark ("Before your first write, read once"); an edit made before a
+  sync and not yet sent is held back as rule 5 holds a request; a
+  given-up write the lookup finds is merged from the found revision.
 - **For the owner:** a save that only reorders a Note's tags still
   stops the Note in two rare places
   ([one-note.md](one-note.md#waiting)); M1d6 closed the others.
@@ -131,6 +136,26 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### The pin moves to fc17c17 (2026-12-14)
+
+- **What moved:** five guide PRs on the server's `main` (#43 to #47)
+  and no server code: `git diff 4b829a3 fc17c17` touches the guide,
+  the OpenAPI file and its tests.
+- **The guide now:** describes no Techo older than its first release,
+  so request IDs' rule 7 is gone (the flag, the probe, "uncovered");
+  a cursor is "never `null` and never empty" (this client's sentence,
+  2026-12-13); before a first write a client reads a mark; an unsent
+  edit is held back across a restore as a request is; a `412`
+  `precondition_failed` is final to a create too; a link's `PUT`
+  answered `200` and `DELETE` answered `404` settle the request.
+- **The client:** nothing changed. It is still right against this
+  build and does more than the guide asks; the removal is planned.
+- **Citations:** `make renumber-citations FROM=4b829a3 APPLY=1` moved
+  34; four whose text changed were cited by hand.
+- **Evidence:** both server probes, `make check-e2e`, the kill sweep
+  and the breakages at the pin, on the host; the records check.
+  `make check-all` was not run.
 
 ### M2 slice M2a1a: a Note holds only itself on the feed (2026-12-14)
 

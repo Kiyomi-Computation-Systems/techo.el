@@ -8,4 +8,4 @@
 # 2026-12-13. Move it in one commit with the probe results and every
 # record check-records.py reads; `make renumber-citations FROM=<old pin>`
 # renumbers the records' line citations.
-SERVER_PIN = '4b829a3bcc24e232c46e1b8f12afdfa6f8bb39f8'
+SERVER_PIN = 'fc17c17d78f4a47c6badb4d404d1c95e38964cda'

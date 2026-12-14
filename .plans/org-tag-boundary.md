@@ -31,9 +31,9 @@ candidate Emacs port and the restricted preview against that oracle. No sibling
 source is copied or changed. The result records source hashes, runtimes and
 the deterministic corpus hash in [tag-normalization-results.json](tag-normalization-results.json).
 
-The recorded run is the pinned one: server `4b829a3`, Chez 10.4.1, Emacs 30.2
-and Python 3.12.12, on 2026-12-13 (before it at `748a236` on 2026-12-06,
-whose record differs only in the revision, at `6c2d7a1` on 2026-12-04,
+The recorded run is the pinned one: server `fc17c17`, Chez 10.4.1, Emacs 30.2
+and Python 3.12.12, on 2026-12-14 (before it at `4b829a3` on 2026-12-13
+and `748a236` on 2026-12-06, whose records differ only in the revision, at `6c2d7a1` on 2026-12-04,
 slice M1r1, and at `453cf48` on 2026-12-02, slice 0g). The server's
 `chars.sls` is byte for byte that at `eec26de`, where it first ran on
 2026-11-30. Its `tags.sls` gained one function at `9066a81` (slice 12),

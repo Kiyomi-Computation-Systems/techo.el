@@ -20,8 +20,8 @@ the bulk command.
 
 Server snapshot read: `8db1085` on `slice-7a-tags`, with a clean working tree
 (historical: that commit is on no branch now). The normalization probe was
-rerun at the server pin, `4b829a3`, on 2026-12-13 (before it at `748a236`
-on 2026-12-06, and at `6c2d7a1`
+rerun at the server pin, `fc17c17`, on 2026-12-14 (before it at `4b829a3`
+on 2026-12-13, at `748a236` on 2026-12-06, and at `6c2d7a1`
 on 2026-12-04, slice M1r1, and at `453cf48` on 2026-12-02). The server's
 `chars.sls` there is byte for byte that at `eec26de`, where it ran on
 2026-11-30. Its `tags.sls` gained one function in the server's slice 12
@@ -29,7 +29,8 @@ on 2026-12-04, slice M1r1, and at `453cf48` on 2026-12-02). The server's
 calls `normalise-tag`; `normalise-tag` and all it calls are unchanged
 (`git diff 6c2d7a1 748a236`), and the probe's record differs from
 `6c2d7a1`'s only in the revision and that file's hash; the record at
-`4b829a3` differs from `748a236`'s only in the revision. Server
+`4b829a3`, and that at `fc17c17`, differ from `748a236`'s only in the
+revision. Server
 citations below are at the pin, and are what this build does; the contract
 is the guide, `docs/api.md`, cited by section.
 
@@ -339,7 +340,7 @@ In the explorations, normalization reviews with the ID fall from 4,796 to
 left is rule 5: a peer removed a tag from the same node while it held a new
 word the client cannot fold. It ends when the word is stored anywhere in the
 account, or when the client asks the server what the word would be stored
-as. The guide offers that at the pin, `4b829a3` ("Ask what a tag would be
+as. The guide offers that at the pin, `fc17c17` ("Ask what a tag would be
 stored as", `POST /v1/tags/normalise`; [the ask](#questions-for-the-guide));
 the client does not ask yet (M4a). G5 is the alternative.
 
@@ -554,7 +555,7 @@ why the client needs it, and what the client does today.
 
 **Answered 2026-12-02, contract at the pin since slice M1r1:** the guide
 on Techo `main` says 1, 3 and 4 since `0af1484`, and the pin holds it
-(`6c2d7a1` then; `748a236` from 2026-12-06 and `4b829a3` since 2026-12-13, each sentence unchanged). In "Tags": "A stored tag, sent again, is stored as it is." (1).
+(`6c2d7a1` then; `748a236` from 2026-12-06, `4b829a3` from 2026-12-13 and `fc17c17` since 2026-12-14, each sentence unchanged). In "Tags": "A stored tag, sent again, is stored as it is." (1).
 Of a rename's and a removal's body: "Each is folded as a node's tags are."
 (3), and "Each node it changes gets one more revision and a `tags` item in
 the feed." (4). Of 2: "A later Techo may take more of these characters. It
@@ -590,7 +591,7 @@ questions stay below as they were asked.
 refused, and stores nothing." The client could then prove every word, and
 rule 5's review would go. Today: the review, or G5.
 
-**Answered, contract at the pin since 2026-12-06** (`748a236`, and `4b829a3` after it; the
+**Answered, contract at the pin since 2026-12-06** (`748a236`, and `4b829a3` and `fc17c17` after it; the
 server's slice 12, `9066a81`), without the why: "Ask what a tag would be
 stored as". "Nothing is stored." "`stored` has one entry for each word, in
 the order you sent them." A `null` "means Techo refuses that word as a

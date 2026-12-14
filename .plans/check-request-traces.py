@@ -37,8 +37,8 @@ somewhere in each of its traces: that is the check watching itself fail.
 
 Slice M1r1 took the export at techo 6c2d7a1 (slice 11, the restore
 mark): its 21 files above are byte for byte the ones held, and six more show
-the mark. At 748a236, the pin from 2026-12-06, and at 4b829a3, the pin since
-2026-12-13, the export's script and every library it loads are those of
+the mark. At 748a236, the pin from 2026-12-06, at 4b829a3, the pin from
+2026-12-13, and at fc17c17, the pin since 2026-12-14, the export's script and every library it loads are those of
 6c2d7a1 (git diff), so the 27 files stand. Slice M1r2 replays those whole. Our servers keep the database's mark
 (0 at the start, the file's m0) and take a copy's (m0, m1, or none); a
 restore puts the server back to the trace's start under a mark it never had
