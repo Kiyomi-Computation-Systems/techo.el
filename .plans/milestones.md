@@ -151,8 +151,8 @@ mark since `6c2d7a1` ("The restore mark").
   the 100 ms busy wait ([local-boundary.md](local-boundary.md#l1-one-transaction-wrapper)).
   One transaction per step: a Note's record and the server's fields
   together. A page's decisions and its cursor in one commit. The
-  records 0k keeps in memory: base, agreement, frozen request, request ID
-  and covered mark, given-up IDs, the flag, the cursor, the enrolled
+  records 0k keeps in memory: base, agreement, frozen request, request ID,
+  given-up IDs, the cursor, the enrolled
   files. The SQLite 3.39.3 and Emacs 30.1 floors checked before the
   database opens ([identity.md](identity.md#the-floor)).
 - **Done when:** the 0k round trip survives a SIGKILL after every durable
@@ -393,7 +393,7 @@ kind.
   in the models before any kind with props ships: a Note's `at` and a
   content type change in the upload model; a Task's dates, a Contact's
   props and the depth cap in the operations model.
-- **Done when:** the 144 named operations specifications replay through
+- **Done when:** the 137 named operations specifications replay through
   the production queue, as 0j's traces do, and each pre-check refuses
   locally what the server would refuse.
 - Items 9, 29, 30.

@@ -238,12 +238,12 @@ before the failing step and no error; a cursor signals."
      (let ((store (techo-store-open nil))
            (id "019ae000-0000-7000-8000-000000000001") (missed 0))
        (techo-store-transaction store
-         (techo-store-put-record store id '(:state probing))
+         (techo-store-put-record store id '(:state creating))
          (techo-store-set-field store :cursor "c0"))
        (advice-add 'sqlite-next :before #'trial-collect)
        (dotimes (_ 100)
          (dotimes (_ 500) (make-string 40 ?j))
-         (unless (and (equal (techo-store-record store (concat id)) '(:state probing))
+         (unless (and (equal (techo-store-record store (concat id)) '(:state creating))
                       (equal (techo-store-field store (intern (concat ":cur" "sor")))
                              "c0"))
            (setq missed (1+ missed))))
@@ -290,7 +290,7 @@ A record is found by an ID that holds quotes and letters beyond ASCII."
         (1+ most-positive-fixnum) -42 0
         nil t 'idle :keep '\#weird\ symbol 'a.b
         '(:id "x" :save (:body "b\n" :title "t" :tags ["Work" "日本"] :props ((at . "2026-01-01")))
-              :outcome ("r1" . 3) :given-up ((:rid "r2" :if-match 1 :covered t :landed never)))
+              :outcome ("r1" . 3) :given-up ((:rid "r2" :if-match 1 :landed nil)))
         '((id . "n") (props (nested (deep . :null)) (flag . :false)) (tags . []))
         [1 "two" (3 . 4) [5]] '(1 . 2) '(1 2 . 3)
         (number-sequence 1 300))
@@ -355,25 +355,54 @@ fresh one."
   (techo-store-test-open store nil
     (dolist (id '("b" "a" "c")) (techo-store-put-record store id (list :id id)))
     (techo-store-drop-record store "c")
-    (techo-store-set-field store :fresh t)
+    (techo-store-set-field store :spare t)
     (techo-store-set-field store :cursor "c0")
-    (techo-store-set-field store :fresh nil)
+    (techo-store-set-field store :spare nil)
     (should (equal (list (techo-store-ids store) (techo-store-record store "a")
                          (techo-store-record store "c") (techo-store-fields store)
                          (techo-store-field store :cursor) (techo-store-field store :none)
                          (techo-store-sync store))
-                   (list '("a" "b") '(:id "a") nil '(:fresh nil :cursor "c0") "c0" nil
+                   (list '("a" "b") '(:id "a") nil '(:spare nil :cursor "c0") "c0" nil
                          techo-store-fresh-sync)))
     (techo-store-put-fields store '(:cursor "c1" :seq 4))
     (should (equal (techo-store-fields store) '(:cursor "c1" :seq 4)))
     ;; The fresh sync record handed out is a copy: changing it changes no
     ;; later one.  Moved from the shell's suite, where it built a store by hand.
     (plist-put (techo-store-sync store) :round 9)
-    (should (eql (plist-get (techo-store-sync store) :round) 0))
+    (should (eql (plist-get (techo-store-sync store) :round) 1))
     (let ((sync (techo-store-sync store)))
       (techo-store-put-sync store (plist-put sync :synced "00000000000000a0"))
       (plist-put sync :synced "changed")
       (should (equal (plist-get (techo-store-sync store) :synced) "00000000000000a0")))))
+
+(ert-deftest techo-store-test-a-sync-record-with-no-mark-has-a-sync-due ()
+  "A client that holds no mark has a sync due: its first write waits for it.
+A new store's sync record has one, a round begun and no mark shown to
+bring it.  So does one an earlier build kept synced to none with no
+sync due: it is read as due, a round after its own, its count kept.
+One that holds a mark, or has a sync due, is read as it was kept."
+  (techo-store-test-open store nil
+    (should (equal (techo-store-sync store)
+                   '(:synced nil :left nil :suspect :unshown :sends 0 :round 1
+                             :stalled nil)))
+    (techo-store-put-sync store '(:synced nil :left nil :suspect nil :sends 0 :round 0
+                                          :stalled nil))
+    (should (equal (techo-store-sync store)
+                   '(:synced nil :left nil :suspect :unshown :sends 0 :round 1
+                             :stalled nil)))
+    (techo-store-put-sync store '(:synced nil :left ("00000000000000a0") :suspect nil
+                                          :sends 2 :round 3 :stalled nil))
+    (should (equal (techo-store-sync store)
+                   '(:synced nil :left ("00000000000000a0") :suspect :unshown :sends 2
+                             :round 4 :stalled nil)))
+    (dolist (kept '((:synced "00000000000000a0" :left nil :suspect nil :sends 0 :round 2
+                             :stalled nil)
+                    (:synced nil :left nil :suspect "00000000000000a1" :sends 1 :round 1
+                             :stalled nil)
+                    (:synced nil :left nil :suspect :unshown :sends 4 :round 1
+                             :stalled "unanswered")))
+      (techo-store-put-sync store kept)
+      (should (equal (techo-store-sync store) kept)))))
 
 (ert-deftest techo-store-test-a-store-of-another-schema-is-refused-by-name ()
   "A newer or unknown schema version, or tables not the store's, is refused.
@@ -1039,14 +1068,14 @@ Each sign-in names it, in the words `techo-sync-sync-stop' gives."
                            (member (concat "Techo: " stall) second))
                      (list (list (concat "Techo: " stall)) (list (concat "Techo: " stall))))))))
 
-(ert-deftest techo-store-test-a-probe-stalled-offline-stays-stalled-in-a-later-session ()
-  "A new Note whose probes got no answer stays stalled in a later session.
-Its first save, offline: four probes lost, and it stalls, saying so.
-The next session keeps the stall: nothing was out, so the restart takes
-nothing for it, and a save says the Note is stopped.  Or the fourth
-probe was out when the session ended: the restart takes it as lost,
-and the Note stalls at the sign-in, saying so.  Either way a resume
-sends the probe and the create: one node."
+(ert-deftest techo-store-test-a-create-stalled-offline-stays-stalled-in-a-later-session ()
+  "A new Note whose creates got no answer stays stalled in a later session.
+The sign-in reads the first mark.  Its first save, offline: four
+creates lost, and it stalls, saying so.  The next session keeps the
+stall: nothing was out, so the restart takes nothing for it, and a save
+says the Note is stopped.  Or the fourth create was out when the
+session ended: the restart takes it as lost, and the Note stalls at the
+sign-in, saying so.  Either way a resume sends the create: one node."
   (dolist (out '(nil t))
     (techo-store-test-trip
       (techo-store-test-act-login) (techo-store-test-settle)
@@ -1055,7 +1084,7 @@ sends the probe and the create: one node."
                (lambda (request callback)
                  (push request techo-store-test-sent)
                  (cl-incf lost)
-                 ;; With OUT the last probe is never answered: the session ends first.
+                 ;; With OUT the last create is never answered: the session ends first.
                  (unless (and out (= lost techo-sync-attempt-budget))
                    (push (run-at-time 0 nil callback '(:error timeout))
                          techo-store-test-timers)))))
@@ -1066,8 +1095,9 @@ sends the probe and the create: one node."
         (let ((record (techo-sync-record (car (techo-store-ids techo-sync--store)))))
           (should (equal (list lost (plist-get record :state) (plist-get record :stopped)
                                (and (plist-get record :in-flight) t))
-                         (if out (list 4 'probing nil t)
-                           (list 4 'stalled "no answer after 4 requests; resume to try again"
+                         (if out (list 4 'creating nil t)
+                           (list 4 'stalled "the create got no answer after 4 requests; \
+resume to try again"
                                  nil))))))
       (techo-store-test-crash default-directory)
       (let* ((shown (techo-store-test-shown
@@ -1081,12 +1111,13 @@ sends the probe and the create: one node."
              (record (techo-sync-record id)))
         (should (equal (list (plist-get record :state) (plist-get record :stage)
                              (plist-get record :stopped)
-                             (and (member "Techo: n.org: no answer after 4 requests; resume \
-to try again" shown) t)
+                             (and (member "Techo: n.org: the create got no answer after 4 \
+requests; resume to try again" shown) t)
                              (and (member "Techo: n.org is stopped; the save was not sent" shown)
                                   t)
                              (hash-table-count (techo-store-test-get :nodes)))
-                       (list 'stalled 'probing "no answer after 4 requests; resume to try again"
+                       (list 'stalled 'creating "the create got no answer after 4 requests; \
+resume to try again"
                              out t 0)))
         (techo-sync-resume (expand-file-name "n.org")) (techo-store-test-settle)
         (setq record (techo-sync-record id))
@@ -1097,23 +1128,24 @@ to try again" shown) t)
                              (plist-get record :stopped))
                        '(1 1 "* apples\n" upload idle nil)))))))
 
-(ert-deftest techo-store-test-a-waiting-note-waits-in-a-later-session-till-its-facts-change ()
-  "A Note that waits still waits in a later session, till its facts change.
-Its first save meets a spec's create table, which has no row for a
-queued Note's dispatch while no mark is held: the Note waits, sends
-nothing, says so, and the shell settles.  The next session has the real table,
-and the Note still waits, its wait in its record: its facts are as they
-were, so it is not tried, and nothing is sent for it.  A poll: the
-feed's page shows the server's mark, which the sync reads, the first
-the client holds.  The Note's facts change, it is tried, and created."
+(ert-deftest techo-store-test-a-waiting-note-waits-in-a-later-session-till-a-step-ends-it ()
+  "A Note that waits still waits in a later session, till a step ends it.
+The sign-in reads the first mark.  The Note's first save meets a spec's
+create table, which has no row for a queued Note's dispatch: the Note
+waits, sends nothing, says so, and the shell settles.  The next session
+has the real table, and the Note still waits, its wait in its record:
+its facts are as they were, so it is not tried, and nothing is sent for
+it.  A poll: the feed's page shows another mark, a restore, which the
+sync's read takes, and every Note's table takes `restore-learned'.
+That step ends the wait: the Note is tried, and created under the new
+mark."
   (techo-store-test-trip
     (techo-store-test-act-login) (techo-store-test-settle)
     (let* ((real (symbol-function 'techo-machine-step))
            (shown (cl-letf (((symbol-function 'techo-machine-step)
                              (lambda (machine state input)
                                (if (and (eq machine techo-machine-create) (eq state 'queued)
-                                        (eq (car input) 'dispatch)
-                                        (memq 'mark-unheld (cdr input)))
+                                        (eq (car input) 'dispatch))
                                    (signal 'techo-machine-no-transition
                                            (list 'create state input))
                                  (funcall real machine state input)))))
@@ -1126,24 +1158,24 @@ the client holds.  The Note's facts change, it is tried, and created."
                            (plist-get (plist-get record :waiting) :facts)
                            (hash-table-count (techo-store-test-get :nodes))
                            (seq-filter (lambda (line) (string-search " waits: " line)) shown))
-                     (list 'queued nil 'dispatch '(fresh mark-unheld) 0
+                     (list 'queued nil 'dispatch nil 0
                            (list (concat "Techo: n.org waits: the create table has no row for \
-state `queued' and event `dispatch' (fresh mark-unheld).  Nothing was sent; it is tried again \
-when something changes, and M-x techo-sync-resume tries it now")))))
+state `queued' and event `dispatch' nil.  Nothing was sent; it is tried again when something \
+changes, and M-x techo-sync-resume tries it now")))))
       (techo-store-test-crash default-directory)
       (setq sent (length techo-store-test-sent))
       (techo-store-test-act-login) (techo-store-test-settle)
       (should (equal (list (techo-store-test-paths-since sent) (techo-sync-record id))
                      (list '("/v1/account") record)))
+      (techo-store-test-set :mark techo-store-test-m1)
       (techo-sync-poll) (techo-store-test-settle)
       (setq record (techo-sync-record id))
       (should (equal (list (hash-table-count (techo-store-test-get :nodes))
                            (techo-store-test-get :creates)
                            (plist-get (techo-store-sync techo-sync--store) :synced)
                            (plist-get record :machine) (plist-get record :state)
-                           (plist-get record :stopped) (plist-get record :waiting)
-                           (techo-sync-feed-stop))
-                     (list 1 1 techo-store-test-m0 'upload 'idle nil nil nil))))))
+                           (plist-get record :stopped) (plist-get record :waiting))
+                     (list 1 1 techo-store-test-m1 'upload 'idle nil nil))))))
 
 (ert-deftest techo-store-test-a-save-cut-before-its-commit-is-named-at-restart ()
   "A file whose bytes are not those its record last took is named at restart.

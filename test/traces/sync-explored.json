@@ -85,21 +85,6 @@
    "state": "due"
   },
   {
-   "effects": [
-    "clear-sync-due",
-    "clear-sync-stalled",
-    "write-marks-left",
-    "write-sync-count",
-    "write-synced-mark"
-   ],
-   "event": "mark-read",
-   "facts": [
-    "mark-same"
-   ],
-   "next": "synced",
-   "state": "due"
-  },
-  {
    "effects": [],
    "event": "mark-read",
    "facts": [

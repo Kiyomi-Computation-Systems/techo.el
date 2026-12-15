@@ -14,9 +14,9 @@
 ;;; Commentary:
 
 ;; Where the sync shell keeps what it must remember: each Note's sync
-;; record, keyed by node ID, the server's few fields (the rule-7 flag,
-;; the feed's cursor and seq, the account, the enrolled files), and the
-;; client's one sync record of the restore mark
+;; record, keyed by node ID, the server's few fields (the feed's cursor
+;; and seq, the account, the enrolled files), and the client's one sync
+;; record of the restore mark
 ;; (`.plans/restore-mark.md').  Slice M1a keeps them in SQLite, so a
 ;; restart of Emacs, or a crash, loses none of it (`.plans/store.md').
 ;;
@@ -50,8 +50,11 @@
 (require 'subr-x)
 
 (defconst techo-store-fresh-sync
-  '(:synced nil :left nil :suspect nil :sends 0 :round 0 :stalled nil)
-  "The sync record of a client that has met no mark: synced to none.")
+  '(:synced nil :left nil :suspect :unshown :sends 0 :round 1 :stalled nil)
+  "The sync record of a client that holds no mark: a sync is due.
+Synced to none, it reads `GET /v1/changes/latest' before its first
+write, and takes the mark that read shows (the guide, rule 2).  No mark
+was shown to bring the sync, so its suspect is `:unshown'.")
 
 (defconst techo-store-schema 1
   "The schema version this Techo makes and reads.")
@@ -509,9 +512,25 @@ EXCLUSIVE mode, it trusts its cache (traps.md)."
 ;;;; The sync record of the restore mark
 
 (defun techo-store-sync (store)
-  "Return STORE's sync record of the restore mark, a fresh copy."
+  "Return STORE's sync record of the restore mark, a fresh copy.
+A store with none, and one that holds no mark and has no sync due (an
+earlier build left it so), give a record with a sync due
+\(`techo-store-sync-due')."
   (let ((text (caar (techo-store--rows store "SELECT value FROM meta WHERE name = 'sync'"))))
-    (if text (techo-store--read text) (copy-sequence techo-store-fresh-sync))))
+    (techo-store-sync-due (if text (techo-store--read text)
+                            (copy-sequence techo-store-fresh-sync)))))
+
+(defun techo-store-sync-due (sync)
+  "Return SYNC, a sync record, with a sync due if it is synced to no mark.
+A record that is synced to no mark and has no sync due, which an
+earlier build kept before it met a mark, falls due as a fresh one is
+\(`techo-store-fresh-sync'): its suspect `:unshown', a round after its
+own.  Any other is SYNC itself."
+  (if (or (plist-get sync :synced) (plist-get sync :suspect))
+      sync
+    (thread-first (copy-sequence sync)
+                  (plist-put :suspect :unshown)
+                  (plist-put :round (1+ (or (plist-get sync :round) 0))))))
 
 (defun techo-store-put-sync (store sync)
   "Keep SYNC as STORE's sync record of the restore mark."

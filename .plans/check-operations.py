@@ -14,8 +14,8 @@ follows what the Techo build does and the guide does not say, a comment
 says "this build", cites the source at the pin, and the client is shown
 correct either way: Server.quirks makes this server behave the other way.
 
-What 0c's own models explore is abstracted: the server here always keeps the
-request-ID contract (every request is covered), tags are stored as sent, and
+What 0c's own models explore is abstracted: the server here keeps the
+request-ID contract, tags are stored as sent, and
 a replace is never refused for its content. Reads and lookups are atomic,
 served and answered in one event. Writes are messages: lost, sent again,
 several copies in flight, a crash losing every answer on its way. The server
@@ -96,14 +96,13 @@ class Server(NamedTuple):
     copies: frozenset = frozenset()     # ((id, revision), Node): what a revision kept
     edges: frozenset = frozenset()      # (source, type, target)
     ids: tuple = ()            # ((request ID, (node, op, revision, type, target))): the change an ID made
-    modern: bool = True        # keeps the request-ID contract; False answers as a server before it
     # Where the guide is silent the client must be correct whichever way a server behaves. A quirk makes
     # this server behave the other way: "loop-first" judges a move's loop before a trashed parent;
     # "no-trashed-children" refuses move-children on a trashed folder, 409 wrong_state; "link-state-first"
     # judges a trashed end before a missing target or a link already there; "task-kind-first" judges
     # not_a_task and wrong_status before wrong_state. None is the build's, which the traces hold.
     quirks: frozenset = frozenset()
-    mark: int | None = 0       # the restore mark (M1r2); None: a server that shows none and checks none
+    mark: int = 0              # the restore mark (M1r2)
     # Ghosts, for the checks: never read by the client.
     ours: tuple = ()           # (((id, revision), Node)): what each write of ours made
     edge_by: tuple = ()        # ((edge, maker)): who made each edge's last change, an ID or "peer"
@@ -199,7 +198,7 @@ def work(s, q, maker):
     n = live(s, q.node)
 
     def ans(status, code=None, **kw):
-        return Ans(q.rid, q.node, q.op, status, code, arg=q.arg, echo=s.modern and q.rid is not None, mark=s.mark,
+        return Ans(q.rid, q.node, q.op, status, code, arg=q.arg, echo=q.rid is not None, mark=s.mark,
                    **kw)
 
     if q.op == "create":
@@ -321,7 +320,7 @@ def receive(s, q, maker=None, mark=None):
     restore mark", "The order")."""
     if q.op == "sync":
         return s, Ans(None, "*", "sync", 200, arg=q.arg, mark=s.mark)   # the sync's own read: the mark now
-    if q.rid is not None and s.modern:
+    if q.rid is not None:
         row = get(s.ids, q.rid)
         if row is not None:
             if same_request(row, q):
@@ -329,11 +328,11 @@ def receive(s, q, maker=None, mark=None):
                               arg=q.arg, mark=s.mark)
             return s, Ans(q.rid, q.node, q.op, 409, "request_id_reused", arg=q.arg, mark=s.mark)
     mark = q.mark if mark is None else mark
-    if s.mark is not None and mark is not None and mark != s.mark:
-        return s, Ans(q.rid, q.node, q.op, 412, "restored", arg=q.arg, echo=s.modern and q.rid is not None,
+    if mark is not None and mark != s.mark:
+        return s, Ans(q.rid, q.node, q.op, 412, "restored", arg=q.arg, echo=q.rid is not None,
                       mark=s.mark)
     s2, a, row = work(s, q, q.rid if maker is None else maker)
-    if row is not None and q.rid is not None and s.modern:
+    if row is not None and q.rid is not None:
         s2 = s2._replace(ids=put(s2.ids, q.rid, row))
         if row[1] not in ("link", "unlink", "purge"):
             s2 = s2._replace(ours=put(s2.ours, (q.node, row[2]), live(s2, q.node)))
@@ -342,8 +341,8 @@ def receive(s, q, maker=None, mark=None):
 
 def restored(s, backup):
     """`techo restore` from BACKUP (M1r2): its data, request IDs and ghosts, under a mark the database never
-    had; the build (modern, quirks) is the one running."""
-    return backup._replace(mark=s.mark + 1, modern=s.modern, quirks=s.quirks)
+    had; the build (its quirks) is the one running."""
+    return backup._replace(mark=s.mark + 1, quirks=s.quirks)
 
 
 def lookup(s, rid):
@@ -713,8 +712,8 @@ def judge_mark(c, a):
     if a.mark in c.left:
         return c                                  # late, from the database a restore replaced (rule 4)
     if a.mark != c.synced:
-        # Another mark, or the first one met: this answer may be late, from a database a restore replaced,
-        # so its mark is not taken. A sync is due (rule 3).
+        # Another mark: this answer may be late, from a database a restore replaced, so its mark is not
+        # taken. A sync is due (rule 3).
         return c._replace(suspect=a.mark, sync_round=c.sync_round + 1)
     if a.code != "restored":
         return None
@@ -870,7 +869,7 @@ def on_live(c, n, a):
             return recover(c, n, sent, a.rev)
         return settle(adopt(c, n, a.now, sent), n)
     if a.status == 412:
-        # Echoed, to a covered request: final. It did not land and never will.
+        # Echoed: final. It did not land and never will.
         r = r._replace(frozen=None, sends=0, queue=(sent.step,) + r.queue)
         if sent.step.op == "create":
             # The ID is in use: rule 9 asks about every given-up ID, with no head read first.
@@ -994,19 +993,17 @@ def read(w, n):
 def look_held(w, n):
     """Rule 5, after the head read under the new mark: one lookup, every given-up ID's first, then the
     frozen request's. Found: it landed, the backup held it. unknown_request: it never lands, because every
-    copy carried a mark (else a review). Then the node as it was, the same request again, its ID, with
-    the new mark; else lost to the restore: as after a 412. A request with no ID (move-children) is only
-    judged by the node."""
+    copy carried a mark (rule 2). Then the node as it was, the same request again, its ID, with the new
+    mark; else lost to the restore: as after a 412. A request with no ID (move-children) is only judged by
+    the node."""
     c, s = w.client, w.server
     r = rec(c, n)
     pending = [g for g in r.given if g.landed is None and g.rid is not None]
     if pending:
         g = pending[0]
         found = lookup(s, g.rid)
-        if found is None and g.mark is not None:
-            return setrec(c, n, r._replace(given=tuple(x for x in r.given if x.rid != g.rid)))
         if found is None:
-            return setrec(c, n, r._replace(ph="review", why="unresolved", held=False))
+            return setrec(c, n, r._replace(given=tuple(x for x in r.given if x.rid != g.rid)))
         mark = found[1] if found[1] is not None else (effect(r.base, g.step)._replace(rev=found[0]) if r.base
                                                         else Node("note", found[0], "active"))
         return setrec(c, n, r._replace(given=tuple(x._replace(landed=mark) if x.rid == g.rid else x
@@ -1027,8 +1024,6 @@ def look_held(w, n):
             r = r._replace(ph="read", copy=1, head=None, frozen=None, sends=0, took=sent)
             return learnt(setrec(c, n, r), n, sent)
         return recover(c, n, sent, found[0])
-    if sent.rid is not None and sent.mark is None:
-        return setrec(c, n, r._replace(ph="review", why="unresolved", held=False))
     head = r.head if r.head != "gone" else None
     if (head is None and sent.was is None and n not in s.purged) if sent.step.op == "create" else head == sent.was:
         # The node as it was: sent again as it is, with the new mark, from that revision read again.
@@ -1062,7 +1057,7 @@ def look(w, n):
     g = unsettled(r)[0]
     found = (g.landed.rev if g.landed is not None else 1, None) if g.landed is not None else lookup(s, g.rid)
     if found is None:
-        r = r._replace(given=tuple(x for x in r.given if x.rid != g.rid))   # covered, asked after: never
+        r = r._replace(given=tuple(x for x in r.given if x.rid != g.rid))   # asked after: never
         c = setrec(c, n, r)
         if unsettled(r):
             return c
@@ -1579,11 +1574,6 @@ def dispatches(w):
             nr = r._replace(ph="read", tb=r.base, head=None, queue=tuple(x for x in r.queue if x is not st))
             yield f"recheck {n}", w._replace(client=setrec(c, n, nr))
             continue
-        if st.op != "create" and r.mark is None and c.synced is not None:
-            # Rule 1: a base held from before the client kept marks has none: the node is read again before
-            # the step is frozen against it; Decide then takes the head, under the mark synced to.
-            yield f"dispatch {n} read", w._replace(client=setrec(c, n, r._replace(ph="read", tb=r.base, head=None)))
-            continue
         if not room:
             continue
         c2, q = freeze(c, n, st)
@@ -1789,7 +1779,7 @@ def edges_of(w, cfg):
     if w.crashes < cfg.crashes and any(isinstance(m, Ans) for m in w.wire):
         wire = tuple(m for m in w.wire if isinstance(m, Req))
         yield "crash", w._replace(wire=wire, crashes=w.crashes + 1)
-    if cfg.restores and w.backup is None and w.server.mark is not None:
+    if cfg.restores and w.backup is None:
         yield "backup", w._replace(backup=w.server)          # `techo backup`: the data, IDs included
     if cfg.restores and w.backup is not None and not w.restored:
         yield "restore", w._replace(server=restored(w.server, w.backup), restored=True)
@@ -1899,12 +1889,12 @@ def shapes(c):
 def check(before, label, after, cfg):
     """Every transition: the slice's safety properties (a), (c), (d), (e) and 0c's rules."""
     shapes(after.client)
-    if before.client.suspect is not None and after.client.suspect is not None:
+    sent = [m for m in (Counter(after.wire) - Counter(before.wire)).elements() if isinstance(m, Req) and m.op != "sync"]
+    if before.client.suspect is not None and after.client.suspect is not None and sent:
         # While a sync is due nothing but its read is sent (round 4); the step whose read decides it may.
-        sent = [m for m in (Counter(after.wire) - Counter(before.wire)).elements()
-                if isinstance(m, Req) and m.op != "sync"]
-        if sent:
-            raise Broken(f"{label} sent {sent[0].op} {sent[0].node} while a sync was due")
+        raise Broken(f"{label} sent {sent[0].op} {sent[0].node} while a sync was due")
+    if any(m.mark is None for m in sent):
+        raise Broken(f"rule 2: {label} sent a write with no mark")
     if before.restored or after.restored:
         return restore_check(before, label, after, cfg)
     cb, ca, s = before.client, after.client, after.server
@@ -2252,7 +2242,7 @@ def observe(before, label, after):
                     STATS[f"rebase: {f} adopted from the head"] += 1
     # M1r2: what the restore paths reached.
     if ca.synced != cb.synced:
-        STATS["the first mark met" if cb.synced is None else "after the restore: the mark showed it"] += 1
+        STATS["after the restore: the mark showed it"] += 1
     for n, ra in ca.recs:
         rb = rec(cb, n)
         if rb is None or not rb.held or ra.held:
@@ -2367,9 +2357,9 @@ def path_to(parents, w):
 # ------------------------------------------------------------------ seeds and explorations
 
 
-def seed(nodes, script_state=None, modern=True):
+def seed(nodes, script_state=None):
     """A server holding NODES, a client that agrees with it on each."""
-    s = Server(nodes=tuple(sorted(nodes.items())), modern=modern)
+    s = Server(nodes=tuple(sorted(nodes.items())))
     c = Client(recs=tuple(sorted((n, Rec(m.kind, base=m, save=content(m))) for n, m in nodes.items())))
     return World(s, c)
 
@@ -2529,22 +2519,6 @@ RESTORED_LOOK = Config(
     peer=(("trash", "P"), ("edit", "A"), ("tag", "A", "t")), peers=3, losses=1, restores=1, precise=False)
 
 
-def before_mark(w, synced=None):
-    """W as an install from before the mark holds it: no base marked; no mark met yet, or one met already."""
-    c = w.client
-    return w._replace(client=c._replace(synced=synced, recs=tuple((n, r._replace(mark=None)) for n, r in c.recs)))
-
-
-# The first mark (M1r2): RESTORED's script from an install from before the mark, on a server that shows one,
-# with no mark met yet and with one met already (another node's answer): rule 1's read, and the first mark
-# kept from the database as it is now. Then with a backup and a restore, a lost answer and no timeout resend.
-FIRST_MARK = RESTORED._replace(
-    name="first mark: RESTORED's script from an install from before the mark",
-    seeds=(before_mark(seed({"N": note()})), before_mark(seed({"N": note()}), 0)), restores=0)
-FIRST_MARK_RESTORED = FIRST_MARK._replace(
-    name="first mark across a restore: the same, a backup and `techo restore`", restores=1, resends=False)
-
-
 # Round 3 (S2-C, S3-3): a proxy strips Techo-Mark from the sync's read only, or from every answer, after the
 # client learnt a mark. A save out across a restore, a loss: the sync's reads show no mark, the sync stalls,
 # visibly, with nothing settled meanwhile; the drain ends there.
@@ -2603,8 +2577,7 @@ def against(cfg, *quirks):
 
 EXPLORATIONS = (TREE, LATE_MOVE, WAITS, DEPENDED, ORPHANS, LOOP, TASKS, FOLDER, LINKS, BULK, CANCEL, REVIEWS,
                 against(LOOP, "loop-first"), against(WAITS, "no-trashed-children"),
-                against(LINKS, "link-state-first"), RESTORED, RESTORED_LOOK, FIRST_MARK, FIRST_MARK_RESTORED,
-                STRIPPED, RESTORED_CREATE) + RESTORED_KINDS
+                against(LINKS, "link-state-first"), RESTORED, RESTORED_LOOK, STRIPPED, RESTORED_CREATE) + RESTORED_KINDS
 
 
 def counts(counter):

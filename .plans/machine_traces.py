@@ -230,20 +230,6 @@ def recorded(generator, watch):
     return wrapped
 
 
-def quiet(namespace, name, watch):
-    """The world's own bookkeeping, NAME in a model's NAMESPACE, writes nothing of
-    the client's: it copies the client for a crash to restore, no machine step."""
-    real = namespace[name]
-
-    def call(*args, **kwargs):
-        was, watch.on = watch.on, False
-        try:
-            return real(*args, **kwargs)
-        finally:
-            watch.on = was
-    real.__globals__[name] = call
-
-
 def recording_replace(real, watch):
     def rep(obj, /, **changes):
         if watch.on and isinstance(obj, watch.type):
@@ -272,13 +258,12 @@ def effects_of(fields, after, kinds, stems, tokens, sends=()):
     return sorted(names) + list(sends)
 
 
-def sends_of(messages, after_phase, requests):
+def sends_of(messages, requests):
     names = []
     for m in messages:
         if m is None or m.kind not in requests:
             continue
-        probe = m.kind == 'lookup' and after_phase == 'probing'
-        names.append('send-probe' if probe else f'send-{m.kind}')
+        names.append(f'send-{m.kind}')
     return names
 
 
@@ -496,20 +481,18 @@ CREATE_KINDS = {'uid': 'optional', 'local': 'optional', 'frozen': 'optional', 'r
                 'base': 'optional', 'detail': 'optional', 'tag_ack': 'optional', 'sends': 'value',
                 'unresolved': 'flag', 'refused': 'optional', 'error': 'optional', 'result': 'optional',
                 'given_up': 'value', 'outcome': 'optional', 'under': 'value', 'stage': 'optional',
-                'keeps': 'flag', 'fresh': 'flag', 'covered': 'flag', 'synced': 'value', 'left': 'value',
-                'held': 'flag', 'suspect': 'optional', 'bare': 'flag'}
+                'synced': 'value', 'left': 'value', 'held': 'flag', 'suspect': 'optional'}
 # `under` and upload's `tags` are values where None is one: the top level, the property omitted. So are the
 # marks (M1r2): None is "none seen".
 CREATE_STEMS = {'uid': 'identity', 'local': 'save', 'rid': 'request-id', 'ids': 'request-ids', 'detail': 'head',
                 'under': 'maker-parent', 'sends': 'request-count', 'error': 'refusal-code',
-                'unresolved': 'may-have-landed', 'keeps': 'flag', 'fresh': 'flag-fresh', 'synced': 'synced-mark',
-                'left': 'marks-left', 'suspect': 'sync-due', 'bare': 'sent-unmarked'}
+                'unresolved': 'may-have-landed', 'synced': 'synced-mark', 'left': 'marks-left',
+                'suspect': 'sync-due'}
 # The control state, and the callback tokens, which are the shell's, not the record's.
 CREATE_TOKENS = ('phase', 'serial', 'live')
-CREATE_WORLD = ('connect', 'disconnect', 'parent ready', 'upgrade', 'serve', 'busy', 'crash ', 'late',
+CREATE_WORLD = ('connect', 'disconnect', 'parent ready', 'serve', 'busy', 'crash ', 'late',
                 'denied', 'drop', 'peer', 'folder made', 'backup', 'restore')
-CREATE_ENTRIES = {'receive': None, 'issue': 'dispatch', 'restart': 'restart', 'resume': 'resume',
-                  'recheck': 'recheck', 'apply': 'apply'}
+CREATE_ENTRIES = {'receive': None, 'issue': 'dispatch', 'restart': 'restart', 'resume': 'resume', 'apply': 'apply'}
 
 
 def create_event(label):
@@ -521,8 +504,8 @@ def create_event(label):
         return 'save'
     if label == 'resume sync':
         return 'resume-sync'
-    return {'dispatch': 'dispatch', 'restart/timeout': 'restart', 'elsewhere': 'flag-set', 'resume': 'resume',
-            'retry': 'retry', 'apply': 'apply', 'recheck': 'recheck', 'deliver': 'deliver', 'sync': 'sync'}.get(head)
+    return {'dispatch': 'dispatch', 'restart/timeout': 'restart', 'resume': 'resume',
+            'retry': 'retry', 'apply': 'apply', 'deliver': 'deliver', 'sync': 'sync'}.get(head)
 
 
 def create_facts(event, c, d, msg):
@@ -542,25 +525,14 @@ def create_facts(event, c, d, msg):
             facts.add('frozen')
             if c.sends >= C['ATTEMPT_BUDGET']:
                 facts.add('budget-spent')
-        if c.fresh:
-            facts.add('fresh')
-        if c.keeps:
-            facts.add('flag-set')
-        if c.covered:
-            facts.add('covered')
         if c.unresolved:
             facts.add('may-have-landed')
-        if c.synced is None and not c.bare:
-            facts.add('mark-unheld')          # none held yet: the create goes with none, noted (M1r2)
     elif event == 'resume':
         facts.add(f'stage-{c.stage}')
     elif event == 'apply':
         merged = C['merge'](C['doc'](c.base.payload), C['doc'](c.local), C['doc'](c.detail.payload), c.tag_ack)
         if isinstance(merged, C['Review']):
             facts.add('merge-conflict')
-    elif event == 'recheck':
-        if c.base is not None:
-            facts.add('base-known')
     elif event == 'restore-learned':
         if c.frozen is not None and c.rid is not None:
             facts.add('frozen')              # a create out, held back after the sync (rule 5)
@@ -573,27 +545,21 @@ def create_answer_facts(event, c, msg):
     """An answer's facts, each wherever its inputs exist, live or not."""
     C = CREATE_NS
     facts = set()
-    if c.bare:
-        facts.add('bare')                    # a copy went out with no mark: not final after a sync
     if msg.uid == c.uid:
         facts |= mark_facts(c, msg)
         if event == 'restored' and msg.mark is None:
             facts.add('mark-none')            # a proxy stripped it: a restore all the same, no mark to take
-    if c.held and c.phase == 'looking' and c.outcome is None and not any(g[3] is None for g in c.given_up):
+    if c.held and c.phase == 'looking' and c.outcome is None and not any(g[2] is None for g in c.given_up):
         facts.add('asked-held')              # rule 5: the held create's own lookup
         if c.detail == 'none':
             facts.add('no-node')             # the read after the sync found none, as before the create
-        if any(g[3] == 'unknown' for g in c.given_up):
-            facts.add('given-up-unknown')
     if msg.token == c.live and msg.uid == c.uid:
         facts.add('live')
     if msg.echo:
         facts.add('echo')
-    pending = [g for g in c.given_up if g[3] is None]
+    pending = [g for g in c.given_up if g[2] is None]
     if pending:
         facts.add('given-up-open')
-    if c.covered:
-        facts.add('covered')
     if c.frozen is not None and c.holds(c.frozen):
         facts.add('holds-frozen')
     if c.sends < C['ATTEMPT_BUDGET'] - 1:
@@ -613,14 +579,10 @@ def create_answer_facts(event, c, msg):
             facts.add('own')
         if any(g[0] == msg.rid for g in c.given_up):
             facts.add('given-up')
-        if c.phase == 'review' and c.outcome is not None and c.outcome[0] == msg.rid:
-            facts.add('maker')
         if c.outcome is not None and c.outcome[1] is not None and c.base is not None:
             facts.add('base-known')
         if c.frozen is None:
             facts.add('at-rest')
-        if c.result in (C['Review']('identity'), C['Review']('unresolved')):
-            facts.add('uncertain-review')
         if event == 'replayed':
             r, node = msg.data
             if node is None:
@@ -645,20 +607,18 @@ def create_answer_facts(event, c, msg):
                     facts.add('merge-conflict')
                 elif merged == kept:
                     facts.add('merge-kept')
-        elif c.unresolved and c.holds(c.frozen) and c.agrees(head):
-            facts.add('adoptable')
     elif event == 'found':
         if msg.data[1] is None:
             facts.add('purged')
     elif event == 'not-so-far' and pending:
-        if any(g[3] is None for g in c.given_up if g[0] != pending[0][0]):
+        if any(g[2] is None for g in c.given_up if g[0] != pending[0][0]):
             facts.add('other-open')
     return facts
 
 
 def create_effects(fields, d, sent):
     return effects_of(node_fields(fields), d, CREATE_KINDS, CREATE_STEMS, CREATE_TOKENS,
-                      sends_of([m for m in sent if m is None or m.kind != 'sync'], d.phase, CREATE_NS['REQUESTS']))
+                      sends_of([m for m in sent if m is None or m.kind != 'sync'], CREATE_NS['REQUESTS']))
 
 
 # The values a named create step keeps for the shell's replay (M1d3b; the module's docstring). The callback counter
@@ -739,7 +699,6 @@ def create_watch(log, explored=False):
     real = ns['step'].__globals__
     watch = Watch(ns['Client'])
     real['replace'] = recording_replace(real['replace'], watch)
-    quiet(real, 'send', watch)
     fan_watch(ns['Client'], 'synced_to', watch)
     enabled = recorded(real['enabled'], watch)
     if explored:
@@ -845,18 +804,16 @@ UPLOAD_ANSWERS = {'ok': 'applied', 'replay': 'replayed', 'stale': 'precondition-
 UPLOAD_KINDS = {'local': 'value', 'tags': 'value', 'title': 'value', 'generation': 'value', 'base': 'value',
                 'attempt': 'optional', 'conflict': 'optional', 'tag_ack': 'optional', 'sends': 'value',
                 'unresolved': 'flag', 'refused': 'optional', 'error': 'optional', 'result': 'optional',
-                'ids': 'value', 'outcome': 'optional', 'stage': 'optional', 'keeps': 'flag', 'fresh': 'flag',
-                'covered': 'flag', 'given_up': 'value', 'kept': 'value', 'mark': 'value', 'synced': 'value',
-                'left': 'value', 'held': 'flag', 'reading': 'flag', 'suspect': 'optional'}
+                'ids': 'value', 'outcome': 'optional', 'stage': 'optional', 'given_up': 'value', 'kept': 'value',
+                'mark': 'value', 'synced': 'value', 'left': 'value', 'held': 'flag', 'suspect': 'optional'}
 UPLOAD_STEMS = {'local': 'text', 'ids': 'request-ids', 'conflict': 'head', 'sends': 'request-count',
-                'error': 'refusal-code', 'unresolved': 'may-have-landed', 'keeps': 'flag', 'fresh': 'flag-fresh',
-                'kept': 'given-up-requests', 'mark': 'base-mark', 'synced': 'synced-mark', 'left': 'marks-left',
+                'error': 'refusal-code', 'unresolved': 'may-have-landed', 'kept': 'given-up-requests', 'mark': 'base-mark', 'synced': 'synced-mark', 'left': 'marks-left',
                 'suspect': 'sync-due'}
 UPLOAD_TOKENS = ('phase', 'token')
-UPLOAD_WORLD = ('peer', 'upgrade', 'loosen', 'duplicate', 'serve', 'busy', 'crash ', 'late', 'denied', 'drop',
+UPLOAD_WORLD = ('peer', 'loosen', 'duplicate', 'serve', 'busy', 'crash ', 'late', 'denied', 'drop',
                 'backup', 'restore')
 UPLOAD_ENTRIES = {'receive': None, 'issue': 'dispatch', 'recover': 'recover', 'resume': 'resume',
-                  'retry': 'retry', 'apply': 'apply', 'recheck': 'recheck', 'save': 'save', 'save_title': 'save-title',
+                  'retry': 'retry', 'apply': 'apply', 'save': 'save', 'save_title': 'save-title',
                   'save_tags': 'save-tags', 'canonical_write': 'canonical-write'}
 
 
@@ -870,8 +827,8 @@ def upload_event(label):
         return 'save-tags'
     if label == 'resume sync':
         return 'resume-sync'
-    return {'dispatch': 'dispatch', 'recover': 'recover', 'elsewhere': 'flag-set', 'resume': 'resume',
-            'retry': 'retry', 'apply': 'apply', 'recheck': 'recheck', 'deliver': 'deliver', 'sync': 'sync'}.get(head)
+    return {'dispatch': 'dispatch', 'recover': 'recover', 'resume': 'resume',
+            'retry': 'retry', 'apply': 'apply', 'deliver': 'deliver', 'sync': 'sync'}.get(head)
 
 
 def upload_held(c, **changes):
@@ -903,23 +860,20 @@ def upload_decide_facts(c, head):
     return facts
 
 
-def upload_settle_facts(c, given_up, head, unresolved):
+def upload_settle_facts(c, given_up, head):
     """`settle` (rule 9), then `judge`, on the record with GIVEN-UP and HEAD."""
     U = UPLOAD_NS
     facts = set()
     if c.attempt is not None and c.sends >= U['ATTEMPT_BUDGET']:
         facts.add('budget-spent')
-    if any(isinstance(r, int) for *_, r in given_up):
+    if any(r is not None for *_, r in given_up):
         facts.add('given-up-landed')
         return facts
-    if any(r is None for *_, r in given_up):
+    if given_up:
         facts.add('given-up-open')
         return facts
     if c.held and c.outcome is None:
         facts.add('held-open')                # held back after a sync: its own lookup is next (M1r2)
-        return facts
-    if given_up:
-        facts.add('given-up-unknown')
         return facts
     facts.add('given-up-none')
     if head is None:
@@ -930,14 +884,7 @@ def upload_settle_facts(c, given_up, head, unresolved):
             facts.add('as-it-was')            # sent again, as it is, with the new mark
             return facts
         return facts | upload_decide_facts(replace(c, held=False, base=c.attempt.was), head)
-    if c.outcome is not None or not unresolved:
-        facts.add('true-base-known')
-        return facts | upload_decide_facts(c, head)
-    if c.attempt is not None and c.holds(c.attempt) and c.agrees(head) and c.same_life(head):
-        facts.add('adoptable')
-        if upload_held(c, base=head, tag_ack=c.acknowledge(head), conflict=None, outcome=None):
-            facts.add('refusal-stands')
-    return facts
+    return facts | upload_decide_facts(c, head)
 
 
 def upload_facts(event, c, d, msg):
@@ -946,17 +893,11 @@ def upload_facts(event, c, d, msg):
     U = UPLOAD_NS
     facts = set()
     budget = c.attempt is not None and c.sends >= U['ATTEMPT_BUDGET']
-    if c.keeps:
-        facts.add('flag-set')
-    if c.covered:
-        facts.add('covered')
     if c.mark != c.synced:
         facts.add('base-mark-stale')          # the base was read before the last sync (M1r2, rule 1)
     if c.held:
         facts.add('held')
-    if c.reading:
-        facts.add('reading')                  # rule 1's read, before the first send (M1r2)
-    if c.suspect is not None and event in ('dispatch', 'recover', 'resume', 'retry', 'recheck'):
+    if c.suspect is not None and event in ('dispatch', 'recover', 'resume', 'retry'):
         facts.add('syncing')                  # a sync is due: the send waits for it (round 4)
     if event in ('save', 'save-title', 'save-tags'):
         new = replace(c, local=d.local, title=d.title, tags=d.tags)
@@ -967,21 +908,17 @@ def upload_facts(event, c, d, msg):
     elif event in ('dispatch', 'retry'):
         if c.state == 'pending':
             facts.add('pending')
-        if c.fresh:
-            facts.add('fresh')
-        if c.attempt is None and c.mark is None and c.synced is not None:
-            facts.add('base-unmarked')        # rule 1: held from before the mark: the node is read first
     elif event == 'recover':
         if c.attempt is not None:
             facts.add('frozen')
         if c.phase == 'looking':
-            facts |= upload_settle_facts(c, c.given_up, c.conflict, True)
+            facts |= upload_settle_facts(c, c.given_up, c.conflict)
         elif budget:
             facts.add('budget-spent')
     elif event == 'resume':
         facts.add(f'stage-{c.stage}')
         if c.stage == 'looking':
-            facts |= upload_settle_facts(replace(c, sends=0), c.given_up, c.conflict, c.unresolved)
+            facts |= upload_settle_facts(replace(c, sends=0), c.given_up, c.conflict)
     elif event == 'apply':
         merged = U['merge'](c.base, c.doc(), c.conflict, c.tag_ack)
         if isinstance(merged, U['Review']):
@@ -995,9 +932,6 @@ def upload_facts(event, c, d, msg):
                                   refused=refused)
             if upload_held(merged_save, base=c.conflict, conflict=None):
                 facts.add('refusal-stands')
-    elif event == 'recheck':
-        if c.base.revision == c.outcome[1]:
-            facts.add('base-is-write')
     elif event == 'canonical-write':
         if msg == c.generation and c.tag_ack is not None and U['same_raw'](c.tags, c.tag_ack[0]):
             facts.add('acknowledged')          # the latest save still holds the raw tags acknowledged
@@ -1067,16 +1001,10 @@ def upload_answer_facts_1(event, c, msg, budget):
             facts.add('own')
         if given:
             facts.add('given-up')
-            if given[2]:
-                facts.add('given-up-covered')
-        if c.phase in U['RECORDS'] and c.outcome is not None and msg.rid == c.outcome[0]:
-            facts.add('maker')
         if r <= c.base.revision or msg.kind == 'replay' and c.outcome == (msg.rid, r):
             facts.add('no-news')
         if node.revision == r:
             facts.add('at-revision')
-        if c.result == U['Review']('unresolved'):
-            facts.add('unresolved-review')
         if c.attempt is None:
             facts.add('at-rest')
             if msg.kind == 'ok':
@@ -1086,12 +1014,12 @@ def upload_answer_facts_1(event, c, msg, budget):
                     facts.add('refusal-cleared')
             elif node.revision == r and kept is not None:
                 ours = node._replace(text=kept.text)
-                recovering = replace(c, attempt=kept, covered=given[2], unresolved=False, sends=0, outcome=None,
-                                     conflict=None, given_up=())
+                recovering = replace(c, attempt=kept, unresolved=False, sends=0, outcome=None, conflict=None,
+                                     given_up=())
                 if upload_held(recovering, base=ours, tag_ack=recovering.acknowledge(ours), conflict=None,
                                outcome=(kept.rid, ours.revision), given_up=()):
                     facts.add('refusal-stands')
-        elif own and 'no-news' not in facts and c.phase not in U['RECORDS']:
+        elif own and 'no-news' not in facts:
             version = msg.data if msg.kind == 'ok' else node._replace(text=c.attempt.text)
             if msg.kind == 'ok' or node.revision == r:
                 if upload_held(c, base=version, tag_ack=c.acknowledge(version), conflict=None,
@@ -1100,32 +1028,19 @@ def upload_answer_facts_1(event, c, msg, budget):
             elif budget:
                 facts.add('budget-spent')
         elif given and c.phase == 'looking':
-            marked = tuple((g[0], g[1], g[2], r if g[0] == msg.rid else g[3]) for g in c.given_up)
-            facts |= upload_settle_facts(c, marked, c.conflict, c.unresolved)
+            marked = tuple((g[0], g[1], r if g[0] == msg.rid else g[2]) for g in c.given_up)
+            facts |= upload_settle_facts(c, marked, c.conflict)
         return facts
     if c.attempt is not None and c.holds(c.attempt):
         facts.add('holds-attempt')
-    landed = next((g for g in c.given_up if isinstance(g[3], int)), None)
-    if landed is not None:
+    if any(g[2] is not None for g in c.given_up):
         facts.add('given-up-landed')
-        if landed[2]:
-            facts.add('landed-covered')      # the write a refusal's rest recovers kept its covered mark
     if event == 'fault' and c.phase == 'looking':
-        facts |= upload_settle_facts(c, c.given_up, c.conflict, c.unresolved)
-    elif event == 'fault' and c.phase == 'probing' and c.sends < U['ATTEMPT_BUDGET'] - 1:
-        facts.add('budget-left')
-        if c.fresh:
-            facts.add('fresh')                  # asked again only while no answer set the flag
-    elif event == 'head' and c.reading and msg.data == c.attempt.was:
-        facts.add('as-it-was')                # rule 1's read: the node as it was, the request goes now
-        if c.fresh:
-            facts.add('fresh')
-        if budget:
-            facts.add('budget-spent')
+        facts |= upload_settle_facts(c, c.given_up, c.conflict)
     elif event == 'head':
-        facts |= upload_settle_facts(c, c.given_up, msg.data, c.unresolved)
-    elif event in ('found', 'not-so-far', 'not-found') and c.phase == 'looking' and c.held and c.outcome is None \
-            and not any(g[3] is None for g in c.given_up):
+        facts |= upload_settle_facts(c, c.given_up, msg.data)
+    elif event in ('found', 'not-so-far') and c.phase == 'looking' and c.held and c.outcome is None \
+            and not any(g[2] is None for g in c.given_up):
         # Rule 5: the held request's own lookup (M1r2).
         facts.add('asked-held')
         if event == 'found':
@@ -1133,30 +1048,23 @@ def upload_answer_facts_1(event, c, msg, budget):
                 facts.add('purged')
             elif budget:
                 facts.add('budget-spent')
-        elif event == 'not-so-far' and c.attempt.mark is not None:
-            facts.add('marked')               # every copy carried a mark: unknown_request is final
+        else:
             after = replace(c, outcome=(c.attempt.rid, None))
-            facts |= upload_settle_facts(after, after.given_up, c.conflict, c.unresolved)
-    elif event in ('found', 'not-so-far') and c.phase != 'probing':
-        asked = next((g for g in c.given_up if g[3] is None), None)
+            facts |= upload_settle_facts(after, after.given_up, c.conflict)
+    elif event in ('found', 'not-so-far'):
+        asked = next((g for g in c.given_up if g[2] is None), None)
         if asked is None:
-            facts |= upload_settle_facts(c, c.given_up, c.conflict, c.unresolved)
+            facts |= upload_settle_facts(c, c.given_up, c.conflict)
             return facts
         facts.add('asked')
-        if c.left and event == 'not-so-far':
-            sent = next((x for x in c.kept if x.rid == asked[0]), None)
-            if sent is None or sent.mark is None:
-                facts.add('given-up-unmarked')   # after a sync, final only if every copy carried a mark
-                asked = asked[:2] + (False,) + asked[3:]
         if event == 'found':
             if msg.data[1] is None:
                 facts.add('purged')
             elif budget:
                 facts.add('budget-spent')
         else:
-            rest = tuple(g if g[0] != asked[0] else g[:3] + ('unknown',) for g in c.given_up
-                         if g[0] != asked[0] or not asked[2])
-            facts |= upload_settle_facts(c, rest, c.conflict, c.unresolved)
+            rest = tuple(g for g in c.given_up if g[0] != asked[0])
+            facts |= upload_settle_facts(c, rest, c.conflict)
     elif budget:
         facts.add('budget-spent')
     return facts
@@ -1179,7 +1087,7 @@ def upload_version(event, c, msg):
 
 def upload_effects(fields, d, sent):
     return effects_of(node_fields(fields), d, UPLOAD_KINDS, UPLOAD_STEMS, UPLOAD_TOKENS,
-                      sends_of([m for m in sent if m is None or m.kind != 'sync'], d.phase, UPLOAD_NS['REQUESTS']))
+                      sends_of([m for m in sent if m is None or m.kind != 'sync'], UPLOAD_NS['REQUESTS']))
 
 
 # The values a named upload step keeps for the shell's replay (M1d3c; the module's docstring). The callback token
@@ -1262,7 +1170,6 @@ def upload_watch(log, explored=False):
     real = ns['step'].__globals__
     watch = Watch(ns['Client'])
     real['replace'] = recording_replace(real['replace'], watch)
-    quiet(real, 'post', watch)
     fan_watch(ns['Client'], 'synced_to', watch, when=lambda new: new)
     edges = recorded(real['edges'], watch)
     if explored:
@@ -1528,10 +1435,6 @@ def queue_facts(event, w, n, cfg, data):
             facts.add('mark-old')
         elif s.mark is not None and s.mark != c.synced:
             facts.add('mark-new')
-    if event == 'dispatch' and r is not None and r.mark is None and c.synced is not None:
-        st, _ = M['eligible'](c, n)
-        if st is not None and st.op != 'create':
-            facts.add('base-unmarked')        # rule 1: a base held from before the mark: the node is read first
     # After every user command the model orphans each idle node waiting on a lost one
     # (`orphan_waiters`): a step queued on a lost node orphans its own node at once.
     if event == 'make' and data[0] == 'make':
@@ -1652,8 +1555,7 @@ def queue_held_facts(c, s, r, n):
     if pending:
         g = pending[0]
         found = M['lookup'](s, g.rid)
-        facts.add('held-given-found' if found is not None else 'held-given-unknown' if g.mark is not None
-                  else 'held-given-unmarked')
+        facts.add('held-given-found' if found is not None else 'held-given-unknown')
         return facts
     sent = r.frozen
     if any(g.landed is not None for g in r.given):
@@ -1666,9 +1568,6 @@ def queue_held_facts(c, s, r, n):
         facts.add('found' if found[1] is not None else 'found-purged')
         if sent.step.op in M['COPIES']:
             facts.add('copy-step')
-        return facts
-    if sent.rid is not None and sent.mark is None:
-        facts.add('unmarked')
         return facts
     head = r.head if r.head != 'gone' else None
     as_it_was = ((head is None and sent.was is None and n not in s.purged) if sent.step.op == 'create'
@@ -2021,6 +1920,7 @@ silent('server', TAGS + 'RestoreMarkTests.',
        'test_server_keeps_no_id_on_a_restored_refusal', 'test_server_replays_a_landed_copy_whatever_mark_it_sends')
 silent('server', OPS, 'RestoreMark.test_the_server_replays_whatever_mark_and_refuses_another_before_the_node')
 silent('pure', OPS, 'RestoreMark.test_a_server_that_shows_no_mark_is_judged_as_before',
+       'RestoreMark.test_a_syncs_read_showing_the_mark_synced_to_holds_nothing',
        'RestoreMark.test_a_given_up_landing_of_the_replaced_database_is_asked_anew',
        'RestoreMark.test_a_syncs_read_answered_after_the_stall_decides')
 silent('source', TAGS + 'RestoreMarkTests.', 'test_marks_are_judged_from_the_answer_alone')

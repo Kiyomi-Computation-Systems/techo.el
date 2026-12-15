@@ -41,13 +41,9 @@ its own mark.
 **One request is on the wire at a time.** The pump gives the wire to a
 Note owed a request, then to a Note due a send, in the store's order,
 then to the feed. A Note whose turn sends nothing (it stalled, stopped
-or waits) leaves the wire to the next in the same pump (M1a3). **The flag is the
-server's**, one for every Note: one Note's probe can set it while it is
-still fresh, and the next Note to freeze sends its create covered, with
-no probe of its own (M1a3). A Note still probing, its probe not
-settled (a `503`, or an answer set aside for the first mark's sync),
-that then finds the flag set and no longer fresh sends its create,
-with no second probe (M1a5).
+or waits) leaves the wire to the next in the same pump (M1a3). **The sync
+is the client's**, one for every Note: a client that holds no mark has a
+sync due, and every Note's first create waits for its one read.
 
 **A local edit** is the file's projection now against the projection
 recorded at the last agreement with the server: one function on both
@@ -92,7 +88,9 @@ combining sequence in every title and body.
    the key. `GET /v1/account` with it → the account ID. The key goes to
    `auth-source` (host, port, user = the key's ID), from the command the
    person ran, never from a network callback, and is believed only when
-   read back. `GET /v1/changes/latest` → where the feed ends now.
+   read back. `GET /v1/changes/latest` → where the feed ends now. A new
+   store holds no mark, so its sync is due: once signed in, the sync's own
+   read, `GET /v1/changes/latest` again, gives the first mark.
 2. **A later session.** The stored key is read and checked with
    `GET /v1/account`: no new key. Only a refused key (`401`) or none at
    all asks for the password. The store keeps the cursor, so the feed's
@@ -101,13 +99,9 @@ combining sequence in every title and body.
    drawer with a new version 7 ID after the comment lines. Nothing is
    sent.
 4. **The first save.** `after-save-hook` reads the file's bytes,
-   projects them and feeds `capture` (`empty` → `queued`). The flag is
-   fresh, so dispatch probes: `GET /v1/requests/{a fresh ID}` →
-   `404 unknown_request`. Its `Techo-Mark` is the first the session
-   meets: the answer is set aside and a sync falls due, whose own read,
-   `GET /v1/changes/latest`, gives the mark synced to. The probe goes
-   again and sets the flag. Then the create: `PUT /v1/nodes/{id}` with
-   `If-None-Match: *`, its `Techo-Request-Id` and the mark → `201` with
+   projects them and feeds `capture` (`empty` → `queued`). The mark is
+   held since the sign-in, so the create goes at once: `PUT /v1/nodes/{id}` with
+   `If-None-Match: *`, its `Techo-Request-Id` and the mark synced to → `201` with
    the echo → `established`. The base, its mark, the save, the
    agreement and the tag acknowledgment go to the upload machine, `idle`.
 5. **A later save.** `save` → dispatch → `PUT /v1/nodes/{id}` with
@@ -137,16 +131,26 @@ carries it on):
 | A state the slice does not carry on from | `stalled` (a `401`, or a budget of 4 requests spent), `dead`, `stopped`, `review`, `handoff`, `merging`, `fetching`; `checking` and `looking` but for the restore mark's reads |
 | After a restore, a node not as it was | the merge is M2b's: the step is not taken, nothing is sent ("not as it was") |
 | An answer no event names | e.g. `415`, `428`, `502` |
+| A `413` with no request-ID echo | the server's size limit, or a proxy's before it: nothing is given up, nothing is sent again, and the words say so. A resume sends the same request; forget and enrol the Note to send a smaller one |
+| A write that would carry no mark | a `PUT` whose base holds no mark, or a create while none is synced to: nothing is sent. No record this build makes meets it; one an earlier build kept can |
 | A `201` or `200` with no revision | not taken |
 | A request the transport refuses | a URL or header that is not ASCII, a body that is not UTF-8 bytes; url.el while `url-debug` is on |
-| A new Note's probe with no answer, 4 requests | the create table's budget row (M1a2): it stalls in the probe, "no answer after 4 requests; resume to try again", and a resume asks again from a new count. Before M1a2 no row took a lost probe's budget spent, and the Note stopped in `probing`, a stop the store kept across restarts |
-| A create with no answer, 7 sends | the shell's own cap, as before M1r2. Resends wait twice as long each time (1 s, then 2, 4… at most 60). The create stalls there by the create table's budget row (since M1r2): the shell counts that budget, for a create being sent, in its own sends; the cap is a backstop |
 | An error in the shell while taking an answer | the request is cleared |
 | A change of `TECHO_AT` or the content type after the create | the upload machine sends no props |
 
 An answer that arrives for a stopped Note still goes through its table,
 so what the server did is settled; when no row takes it, it is kept in
 the record's `:late` for the next start.
+
+**An answer that is not Techo's is a fault, not a stop.** An answer to a
+create or a replace that does not carry its request ID back, a `401`
+aside, may be a proxy's (the guide, "The echo"): it settles nothing, the
+same request goes again within the budget of 4, then the Note stalls, and
+since what the server did is not known, the write may have landed. The
+stall says how many answers came without the echo. A `413` without it is
+not sent again: the Note stops ([above](#the-stops)). A
+lookup's `404` whose code is not `unknown_request` is a fault too. A
+`401` is `unauthorized`, echo or none.
 
 **On a save, not a stop:** a refusal (`400`, `409`, `413`) rests the
 Note in `refused`, the person is told the code, and the next save that
@@ -259,22 +263,16 @@ base read before the last sync, where the Note stops at the `401`
 instead of stalling to log in again (a known gap the round trip
 prints); a resume's `dispatch` there has no row either, so since M1a4
 it waits (by the rule; the round trip does not resume it). No row either for `restore-learned` in upload's
-`probing`, `refused` and `stopped`, nor create's `probing`, `checking`,
+`stopped`, nor create's
 `merging` and `review`: a Note resting there at a restore stops. Nor
-for a `dispatch` in `probing` with `fresh` and `flag-set` (M1a3, not
-explored): a Note resumed from a stalled probe while another Note's
-probe is out waits when that probe sets the flag, still fresh, and
-goes on once the other's create clears fresh (M1a4, a spec). Nor
 (M1a4) for a create's `restart` in `looking` with `budget-spent`: its
 lookup lost on its fourth request during a hold waits; a resume stalls
 it, saying its budget is spent, and a second reads its node again.
-**Found in M1a4, not explored:** two new Notes in a new store, the first
-answer showing the server's first mark. The second Note's probe is set
-aside for the sync; the first's probe sets the flag and its create
-clears fresh; the second's `dispatch` in `probing` then meets
-`flag-set` with neither `fresh` nor `may-have-landed`. It stopped
-before M1a4 and waits now, on facts that never change: a resume waits
-again (`p-first-mark.el` in M1a4's scratch). Every
+**A record an earlier build kept in `probing`** has no row at all: the
+pump sends nothing for it; a save stops it with the table's words ("no
+row for state `probing`"), a resume with "state `probing` is not in this
+slice". Nothing is lost: the file keeps the edit. Forget and enrol it
+again to move it on ([store.md](store.md#what-is-kept-and-where)). Every
 row of a state the shell carries on from, or reads in for the mark, for
 an event it feeds, reads only facts the shell computes and writes only
 effects it handles (a spec checks the tables).
@@ -315,42 +313,9 @@ save and `restore-learned` with no row, and every other stop above.
 Neither a stopped nor a waiting Note is listed at sign-in; the sync's
 stall alone is.
 
-**Four combinations met and since explored** (M1d2's review met them;
-M1d3b2 took each in as a named run of the create model, never a row
-by hand; the create table has five rows more, 848). The shell does
-there what the model does, each a spec, and none waits now:
-
-- **no mark held, three probes lost, then `unknown_request`:** the
-  create stalls at its budget, and a resume sends it;
-- **three probes refused (503), then the create refused:** the refusal
-  is taken, the create to be sent again; its budget is spent, so the
-  next dispatch stalls, and a resume sends it;
-- **an uncovered create at its budget when another Note sets the
-  flag:** the lost answer is taken, the create still uncovered, and the
-  next dispatch stalls. The shell reaches it by its own events: a
-  stalled create resumed, and a second Note's create answered between
-  its sends (the slice's review; a spec runs that path);
-- **a mark held, a probe lost, then an older server's plain 404:** the
-  create is sent, uncovered.
-
-Three more steps changed with them, each met by the same runs: a
-probe refused at the last request after a lost one goes on to the
-create, where it stopped; and two dispatches at a spent budget stall.
-
-**Combinations met and not yet explored** (the review of M1d3b2, each
-run through the shell; each is a named run of the create model to
-add, never a row by hand). Both stop the Note with the node made on
-the server, and both stop on `main` before this slice too; a resume
-sends the create again, the server's `412` is read, and the Note stops
-at the merge M2b builds:
-
-- a mark held, then a `201` with no echo to an uncovered create (an
-  older server's likely answer, and what follows the fourth
-  combination above): `creating`, `created` (live holds-frozen own
-  parent-intended, with may-have-landed or budget-left);
-- a mark held, a second Note's uncovered create answered `201` with
-  the echo: `creating`, `created` (live echo holds-frozen budget-left
-  own parent-intended).
+**A create at its budget** stalls at the next dispatch, whether its last
+send was refused (`503`) or got no answer, and a resume sends it again
+(each a spec); none waits.
 
 **A save that only reorders the tags keeps the acknowledgment**
 (M1d6; before it such a save stopped the Note, and the stop stuck). A
@@ -358,17 +323,14 @@ Note's tags the server stores otherwise (`Work`, `Home` stored `home`,
 `work`), then the raw tags reordered and saved: the save is taken,
 nothing is sent, and the next write carries the new order. It is
 taken at rest, while a PUT is out, while Refused, in a hold's read or
-lookup, with the base read before a restore learnt or before the
-first mark met, during rule 1's read, and with the flag set after an
-uncovered request. Each is a named run of the upload model that
-starts as the create's hand-off leaves the record, or from a seed the
-explorations start from; no model rule changed. The upload table has
-11 rows for an acknowledgment kept, where it had one.
+lookup, and with the base read before a restore learnt. Each is a
+named run of the upload model that
+starts as the create's hand-off leaves the record; no model rule
+changed. The upload table has
+5 rows for an acknowledgment kept, where it had one.
 
-**Still stopping, both reachable** (each run through the shell; each
-is a named run to add, never a row by hand): a reorder while the
-lookup is out during rule 1's read (a refusal before the first mark, a
-peer's change, then the reorder), and a reorder while Refused with the
+**Still stopping, reachable** (run through the shell; a
+named run to add, never a row by hand): a reorder while Refused with the
 base read before a restore learnt. Nothing is sent and nothing is
 lost; the old order put back, or another set of tags, frees the Note.
 The explorations meet no reorder, since no tag label keeps the raw
@@ -420,7 +382,7 @@ Seven runs of `make check-e2e`, 2026-12-03, host, loopback, Emacs 30.2,
 with text in every script.
 
 **Request sizes**, request line and headers, with url.el (curl's are 104
-bytes fewer): a page 347 to 364 bytes; a node read 318; the probe 321; a
+bytes fewer): a page 347 to 364 bytes; a node read 318; a lookup 321; a
 create or replace 437 to 441, plus its JSON body (85 bytes for a short
 Note); the login 239 plus 102 to 118. Answers: a node read 241 to 304
 bytes; a page of 100 items 36,171.
@@ -448,8 +410,8 @@ Since slice M1a the records are in SQLite ([store.md](store.md)), each event
 one transaction. A crash or a restart loses what is in memory, and nothing
 the store holds. The key is in `auth-source`.
 
-- **Kept:** each Note's record (base, agreement, frozen request, its ID and
-  covered mark, given-up IDs, tag acknowledgment, the hold), the flag, the
+- **Kept:** each Note's record (base, agreement, frozen request, its ID,
+  given-up IDs, tag acknowledgment, the hold), the
   cursor, the enrolled files, and the restore mark's sync record.
 - **Lost, and made good:** the request on the wire. The next session takes
   it as a lost answer (`restart` or `recover`): the same request goes again,
@@ -532,7 +494,8 @@ decide each Note's step; around them:
 - **One sync for the client** (`techo-machine-sync`), kept in the store
   with the Notes. Every answer to a Note's request, and the feed's, goes
   through it first; a mark neither synced to nor left behind (or any,
-  while none is held) brings a sync. While it is due or stalled nothing
+  while none is held) brings a sync. A client that holds no mark has one
+  due from the start (`techo-store-fresh-sync`). While it is due or stalled nothing
   is sent but its own read, and no Note is dispatched. Its read decides:
   the same mark, the first, or a restore, which every Note takes as
   `restore-learned`, stopped ones too (their read waits for the resume).
@@ -559,8 +522,8 @@ decide each Note's step; around them:
   found spent at a step that got its answer, or before any request went,
   says the budget is spent, not "no answer"; and resuming a stalled sync
   leaves a held Note's own stop as it was.
-- **The mark's reads.** A request held after a restore, or rule 1's
-  read, sends `GET /v1/nodes/{id}` and the lookup; the Note carries on in
+- **The mark's reads.** A request held after a restore
+  sends `GET /v1/nodes/{id}` and the lookup; the Note carries on in
   `checking` and `looking` only then. On the node as it was the same
   request goes again, with the mark synced to; otherwise the Note stops.
 - **Owed sends.** A step whose request cannot go now (the wire busy, a
@@ -599,11 +562,11 @@ decide each Note's step; around them:
 - **The attempt budget is the model's, 4,** for every write and read,
   a create being sent included (decided by the owner, 2026-12-12, M1d2:
   the shell's own cap of 6 resends is gone). The budget counts every
-  request of the frozen create, its probe too; the backoff between
+  request of the frozen create; the backoff between
   resends stays (1 s doubling to 60 s). A resume starts a new budget;
-  nothing else resumes a stalled create. A stall after lost probes
-  says "the create got no answer" though the create itself never went:
-  the words name the frozen create's requests.
+  nothing else resumes a stalled create. If a proxy strips the request-ID
+  echo from every answer, each is a fault, and the stall says that the
+  answers came without it.
 - **The person's next edit sends Org's form** (trimmed title, final
   newline) over another device's, as body-contract.md says.
 - **Login waits in its command** for the server's answers, so the
@@ -624,10 +587,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 293 shell ERT specifications: the shell with a fake
+- `make test` runs 286 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 555 mutants: 553 killed, 2
+- [The mutation record](shell-mutations.md): 520 mutants: 518 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
@@ -662,22 +625,32 @@ decide each Note's step; around them:
   another Note has set the flag and nothing is in doubt. M1b1
   added 14, each killed by one of its five login specs: plain `http:`
   off this machine, another account's login and stored key, a fresh
-  key not kept, and a changed server address.
-- `make check-e2e` (host): the round trip with url.el and with curl, 266
+  key not kept, and a changed server address. With the guide's rule 7
+  gone (2026-12-14), 59 went, those of the probe, the flag, `covered`,
+  the fallback's adopt, rule 1's read, a create sent with no mark and
+  the rows they stood on, and 24 came: a write sent with no mark; a `413` without the echo
+  sent again or stopped unnamed; a stall that miscounts the answers
+  without the echo; an answer that is not Techo's
+  taken (a `401` among them), in doubt or not; a lookup's plain `404`
+  taken as gone; a fresh store's sync not due; a given-up ID an earlier
+  build left `unknown` taken as settled; `unknown_request`'s head
+  forgotten; a create dispatched while a sync is due; and the regenerated
+  rows a create's lost answer, its `503` and a reorder at rest stand on.
+- `make check-e2e` (host): the round trip with url.el and with curl, 269
   checks each (two more since M1a: the store's files hold no key), three `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4), and two known gaps
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
-- `make check-e2e-kills` (host): the round trip killed after each of its 22
+- `make check-e2e-kills` (host): the round trip killed after each of its 17
   commits and file writes, with each transport, and finished ([store.md](store.md)).
 - `make check-e2e-breakages` (host): twenty-five deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the
-  create, the probe skipped, the save during the node read not seen, a
+  create, the save during the node read not seen, a
   local edit judged against the server's raw value, the stored key
   ignored, Bearer not registered, url.el's headers left multibyte,
   curl reading `~/.curlrc`; no mark on a replace or on a create, no
-  mark read, a restore not learnt, a sync that never stalls, the
+  mark read, a new store that holds a mark it never read, a restore not learnt, a sync that never stalls, the
   stall's words lost, and a held Note's row for a `5xx` gone (M1r4); and
   three the kill sweep alone must fail (M1a): a request out kept at a
   restart, the cursor replaced at login, the cursor kept before its page's

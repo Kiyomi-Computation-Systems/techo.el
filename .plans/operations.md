@@ -72,11 +72,11 @@ does not depend on it ([below](#this-build-where-the-guide-is-silent)).
 Every step that takes a request ID is an instance of 0c's machine. These
 rules are the same for every class:
 
-- Frozen with a new ID, written before its first send, covered while the
-  flag is set. Sent again the same, with the same ID, after a fault, a
+- Frozen with a new ID, written before its first send. Sent again the same,
+  with the same ID, after a fault, a
   timeout or a crash. The server replays a copy whose ID is on the change it
   made.
-- An echoed 412 to a covered request is final: it did not land and never
+- An echoed 412 is final: it did not land and never
   will.
 - A refusal gives its ID up, whatever was answered (D1). No given-up ID
   outlives a base advance (D2). Rule 9 settles every ID given up at the base
@@ -104,7 +104,7 @@ A move and a lifecycle command keep no copy (the guide, "`GET
 true base is computed locally: the old base with the command's own effect,
 at `e+1`. A Task command keeps a copy, and its `closed` is the server's, so
 the copy is read. A purge's 204, a replay of a purged node, and an echoed
-404 to a covered DELETE (the guide, "What you may rely on", 3) all end in
+404 to a DELETE (the guide, "What you may rely on", 3) all end in
 **Purged**. Purged is an end of our own making, distinct from Dead: nothing
 is re-keyed.
 
@@ -113,13 +113,13 @@ is re-keyed.
 Project, Journal, Task and Contact are instances of [the
 create](note-create.md): one machine, with these parameters.
 
-| Kind | Its parent may be | Props at create | Without the echo, the head is compared on | Local pre-checks |
-|---|---|---|---|---|
-| Note | a Project or a Journal | `at` | every field sent | note-create.md's list |
-| Project | a Project | none | every field sent | the same, and a parent that holds it |
-| Journal | a Project | none | every field sent | the same |
-| Task | a Project | `status`; `closed` for DONE or WONTDO; `deadline`, `scheduled` | every field sent, `status` `TODO` when not sent. A finished Task is sent with its `closed`: the server's own time cannot be previewed | the same, and `status` one of the three words |
-| Contact | a Project | JSContact | not the props: they cannot be previewed, so the fallback reviews | the same; the props size cannot be computed, so the server's 413 is the check |
+| Kind | Its parent may be | Props at create | Local pre-checks |
+|---|---|---|---|
+| Note | a Project or a Journal | `at` | note-create.md's list |
+| Project | a Project | none | the same, and a parent that holds it |
+| Journal | a Project | none | the same |
+| Task | a Project | `status`; `closed` for DONE or WONTDO; `deadline`, `scheduled`. A finished Task is sent with its `closed` | the same, and `status` one of the three words |
+| Contact | a Project | JSContact | the same; the props size cannot be computed, so the server's 413 is the check |
 
 A Journal holds Notes only ("Folders"). A Task made finished keeps its
 `status`, and its `closed` when given, else the time it was made ("A Task").
@@ -236,7 +236,7 @@ them.
 | frozen, with a copy maybe out | it runs to its answer, and a `trash` is queued behind it (owner decision 2: removal trashes; purge is its own command) |
 | refused, or holding given-up IDs with nothing frozen | a **watch** keeps the given-up IDs. A late 201, a lookup's found, or the feed (0h, [incoming.md](incoming.md#our-own-writes-in-the-feed)) makes the node known, and the trash follows. `unknown_request` is never final here: no successor's evidence came first. The guide, "Giving a request up": "An ID you gave up and replaced with nothing is settled by no merge." |
 | in an `identity` review, not settled | dropped: rule 9 has run, and the node under our ID is not ours |
-| in an `unresolved` review, not settled | a **watch**, keeping the frozen and given-up IDs: a copy of ours may have made it ([review 0d-1, T3](#what-the-model-showed)) |
+| in an `unresolved` review, not settled | a **watch**, keeping the frozen and given-up IDs: a copy of ours may have made it ([review 0d-1, T3](#what-the-model-showed)). No model makes such a review now ([I](#the-re-check-i-and-a-child-waiting-on-a-review-j)) |
 | in a review `settled`, or any other | ours: the review ends as it would (the queue's re-check for `settled`), and the trash follows |
 
 Cancelling a create in review orphans the nodes that depend on it.
@@ -307,7 +307,14 @@ header and takes no `If-Match` ("Rename or remove a tag").
 0c left open who issues the re-check of a review `settled`. The queue does,
 as the node's next dispatch, before any other step of that node: reads, then
 the one Decide. It needs no person, and a `settled` review is never shown as
-a human review. A child waiting on a parent in review waits visibly, naming
+a human review.
+
+**A known difference from 0c's machines.** Create and upload make no
+`unresolved` or `settled` review now: every request carries the ID and the
+server always echoes, so a review is final and a late answer is no news to
+it. The queue's model keeps a review's learning from a late answer and the
+re-check; only the reviews run's three hand-made seeds, each a review
+`unresolved`, reach them. A child waiting on a parent in review waits visibly, naming
 the parent. The person's resolution of the parent releases it; the parent's
 cancel orphans it (E).
 
@@ -524,8 +531,6 @@ loss) reaches a named end, every step checked. It prints:
 | Links, against a server with link-state-first | 145,194 states, 421,028 transitions | 1,205 done |
 | Restore: a backup and `techo restore`; a Project made, a Note replaced and moved into it, related to it | 722,709 states, 2,164,701 transitions | 4,151 done, 126 refused, 206 review |
 | Restore: a move refused and retried, rule 9's read and look across a restore, three peer acts | 588,384 states, 1,629,353 transitions | 16,575 done, 4,245 refused |
-| First mark: RESTORED's script from an install from before the mark | 41,670 states, 126,802 transitions | 276 done, 40 review |
-| First mark across a restore: the same, a backup and `techo restore` | 992,913 states, 3,159,488 transitions | 7,850 done, 245 refused, 1,915 review, 140 waiting |
 | A proxy that strips the mark from the sync's read, or from every answer, across a restore | 1,200 states, 2,992 transitions | 26 done, 19 the sync stalled |
 | Restore: a create refused, retried, in rule 9's look across a restore, two peer acts | 165,767 states, 435,868 transitions | 2,601 done, 402 refused |
 | Restore, rule 9 across it: a create whose answers are lost | 1,504 states, 3,700 transitions | 75 done |
@@ -555,8 +560,6 @@ What each run reached, as printed (a count per transition):
 | Links, against a server with link-state-first | 34 (h) left to the feed: a late copy of an earlier request of ours undid a later one, 46 (h) left to the feed: a peer changed the edge after our answer, 11,237 an edge held, 654 rebase: state adopted from the head |
 | Restore | 2,691 a replay past its revision: the copy read, 3,218 a replay past its revision: the effect computed, 13,749 after the restore: an edge found, 27,011 after the restore: an edge sent again, 28,537 after the restore: found: the backup held it, 20,158 after the restore: lost to the restore: idle, 8,053 after the restore: lost to the restore: review, 37,393 after the restore: sent again as it was, 39,535 after the restore: the mark showed it, 8,869 an edge moot, 39,610 rebase: parent steps kept, 7,964 refused invalid_parent, 14,533 review prose |
 | Restore: a move refused and retried | 1,250 a replay past its revision: the effect computed, 14,733 after the restore: found: the backup held it, 29,296 after the restore: lost to the restore: idle, 77,725 after the restore: sent again as it was, 31,686 after the restore: the mark showed it, 49,338 rebase: parent steps kept, 45,545 refused invalid_parent, 54,141 rule 9: a lookup settled a given-up ID |
-| First mark | 1,086 a replay past its revision: the copy read, 259 a replay past its revision: the effect computed, 2,271 rebase: parent steps kept, 2,048 review prose, 134 stalled, 867 the first mark met |
-| First mark across a restore | 7,867 a replay past its revision: the copy read, 1,505 a replay past its revision: the effect computed, 2,652 a review learnt a late answer: settled, 13,811 after the restore: an edge found, 29,790 after the restore: an edge sent again, 112,685 after the restore: found: the backup held it, 11,955 after the restore: lost to the restore: idle, 41,413 after the restore: lost to the restore: review, 33,291 after the restore: sent again as it was, 51,408 after the restore: the mark showed it, 7,067 an edge moot, 51,868 rebase: parent steps kept, 5,582 refused invalid_parent, 25,570 review prose, 34,485 review unresolved, 11,295 the first mark met, 5,304 the queue re-checked a node |
 | A proxy strips the mark | none |
 | Restore: a create refused, retried, in rule 9's look across a restore, two peer acts | 1,345 a given-up ID marked landed while a request is out, 869 a late applied answer for a given-up ID taken at rest, 6,797 after the restore: found: the backup held it, 1,032 after the restore: lost to the restore: look, 23,664 after the restore: sent again as it was, 11,821 after the restore: the mark showed it, 10,424 refused invalid_parent, 11,716 rule 9: a lookup settled a given-up ID |
 | Restore, rule 9 across it: a create whose answers are lost | 54 after the restore: found: the backup held it, 71 after the restore: sent again as it was, 264 after the restore: the mark showed it, 14 stalled |
@@ -571,36 +574,36 @@ reached):
 | Phase | Kind of step | Met by a restore's sync (transitions) |
 |---|---|---|
 | idle | archive | 128 |
-| idle | create | 5,626 |
+| idle | create | 3,502 |
 | idle | done | 128 |
-| idle | move | 16,452 |
-| idle | none | 218,389 (not required) |
-| idle | replace | 13,069 |
+| idle | move | 11,646 |
+| idle | none | 176,567 (not required) |
+| idle | replace | 9,795 |
 | look | create | 2,125 |
 | look | move | 5,580 |
 | out | archive | 2,354 |
-| out | create | 63,437 |
+| out | create | 18,408 |
 | out | done | 2,354 |
-| out | move | 68,810 |
-| out | replace | 87,977 |
+| out | move | 56,704 |
+| out | replace | 50,150 |
 | read | archive | 449 |
 | read | create | 2,345 |
 | read | done | 449 |
-| read | move | 16,021 |
-| read | replace | 23,652 |
+| read | move | 13,313 |
+| read | replace | 6,076 |
 | refused | create | 2,871 |
 | refused | move | 4,350 |
-| review | replace | 4,381 (not required) |
+| review | replace | 1,767 (not required) |
 | stalled | archive | 66 |
 | stalled | create | 12 |
 | stalled | done | 66 |
 | stalled | move | 66 |
 | stalled | replace | 48 |
 
-All checks passed in every run. The twenty-six run to a fixpoint, with no depth
+All checks passed in every run. The twenty-four run to a fixpoint, with no depth
 cut, in about ten minutes in the container. Three run the client against a
 server with a quirk, the other way from this build where the guide is
-silent ([above](#this-build-where-the-guide-is-silent)). The last eleven,
+silent ([above](#this-build-where-the-guide-is-silent)). The last nine,
 M1r2's, hold the restore mark: after a restore each transition is held to
 the mark's checks (restore-mark.md, "Verification") and each drained node to
 a named end with nothing held or out, not to the one lineage's checks below.
@@ -628,17 +631,13 @@ next copy carries the old mark, is refused `restored`, and that refusal
 holds it (as for any base read before the sync). It is kept, so the hold
 comes at once rather than after a refused round trip. Forgetting a given-up
 landing of the replaced database on a refused or resting record (round 4,
-S3-3) is held by a named specification alone (a base from before the mark,
-whose retry reads first and so meets no `restored` refusal): no run reaches
+S3-3) is held by a named specification alone, on the sync's own step
+(`a_given_up_landing_of_the_replaced_database_is_asked_anew`): no run reaches
 that state, which needs a refused record, a late copy landing in the
 replaced database, a restore and a retry in one run.
 No restore run ends a node dead: none has a purge, and the check says a
 node is dead only after one (M1r2's first round ended 65 dead in "restore",
-a create's copy read in the database the restore had replaced). The 240
-waiting in "first mark across a restore" are each a Note whose move waits
-on its Project's create, in review `unresolved`: that create went before
-the first mark was held, with none, so after the restore its
-`unknown_request` is not final.
+a create's copy read in the database the restore had replaced).
 
 **Checked on every transition.** (a) No request is sent before its
 dependency holds, judged at its first send against the client's base (the
@@ -647,7 +646,8 @@ out) and the server's real state (that node made). (c) The server's Note is
 never stripped while the Task does not exist on the server. (d) Nothing but
 untrash and purge is sent to a trashed base, move-children included; no
 create once the node is known; one frozen request per node and per edge. (e) No DELETE of a folder before a move-children answer
-the client took said `moved` 0 and `left` 0. And 0c's rules: a given-up ID
+the client took said `moved` 0 and `left` 0. Every write carries a mark
+(rule 2). And 0c's rules: a given-up ID
 is never sent again (D1); every given-up ID's `If-Match` is the base's (D2);
 a refused step is sent again only after a retry, judged from a ghost of the
 refusals (H2); a node is never taken as ours unless one of our creates made
@@ -706,15 +706,16 @@ peer's link and unlink of A to B, B trashed and untrashed; one loss, slow
 links); the bulk rename (Q and Y with `old`; X made under Q with `old`, the
 rename, Y saved with `old`, a retry; Q trashed and untrashed; one loss, one
 crash, slow links); cancel (X made under Q, then cancelled; Q trashed and
-untrashed; one loss, one crash, slow links); and the reviews (three seeds:
-N's replace landed uncovered, its 200 late, a peer's edit after it; P's
-create landed uncovered with C waiting on it, its 201 late or lost; a person
+untrashed; one loss, one crash, slow links); and the reviews (three seeds,
+each a review `unresolved` made by hand:
+N's replace landed, its 200 late, a peer's edit after it; P's
+create landed with C waiting on it, its 201 late or lost; a person
 resolves; one peer act, one loss); and the loop, the waits and the links
 again, against a server that judges a loop first, refuses move-children on a
 trashed folder, and judges a link's trashed end first. Each runs to a
 fixpoint, with no depth cut.
 
-**Named specs.** 144 named operations specifications in
+**Named specs.** 137 named operations specifications in
 [check-operations-specs.py](check-operations-specs.py), each a trace with
 every step checked as the explorations check it, in groups: the answer rows
 of the tables (A, B), given-up IDs and rule 9, the queue (C), the rebase (D),
@@ -723,7 +724,7 @@ dependencies with B1 and D9 (E), cancel (F), links (G), tag commands with T3
 the restore mark (M1r2, `RestoreMark`).
 Each was watched failing: the mutation
 runner fails a run in which any named spec is failed by no mutant. The
-[mutation record](operations-mutations.md), 141 mutants: 141 killed, 0 survived, lists each mutant's
+[mutation record](operations-mutations.md), 137 mutants: 137 killed, 0 survived, lists each mutant's
 first failing tests. Each group is failed by the mutants of its own rule:
 
 | Spec group | Failed by mutants of |
@@ -738,17 +739,17 @@ first failing tests. Each group is failed by the mutants of its own rule:
 | tag commands, T3 (H) | the tag commands' (7), the answers' (4) |
 | the re-check, J (I, J) | the re-check's (3) |
 | where the guide is silent | the answers' (5), the review's (3), the folder's (3), the queue's (3) |
-| the restore mark (M1r2) | the mark's (38) |
+| the restore mark (M1r2) | the mark's (31) |
 
 **The server, held to Techo's.** [check-request-traces.py](check-request-traces.py)
 drives this model's server through the Techo server's traces of a move, a
 link, two nodes, a trash and purge, and a create and replace, from
 `depth-move`, `depth-link`, `depth-two-nodes`, `depth-trash-purge` and
-`depth-create-replace` and the named ones in `rule-9`, `upgrade`, `own` and
+`depth-create-replace` and the named ones in `rule-9`, `own` and
 `limits`, and slice 11's `depth-restore-link` and `restore-clients`, whole,
-restores and every mark included (M1r2): 5,067 traces replayed in all
-(5,064 whole; 3 in part, none of them for the mark), with 5,973 end parents
-and 2,787 traces' end links compared. It drives the 0c models' servers
+restores and every mark included (M1r2): 5,054 traces replayed in all
+(5,051 whole; 3 in part, none of them for the mark), with 5,964 end parents
+and 2,783 traces' end links compared. It drives the 0c models' servers
 through those for creates and replaces, as before. Every answer, lookup,
 head read, sync read, merge head, end node, stamped change and mark agrees.
 The `v7` wrong server, which compares a link's revision when it judges the
@@ -756,7 +757,10 @@ same request, disagrees, as it must. The traces were generated by the
 server's `scripts/request-traces.sps` at `f0122af`; its export at
 `6c2d7a1` holds the same 21 files byte for byte and six restore files that
 show the mark. At the pin, `fc17c17`, as at `4b829a3` and `748a236` before it, the export's sources are those of
-`6c2d7a1` (`git diff`), so the 27 files stand.
+`6c2d7a1` (`git diff`), so the 27 files stand. 26 are held here: not
+`upgrade.json`, runs of a build from before the request ID upgraded
+mid-trace, a Techo the guide does not describe. `v2`, a server from before
+the request ID, is replayed as a wrong server: it must disagree.
 
 **The restore mark** (M1r2, [restore-mark.md](restore-mark.md)). Every
 request carries a mark: a write that names a revision its base's, a
@@ -769,21 +773,21 @@ recovery under way when the sync comes (rule 9's read or look) keeps
 nothing read under the old mark: it reads again from its base, every
 given-up ID asked anew, and a landing it took under the old mark held again
 and looked up (rule 5). No mark is taken from an answer or a read: one
-showing another mark, or the first, settles nothing and a sync falls due,
+showing another mark settles nothing and a sync falls due,
 whose own read (`dispatch sync`), sent after it, decides: the mark synced
-to (that answer was late), the first, or a restore; on a restore every node
+to (that answer was late), or a restore; on a restore every node
 takes `restore-learned`. While a sync is due no answer settles anything,
 whatever mark it shows, and no read, look or ask is taken (the M1r2 review,
 round 3); a sync whose read shows no mark goes again within the budget,
 then stalls for the person. A `412` `restored` with no mark, to a copy
 with the mark synced to, brings a sync; to a copy of a base read before
-the sync, it holds the request. A base held from before
-the client kept marks has none: the dispatch reads the node first. A
+the sync, it holds the request. Every client of this model holds a mark,
+and every write carries one (rule 2). A
 person's resume of a stalled request while a sync is due is kept: the
 stall is left at once and the request waits for the sync like any other
 (round 5, S3-3). Its named specification holds it; the mutation suite
 stops at that failed check, so whether a run reaches it is not shown. The explorations "restore", the review's "restore: a move
-refused and retried" and the two "first mark" runs hold it, with checks of
+refused and retried" hold it, with checks of
 their own after the restore.
 
 ## Open
@@ -793,10 +797,8 @@ their own after the restore.
   since M1r2, and to `748a236` on 2026-12-06, with the guide's sentences on
   a held link or unlink and a given-up request after a restore (rule 5):
   M1r2's questions 4 and 3, which this model asked for and follows
-  ([restore-mark.md](restore-mark.md#questions-for-the-guide)). 0c's
-  fallback still covers an older server, one before the request ID.
-- **Not modelled here:** 0c's uncovered fallback and the upgrade (0c's
-  models explore them; their servers and this one meet the same traces); tag
+  ([restore-mark.md](restore-mark.md#questions-for-the-guide)).
+- **Not modelled here:** tag
   folding (0g); a replace refused for its content (0c); a second restore,
   and a file put back by hand (lineage, 0h, [incoming.md](incoming.md#rollback));
   the 64-folder depth cap (a move under a deep folder

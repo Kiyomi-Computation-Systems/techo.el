@@ -99,6 +99,12 @@ MUTANTS = (
      'every-value-a-record-holds-comes-back-as-it-was'),
     (STORE, 'fresh-sync-shared', '(copy-sequence techo-store-fresh-sync)', 'techo-store-fresh-sync',
      'records-fields-and-the-sync-record'),
+    # A client that holds no mark has a sync due: a record an earlier build kept synced to none, with no
+    # sync due, is read as due, in a round after its own.
+    (STORE, 'unheld-sync-not-due', '  (if (or (plist-get sync :synced) (plist-get sync :suspect))',
+     '  (if t', 'a-sync-record-with-no-mark-has-a-sync-due'),
+    (STORE, 'unheld-sync-due-in-its-own-round', '(plist-put :round (1+ (or (plist-get sync :round) 0)))',
+     '(plist-put :round (or (plist-get sync :round) 0))', 'a-sync-record-with-no-mark-has-a-sync-due'),
     (STORE, 'schema-not-checked', '(unless (eql version techo-store-schema)',
      '(unless (or t (eql version techo-store-schema))', 'a-store-of-another-schema-is-refused-by-name'),
     # The shell: one transaction per event, the send after its commit, the restore's holds in its commit.
@@ -149,14 +155,14 @@ MUTANTS = (
      '(progn (techo-sync--open) (techo-sync--forget-1 file))', 'each-event-is-one-transaction-and-sends-after-it'),
     # M1a4: a waiting Note, kept in its record, waits in a later session till its facts change; it says so.
     (SYNC, 'waiting-not-shown', "(when (memq level '(stop wait refused user))",
-     "(when (memq level '(stop refused user))", 'a-waiting-note-waits-in-a-later-session-till-its-facts-change'),
+     "(when (memq level '(stop refused user))", 'a-waiting-note-waits-in-a-later-session-till-a-step-ends-it'),
     (SYNC, 'waiting-tried-at-each-sign-in', '    (and waiting (techo-sync--may-step-p record)\n         (not (equal',
      '    (and waiting (techo-sync--may-step-p record)\n         (or t (equal',
-     'a-waiting-note-waits-in-a-later-session-till-its-facts-change'),
+     'a-waiting-note-waits-in-a-later-session-till-a-step-ends-it'),
     (SYNC, 'waiting-stops-instead',
      '     ((and (plist-get taken :no-row) (memq event techo-sync--client-events))\n',
      '     ((and nil (plist-get taken :no-row) (memq event techo-sync--client-events))\n',
-     'a-waiting-note-waits-in-a-later-session-till-its-facts-change'),
+     'a-waiting-note-waits-in-a-later-session-till-a-step-ends-it'),
     (STORE, 'tables-made-by-a-batch',
      '        (techo-store--exec store "CREATE TABLE meta (name TEXT PRIMARY KEY, value)")\n'
      '        (techo-store--exec store "CREATE TABLE fields (name TEXT PRIMARY KEY, value TEXT NOT NULL)")\n'

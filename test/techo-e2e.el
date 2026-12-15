@@ -19,8 +19,9 @@
 ;; carries what was measured.  "The other device" is a second key of
 ;; the same account, talking to the server directly.
 ;;
-;; The restore mark (slice M1r3): the server's mark brings the first
-;; sync, and then a real `techo restore', twice, the second behind a
+;; The restore mark (slice M1r3): a new store holds no mark, so its
+;; sync is due from the start, and its own read, sent once signed in,
+;; gives the first mark before any write; then a real `techo restore', twice, the second behind a
 ;; proxy that strips the mark from the sync's own read; the harness's
 ;; proxy runs them (`techo-e2e-control').  A known gap, a right end not
 ;; reached yet, is printed "E2E KNOWN GAP" and counted apart, never as
@@ -246,6 +247,15 @@ Return why it is behind."
     (techo-e2e-check "signed in"
       (eq (techo-sync-login (techo-e2e-getenv "EMAIL") password) 'signed-in)
       techo-sync-log)
+    ;; A new store holds no mark: its sync is due, and its own read, sent
+    ;; once signed in, gives the first mark before any write (rule 2).
+    (techo-e2e-wait)
+    (let ((synced (techo-e2e-sync :synced)))
+      (techo-e2e-check "a new store's sync reads the first mark: 16 hex digits"
+        (and (stringp synced) (string-match-p "\\`[0-9a-f]\\{16\\}\\'" synced)
+             (null (techo-e2e-sync :left)) (null (techo-e2e-sync :suspect))
+             (equal (car (last (techo-e2e-since 0))) '("GET" "/v1/changes/latest" 200)))
+        (techo-store-sync techo-sync--store) (techo-e2e-since 0)))
     (techo-e2e-check "the account is a UUID"
       (techo-sync-account-id-p (techo-sync-field :account)))
     (techo-e2e-check "the feed's end is kept"
@@ -290,23 +300,14 @@ Return its ID."
       (save-buffer)
       (setq id (plist-get (plist-get (techo-note-project (buffer-string)) :value) :id))
       (techo-e2e-wait)
-      ;; The probe's answer shows the server's mark, the first met: it is
-      ;; set aside, and the sync's own read, sent after it, gives the mark.
-      (techo-e2e-check "the save probes, syncs to the first mark, probes again, creates"
-        (equal (techo-e2e-since mark) '(("GET" "/v1/requests/ID" 404)
-                                        ("GET" "/v1/changes/latest" 200)
-                                        ("GET" "/v1/requests/ID" 404)
-                                        ("PUT" "/v1/nodes/ID" 201)))
+      ;; The first mark was read at the sign-in: the create goes at once.
+      (techo-e2e-check "the save creates, the mark already held"
+        (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 201)))
         (techo-e2e-since mark))
-      (let ((synced (techo-e2e-sync :synced)))
-        (techo-e2e-check "the first mark is the sync's own read's: 16 hex digits"
-          (and (stringp synced) (string-match-p "\\`[0-9a-f]\\{16\\}\\'" synced)
-               (null (techo-e2e-sync :left)) (null (techo-e2e-sync :suspect)))
-          (techo-store-sync techo-sync--store))
-        (techo-e2e-check "reads carry no mark; the create carries the mark synced to"
-          (equal (mapcar (lambda (s) (nth 2 s)) (techo-e2e-marks-sent sent))
-                 (list nil nil nil synced))
-          (techo-e2e-marks-sent sent)))
+      (techo-e2e-check "the create carries the mark synced to"
+        (equal (techo-e2e-marks-sent sent)
+               (list (list "PUT" "/v1/nodes/ID" (techo-e2e-sync :synced))))
+        (techo-e2e-marks-sent sent))
       (techo-e2e-check "the create's answer carried our request ID back"
         (plist-get (car techo-sync-requests) :echo)
         (car techo-sync-requests))

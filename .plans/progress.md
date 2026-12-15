@@ -78,15 +78,22 @@ close-out under **Close-outs**, newest first.
   date holds only itself. **M2a1b is next:** the page checks, heads and
   purges held to the feed model's named specs
   ([milestones.md](milestones.md#m2a-the-incoming-core)).
-- **The guide at the pin has no rule 7** of request IDs (the pin moved
-  to `fc17c17`, 2026-12-14): no flag, no probe, no "uncovered" request.
-  The client still builds all three, which is more careful than the
-  guide asks and not wrong. **Taking them out is planned next, before
-  M2a1b** (the owner, 2026-12-14). Also to check there, by reading the
-  guide's new text against the models: a write never goes without a
-  mark ("Before your first write, read once"); an edit made before a
-  sync and not yet sent is held back as rule 5 holds a request; a
-  given-up write the lookup finds is merged from the found revision.
+- **Rule 7's machinery is out** (2026-12-14): no probe, no flag, no
+  "uncovered" request, no write without a mark. **M2a1b is next.**
+- **Then the pin moves to the guide's newest text** (`aab486a` or
+  later): "send no write" when a read shows no mark, a lookup's other
+  `404` "settles nothing", the unsent edit read first, a body's `id:`
+  link. Read the guide there first.
+- **For M2b:** an edit not yet sent when a restore is learnt is sent
+  once with the old mark and refused; the guide says to hold it back and
+  read first ([restore-mark.md](restore-mark.md#open-for-the-owner)).
+- **For M2c:** while a sync is due a lost answer is set aside with the
+  real ones, so "may have landed" is not noted; the same request ID goes
+  again, which is safe. The models take the loss at once.
+- **For the owner:** a `413` that comes without the request-ID echo (a
+  proxy's limit under Techo's) stops the Note, and only forgetting and
+  enrolling it again sends a smaller one
+  ([one-note.md](one-note.md#the-stops)).
 - **For the owner:** a save that only reorders a Note's tags still
   stops the Note in two rare places
   ([one-note.md](one-note.md#waiting)); M1d6 closed the others.
@@ -137,6 +144,44 @@ close-out under **Close-outs**, newest first.
 
 ## Close-outs
 
+### Rule 7's machinery removed (2026-12-14)
+
+- **Why:** the guide at the pin describes no Techo older than its first
+  release, so nothing asks for the probe, the flag or "uncovered".
+- **Out:** the probe and the state `probing`; the server's flag and the
+  events `flag-set` and, in create and upload, `recheck`; `covered`;
+  the fallback for an answer without the echo (the head read, the
+  adopt); the older-server worlds, the upgrade and
+  `request-traces/upgrade.json`; a create or `PUT` sent with no mark;
+  rule 1's read of a base from before the mark; a review that learns
+  from a late answer in create and upload (none can come now). The
+  generated tables went from 2,933 rows to 1,722.
+- **In:** a client that holds no mark has a sync due, and no create or
+  `PUT` goes before the sync's read gives one; the models check it on
+  every transition and the shell stops a write that would carry none.
+  A new store reads the mark at sign-in, so a first save is one `PUT`.
+  In the shell an answer without the request-ID echo is a fault, sent
+  again within the budget, and the stall counts such answers; a `413`
+  without it stops the Note; a lookup's `404` with another code is a
+  fault.
+- **Not migrated:** a store an earlier build made keeps its old fields,
+  unread; a Note it left in `probing` stops at its next save
+  ([store.md](store.md#what-is-kept-and-where)). No release exists.
+- **Left as it is:** the unsent edit across a restore (M2b); the queue
+  model's learn and re-check, fed by three hand-made seeds
+  ([operations.md](operations.md)); two guards for a client with no
+  mark that no upload or queue run reaches
+  ([restore-mark.md](restore-mark.md)); two reads of
+  `/v1/changes/latest` at a new store's sign-in.
+- **Evidence:** 709 ERT tests; 286 shell ERT specifications, each new
+  one seen to fail first; every model, and the explored keys
+  (`make check-models`); the tag, queue, machine, feed, shell, store and
+  local-boundary mutation suites on the final files, each in its
+  record; `make check-e2e`, the kill sweep and the breakages at the pin,
+  on the host. A read-only review found no path from a new store by
+  which a write leaves with no mark; its five findings are fixed or
+  listed above. `make check-all` was not run whole.
+
 ### The pin moves to fc17c17 (2026-12-14)
 
 - **What moved:** five guide PRs on the server's `main` (#43 to #47)
@@ -186,7 +231,7 @@ close-out under **Close-outs**, newest first.
 - **For M2a1b**, found by its plan: a missing `snapshot` skips the body
   read; an empty page below `latest.seq` is taken as caught up; an
   unknown op stops the feed where the guide says "this node changed".
-- **Evidence:** 293 shell ERT specifications, each new one seen to
+- **Evidence:** 286 shell ERT specifications, each new one seen to
   fail first; the [shell record](shell-mutations.md), 58 of its
   mutants this slice's; the records check; the host's round trip (269
   checks a transport, a second Note in it), kill sweep and breakages.
@@ -279,7 +324,7 @@ close-out under **Close-outs**, newest first.
   ([one-note.md](one-note.md#waiting)). One row (a PUT out, the flag
   set elsewhere) no shell path reaches: one request is on the wire at
   a time; the replay alone holds it.
-- **Evidence:** 293 shell ERT specifications, each new one seen to
+- **Evidence:** 286 shell ERT specifications, each new one seen to
   fail first; the model broken once and all 14 runs seen to fail; the
   shell, machine, store, operations and tag suites; the records
   check; the host's round trip, kill sweep and breakages. `make
@@ -339,7 +384,7 @@ close-out under **Close-outs**, newest first.
 - **Findings** ([machines.md](machines.md)): one a person reaches
   today, the tag reorder that stops a Note
   ([one-note.md](one-note.md#waiting)); three nothing observes yet.
-- **Evidence:** 293 shell ERT specifications; the shell and store
+- **Evidence:** 286 shell ERT specifications; the shell and store
   suites; the records check; the host's round trip, kill sweep and
   breakages. `make check-all` was not run.
 
@@ -362,7 +407,7 @@ close-out under **Close-outs**, newest first.
 - **One spec changed:** a resume giving a waiting create a new budget
   ran on these combinations; it now runs on a table with the rows
   taken out.
-- **Evidence:** 293 shell ERT specifications; the shell, machine,
+- **Evidence:** 286 shell ERT specifications; the shell, machine,
   store, operations and tag suites; the records check; the host's
   round trip, kill sweep and breakages. `make check-all` was not run.
 
@@ -384,7 +429,7 @@ close-out under **Close-outs**, newest first.
   ([machines.md](machines.md)): one finding is reached today, rarely.
 - **Not done:** the four waiting combinations change the create table
   and are the next slice.
-- **Evidence:** 293 shell ERT specifications; the shell suite and its
+- **Evidence:** 286 shell ERT specifications; the shell suite and its
   record rewritten; the tag suite for the two model specs; the records check;
   the host's round trip, kill sweep and breakages. `create.json` grew
   from 352 kB to 1.3 MB; the tables and the explored keys are byte for
@@ -1230,7 +1275,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 293 shell ERT specifications (84 at the time); the
+- **Evidence:** 286 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,
@@ -1469,9 +1514,9 @@ close-out under **Close-outs**, newest first.
 
 - **Delivers:** [operations.md](operations.md); the model
   `check-operations.py`, fifteen explorations each run to a fixpoint; named
-  operations specifications, 109 at the time (144 since M1r2); its own
+  operations specifications, 109 at the time (137 now); its own
   mutation runner ([record](operations-mutations.md): every mutant
-  killed at the time; 141 mutants: 141 killed, 0 survived since M1r2); the server-trace check extended to moves, links and two
+  killed at the time; 137 mutants: 137 killed, 0 survived now); the server-trace check extended to moves, links and two
   nodes (2,706 traces replayed in all).
 - **Closes:** B1, D9, T3, the outgoing half of D6 and the dispatch half of
   T4, in design and model.
@@ -1506,8 +1551,8 @@ close-out under **Close-outs**, newest first.
   more named specs in `check-tag-nodes.py` (64 to 231); the
   two survivors listed for this slice killed and new mutants of both
   models added ([record](tag-model-mutations.md): 310 of 311
-  killed at the time, the survivor equivalent; 396 mutants: 395 killed,
-  1 survived since M1a3); two traps.
+  killed at the time, the survivor equivalent; 317 mutants: 316 killed,
+  1 survived now); two traps.
 - **Closes:** B2, B3, O1, O2, O4, V2, T5, and the model half of O3.
 - **Checked:** `make check-all` in the container. The review's stale-base,
   refusal and oracle scripts were rerun against the old models first and

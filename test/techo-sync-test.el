@@ -126,7 +126,9 @@ FIELDS, an alist, change it."
 
 (defmacro techo-sync-test-session (&rest body)
   "Run BODY in a fresh, signed-in session with the fake transport.
-In a temporary directory, removed after.  The store is in memory."
+In a temporary directory, removed after.  The store is in memory, and
+its client synced to the mark `techo-sync-test-m0' already.  The specs
+of a client that holds no mark put `techo-store-fresh-sync' back."
   (declare (indent 0) (debug t))
   `(let ((default-directory
           (file-name-as-directory (make-temp-file "techo-sync-test" t)))
@@ -146,6 +148,9 @@ In a temporary directory, removed after.  The store is in memory."
            techo-sync--key-server techo-sync-server)
      (techo-store-set-field techo-sync--store :cursor "c0")
      (techo-store-set-field techo-sync--store :seq 0)
+     (techo-store-put-sync techo-sync--store
+                           (list :synced techo-sync-test-m0 :left nil :suspect nil
+                                 :sends 0 :round 0 :stalled nil))
      (unwind-protect (progn ,@body)
        (techo-sync-reset)
        (delete-directory default-directory t))))
@@ -161,10 +166,8 @@ In a temporary directory, removed after.  The store is in memory."
   (techo-sync-saved (or file "n.org")))
 
 (defun techo-sync-test-created (&optional tags)
-  "Save a new Note, with TAGS, and answer its probe and its create.
-Return the create."
+  "Save a new Note, with TAGS, and answer its create.  Return the create."
   (techo-sync-test-save (techo-sync-test-text nil nil tags))
-  (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
   (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
                                                       techo-sync-test-id 1))))
 
@@ -258,90 +261,145 @@ MARK nil shows none."
 ;;;; Pure parts
 
 (ert-deftest techo-sync-test-answers-become-events ()
-  "Each answer is the event its status and code name, or none."
-  (cl-flet ((event (machine kind status &optional code replayed)
+  "Each answer is the event its status and code name, or none.
+An answer to a create or a PUT is Techo's word only with the request
+ID it carried echoed back: without the echo, or with another ID's, it
+is a `fault', a 401 aside.  So is a lookup's 404 whose code is not
+`unknown_request'."
+  (cl-flet ((event (machine kind status &optional code replayed echo)
               (techo-sync-answer-event
                machine kind
                (apply #'techo-sync-test-answer status (and code `((code . ,code)))
-                      nil (and replayed '(("techo-replayed" . "true")))))))
+                      (pcase echo ('none nil) ('other "r2") (_ "r1"))
+                      (and replayed '(("techo-replayed" . "true"))))
+               "r1")))
     (should (equal (list (event 'create 'create 201) (event 'create 'create 200 nil t)
                          (event 'create 'create 412) (event 'create 'create 400)
                          (event 'create 'create 409 "request_id_reused")
                          (event 'create 'create 409 "invalid_parent")
                          (event 'create 'create 413) (event 'create 'create 401)
                          (event 'create 'create 503) (event 'create 'create 500)
-                         (event 'create 'create 504) (event 'create 'create 404))
+                         (event 'create 'create 504) (event 'create 'create 404)
+                         (event 'create 'create 412 "restored"))
                    '(created replayed precondition-failed refused request-id-reused
                              refused too-large unauthorized fault fault fault
-                             not-found)))
+                             not-found restored)))
     (should (equal (list (event 'upload 'put 200) (event 'upload 'put 200 nil t)
                          (event 'upload 'put 409 "request_id_reused")
                          (event 'upload 'put 409 "wrong_state")
                          (event 'upload 'put 201) (event 'upload 'put 415)
                          (event 'upload 'put 428))
                    '(applied replayed request-id-reused refused nil nil nil)))
-    (should (equal (list (event 'create 'probe 404 "unknown_request")
-                         (event 'create 'probe 404 "not_found")
-                         (event 'create 'probe 200) (event 'upload 'probe 503))
-                   '(not-so-far not-found found fault)))
+    ;; Not Techo's word: an answer with no echo, or another ID's, a 401
+    ;; aside, whatever it says.
+    (should (equal (list (event 'create 'create 201 nil nil 'none)
+                         (event 'create 'create 200 nil t 'none)
+                         (event 'upload 'put 200 nil nil 'none)
+                         (event 'upload 'put 200 nil t 'other)
+                         (event 'create 'create 412 "precondition_failed" nil 'none)
+                         (event 'upload 'put 412 "restored" nil 'none)
+                         (event 'create 'create 400 nil nil 'none)
+                         (event 'upload 'put 409 "request_id_reused" nil 'none)
+                         (event 'upload 'put 404 "not_found" nil 'none)
+                         (event 'upload 'put 415 nil nil 'none)
+                         (event 'upload 'put 401 nil nil 'none)
+                         (event 'upload 'put 401 nil nil 'other))
+                   '(fault fault fault fault fault fault fault fault fault fault
+                           unauthorized unauthorized)))
+    ;; A 413 without the echo: past a size limit, the server's or a proxy's.  No
+    ;; event: the Note stops on it (`techo-sync--note-answer').
+    (should (equal (list (event 'create 'create 413 "payload_too_large" nil 'none)
+                         (event 'upload 'put 413 nil nil 'other))
+                   '(nil nil)))
+    (should (eq (techo-sync-answer-event 'create 'create (techo-sync-test-answer 201 nil "r1"))
+                'fault))
+    (should (equal (list (event 'create 'lookup 404 "unknown_request" nil 'none)
+                         (event 'upload 'lookup 404 "unknown_request" nil 'none)
+                         (event 'create 'lookup 404 "not_found" nil 'none)
+                         (event 'upload 'lookup 404 nil nil 'none)
+                         (event 'create 'lookup 200 nil nil 'none)
+                         (event 'upload 'lookup 503 nil nil 'none)
+                         (event 'upload 'lookup 401 nil nil 'none)
+                         (event 'upload 'get 404 "not_found" nil 'none)
+                         (event 'upload 'get 200 nil nil 'none))
+                   '(not-so-far not-so-far fault fault found fault unauthorized
+                                not-found head)))
     (should (equal (list (techo-sync-answer-event 'create 'create '(:error timeout))
                          (techo-sync-answer-event 'upload 'put '(:error curl))
                          (techo-sync-answer-event 'upload 'put
                                                   '(:error refused :detail "x")))
                    '(restart recover nil)))))
 
+(ert-deftest techo-sync-test-an-answer-not-techos-may-have-applied ()
+  "A write's answer that is not Techo's word may have applied.
+What the server did is not known, as after a 500 or a 504.  A 503 did
+not apply, and a lookup or a read changes nothing."
+  (cl-flet ((applied (event status kind)
+              (and (techo-sync--may-have-applied-p
+                    event (techo-sync-test-answer status) kind)
+                   t)))
+    (should (equal (list (applied 'fault 201 'create) (applied 'fault 200 'put)
+                         (applied 'fault 412 'put) (applied 'fault 500 'put)
+                         (applied 'fault 504 'create) (applied 'fault 503 'create)
+                         (applied 'fault 404 'lookup) (applied 'fault 503 'lookup)
+                         (applied 'fault 500 'lookup) (applied 'created 201 'create)
+                         (applied 'refused 400 'put))
+                   '(t t t t t nil nil nil t nil nil)))
+    (should-not (techo-sync--may-have-applied-p 'restart '(:error timeout) 'create))))
+
 (ert-deftest techo-sync-test-facts-of-a-create-answer ()
   "Live, echo, own, and tags acknowledged only when the server stored them otherwise."
   (let* ((save (list :title "t" :body "b\n" :tags ["Work"] :props nil))
          (record (list :machine 'create :state 'creating :frozen save :save save
-                       :rid "r1" :live 7 :covered t :sends 2))
+                       :rid "r1" :live 7 :sends 2))
+         (sync (list :synced techo-sync-test-m0))
          (answer (lambda (tags)
                    (techo-sync-test-answer
                     201 (techo-sync-test-node techo-sync-test-id 1 `((tags . ,tags)))
                     "r1"))))
-    (should (equal (techo-sync-facts record nil 'created
+    (should (equal (techo-sync-facts record 'created
                                      (list :answer (funcall answer ["work"])
-                                           :token 7 :rid-sent "r1"))
-                   '(live echo covered holds-frozen budget-left tags-acknowledged
-                          own parent-intended)))
+                                           :token 7 :rid-sent "r1" :sync sync))
+                   '(live echo holds-frozen budget-left tags-acknowledged own
+                          parent-intended)))
     (should-not (memq 'tags-acknowledged
-                      (techo-sync-facts record nil 'created
+                      (techo-sync-facts record 'created
                                         (list :answer (funcall answer ["Work"])
-                                              :token 7 :rid-sent "r1"))))
-    (should-not (memq 'live (techo-sync-facts record nil 'created
+                                              :token 7 :rid-sent "r1" :sync sync))))
+    (should-not (memq 'live (techo-sync-facts record 'created
                                               (list :answer (funcall answer ["Work"])
-                                                    :token 6 :rid-sent "r1"))))
-    (should-not (memq 'echo (techo-sync-facts record nil 'created
+                                                    :token 6 :rid-sent "r1" :sync sync))))
+    (should-not (memq 'echo (techo-sync-facts record 'created
                                               (list :answer (funcall answer ["Work"])
-                                                    :token 7 :rid-sent "r2"))))))
+                                                    :token 7 :rid-sent "r2" :sync sync))))))
 
 (ert-deftest techo-sync-test-facts-of-a-dispatch ()
-  "The flag's two parts and the budget, as the export computes them."
+  "A sync due, the budget and the upload's pending save, as the export computes them."
   (let ((context (list :sync (list :synced techo-sync-test-m0))))
-    (should (equal (techo-sync-facts '(:machine create :state queued) '(:fresh t)
-                                     'dispatch context)
-                   '(fresh)))
+    (should-not (techo-sync-facts '(:machine create :state queued) 'dispatch context))
+    ;; A client that holds no mark has a sync due: its first create waits.
+    (should (equal (techo-sync-facts '(:machine create :state queued) 'dispatch
+                                     (list :sync (copy-sequence techo-store-fresh-sync)))
+                   '(syncing)))
     ;; Every request of a frozen create counts against the attempt budget,
-    ;; in every state: its probe, its sends and its reads (the models' `issue').
-    (dolist (state '(probing creating checking))
+    ;; in every state: its sends and its reads (the models' `issue').
+    (dolist (state '(creating checking))
       (should (equal (techo-sync-facts (list :machine 'create :state state
-                                             :frozen '(:body "b") :sends 3 :covered t)
-                                       '(:keeps t) 'dispatch context)
-                     '(frozen flag-set covered)))
+                                             :frozen '(:body "b") :sends 3)
+                                       'dispatch context)
+                     '(frozen)))
       (should (equal (techo-sync-facts (list :machine 'create :state state
-                                             :frozen '(:body "b") :sends 4 :covered t)
-                                       '(:keeps t) 'dispatch context)
-                     '(frozen budget-spent flag-set covered))))
+                                             :frozen '(:body "b") :sends 4)
+                                       'dispatch context)
+                     '(frozen budget-spent))))
     (let ((record (list :machine 'upload :state 'idle
                         :save '(:body "new\n" :title "t" :tags :keep)
                         :agreed '(:body "old\n" :title "t" :tags :keep)
                         :base-mark techo-sync-test-m0)))
-      (should (equal (techo-sync-facts record '(:keeps t) 'dispatch context)
-                     '(flag-set pending)))
-      (should (equal (techo-sync-facts (plist-put (copy-sequence record) :save
-                                                  '(:body "old\n" :title "t" :tags :keep))
-                                       '(:keeps t) 'dispatch context)
-                     '(flag-set))))))
+      (should (equal (techo-sync-facts record 'dispatch context) '(pending)))
+      (should-not (techo-sync-facts (plist-put (copy-sequence record) :save
+                                               '(:body "old\n" :title "t" :tags :keep))
+                                    'dispatch context)))))
 
 (ert-deftest techo-sync-test-the-syncs-facts-come-from-the-record-and-the-answer ()
   "An answer's facts for the sync, and its own read's, as the export computes them."
@@ -369,7 +427,7 @@ MARK nil shows none."
       (should (equal (techo-sync-sync-read-facts synced '(:error timeout) 3) '(mark-none)))
       (should (equal (techo-sync-sync-read-facts synced (shows techo-sync-test-m1) 2)
                      '(other-round)))
-      (should (equal (techo-sync-sync-read-facts fresh (shows techo-sync-test-m1) 0)
+      (should (equal (techo-sync-sync-read-facts fresh (shows techo-sync-test-m1) 1)
                      '(mark-first)))
       (should (equal (techo-sync-sync-read-facts synced (shows techo-sync-test-m0) 3)
                      '(mark-same)))
@@ -424,59 +482,22 @@ due on shows a new mark, not one left behind."
          (save '(:body "b\n" :title "t" :tags :keep))
          (base '(:revision 1 :body "a\n" :title "t" :tags [] :state "active"))
          (upload (list :machine 'upload :state 'waiting :live 3 :save save :base base
-                       :base-mark techo-sync-test-m0 :covered t :sends 1
+                       :base-mark techo-sync-test-m0 :sends 1
                        :attempt (list :value save :rid "r1" :if-match 1
                                       :mark techo-sync-test-m0 :was base))))
     (cl-flet ((facts (record sync event answer)
-                (techo-sync-facts record '(:keeps t) event
+                (techo-sync-facts record event
                                   (list :answer answer :token 3 :rid-sent "r1"
                                         :sync sync))))
       (let ((restored (techo-sync-test-answer 412 '((code . "restored")) "r1")))
         (should (equal (facts upload synced 'restored restored)
-                       '(flag-set covered base-mark-stale live echo holds-attempt
-                                  mark-none)))
+                       '(base-mark-stale live echo holds-attempt mark-none)))
         (should (memq 'mark-old (facts upload synced 'restored
                                        (techo-sync-test-marked techo-sync-test-m0 restored))))
         (should (memq 'syncing (facts upload due 'restored restored))))
-      (should (memq 'base-unmarked
-                    (techo-sync-facts (thread-first (copy-sequence upload)
-                                                    (plist-put :state 'idle)
-                                                    (plist-put :attempt nil)
-                                                    (plist-put :base-mark nil))
-                                      '(:keeps t) 'dispatch (list :sync synced))))
-      (should (equal (techo-sync-facts '(:machine create :state queued) '(:keeps t)
-                                       'dispatch (list :sync '(:synced nil)))
-                     '(flag-set mark-unheld)))
-      (should (equal (techo-sync-facts '(:machine create :state queued :bare t) '(:keeps t)
+      (should (equal (techo-sync-facts '(:machine create :state queued)
                                        'dispatch (list :sync due))
-                     '(syncing flag-set))))))
-
-(ert-deftest techo-sync-test-a-head-is-adopted-only-as-the-create-made-it ()
-  "A head is adopted only as the frozen create made it, while the save holds it.
-After a create that may have landed, with no promise from the server,
-the head is the only proof (the models' `agrees'): the same body and
-title, revision 1, active; and the latest save still the frozen create.
-Anything else is not `adoptable' (M1d3b)."
-  (let* ((value (list :id techo-sync-test-id :kind "note" :title "Shopping"
-                      :body "* apples\n" :content-type "text/org" :tags [] :props nil))
-         (record (list :id techo-sync-test-id :machine 'create :state 'checking
-                       :frozen value :save value :rid "r1" :may-have-landed t
-                       :sends 1 :live 3)))
-    (cl-flet ((adoptable (record fields)
-                (memq 'adoptable
-                      (techo-sync-facts
-                       record nil 'head
-                       (list :answer (techo-sync-test-answer
-                                      200 (techo-sync-test-node techo-sync-test-id 1 fields))
-                             :token 3 :sync techo-store-fresh-sync)))))
-      (should (adoptable record nil))
-      (should-not (adoptable record '((body . "* pears\n"))))
-      (should-not (adoptable record '((title . "Groceries"))))
-      (should-not (adoptable record '((state . "trashed"))))
-      (should-not (adoptable record '((revision . 2))))
-      (should-not (adoptable (plist-put (copy-sequence record) :save
-                                        (plist-put (copy-sequence value) :body "* pears\n"))
-                             nil)))))
+                     '(syncing))))))
 
 (ert-deftest techo-sync-test-counts-requests-as-the-models-do ()
   "A freeze or a resume starts the count, and each send adds one.
@@ -485,41 +506,35 @@ A step that sends none retires it."
               (plist-get (car (techo-sync-apply-effects
                                (list :sends sends :save '(:body "b")
                                      :base '(:revision 1))
-                               nil effects (list :event event :rid-new "r")))
+                               effects (list :event event :rid-new "r")))
                          :sends)))
     (should (= (count 3 '(set-frozen write-request-count send-create)) 1))
     (should (= (count 3 '(set-attempt write-request-count send-put)) 1))
-    (should (= (count 1 '(clear-flag-fresh write-request-count send-create)) 2))
+    (should (= (count 1 '(clear-result write-request-count send-create)) 2))
     (should (= (count 3 '(clear-result write-request-count send-get) 'resume) 1))
     (should (= (count 3 '(clear-frozen write-request-count)) 0))
-    (should (= (count 3 '(set-flag)) 3))))
+    (should (= (count 3 '(clear-result)) 3))))
 
 (ert-deftest techo-sync-test-effects-write-their-fields ()
   "An attempt freezes the save, its bytes' hash and a new ID against the base;
-the record and the server are copied, never changed in place."
+its copies carry the mark the base was read in (rule 2).  The record is
+copied, never changed in place."
   (let* ((record (list :save '(:body "b\n") :hash "h" :base '(:revision 4)
-                       :ids '("r0")))
-         (server (list :fresh t :keeps nil))
+                       :base-mark techo-sync-test-m0 :ids '("r0")))
          (result (techo-sync-apply-effects
-                  record server '(set-attempt set-covered clear-flag-fresh set-flag
-                                              write-request-ids write-request-count
-                                              send-put)
+                  record '(set-attempt write-request-ids write-request-count send-put)
                   (list :event 'dispatch :rid-new "r1"
-                        :sync (list :synced techo-sync-test-m0)))))
-    ;; A base kept with no mark: its copies would carry the mark synced to.
+                        :sync (list :synced techo-sync-test-m1)))))
     (should (equal (plist-get (car result) :attempt)
                    (list :value '(:body "b\n") :rid "r1" :if-match 4 :hash "h"
                          :mark techo-sync-test-m0 :was '(:revision 4))))
     (should (equal (plist-get (car result) :ids) '("r0" "r1")))
-    (should (eq (plist-get (car result) :covered) t))
-    (should (equal (nth 1 result) '(:fresh nil :keeps t)))
-    (should (equal (nth 2 result) '(send-put)))
-    (should (equal server '(:fresh t :keeps nil)))
+    (should (equal (nth 1 result) '(send-put)))
     (should (equal record (list :save '(:body "b\n") :hash "h" :base '(:revision 4)
-                                :ids '("r0")))))
-  (should-error (techo-sync-apply-effects nil nil '(drop-record) nil)
+                                :base-mark techo-sync-test-m0 :ids '("r0")))))
+  (should-error (techo-sync-apply-effects nil '(drop-record) nil)
                 :type 'techo-sync-outside-slice)
-  (should-error (techo-sync-apply-effects nil nil '(write-given-up) '(:event head))
+  (should-error (techo-sync-apply-effects nil '(write-given-up) '(:event head))
                 :type 'techo-sync-outside-slice))
 
 (ert-deftest techo-sync-test-a-tag-save-keeps-the-acknowledgment-only-if-kept ()
@@ -529,12 +544,12 @@ no `ack-kept', a step no model makes, the value is beyond the slice."
   (let ((record (list :tag-ack '(["Work" "Home"] . ["home" "work"])
                       :save '(:tags ["Home" "Work"]))))
     (should (equal (plist-get (car (techo-sync-apply-effects
-                                    record nil '(set-tag-ack)
-                                    '(:event save-tags :facts (flag-set ack-kept))))
+                                    record '(set-tag-ack)
+                                    '(:event save-tags :facts (ack-kept))))
                               :tag-ack)
                    '(["Work" "Home"] . ["home" "work"])))
-    (should-error (techo-sync-apply-effects record nil '(set-tag-ack)
-                                            '(:event save-tags :facts (flag-set)))
+    (should-error (techo-sync-apply-effects record '(set-tag-ack)
+                                            '(:event save-tags :facts nil))
                   :type 'techo-sync-outside-slice)))
 
 (ert-deftest techo-sync-test-values-only-for-our-own-live-answer ()
@@ -546,15 +561,15 @@ Any other answer's step is beyond the slice."
                          :answer (techo-sync-test-answer
                                   201 (techo-sync-test-node techo-sync-test-id 1))))))
     (should (equal (plist-get (car (techo-sync-apply-effects
-                                    record nil '(set-base write-given-up set-outcome)
+                                    record '(set-base write-given-up set-outcome)
                                     (funcall context '(own live))))
                               :agreed-hash)
                    "h"))
     (dolist (facts '((own) (live) nil))
-      (should-error (techo-sync-apply-effects record nil '(set-base)
+      (should-error (techo-sync-apply-effects record '(set-base)
                                               (funcall context facts))
                     :type 'techo-sync-outside-slice))
-    (should-error (techo-sync-apply-effects record nil '(write-given-up)
+    (should-error (techo-sync-apply-effects record '(write-given-up)
                                             (funcall context '(live)))
                   :type 'techo-sync-outside-slice)))
 
@@ -753,23 +768,19 @@ shell computes and writes only effects it handles."
 
 ;;;; The shell, through the fake wire
 
-(ert-deftest techo-sync-test-a-save-probes-then-creates ()
-  "The first save probes a fresh ID, then creates with its own.
-The create carries `If-None-Match: *'."
+(ert-deftest techo-sync-test-a-save-creates ()
+  "The first save of a client synced to a mark creates the Note at once.
+The create carries `If-None-Match: *', its own request ID and the mark
+synced to."
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text nil nil "[\"errands\"]"))
-    (let ((probe (techo-sync-test-reply (techo-sync-test-answer
-                                         404 '((code . "unknown_request"))))))
-      (should (equal (plist-get probe :method) "GET"))
-      (should (string-match-p "\\`http://techo\\.test/v1/requests/[0-9a-f-]\\{36\\}\\'"
-                              (plist-get probe :url)))
-      (should-not (string-search techo-sync-test-id (plist-get probe :url)))
-      (should (equal (techo-sync-test-header probe "Authorization") "Bearer techo_k")))
     (let* ((create (techo-sync-test-request))
            (rid (techo-sync-test-header create "Techo-Request-Id")))
       (should (equal (plist-get create :url)
                      (concat "http://techo.test/v1/nodes/" techo-sync-test-id)))
       (should (equal (techo-sync-test-header create "If-None-Match") "*"))
+      (should (equal (techo-sync-test-header create "Techo-Mark") techo-sync-test-m0))
+      (should (equal (techo-sync-test-header create "Authorization") "Bearer techo_k"))
       (should (equal rid (plist-get (techo-sync-test-record) :rid)))
       (should (equal (techo-sync-test-body create)
                      '((kind . "note") (title . "Shopping") (body . "* apples\n")
@@ -783,8 +794,7 @@ The create carries `If-None-Match: *'."
                              (plist-get record :ids))
                        (list 'upload 'idle 1 (list rid))))
         (should (equal (plist-get (car techo-sync-requests) :echo) t))
-        (should (equal (techo-store-fields techo-sync--store)
-                       '(:fresh nil :cursor "c0" :seq 0 :keeps t)))
+        (should (equal (techo-store-fields techo-sync--store) '(:cursor "c0" :seq 0)))
         (should-not techo-sync-test-wire)))))
 
 (ert-deftest techo-sync-test-a-later-save-replaces ()
@@ -883,10 +893,10 @@ not grow.  A lookup that settles one ID drops that record alone."
     (should-not (plist-get (techo-sync-test-record) :kept)))
   (should (equal (plist-get (car (techo-sync-apply-effects
                                   (list :machine 'upload
-                                        :given-up '((:rid "g1" :covered t :landed nil)
-                                                    (:rid "g2" :covered nil :landed nil))
+                                        :given-up '((:rid "g1" :landed nil)
+                                                    (:rid "g2" :landed nil))
                                         :kept '((:rid "g1") (:rid "g2")))
-                                  nil '(write-given-up)
+                                  '(write-given-up)
                                   (list :event 'not-so-far :facts '(live) :rid-sent "g1")))
                             :kept)
                  '((:rid "g2")))))
@@ -896,7 +906,6 @@ not grow.  A lookup that settles one ID drops that record alone."
 The stop names state and event; the record is otherwise as it was."
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
     (let ((before (techo-sync-test-record)))
       (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "request_id_reused"))))
       (let ((after (techo-sync-test-record)))
@@ -918,9 +927,10 @@ Its record is as it was."
                         :live 5 :in-flight 5 :sends 1
                         :save '(:body "b\n" :title "t" :tags :keep)
                         :base '(:revision 1 :body "a\n" :title "t" :tags [])
+                        :base-mark techo-sync-test-m0
                         :attempt '(:value (:body "b\n" :title "t" :tags :keep)
                                           :rid "r2" :if-match 1)
-                        :given-up '((:rid "r1" :if-match 1 :covered nil :landed 2)))))
+                        :given-up '((:rid "r1" :if-match 1 :landed 2)))))
       (techo-store-put-record techo-sync--store techo-sync-test-id record)
       (techo-sync--step techo-sync-test-id 'refused
                         (list :answer (techo-sync-test-answer
@@ -943,10 +953,10 @@ judge it.  Nothing is changed."
     (let ((before (techo-sync-test-record))
           (real (symbol-function 'techo-sync-facts)))
       (cl-letf (((symbol-function 'techo-sync-facts)
-                 (lambda (record server event &optional context)
+                 (lambda (record event &optional context)
                    (if (eq event 'save)
-                       (cons 'pending (funcall real record server event context))
-                     (funcall real record server event context)))))
+                       (cons 'pending (funcall real record event context))
+                     (funcall real record event context)))))
         (techo-sync-test-save (techo-sync-test-text nil "* changed\n")))
       (let ((after (techo-sync-test-record)))
         (should (techo-sync-test-said
@@ -978,14 +988,103 @@ record and the server are as they were."
         (should-not techo-sync-test-wire)))))
 
 (ert-deftest techo-sync-test-an-unknown-answer-stops ()
-  "An answer no event names stops the Note with its status."
+  "An answer no event names stops the Note with its status.
+A 415 that carries the request ID back: Techo's, and no row's."
   (techo-sync-test-session
     (techo-sync-test-created)
     (techo-sync-test-save (techo-sync-test-text nil "* x\n"))
-    (techo-sync-test-reply (techo-sync-test-answer 415 '((code . "unsupported_media_type"))))
+    (techo-sync-test-reply (techo-sync-test-echoed 415 '((code . "unsupported_media_type"))))
     (should (techo-sync-test-said "no event for: 415"
                                   (plist-get (techo-sync-test-record) :stopped)))
     (should-not techo-sync-test-wire)))
+
+(ert-deftest techo-sync-test-a-create-answer-not-techos-is-a-fault ()
+  "An answer to a create that does not carry its request ID back is a fault.
+It is not Techo's word (a proxy's, say): a refusal, a 201, a 412 or a
+409 without the echo, or with another ID's, settles nothing.  The same
+create goes again, with the same ID, within its budget, as after a 500;
+then the Note stalls, saying that its answers came without the echo.
+Nothing is given up or refused, and no node is taken as made.  Resumed,
+its creates are lost: the stall then says no answer came."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (let ((rid (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id"))
+          (answers (list (techo-sync-test-answer 400 '((code . "invalid_request")))
+                         (techo-sync-test-answer 201 (techo-sync-test-node
+                                                      techo-sync-test-id 1))
+                         (techo-sync-test-answer 412 '((code . "precondition_failed")) "r9")
+                         (techo-sync-test-answer 409 '((code . "request_id_reused")))))
+          (sent nil))
+      (dolist (answer answers)
+        (let ((create (techo-sync-test-request)))
+          (push (techo-sync-test-header create "Techo-Request-Id") sent)
+          (techo-sync-test-reply answer)
+          (techo-sync-push)))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list sent (plist-get record :machine) (plist-get record :state)
+                             (plist-get record :stage) (plist-get record :sends)
+                             (plist-get record :may-have-landed) (plist-get record :refused)
+                             (plist-get record :given-up) (plist-get record :stopped)
+                             techo-sync-test-wire)
+                       (list (make-list 4 rid) 'create 'stalled 'creating 4 t nil nil
+                             "4 answers came without the request-ID echo (a proxy's?), and \
+none was taken; resume to try again"
+                             nil))))
+      (techo-sync-resume "n.org")
+      (dotimes (_ techo-sync-attempt-budget)
+        (when techo-sync-test-wire
+          (techo-sync-test-reply '(:error timeout))
+          (techo-sync-push)))
+      (should (equal (plist-get (techo-sync-test-record) :stopped)
+                     "the create got no answer after 4 requests; resume to try again")))))
+
+(ert-deftest techo-sync-test-a-413-without-the-echo-stops-the-note ()
+  "A 413 that does not carry the request ID back stops the Note, once.
+A request past the server's size limit is answered with no echo (the
+guide, \"The echo\"), as a proxy's limit would be: it is not taken as
+Techo's refusal, nor sent again as if it might have landed.  The Note
+stops, saying so; nothing is given up and nothing is in doubt.  A
+create's and a PUT's alike."
+  (dolist (put '(nil t))
+    (techo-sync-test-session
+      (when put (techo-sync-test-created))
+      (techo-sync-test-save (techo-sync-test-text nil (and put "* huge\n")))
+      (let ((sends (plist-get (techo-sync-test-record) :sends)))
+        (techo-sync-test-reply (techo-sync-test-answer 413 '((code . "payload_too_large"))))
+        (techo-sync-push)
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list put (plist-get record :sends) (plist-get record :may-have-landed)
+                               (plist-get record :given-up) (plist-get record :refused)
+                               techo-sync-test-wire)
+                         (list put sends nil nil nil nil)))
+          (should (techo-sync-test-said
+                   "\\`the server, or a proxy before it, refused the request as too large"
+                   (plist-get record :stopped))))))))
+
+(ert-deftest techo-sync-test-a-put-answer-not-techos-is-a-fault ()
+  "An answer to a PUT that does not carry its request ID back is a fault.
+A 200 or a 404 without the echo settles nothing: the same PUT goes
+again, with the same ID, and its echoed 200 is taken."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+    (let ((rid (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id"))
+          (node (techo-sync-test-node techo-sync-test-id 2 '((body . "* pears\n")))))
+      (techo-sync-test-reply (techo-sync-test-answer 200 node))
+      (techo-sync-push)
+      (should (equal (list (plist-get (techo-sync-test-record) :state)
+                           (plist-get (plist-get (techo-sync-test-record) :base) :revision))
+                     '(waiting 1)))
+      (should (equal (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id") rid))
+      (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+      (techo-sync-push)
+      (should (equal (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id") rid))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 node))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state)
+                             (plist-get (plist-get record :base) :revision)
+                             (plist-get record :stopped) techo-sync-test-wire)
+                       '(idle 2 nil nil)))))))
 
 (ert-deftest techo-sync-test-a-refused-transport-stops-without-the-key ()
   "A request the transport refuses stops the Note with the transport's reason;
@@ -1005,14 +1104,13 @@ no log or message holds the key."
 It keeps its ID."
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
     (let ((first (techo-sync-test-reply '(:error timeout))))
       (should (plist-get (techo-sync-test-record) :may-have-landed))
       (let ((second (techo-sync-test-request)))
         (should (equal (techo-sync-test-header second "Techo-Request-Id")
                        (techo-sync-test-header first "Techo-Request-Id")))
         (should (equal (plist-get second :body) (plist-get first :body)))
-        (should (= (plist-get (techo-sync-test-record) :sends) 3))))))
+        (should (= (plist-get (techo-sync-test-record) :sends) 2))))))
 
 (defun techo-sync-test-lose-all ()
   "Lose each request on the wire with a timeout, one by one; return them.
@@ -1037,77 +1135,37 @@ and stop; the wire; whether the shell is busy."
 
 (ert-deftest techo-sync-test-a-create-with-no-answer-stalls-at-the-budget ()
   "A create with no answer goes again until its budget is spent, then stalls.
-The budget, 4, counts every request of the frozen create, its probe
-included (the models' `issue'): after a probe that set the flag, three
-creates, covered; after one that did not, three, uncovered; with the
-flag set by an earlier write, no probe and four.  The Note stalls,
-saying how many requests went, and sends nothing more.  A resume sends
-the same create again from a new count: four more, then it stalls
-again."
+The budget, 4, counts every request of the frozen create (the models'
+`issue').  The Note stalls, saying how many requests went, and sends
+nothing more.  A resume sends the same create again from a new count:
+four more, then it stalls again.  A lost answer is a timeout or a
+request the transport could not send."
   (let ((stalled '("the create got no answer after 4 requests; resume to try again"
                    nil nil)))
-    (techo-sync-test-session
-      (techo-sync-test-save (techo-sync-test-text))
-      (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
-      (should (plist-get (techo-sync-test-record) :covered))
-      (let ((creates (techo-sync-test-lose-all)))
-        (should (equal (techo-sync-test-stall creates)
-                       (append '(3 ("PUT") 1 stalled creating 4) stalled)))
-        (techo-sync-resume "n.org")
-        (let ((again (techo-sync-test-request)))
-          (should (equal (list (plist-get again :method)
-                               (techo-sync-test-header again "Techo-Request-Id")
-                               (plist-get (techo-sync-test-record) :sends))
-                         (list "PUT" (techo-sync-test-header (car creates) "Techo-Request-Id")
-                               1))))
-        (should (equal (techo-sync-test-stall (techo-sync-test-lose-all))
-                       (append '(4 ("PUT") 1 stalled creating 4) stalled)))))
-    (techo-sync-test-session
-      (techo-sync-test-save (techo-sync-test-text))
-      (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
-      (should-not (plist-get (techo-sync-test-record) :covered))
-      (should (equal (techo-sync-test-stall (techo-sync-test-lose-all))
-                     (append '(3 ("PUT") 1 stalled creating 4) stalled))))
-    (techo-sync-test-session
-      (techo-store-set-field techo-sync--store :fresh nil)
-      (techo-store-set-field techo-sync--store :keeps t)
-      (techo-sync-test-save (techo-sync-test-text))
-      (should (equal (techo-sync-test-stall (techo-sync-test-lose-all))
-                     (append '(4 ("PUT") 1 stalled creating 4) stalled))))))
-
-(ert-deftest techo-sync-test-a-budget-spent-on-probes-stalls-the-create ()
-  "A create whose budget went on its probes stalls, and a resume sends it.
-Two cases no exploration went deep enough to meet, each a named run of
-the create model since M1d2; before, the table had no row and the Note
-waited for good, a resume or not.  A fresh client's probe is refused
-three times, so the create goes as the fourth request and its answer
-is lost.  And three probes are lost, then an older server answers the
-fourth with a plain 404: the create stalls before it is sent at all."
-  (cl-flet ((stalled-then-resumed ()
-              (let ((record (techo-sync-test-record)))
-                (should (equal (list (plist-get record :state) (plist-get record :stage)
-                                     (plist-get record :sends) (plist-get record :waiting)
-                                     (plist-get record :stopped) (techo-sync-test-urls))
-                               '(stalled creating 4 nil
-                                 "the create got no answer after 4 requests; resume to try again"
-                                 nil))))
-              (techo-sync-resume "n.org")
-              (should (equal (list (plist-get (techo-sync-test-request) :method)
-                                   (plist-get (techo-sync-test-record) :state)
+    (dolist (lost '((:error timeout) (:error not-sent :detail "Connection refused")))
+      (techo-sync-test-session
+        (cl-flet ((lose-all ()
+                    (let ((sent nil))
+                      (dotimes (_ (* 2 techo-sync-attempt-budget))
+                        (when techo-sync-test-wire
+                          (push (techo-sync-test-reply lost) sent)))
+                      (nreverse sent))))
+          (techo-sync-test-save (techo-sync-test-text))
+          (let ((creates (lose-all)))
+            (should (equal (techo-sync-test-stall creates)
+                           (append '(4 ("PUT") 1 stalled creating 4) stalled)))
+            (should (techo-sync-test-said "n.org: the create got no answer after 4 requests"
+                                          (techo-sync-test-logged "no answer")))
+            (techo-sync-resume "n.org")
+            (let ((again (techo-sync-test-request)))
+              (should (equal (list (plist-get again :method)
+                                   (techo-sync-test-header again "Techo-Request-Id")
                                    (plist-get (techo-sync-test-record) :sends))
-                             '("PUT" creating 1)))))
-    (techo-sync-test-session
-      (techo-sync-test-save (techo-sync-test-text))
-      (dotimes (_ 3)
-        (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable")))))
-      (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
-      (techo-sync-test-reply '(:error timeout))
-      (stalled-then-resumed))
-    (techo-sync-test-session
-      (techo-sync-test-save (techo-sync-test-text))
-      (dotimes (_ 3) (techo-sync-test-reply '(:error timeout)))
-      (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
-      (stalled-then-resumed))))
+                             (list "PUT" (techo-sync-test-header (car creates)
+                                                                 "Techo-Request-Id")
+                                   1))))
+            (should (equal (techo-sync-test-stall (lose-all))
+                           (append '(4 ("PUT") 1 stalled creating 4) stalled)))))))))
 
 (ert-deftest techo-sync-test-a-resume-gives-a-waiting-create-a-new-budget ()
   "A resume sends a create that waits or stopped with its budget spent.
@@ -1115,10 +1173,9 @@ The Note waits or stops, having spent its budget.  The person's resume
 starts a new budget, as it does for a stalled Note, so the create goes;
 without that every dispatch after met the spent budget and waited
 again, for good.  Two cases M1d2's review met with no row, each with a
-spec's table since M1d3b2 gave them rows: three refused probes, then
-the create refused too, with no row for that 503: it stops.  And no
-mark held, three probes lost, then `unknown_request', with no row to
-stall the dispatch after: it waits."
+spec's table: the create refused 503 four times, with no row for the
+last 503: it stops.  And four creates lost, with no row to stall the
+dispatch after: it waits."
   (cl-flet ((resumed ()
               (let ((record (techo-sync-test-record)))
                 (should (equal (list (plist-get record :state) (plist-get record :sends)
@@ -1134,11 +1191,12 @@ stall the dispatch after: it waits."
                                    (plist-get (techo-sync-test-record) :stopped))
                              '("PUT" 1 nil nil)))))
     (techo-sync-test-session
+      (techo-sync-test-save (techo-sync-test-text))
+      (dotimes (_ 3)
+        (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable")))))
       (let ((techo-machine-create
-             (techo-sync-test-table-without techo-machine-create 'creating 'fault 'bare)))
-        (techo-sync-test-save (techo-sync-test-text))
-        (dotimes (_ 4)
-          (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable")))))
+             (techo-sync-test-table-without techo-machine-create 'creating 'fault)))
+        (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable"))))
         (should (plist-get (techo-sync-test-record) :stopped))
         (resumed)))
     (techo-sync-test-session
@@ -1146,8 +1204,7 @@ stall the dispatch after: it waits."
              (techo-sync-test-table-without techo-machine-create 'creating 'dispatch
                                             'budget-spent)))
         (techo-sync-test-save (techo-sync-test-text))
-        (dotimes (_ 3) (techo-sync-test-reply '(:error timeout)))
-        (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
+        (dotimes (_ 4) (techo-sync-test-reply '(:error timeout)))
         (should (plist-get (techo-sync-test-record) :waiting))
         (resumed)))))
 
@@ -1155,38 +1212,11 @@ stall the dispatch after: it waits."
 ;; client's own event, each a named run of the create model since.  The
 ;; shell does there what the model does.
 
-(ert-deftest techo-sync-test-lost-probes-then-the-flag-stall-the-create ()
-  "No mark held, three probes lost, then `unknown_request': the create stalls.
-The flag is set, still fresh, and the budget went on the probes, so the
-dispatch after stalls before the create is sent, as the create model
-does; before M1d3b2 no row took that dispatch, and the Note waited.  A
-resume sends the create, covered, with no mark."
-  (techo-sync-test-session
-    (techo-sync-test-save (techo-sync-test-text))
-    (dotimes (_ 3) (techo-sync-test-reply '(:error timeout)))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
-    (let ((record (techo-sync-test-record)))
-      (should (equal (list (plist-get record :state) (plist-get record :stage)
-                           (plist-get record :sends) (plist-get record :waiting)
-                           (plist-get record :stopped) (techo-sync-field :keeps)
-                           (techo-sync-field :fresh) (techo-sync-test-urls))
-                     '(stalled creating 4 nil
-                       "the create got no answer after 4 requests; resume to try again"
-                       t t nil))))
-    (techo-sync-resume "n.org")
-    (let ((create (techo-sync-test-request)) (record (techo-sync-test-record)))
-      (should (equal (list (plist-get create :method) (techo-sync-test-header create "Techo-Mark")
-                           (plist-get record :state) (plist-get record :sends)
-                           (plist-get record :covered) (plist-get record :bare))
-                     '("PUT" nil creating 1 t t))))))
-
 (ert-deftest techo-sync-test-a-create-refused-at-its-budget-stalls ()
-  "Three probes refused, then the create refused too: it stalls, then is resumed.
-The create went as the fourth request, uncovered.  A 503 is not
-applied: the create stays to be sent again, nothing in doubt, as the
-create model does; before M1d3b2 no row took the 503, and the Note
-stopped.  Its budget is spent, so the dispatch after stalls.  A resume
-sends the same create."
+  "A create refused 503 four times stalls, then is resumed.
+A 503 is not applied: the create stays to be sent again, nothing in
+doubt, as the create model does.  Its budget is spent, so the dispatch
+after stalls.  A resume sends the same create."
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text))
     (dotimes (_ 3)
@@ -1195,10 +1225,10 @@ sends the same create."
           (record (techo-sync-test-record)))
       (should (equal (list (plist-get create :method) (plist-get record :state)
                            (plist-get record :stage) (plist-get record :sends)
-                           (plist-get record :covered) (plist-get record :may-have-landed)
+                           (plist-get record :may-have-landed)
                            (plist-get record :waiting) (plist-get record :stopped)
                            (techo-sync-test-urls))
-                     '("PUT" stalled creating 4 nil nil nil
+                     '("PUT" stalled creating 4 nil nil
                        "its budget of 4 requests is spent; resume to try again" nil)))
       (techo-sync-resume "n.org")
       (let ((again (techo-sync-test-request)))
@@ -1207,65 +1237,11 @@ sends the same create."
                              (plist-get (techo-sync-test-record) :sends))
                        (list "PUT" (techo-sync-test-header create "Techo-Request-Id") 1)))))))
 
-(ert-deftest techo-sync-test-a-lost-create-at-its-budget-on-a-flag-set-since-stalls ()
-  "An uncovered create at its budget, lost after the flag was set, stalls.
-A probe lost and two refused, so the create goes as the fourth request,
-on a clear flag: uncovered.  While it is out the flag is set by hand,
-the shortest way to these facts; the spec of a second Note's echo
-between a create's sends reaches them by the shell's own events.
-The lost answer is taken, as the create
-model takes it: the create stays uncovered, since a flag set after a
-send covers none sent before, and may have landed.  Before M1d3b2 no
-row took it, and the Note waited.  Its budget is spent, so the dispatch
-after stalls."
-  (techo-sync-test-session
-    (techo-sync-test-synced techo-sync-test-m0)
-    (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-reply '(:error timeout))
-    (dotimes (_ 2)
-      (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable")))))
-    (should (equal (list (plist-get (techo-sync-test-request) :method)
-                         (plist-get (techo-sync-test-record) :covered))
-                   '("PUT" nil)))
-    (techo-store-set-field techo-sync--store :keeps t)
-    (techo-sync-test-reply '(:error timeout))
-    (let ((record (techo-sync-test-record)))
-      (should (equal (list (plist-get record :state) (plist-get record :stage)
-                           (plist-get record :sends) (plist-get record :covered)
-                           (plist-get record :may-have-landed) (plist-get record :waiting)
-                           (plist-get record :stopped) (techo-sync-test-urls))
-                     '(stalled creating 4 nil t nil
-                       "the create got no answer after 4 requests; resume to try again"
-                       nil))))))
-
-(ert-deftest techo-sync-test-an-older-servers-404-after-a-lost-probe-sends-the-create ()
-  "A mark held, the probe lost, then an older server's plain 404: the create goes.
-The flag is clear, still fresh.  The dispatch sends the create,
-uncovered, and clears fresh, as the create model does; before M1d3b2
-no row took that dispatch, and the Note waited, a resume or not."
-  (techo-sync-test-session
-    (techo-sync-test-synced techo-sync-test-m0)
-    (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-reply '(:error timeout))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
-    (let ((create (techo-sync-test-request)) (record (techo-sync-test-record)))
-      (should (equal (list (plist-get create :method) (plist-get create :url)
-                           (techo-sync-test-header create "If-None-Match")
-                           (techo-sync-test-header create "Techo-Request-Id")
-                           (plist-get record :state) (plist-get record :sends)
-                           (plist-get record :covered) (plist-get record :waiting)
-                           (plist-get record :stopped)
-                           (techo-sync-field :keeps) (techo-sync-field :fresh))
-                     (list "PUT" (techo-sync-test-node-url) "*" (plist-get record :rid)
-                           'creating 3 nil nil nil nil nil))))))
-
 (ert-deftest techo-sync-test-a-create-resent-waits-longer-each-time ()
   "Each resend of a create with no answer waits twice as long, a minute at most.
 Nothing goes before the wait is over.  The wait counts the requests of
-the create's budget, its probe included: with the flag set by an
-earlier write, 10, 20 and 40 seconds before the second, third and
-fourth create, then a minute before the Note stalls; after a probe,
-20, 40, then a minute."
+the create's budget: 10, 20 and 40 seconds before the second, third
+and fourth create, then a minute before the Note stalls."
   (should (equal (let ((techo-sync-backoff 1.0))
                    (mapcar #'techo-sync--backoff-delay '(1 2 3 4 7 8 9)))
                  '(1.0 2.0 4.0 8.0 60 60 60)))
@@ -1287,80 +1263,15 @@ fourth create, then a minute before the Note stalls; after a probe,
                   (techo-sync-push))
                 (nreverse waits))))
     (unwind-protect
-        (progn
-          (techo-sync-test-session
-            (let ((techo-sync-backoff 10))
-              (techo-store-set-field techo-sync--store :fresh nil)
-              (techo-store-set-field techo-sync--store :keeps t)
-              (techo-sync-test-save (techo-sync-test-text))
-              (should (equal (waits 4) '(10 20 40 60)))
-              (should (equal (list (plist-get (techo-sync-test-record) :state)
-                                   techo-sync-test-wire)
-                             '(stalled nil)))))
-          (techo-sync-test-session
-            (let ((techo-sync-backoff 10))
-              (techo-sync-test-save (techo-sync-test-text))
-              (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
-              (should (equal (waits 3) '(20 40 60)))
-              (should (equal (list (plist-get (techo-sync-test-record) :state)
-                                   techo-sync-test-wire)
-                             '(stalled nil))))))
+        (techo-sync-test-session
+          (let ((techo-sync-backoff 10))
+            (techo-sync-test-save (techo-sync-test-text))
+            (should (equal (waits 4) '(10 20 40 60)))
+            (should (equal (list (plist-get (techo-sync-test-record) :state)
+                                 techo-sync-test-wire)
+                           '(stalled nil)))))
       ;; No backoff's timer outlives the spec.
       (cancel-function-timers #'techo-sync--pump-timer))))
-
-(ert-deftest techo-sync-test-a-probe-with-no-answer-stalls-and-a-resume-asks-again ()
-  "A new Note whose probe gets no answer four times stalls, saying so.
-An offline first save: each lost probe is asked again until the
-budget is spent, then the Note stalls and nothing more is sent.  A
-resume asks again from a new count: the probe, then one create,
-covered.  A lost answer is a timeout or a request the transport could
-not send; the client holds the mark or none yet (no answer showed
-one)."
-  (dolist (lost '((:error timeout) (:error not-sent :detail "Connection refused")))
-    (dolist (mark (list techo-sync-test-m0 nil))
-      (techo-sync-test-session
-        (when mark (techo-sync-test-synced mark))
-        (techo-sync-test-save (techo-sync-test-text))
-        (dotimes (_ techo-sync-attempt-budget)
-          (should (string-search "/v1/requests/" (plist-get (techo-sync-test-request) :url)))
-          (techo-sync-test-reply lost))
-        (let ((record (techo-sync-test-record)))
-          (should (equal (list (plist-get record :state) (plist-get record :stage)
-                               (plist-get record :stopped) techo-sync-test-wire
-                               (techo-sync-busy-p))
-                         (list 'stalled 'probing
-                               "no answer after 4 requests; resume to try again"
-                               nil nil)))
-          (should (techo-sync-test-said "n.org: no answer after 4 requests"
-                                        (techo-sync-test-logged "no answer"))))
-        (techo-sync-resume "n.org")
-        (should (string-search "/v1/requests/" (plist-get (techo-sync-test-request) :url)))
-        (unless mark
-          ;; The first answer shows the first mark: set aside, the sync reads
-          ;; it, and the probe goes again.
-          (techo-sync-test-reply (techo-sync-test-marked
-                                  techo-sync-test-m0
-                                  (techo-sync-test-answer 404 '((code . "unknown_request")))))
-          (techo-sync-test-read-mark techo-sync-test-m0))
-        (techo-sync-test-reply (techo-sync-test-marked
-                                techo-sync-test-m0
-                                (techo-sync-test-answer 404 '((code . "unknown_request")))))
-        (should (equal (list (plist-get (techo-sync-test-record) :state)
-                             (plist-get (techo-sync-test-record) :covered))
-                       '(creating t)))
-        (let ((create (techo-sync-test-reply
-                       (techo-sync-test-marked
-                        techo-sync-test-m0
-                        (techo-sync-test-echoed 201 (techo-sync-test-node
-                                                     techo-sync-test-id 1)))))
-              (record (techo-sync-test-record)))
-          (should (equal (list (plist-get create :method)
-                               (techo-sync-test-header create "If-None-Match")
-                               (seq-count (lambda (r) (equal (plist-get r :method) "PUT"))
-                                          techo-sync-test-sent)
-                               (plist-get record :machine) (plist-get record :state)
-                               (plist-get record :stopped) techo-sync-test-wire)
-                         '("PUT" "*" 1 upload idle nil nil))))))))
 
 (defconst techo-sync-test-other-id "019ae000-0000-7000-8000-000000000002"
   "A second Note's ID, after `techo-sync-test-id' in the store's order.")
@@ -1369,75 +1280,31 @@ one)."
   "Return the second Note's file text: the Note's, under the other ID."
   (string-replace techo-sync-test-id techo-sync-test-other-id (techo-sync-test-text)))
 
-(ert-deftest techo-sync-test-a-second-notes-echo-between-a-creates-sends-stalls-it ()
-  "A flag set between an uncovered create's sends does not cover it.
-No mark held.  Three probes refused, so the create goes fourth,
-uncovered, and is lost: it stalls.  Resumed, it goes again and is lost
-again.  While it waits its backoff a second Note's create is answered
-with the echo, which sets the flag.  The first Note's sends up to its
-budget are lost too: the restart is taken, the create still uncovered,
-and the dispatch after stalls.  Before M1d3b2 no row took that restart,
-and the Note waited (the slice's review)."
-  (techo-sync-test-session
-    (let ((techo-sync-backoff 1000)
-          (due (lambda ()
-                 (techo-store-put-record
-                  techo-sync--store techo-sync-test-id
-                  (plist-put (techo-sync-record techo-sync-test-id) :retry-at nil))
-                 (techo-sync--pump))))
-      (techo-sync-test-save (techo-sync-test-text))
-      (dotimes (_ 3)
-        (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable")))))
-      (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
-      (techo-sync-test-reply '(:error timeout))
-      (funcall due)
-      (should (eq (plist-get (techo-sync-test-record) :state) 'stalled))
-      (techo-sync-resume "n.org")
-      (funcall due)
-      (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
-      (techo-sync-test-reply '(:error timeout))
-      (should (null techo-sync-test-wire))
-      (techo-sync-test-save (techo-sync-test-other-text) "o.org")
-      (techo-sync-test-reply
-       (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-other-id 1)))
-      (should (techo-sync-field :keeps))
-      (dotimes (_ 3)
-        (funcall due)
-        (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
-        (techo-sync-test-reply '(:error timeout)))
-      (funcall due)
-      (let ((record (techo-sync-test-record)))
-        (should (equal (list (plist-get record :state) (plist-get record :sends)
-                             (plist-get record :covered)
-                             (plist-get record :may-have-landed)
-                             (plist-get record :waiting) techo-sync-test-wire)
-                       '(stalled 4 nil t nil nil)))))))
-
-(ert-deftest techo-sync-test-two-new-notes-sharing-the-flag-are-created ()
-  "Two new Notes in a new store: each is created, one node each, no stop.
-The flag, and whether it is fresh, are the server's: the Notes share
-them.  The other Note is saved first and its probe sets the flag,
-still fresh, since only a create's send clears that.  The Note, first
-in the store's order, then freezes its create on a flag that is set:
-no probe, the create goes covered.  Then the other's create, covered
-too.  With the mark held and every answer showing it, and with none."
-  (dolist (mark (list nil techo-sync-test-m0))
+(ert-deftest techo-sync-test-two-new-notes-are-created ()
+  "Two new Notes: each is created, one node each.
+Every answer shows the mark synced to.  The first saved goes first.  A
+client that holds no mark has a sync due: both Notes wait for its one
+read, then each create goes, in the store's order, carrying the mark
+that read showed."
+  (dolist (fresh '(nil t))
     (techo-sync-test-session
-      (when mark (techo-sync-test-synced mark))
-      (cl-flet ((marked (answer) (if mark (techo-sync-test-marked mark answer) answer)))
+      (when fresh
+        (techo-store-put-sync techo-sync--store (copy-sequence techo-store-fresh-sync)))
+      (cl-flet ((marked (answer) (techo-sync-test-marked techo-sync-test-m0 answer)))
         (techo-sync-test-save (techo-sync-test-other-text) "o.org")
         (techo-sync-test-save (techo-sync-test-text) "n.org")
-        (let ((probe (techo-sync-test-reply
-                      (marked (techo-sync-test-answer 404 '((code . "unknown_request")))))))
-          (should (string-search "/v1/requests/" (plist-get probe :url))))
-        (dolist (id (list techo-sync-test-id techo-sync-test-other-id))
+        (when fresh
+          (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))
+          (techo-sync-test-read-mark techo-sync-test-m0))
+        (dolist (id (if fresh (list techo-sync-test-id techo-sync-test-other-id)
+                      (list techo-sync-test-other-id techo-sync-test-id)))
           (let ((record (techo-sync-record id)) (create (techo-sync-test-request)))
             (should (equal (list (plist-get create :method) (plist-get create :url)
                                  (techo-sync-test-header create "If-None-Match")
-                                 (plist-get record :state) (plist-get record :covered)
-                                 (plist-get record :stopped))
+                                 (techo-sync-test-header create "Techo-Mark")
+                                 (plist-get record :state) (plist-get record :stopped))
                            (list "PUT" (concat "http://techo.test/v1/nodes/" id) "*"
-                                 'creating t nil)))
+                                 techo-sync-test-m0 'creating nil)))
             (techo-sync-test-reply (marked (techo-sync-test-echoed
                                             201 (techo-sync-test-node id 1))))))
         (dolist (id (list techo-sync-test-id techo-sync-test-other-id))
@@ -1447,67 +1314,15 @@ too.  With the mark held and every answer showing it, and with none."
                                  (plist-get record :stopped))
                            (list id 'upload 'idle 1 nil)))))
         (should (equal (mapcar (lambda (r) (plist-get r :method)) techo-sync-test-sent)
-                       '("GET" "PUT" "PUT")))
-        (should (equal (list (techo-sync-field :fresh) (techo-sync-field :keeps)) '(nil t)))
-        (should-not techo-sync-test-wire)))))
-
-(ert-deftest techo-sync-test-a-probe-not-settled-meets-a-flag-another-note-set ()
-  "A Note whose probe settled nothing is created on a flag another Note set.
-Two new Notes.  The other Note's probe goes first and settles nothing:
-its answer shows the server's first mark and is set aside for the
-sync's read, or it is a 503.  The Note, first in the store's order,
-then has the wire: its probe sets the flag and its create clears
-fresh.  The other Note, still probing, meets a flag that is set and no
-longer fresh: no second probe, its create goes covered.  Each Note is
-created, one node each; neither waits or stops."
-  (dolist (first-mark '(t nil))
-    (techo-sync-test-session
-      (unless first-mark (techo-sync-test-synced techo-sync-test-m0))
-      (cl-flet ((marked (answer) (techo-sync-test-marked techo-sync-test-m0 answer)))
-        (techo-sync-test-save (techo-sync-test-other-text) "o.org")
-        (techo-sync-test-save (techo-sync-test-text) "n.org")
-        (if first-mark
-            (progn
-              (techo-sync-test-reply
-               (marked (techo-sync-test-answer 404 '((code . "unknown_request")))))
-              (techo-sync-test-read-mark techo-sync-test-m0))
-          (techo-sync-test-reply
-           (marked (techo-sync-test-answer 503 '((code . "unavailable"))))))
-        (should (equal (plist-get (techo-sync-record techo-sync-test-other-id) :state)
-                       'probing))
-        ;; The Note's probe, then its create.
-        (let ((probe (techo-sync-test-reply
-                      (marked (techo-sync-test-answer 404 '((code . "unknown_request")))))))
-          (should (string-search "/v1/requests/" (plist-get probe :url))))
-        (techo-sync-test-reply
-         (marked (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1))))
-        (should (equal (list (techo-sync-field :fresh) (techo-sync-field :keeps)) '(nil t)))
-        ;; The other Note: no probe of its own again, its create, covered.
-        (let ((record (techo-sync-record techo-sync-test-other-id))
-              (create (techo-sync-test-request)))
-          (should (equal (list (plist-get create :method) (plist-get create :url)
-                               (plist-get record :state) (plist-get record :covered)
-                               (plist-get record :waiting) (plist-get record :stopped))
-                         (list "PUT" (concat "http://techo.test/v1/nodes/"
-                                             techo-sync-test-other-id)
-                               'creating t nil nil)))
-          (techo-sync-test-reply
-           (marked (techo-sync-test-echoed
-                    201 (techo-sync-test-node techo-sync-test-other-id 1)))))
-        (dolist (id (list techo-sync-test-id techo-sync-test-other-id))
-          (let ((record (techo-sync-record id)))
-            (should (equal (list id (plist-get record :machine) (plist-get record :state)
-                                 (plist-get (plist-get record :base) :revision)
-                                 (plist-get record :waiting) (plist-get record :stopped))
-                           (list id 'upload 'idle 1 nil nil)))))
+                       (if fresh '("GET" "PUT" "PUT") '("PUT" "PUT"))))
         (should-not techo-sync-test-wire)))))
 
 (ert-deftest techo-sync-test-a-note-that-sends-nothing-leaves-the-wire-to-the-next ()
   "A Note whose turn sends nothing leaves the wire to the next, in that pump.
-The Note, first in the store's order, loses its probes until its budget
-is spent: the dispatch after stalls it and sends nothing.  The other
-Note's probe goes then, with nothing else to set the pump going; with
-no other Note, a page of the feed asked for meanwhile."
+The Note, first in the store's order, loses its creates until its
+budget is spent: the dispatch after stalls it and sends nothing.  The
+other Note's create goes then, with nothing else to set the pump going;
+with no other Note, a page of the feed asked for meanwhile."
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text))
     (techo-sync-test-save (techo-sync-test-other-text) "o.org")
@@ -1516,8 +1331,9 @@ no other Note, a page of the feed asked for meanwhile."
     (should (equal (list (plist-get (techo-sync-test-record) :state)
                          (plist-get (techo-sync-record techo-sync-test-other-id) :state)
                          (length techo-sync-test-wire))
-                   '(stalled probing 1)))
-    (should (string-search "/v1/requests/" (plist-get (techo-sync-test-request) :url))))
+                   '(stalled creating 1)))
+    (should (equal (plist-get (techo-sync-test-request) :url)
+                   (concat "http://techo.test/v1/nodes/" techo-sync-test-other-id))))
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text))
     (techo-sync-poll)
@@ -1558,11 +1374,13 @@ record changes only by its mark, which names the event and the facts
 it was judged on; the shell is not busy; the person is told once, with
 the way on.  A pump with the facts as they were asks nothing again.
 Owed a request meanwhile, it sends nothing.  New facts, which no row
-takes either: it is tried, and waits again on them, quietly.  A resume
-tries it now: it waits again, and says so."
+takes either (a spec's stand-in fact no model computes): it is tried,
+and waits again on them, quietly.  A resume tries it now: it waits
+again, and says so."
   (techo-sync-test-session
     (let ((techo-machine-create
            (techo-sync-test-table-without techo-machine-create 'queued 'dispatch))
+          (real (symbol-function 'techo-sync-facts))
           (before nil) (after nil) (log nil))
       (let ((techo-sync--key nil))
         (techo-sync-test-save (techo-sync-test-text)))
@@ -1572,28 +1390,31 @@ tries it now: it waits again, and says so."
       (should (equal (techo-sync-test-without :waiting after) before))
       (should (equal (list (techo-sync-test-waiting :event) (techo-sync-test-waiting :facts)
                            (plist-get after :stopped) techo-sync-test-sent (techo-sync-busy-p))
-                     '(dispatch (fresh mark-unheld) nil nil nil)))
+                     '(dispatch nil nil nil nil)))
       (should (equal (techo-sync-test-waits)
                      (list (concat "n.org waits: the create table has no row for state `queued' \
-and event `dispatch' (fresh mark-unheld).  Nothing was sent; it is tried again when something \
-changes, and M-x techo-sync-resume tries it now"))))
+and event `dispatch' nil.  Nothing was sent; it is tried again when something changes, and \
+M-x techo-sync-resume tries it now"))))
       (techo-sync-push)
       (techo-sync-push)
       (should (equal (list techo-sync-log (techo-sync-test-record) techo-sync-test-sent)
                      (list log after nil)))
-      (techo-sync--event (lambda () (techo-sync--owe techo-sync-test-id 'probe)))
+      (techo-sync--event (lambda () (techo-sync--owe techo-sync-test-id 'create)))
       (techo-sync-push)
       (should (equal (list techo-sync-test-sent (techo-sync-busy-p)) '(nil nil)))
       (techo-store-put-record techo-sync--store techo-sync-test-id after)
-      (techo-sync-test-synced techo-sync-test-m0)
-      (techo-sync-push)
+      (cl-letf (((symbol-function 'techo-sync-facts)
+                 (lambda (record event &optional context)
+                   (let ((facts (funcall real record event context)))
+                     (if (eq event 'dispatch) (cons 'pending facts) facts)))))
+        (techo-sync-push))
       (should (equal (list (techo-sync-test-waiting :event) (techo-sync-test-waiting :facts)
                            (length (techo-sync-test-waits))
-                           (and (techo-sync-test-said "\\`n.org waits: .* (fresh)\\."
+                           (and (techo-sync-test-said "\\`n.org waits: no model has met"
                                                       (nth 2 (car techo-sync-log)))
                                 (nth 1 (car techo-sync-log)))
                            techo-sync-test-sent)
-                     '(dispatch (fresh) 1 step nil)))
+                     '(dispatch (pending) 1 step nil)))
       (techo-sync-resume "n.org")
       (should (equal (list (length (techo-sync-test-waits))
                            (and (techo-sync-test-said "\\`n.org waits: the create table"
@@ -1604,54 +1425,12 @@ changes, and M-x techo-sync-resume tries it now"))))
                            (techo-sync-busy-p))
                      '(2 t queued dispatch nil nil nil))))))
 
-(ert-deftest techo-sync-test-a-note-resumed-in-probing-waits-then-is-created ()
-  "A Note is resumed in probing, and another Note's probe sets the flag: it waits.
-Then both are created, with no one resuming it again.  The Note's probes
-are lost until its budget is spent, and it stalls; the other Note's
-probe goes, and the Note is resumed meanwhile.  That probe sets the
-flag, still fresh: the Note's dispatch in `probing' meets `fresh' with
-`flag-set', which no model met there, so it waits, sending nothing.  The
-other's create clears fresh; once it is answered, the Note's facts are
-not those it waited on, and its create goes, covered.  M1a3's scratch
-probe, p-resume.el, stopped here."
-  (techo-sync-test-session
-    (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-save (techo-sync-test-other-text) "o.org")
-    (dotimes (_ techo-sync-attempt-budget)
-      (techo-sync-test-reply '(:error timeout)))
-    (techo-sync-resume "n.org")
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
-    (let ((record (techo-sync-test-record)))
-      (should (equal (list (plist-get record :state) (plist-get record :stopped)
-                           (techo-sync-test-waiting :event) (techo-sync-test-urls))
-                     (list 'probing nil 'dispatch
-                           (list (concat "http://techo.test/v1/nodes/" techo-sync-test-other-id)))))
-      (should (= (length (techo-sync-test-waits)) 1)))
-    (techo-sync-test-reply (techo-sync-test-echoed
-                            201 (techo-sync-test-node techo-sync-test-other-id 1)))
-    (let ((create (techo-sync-test-request)))
-      (should (equal (list (plist-get create :method) (plist-get create :url)
-                           (techo-sync-test-header create "If-None-Match")
-                           (plist-get (techo-sync-test-record) :covered))
-                     (list "PUT" (techo-sync-test-node-url) "*" t)))
-      (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
-                                                          techo-sync-test-id 1))))
-    (dolist (id (list techo-sync-test-id techo-sync-test-other-id))
-      (let ((record (techo-sync-record id)))
-        (should (equal (list id (plist-get record :machine) (plist-get record :state)
-                             (plist-get record :stopped) (plist-get record :waiting))
-                       (list id 'upload 'idle nil nil)))))
-    (should (equal (mapcar (lambda (r) (plist-get r :method)) techo-sync-test-sent)
-                   '("GET" "GET" "GET" "GET" "GET" "PUT" "PUT")))
-    (should-not techo-sync-test-wire)))
-
 (ert-deftest techo-sync-test-an-answer-with-no-row-still-stops ()
   "An answer from the server that no row takes stops the Note; it does not wait.
 A 409 `request_id_reused' to a create.  No wait is marked or told, and
 the next pump asks the table nothing."
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
     (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "request_id_reused"))))
     (let ((record (techo-sync-test-record)) (log techo-sync-log))
       (should (equal (list (and (techo-sync-test-said "no row for state `creating' and event \
@@ -1667,12 +1446,12 @@ the next pump asks the table nothing."
   "A waiting Note leaves the wire to the Note behind it, in the same pump.
 The Note, first in the store's order, computes for its dispatch a fact
 no model computes for that event, a spec's stand-in for facts no model
-met: no row could judge it, so it waits.  The other Note's probe goes."
+met: no row could judge it, so it waits.  The other Note's create goes."
   (techo-sync-test-session
     (let ((real (symbol-function 'techo-sync-facts)))
       (cl-letf (((symbol-function 'techo-sync-facts)
-                 (lambda (record server event &optional context)
-                   (let ((facts (funcall real record server event context)))
+                 (lambda (record event &optional context)
+                   (let ((facts (funcall real record event context)))
                      (if (and (eq event 'dispatch)
                               (equal (plist-get record :id) techo-sync-test-id))
                          (cons 'pending facts)
@@ -1690,37 +1469,64 @@ met: no row could judge it, so it waits.  The other Note's probe goes."
                                   t)
                              (plist-get (techo-sync-record techo-sync-test-other-id) :state)
                              (length techo-sync-test-wire))
-                       '(queued nil dispatch t probing 1)))
-        (should (string-search "/v1/requests/" (plist-get (techo-sync-test-request) :url)))))))
+                       '(queued nil dispatch t creating 1)))
+        (should (equal (plist-get (techo-sync-test-request) :url)
+                       (concat "http://techo.test/v1/nodes/" techo-sync-test-other-id)))))))
 
 (ert-deftest techo-sync-test-a-lost-answer-with-no-row-waits-for-its-facts-to-change ()
   "A lost answer no row takes waits, and is taken once its facts change.
-A spec's create table with no row for a probe's lost answer while no
-mark is held.  The probe's timeout is `restart': the Note waits, its
-request no longer out, its record otherwise as it was.  A mark synced
-to changes its facts: the next pump takes the same `restart', as the
-answer to the same request, then the dispatch after it asks again."
+The create's timeout is `restart'; a spec's stand-in fact, which no
+model computes for it, leaves no row to judge it: the Note waits, its
+request no longer out, its record otherwise as it was.  Once the facts
+are the models' again, the next pump takes the same `restart', as the
+answer to the same request, and in the same pump the Note's turn sends
+the create again, the same ID."
   (techo-sync-test-session
-    (let ((techo-machine-create
-           (techo-sync-test-table-without techo-machine-create 'probing 'restart 'mark-unheld))
-          (before nil))
+    (let ((real (symbol-function 'techo-sync-facts)) (before nil) (rid nil))
       (techo-sync-test-save (techo-sync-test-text))
-      (setq before (techo-sync-test-record))
-      (techo-sync-test-reply '(:error timeout))
+      (setq before (techo-sync-test-record)
+            rid (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id"))
+      (cl-letf (((symbol-function 'techo-sync-facts)
+                 (lambda (record event &optional context)
+                   (let ((facts (funcall real record event context)))
+                     (if (eq event 'restart) (cons 'pending facts) facts)))))
+        (techo-sync-test-reply '(:error timeout)))
       (should (equal (techo-sync-test-without :waiting (techo-sync-test-record))
                      (plist-put (copy-sequence before) :in-flight nil)))
       (should (equal (list (techo-sync-test-waiting :event) (techo-sync-test-waiting :facts)
                            (plist-get (techo-sync-test-record) :stopped) techo-sync-test-wire
                            (techo-sync-busy-p) (length (techo-sync-test-waits)))
-                     '(restart (frozen fresh covered mark-unheld) nil nil nil 1)))
-      (techo-sync-test-synced techo-sync-test-m0)
+                     '(restart (pending frozen) nil nil nil 1)))
       (techo-sync-push)
       (let ((record (techo-sync-test-record)))
         (should (equal (list (plist-get record :state) (plist-get record :waiting)
                              (plist-get record :may-have-landed) (plist-get record :sends)
                              (plist-get record :stopped))
-                       '(probing nil t 2 nil))))
-      (should (string-search "/v1/requests/" (plist-get (techo-sync-test-request) :url))))))
+                       '(creating nil t 2 nil))))
+      (should (equal (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id")
+                     rid)))))
+
+(ert-deftest techo-sync-test-a-waiting-note-is-judged-with-the-sync-record-of-now ()
+  "A waiting Note's facts are worked out with the sync record as it is now.
+A PUT's lost answer, `recover', meets a spec's upload table with no row
+for it: the Note waits, keeping the answer's context but not the sync
+record it was judged with.  Once the mark synced to moves on (a restore
+synced since), its base is stale, its facts change, and it is tried
+again on them."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((techo-machine-upload
+           (techo-sync-test-table-without techo-machine-upload 'waiting 'recover)))
+      (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+      (techo-sync-test-reply '(:error timeout))
+      (should (equal (list (techo-sync-test-waiting :event) (techo-sync-test-waiting :facts)
+                           (plist-member (techo-sync-test-waiting :context) :sync))
+                     '(recover (frozen) nil)))
+      (techo-sync-test-synced techo-sync-test-m1 (list techo-sync-test-m0))
+      (techo-sync-push)
+      (should (equal (list (techo-sync-test-waiting :event) (techo-sync-test-waiting :facts)
+                           techo-sync-test-wire)
+                     '(recover (base-mark-stale frozen) nil))))))
 
 (defun techo-sync-test-second-restore ()
   "Learn a restore to a third mark through the feed's page; pump after."
@@ -1812,7 +1618,6 @@ budget is spent, and it stalls and says to resume."
   "A refused key stalls the Note and asks for a login."
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
     (techo-sync-test-reply (techo-sync-test-answer 401 '((code . "unauthorized"))))
     (should (techo-sync-test-said "refused the key (401)"
                                   (plist-get (techo-sync-test-record) :stopped)))))
@@ -1829,7 +1634,6 @@ The guide: read nothing from an echo on a 401."
                                   (plist-get (techo-sync-test-record) :stopped))))
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
     (techo-sync-test-reply (techo-sync-test-echoed 401 '((code . "unauthorized"))))
     (should (techo-sync-test-said "refused the key (401)"
                                   (plist-get (techo-sync-test-record) :stopped)))))
@@ -1838,7 +1642,6 @@ The guide: read nothing from an echo on a 401."
   "Raw tags the server stored in another form are acknowledged: no needless replace."
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text nil nil "[\"Work\"]"))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
     (techo-sync-test-reply (techo-sync-test-echoed
                             201 (techo-sync-test-node techo-sync-test-id 1
                                                       '((tags . ["work"])))))
@@ -1849,23 +1652,17 @@ The guide: read nothing from an echo on a 401."
 (defconst techo-sync-test-ack '(["Work" "Home"] . ["home" "work"])
   "The acknowledgment of the raw tags `Work', `Home', stored folded.")
 
-(defun techo-sync-test-handed-off (&optional older mark)
+(defun techo-sync-test-handed-off (&optional mark)
   "Create the Note with the tags `Work', `Home', which the server folds.
-OLDER: a server that keeps no request IDs, its probe's 404 plain and
-its 201 unechoed.  MARK: the 201 shows it.  The upload record takes
-the Note with the acknowledgment, and not the create's `covered'."
+MARK: the 201 shows it.  The upload record takes the Note with the
+acknowledgment."
   (techo-sync-test-save (techo-sync-test-text nil nil "[\"Work\",\"Home\"]"))
-  (techo-sync-test-reply (if older (techo-sync-test-answer 404)
-                           (techo-sync-test-answer 404 '((code . "unknown_request")))))
-  (let* ((node (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"]))))
-         (answer (if older (techo-sync-test-answer 201 node)
-                   (techo-sync-test-echoed 201 node))))
+  (let ((answer (techo-sync-test-echoed
+                 201 (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"]))))))
     (techo-sync-test-reply (if mark (techo-sync-test-marked mark answer) answer)))
   (let ((record (techo-sync-test-record)))
     (should (eq (plist-get record :machine) 'upload))
-    (should (equal (plist-get record :tag-ack) techo-sync-test-ack))
-    (should-not (plist-get record :covered)))
-  (should (eq (not (plist-get (techo-sync--server-fields) :keeps)) (and older t))))
+    (should (equal (plist-get record :tag-ack) techo-sync-test-ack))))
 
 (defun techo-sync-test-reorder (body state)
   "Save the Note with BODY and the tags reordered, `Home', `Work'.
@@ -1923,66 +1720,52 @@ the step's `set-tag-ack' writes the acknowledgment held."
     (techo-sync-test-reply (techo-sync-test-echoed
                             200 (techo-sync-test-node techo-sync-test-id 2
                                                       '((tags . ["home" "work"])))))
-    (should (plist-get (techo-sync-test-record) :covered))
     (techo-sync-test-reordered 2 t)))
 
 (ert-deftest techo-sync-test-a-reorder-keeps-the-creates-acknowledgment ()
   "A save that only reorders tags the create's 201 acknowledged keeps it.
-The hand-off carries the acknowledgment and not the create's `covered'
-\(note-create.md); the upload model's runs from the hand-off take the
+The hand-off carries the acknowledgment (note-create.md); the upload
+model's runs from the hand-off take the
 save (check-tag-nodes.py, `test_upload_reorder_after_the_hand_off_*').
 It stopped the Note, and every later edit that kept the new order."
   (techo-sync-test-session
     (techo-sync-test-handed-off)
     (techo-sync-test-reordered 1 t)))
 
-(ert-deftest techo-sync-test-a-reorder-keeps-an-older-servers-acknowledgment ()
-  "As the create's, on a server that keeps no request IDs: the flag clear.
-The probe's plain 404 and the unechoed 201 leave the flag clear at the
-hand-off; the reorder is taken, and the edit's PUT goes uncovered."
-  (techo-sync-test-session
-    (techo-sync-test-handed-off t)
-    (techo-sync-test-reordered 1 nil)
-    (should-not (plist-get (techo-sync--server-fields) :keeps))))
-
 (ert-deftest techo-sync-test-a-reorder-while-a-put-is-out ()
   "A reorder while the PUT is out is taken, the acknowledgment kept.
 The PUT's 200 then acknowledges the raw tags it sent, which the latest
 save holds as a set: the reorder is no edit, and nothing more is sent;
 the next edit's PUT carries the new order.  The upload model's
-`test_upload_reorder_while_a_put_is_out_*' (check-tag-nodes.py), on a
-server that keeps request IDs and on one that keeps none."
-  (dolist (older '(nil t))
-    (techo-sync-test-session
-      (techo-sync-test-handed-off older)
-      (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
-      (should (equal (alist-get 'tags (techo-sync-test-body (techo-sync-test-request)))
-                     ["Work" "Home"]))
-      (techo-sync-test-reorder "* one\n" 'waiting)
-      (let ((node (techo-sync-test-node techo-sync-test-id 2
-                                        '((tags . ["home" "work"]) (body . "* one\n")))))
-        (techo-sync-test-reply (if older (techo-sync-test-answer 200 node)
-                                 (techo-sync-test-echoed 200 node))))
-      (techo-sync-test-acknowledged techo-sync-test-ack)
-      (techo-sync-test-sends-the-new-order 2 (not older)))))
+`test_upload_reorder_while_a_put_is_out_keeps_the_acknowledgment'
+\(check-tag-nodes.py)."
+  (techo-sync-test-session
+    (techo-sync-test-handed-off)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
+    (should (equal (alist-get 'tags (techo-sync-test-body (techo-sync-test-request)))
+                   ["Work" "Home"]))
+    (techo-sync-test-reorder "* one\n" 'waiting)
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 2
+                                                      '((tags . ["home" "work"])
+                                                        (body . "* one\n")))))
+    (techo-sync-test-acknowledged techo-sync-test-ack)
+    (techo-sync-test-sends-the-new-order 2 t)))
 
 (ert-deftest techo-sync-test-a-reorder-while-refused ()
   "A reorder while Refused is taken, the acknowledgment kept.
 The refused request still holds the latest save, its tags as a set, so
 the Note stays Refused and sends nothing; an edit that differs is sent
 with the new order.  The upload model's `test_upload_reorder_while_\
-refused_*' (check-tag-nodes.py), with and without request IDs."
-  (dolist (older '(nil t))
-    (techo-sync-test-session
-      (techo-sync-test-handed-off older)
-      (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
-      (let ((too-large '((code . "payload_too_large"))))
-        (techo-sync-test-reply (if older (techo-sync-test-answer 413 too-large)
-                                 (techo-sync-test-echoed 413 too-large))))
-      (should (eq (plist-get (techo-sync-test-record) :state) 'refused))
-      (techo-sync-test-reorder "* one\n" 'refused)
-      (should-not techo-sync-test-wire)
-      (techo-sync-test-sends-the-new-order 1 (not older)))))
+refused_keeps_the_acknowledgment' (check-tag-nodes.py)."
+  (techo-sync-test-session
+    (techo-sync-test-handed-off)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
+    (techo-sync-test-reply (techo-sync-test-echoed 413 '((code . "payload_too_large"))))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'refused))
+    (techo-sync-test-reorder "* one\n" 'refused)
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-sends-the-new-order 1 t)))
 
 (defun techo-sync-test-reorder-in-a-hold (state)
   "Reorder the Note's tags while its PUT is held after a restore, in STATE.
@@ -1991,7 +1774,7 @@ hold goes on: the held PUT goes again with its frozen tags, `Work',
 `Home', under the new mark, and its 200 acknowledges them; the next
 edit's PUT carries the new order."
   (techo-sync-test-synced techo-sync-test-m0)
-  (techo-sync-test-handed-off nil techo-sync-test-m0)
+  (techo-sync-test-handed-off techo-sync-test-m0)
   (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
   (let ((rid (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id"))
         (as-it-was (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"])))))
@@ -2074,37 +1857,14 @@ create answered showing it; that create is held and goes on."
                          (plist-get record :base-mark) (techo-sync-test-sync :synced))
                    (list 'idle nil techo-sync-test-m0 techo-sync-test-m1)))))
 
-(defun techo-sync-test-first-mark-met ()
-  "Meet the first mark, m0, on a second Note's create, after the hand-off.
-The Note rests on a base read with no mark (rule 1)."
-  (techo-sync-test-save (techo-sync-test-other-text) "o.org")
-  (techo-sync-test-reply (techo-sync-test-marked
-                          techo-sync-test-m0 (techo-sync-test-echoed 201 (techo-sync-test-other-node))))
-  (techo-sync-test-read-mark techo-sync-test-m0)
-  (dotimes (_ 3)
-    (when techo-sync-test-wire
-      (techo-sync-test-reply (techo-sync-test-marked
-                              techo-sync-test-m0
-                              (techo-sync-test-echoed 201 (techo-sync-test-other-node))))))
-  (should-not techo-sync-test-wire)
-  (let ((record (techo-sync-test-record)))
-    (should (equal (list (plist-get record :state) (plist-get record :stopped)
-                         (plist-get record :base-mark) (techo-sync-test-sync :synced))
-                   (list 'idle nil nil techo-sync-test-m0)))))
-
-(defun techo-sync-test-put-lands (as-it-was tags body &optional restored)
+(defun techo-sync-test-put-lands (as-it-was tags body)
   "Answer the Note's PUT, which carries TAGS and BODY, until it lands.
-AS-IT-WAS is its base's node.  RESTORED: the PUT carries the mark m0
-to a database restored to m1, whose 412 holds it; its node is read
-again, as it was, its lookup says `unknown_request', and it goes again
-under m1.  Otherwise the PUT follows rule 1's read of its node, all at
-m0.  Its 200 lands."
-  (let* ((mark (if restored techo-sync-test-m1 techo-sync-test-m0))
-         (revision (alist-get 'revision as-it-was)))
+AS-IT-WAS is its base's node.  The PUT carries the mark m0 to a
+database restored to m1, whose 412 holds it; its node is read again,
+as it was, its lookup says `unknown_request', and it goes again under
+m1.  Its 200 lands."
+  (let ((mark techo-sync-test-m1) (revision (alist-get 'revision as-it-was)))
     (cl-flet ((marked (answer) (techo-sync-test-marked mark answer)))
-      (unless restored
-        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
-        (techo-sync-test-reply (marked (techo-sync-test-answer 200 as-it-was))))
       (let* ((put (techo-sync-test-request))
              (rid (techo-sync-test-header put "Techo-Request-Id")))
         (should (equal (list (plist-get put :method)
@@ -2113,17 +1873,16 @@ m0.  Its 200 lands."
                              (alist-get 'tags (techo-sync-test-body put))
                              (alist-get 'body (techo-sync-test-body put)))
                        (list "PUT" techo-sync-test-m0 (format "\"%d\"" revision) tags body)))
-        (when restored
-          (techo-sync-test-reply (marked (techo-sync-test-echoed 412 '((code . "restored")))))
-          (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
-          (techo-sync-test-reply (marked (techo-sync-test-answer 200 as-it-was)))
-          (techo-sync-test-reply (marked (techo-sync-test-answer
-                                          404 '((code . "unknown_request")))))
-          (let ((again (techo-sync-test-request)))
-            (should (equal (list (techo-sync-test-header again "Techo-Request-Id")
-                                 (techo-sync-test-header again "Techo-Mark")
-                                 (alist-get 'tags (techo-sync-test-body again)))
-                           (list rid mark tags)))))
+        (techo-sync-test-reply (marked (techo-sync-test-echoed 412 '((code . "restored")))))
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+        (techo-sync-test-reply (marked (techo-sync-test-answer 200 as-it-was)))
+        (techo-sync-test-reply (marked (techo-sync-test-answer
+                                        404 '((code . "unknown_request")))))
+        (let ((again (techo-sync-test-request)))
+          (should (equal (list (techo-sync-test-header again "Techo-Request-Id")
+                               (techo-sync-test-header again "Techo-Mark")
+                               (alist-get 'tags (techo-sync-test-body again)))
+                         (list rid mark tags))))
         (techo-sync-test-reply
          (marked (techo-sync-test-echoed
                   200 (techo-sync-test-node techo-sync-test-id (1+ revision)
@@ -2135,12 +1894,11 @@ The restore learnt from the feed, or from a second Note's answer; the
 base the hand-off's, or a PUT's after it.  The next edit's PUT carries
 the old mark and the new order: held, then sent again, it lands, and
 its 200 acknowledges the new order.  The upload model's
-`test_upload_reorder_at_rest_after_a_restore_learnt' and, with no PUT
-since the hand-off, `..._with_a_mark_met_since_the_hand_off'."
+`test_upload_reorder_at_rest_after_a_restore_learnt'."
   (dolist (case '((feed nil) (note nil) (feed put)))
     (techo-sync-test-session
       (techo-sync-test-synced techo-sync-test-m0)
-      (techo-sync-test-handed-off nil techo-sync-test-m0)
+      (techo-sync-test-handed-off techo-sync-test-m0)
       (let ((base (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"])))))
         (when (cadr case)
           (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
@@ -2152,40 +1910,8 @@ since the hand-off, `..._with_a_mark_met_since_the_hand_off'."
         (techo-sync-test-reorder (alist-get 'body base) 'idle)
         (should-not techo-sync-test-wire)
         (techo-sync-test-save (techo-sync-test-text nil "* pears\n" "[\"Home\",\"Work\"]"))
-        (techo-sync-test-put-lands base ["Home" "Work"] "* pears\n" t)
+        (techo-sync-test-put-lands base ["Home" "Work"] "* pears\n")
         (techo-sync-test-acknowledged '(["Home" "Work"] . ["home" "work"]))))))
-
-(ert-deftest techo-sync-test-a-reorder-at-rest-with-a-mark-met-since-the-hand-off ()
-  "A reorder at rest, the first mark met since the hand-off, is taken.
-The next edit's node is read first (rule 1); its PUT carries the new
-order, and its 200 acknowledges it.  The upload model's
-`test_upload_reorder_at_rest_with_a_mark_met_since_the_hand_off'."
-  (techo-sync-test-session
-    (techo-sync-test-handed-off)
-    (techo-sync-test-first-mark-met)
-    (techo-sync-test-reorder "* apples\n" 'idle)
-    (should-not techo-sync-test-wire)
-    (techo-sync-test-save (techo-sync-test-text nil "* pears\n" "[\"Home\",\"Work\"]"))
-    (techo-sync-test-put-lands (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"])))
-                               ["Home" "Work"] "* pears\n")
-    (techo-sync-test-acknowledged '(["Home" "Work"] . ["home" "work"]))))
-
-(ert-deftest techo-sync-test-a-reorder-while-reading-the-node-before-the-first-write ()
-  "A reorder during rule 1's read of the node is taken.
-The read shows the node as it was, so the PUT goes with its frozen
-tags, and its 200 acknowledges them; the next edit's PUT carries the
-new order.  The upload model's
-`test_upload_reorder_while_reading_the_node_before_the_first_write'."
-  (techo-sync-test-session
-    (techo-sync-test-handed-off)
-    (techo-sync-test-first-mark-met)
-    (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
-    (should (plist-get (techo-sync-test-record) :reading))
-    (techo-sync-test-reorder "* one\n" 'checking)
-    (techo-sync-test-put-lands (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"])))
-                               ["Work" "Home"] "* one\n")
-    (techo-sync-test-acknowledged techo-sync-test-ack)
-    (techo-sync-test-sends-the-new-order 2 t)))
 
 (ert-deftest techo-sync-test-a-reorder-while-a-put-is-out-after-a-restore-learnt ()
   "A reorder while a PUT with the mark before a restore is out is taken.
@@ -2195,12 +1921,12 @@ new order.  The upload model's
 `test_upload_reorder_while_a_put_is_out_after_a_restore_learnt'."
   (techo-sync-test-session
     (techo-sync-test-synced techo-sync-test-m0)
-    (techo-sync-test-handed-off nil techo-sync-test-m0)
+    (techo-sync-test-handed-off techo-sync-test-m0)
     (techo-sync-test-restore-learnt 'feed)
     (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
     (techo-sync-test-reorder "* one\n" 'waiting)
     (techo-sync-test-put-lands (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"])))
-                               ["Work" "Home"] "* one\n" t)
+                               ["Work" "Home"] "* one\n")
     (techo-sync-test-acknowledged techo-sync-test-ack)
     (techo-sync-test-sends-the-new-order 2 t)))
 
@@ -2210,31 +1936,12 @@ Its PUT carries the old mark and the new order: held, then sent again,
 it lands, and its 200 acknowledges the new order."
   (techo-sync-test-session
     (techo-sync-test-synced techo-sync-test-m0)
-    (techo-sync-test-handed-off nil techo-sync-test-m0)
+    (techo-sync-test-handed-off techo-sync-test-m0)
     (techo-sync-test-restore-learnt 'feed)
     (techo-sync-test-reorder "* one\n" 'waiting)
     (techo-sync-test-put-lands (techo-sync-test-node techo-sync-test-id 1 '((tags . ["home" "work"])))
-                               ["Home" "Work"] "* one\n" t)
+                               ["Home" "Work"] "* one\n")
     (techo-sync-test-acknowledged '(["Home" "Work"] . ["home" "work"]))))
-
-(ert-deftest techo-sync-test-a-reorder-while-refused-after-the-flag-is-set-elsewhere ()
-  "A reorder while Refused, its request uncovered and the flag set since, is taken.
-A server that kept no request IDs refused it; a second Note's echo set
-the flag.  An edit that differs is sent, covered, with the new order.
-The upload model's
-`test_upload_reorder_while_refused_after_the_flag_is_set_elsewhere'."
-  (techo-sync-test-session
-    (techo-sync-test-handed-off t)
-    (techo-sync-test-save (techo-sync-test-text nil "* one\n" "[\"Work\",\"Home\"]"))
-    (techo-sync-test-reply (techo-sync-test-answer 413 '((code . "payload_too_large"))))
-    (should (eq (plist-get (techo-sync-test-record) :state) 'refused))
-    (techo-sync-test-save (techo-sync-test-other-text) "o.org")
-    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-other-node)))
-    (should (plist-get (techo-sync--server-fields) :keeps))
-    (should-not (plist-get (techo-sync-test-record) :covered))
-    (techo-sync-test-reorder "* one\n" 'refused)
-    (should-not techo-sync-test-wire)
-    (techo-sync-test-sends-the-new-order 1 t)))
 
 (ert-deftest techo-sync-test-a-props-change-stops-an-upload ()
   "The upload machine sends no props: a changed TECHO_AT stops the Note."
@@ -2248,14 +1955,13 @@ The upload model's
 
 ;;;; Live, saves during requests, and stops
 
-(ert-deftest techo-sync-test-a-second-save-while-probing-is-kept ()
-  "Two quick saves of a new Note: the second is kept while the probe is out.
+(ert-deftest techo-sync-test-a-second-save-while-creating-is-kept ()
+  "Two quick saves of a new Note: the second is kept while the create is out.
 It reaches the server once the create is answered."
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text))
     (techo-sync-test-save (techo-sync-test-text nil "* apples\n* more\n"))
     (should-not (plist-get (techo-sync-test-record) :stopped))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
     (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
                                                         techo-sync-test-id 1)))
     (let ((put (techo-sync-test-request)))
@@ -2267,7 +1973,6 @@ It reaches the server once the create is answered."
 The 201, with a folded tag, creates the Note; its newer save goes next."
   (techo-sync-test-session
     (techo-sync-test-save (techo-sync-test-text nil nil "[\"Work\"]"))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
     (let ((live (plist-get (techo-sync-test-record) :live)))
       (techo-sync-test-save (techo-sync-test-text nil "* changed\n" "[\"Work\"]"))
       (should (eql (plist-get (techo-sync-test-record) :live) live)))
@@ -2394,47 +2099,90 @@ The original's record is kept; once the copy goes, the original syncs."
 
 ;;;; The restore mark, through the fake wire
 
+(ert-deftest techo-sync-test-no-put-goes-without-a-mark ()
+  "A PUT whose base holds no restore mark is never sent: the Note stops.
+A client that keeps marks never sends a write without one (rule 2).  A
+record an earlier build left with no mark on its base meets its next
+save: nothing goes, and the stop says to enrol the Note again.  A
+resume sends nothing either: no row takes its send, and it waits."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :base-mark nil))
+    (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+    (should-not techo-sync-test-wire)
+    (should (techo-sync-test-said "its base holds no restore mark.*enrol it again"
+                                  (plist-get (techo-sync-test-record) :stopped)))
+    (techo-sync-resume "n.org")
+    (should-not techo-sync-test-wire)
+    (should (eq (techo-sync-test-waiting :event) 'dispatch))))
+
+(ert-deftest techo-sync-test-no-create-goes-without-a-mark ()
+  "A create is never sent while no restore mark is held: the Note stops.
+The sync record of a client that holds no mark reads as due, so a
+create never meets this; here it is read as an earlier build kept it,
+with no sync due, and the create the dispatch picks is not sent."
+  (techo-sync-test-session
+    (techo-store-put-sync techo-sync--store
+                          '(:synced nil :left nil :suspect nil :sends 0 :round 0 :stalled nil))
+    (cl-letf (((symbol-function 'techo-store-sync-due) #'identity))
+      (techo-sync-test-save (techo-sync-test-text))
+      (should-not techo-sync-test-wire)
+      (should (techo-sync-test-said "no restore mark is held"
+                                    (plist-get (techo-sync-test-record) :stopped))))))
+
 (ert-deftest techo-sync-test-writes-carry-the-mark ()
   "A create carries the mark synced to, a replace its base's; reads carry none.
-Before any mark is held a create goes with none, and that is noted."
+A client that holds no mark sends no write before the sync's own read
+shows one: its first save sends that read alone, and its create then
+carries the mark the read showed."
   (techo-sync-test-session
+    (techo-store-put-sync techo-sync--store (copy-sequence techo-store-fresh-sync))
     (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
-    (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))
+    (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))
     (should-not (techo-sync-test-header (techo-sync-test-request) "Techo-Mark"))
-    (should (plist-get (techo-sync-test-record) :bare)))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'queued))
+    (techo-sync-test-read-mark techo-sync-test-m0)
+    (let ((create (techo-sync-test-request)))
+      (should (equal (list (plist-get create :method)
+                           (techo-sync-test-header create "Techo-Mark"))
+                     (list "PUT" techo-sync-test-m0)))))
   (techo-sync-test-session
-    (techo-sync-test-synced techo-sync-test-m0)
     (let ((create (techo-sync-test-created)))
       (should (equal (techo-sync-test-header create "Techo-Mark") techo-sync-test-m0)))
-    (should-not (techo-sync-test-header (car techo-sync-test-sent) "Techo-Mark"))
-    (should-not (plist-get (techo-sync-test-record) :bare))
     (should (equal (plist-get (techo-sync-test-record) :base-mark) techo-sync-test-m0))
     (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
     (should (equal (techo-sync-test-header (techo-sync-test-request) "Techo-Mark")
-                   techo-sync-test-m0))))
+                   techo-sync-test-m0))
+    (techo-sync-test-synced techo-sync-test-m1 (list techo-sync-test-m0))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1 (techo-sync-test-echoed
+                                                412 '((code . "restored")))))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (should-not (techo-sync-test-header (techo-sync-test-request) "Techo-Mark"))))
 
 (ert-deftest techo-sync-test-the-first-mark-comes-from-the-syncs-own-read ()
-  "An answer showing a first mark settles nothing and brings a sync.
-The mark held is the one the sync's own read shows, sent after that
-answer, never the one the answer showed."
+  "A client that holds no mark has a sync due, and its own read gives the mark.
+A new store's sync is due from the start, a round begun: the first
+save waits, and nothing goes but the sync's read.  The mark held is the
+one that read shows.  The cursor is untouched, and the work goes on by
+itself: the create, with that mark."
   (techo-sync-test-session
+    (techo-store-put-sync techo-sync--store (copy-sequence techo-store-fresh-sync))
     (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-reply (techo-sync-test-marked
-                            techo-sync-test-m0
-                            (techo-sync-test-answer 404 '((code . "unknown_request")))))
-    (should (eq (plist-get (techo-sync-test-record) :state) 'probing))
-    (should (techo-sync-field :fresh))
-    (should (equal (techo-sync-test-sync :suspect) techo-sync-test-m0))
-    (should-not (techo-sync-test-sync :synced))
-    (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))
+    (should (equal (list (plist-get (techo-sync-test-record) :state)
+                         (techo-sync-test-sync :suspect) (techo-sync-test-sync :round)
+                         (techo-sync-test-sync :synced) (techo-sync-test-urls))
+                   (list 'queued :unshown 1 nil (list techo-sync-test-latest))))
     (techo-sync-test-read-mark techo-sync-test-m1)
     (should (equal (list (techo-sync-test-sync :synced) (techo-sync-test-sync :left)
                          (techo-sync-test-sync :suspect))
-                   (list techo-sync-test-m1 (list techo-sync-test-m0) nil)))
+                   (list techo-sync-test-m1 nil nil)))
     (should (equal (techo-sync-field :cursor) "c0"))
-    ;; The work goes on by itself: the probe again.
-    (should (string-search "/v1/requests/" (plist-get (techo-sync-test-request) :url)))))
+    (let ((create (techo-sync-test-request)))
+      (should (equal (list (plist-get create :url)
+                           (techo-sync-test-header create "Techo-Mark"))
+                     (list (techo-sync-test-node-url) techo-sync-test-m1))))))
 
 (ert-deftest techo-sync-test-nothing-is-sent-while-the-sync-is-due ()
   "An answer showing another mark settles nothing: only the sync's read goes.
@@ -2483,20 +2231,6 @@ the answer was late, its mark is left, and the request goes again."
       (should (= 1 (plist-get (plist-get record :base) :revision)))
       (should (eq (plist-get record :state) 'waiting))
       (should-not (plist-get record :stopped)))
-    (should (equal (techo-sync-test-urls) (list techo-sync-test-latest))))
-  ;; A probe's answer too, whose rows in the table do not name the sync.
-  (techo-sync-test-session
-    (techo-sync-test-synced techo-sync-test-m0)
-    (techo-sync-test-save (techo-sync-test-text))
-    (techo-store-put-sync techo-sync--store
-                          (thread-first (techo-store-sync techo-sync--store)
-                                        (plist-put :suspect techo-sync-test-m1)
-                                        (plist-put :round 1)))
-    (techo-sync-test-reply (techo-sync-test-marked
-                            techo-sync-test-m0
-                            (techo-sync-test-answer 404 '((code . "unknown_request")))))
-    (should (eq (plist-get (techo-sync-test-record) :state) 'probing))
-    (should-not (techo-sync-field :keeps))
     (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))))
 
 (ert-deftest techo-sync-test-a-second-restores-refusal-holds-nothing-before-its-sync ()
@@ -2881,8 +2615,9 @@ request is not sent again.  Unchanged, it is."
 Reading that revision back is M2b's: the Note stops saying so, and a
 resume says the same, never \"no answer\".  A PUT whose answer was
 lost has spent its budget by then (the PUT twice, the read, the
-lookup) and stalls there, as the table says; a create goes to read
-revision 1, which this slice does not send."
+lookup) and stalls there, as the table says; a create (its first copy
+refused 503, then one lost) goes to read revision 1, which this slice
+does not send."
   (techo-sync-test-session
     (techo-sync-test-synced techo-sync-test-m0)
     (techo-sync-test-created)
@@ -2907,7 +2642,7 @@ revision 1, which this slice does not send."
   (techo-sync-test-session
     (techo-sync-test-synced techo-sync-test-m0)
     (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
+    (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable"))))
     (let ((rid (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id"))
           (one (techo-sync-test-node techo-sync-test-id 1)))
       (techo-sync-test-reply '(:error timeout))
@@ -2934,13 +2669,13 @@ revision 1, which this slice does not send."
 
 (ert-deftest techo-sync-test-a-held-create-whose-budget-was-spent-says-so ()
   "A held create whose budget was spent before the restore says it is spent.
-The probe and two lost creates; the third create, the fourth request,
-meets the restore.  It stalls at its first read, before sending it,
-and a resume reads its node."
+The create refused 503, then lost twice; the fourth request meets the
+restore.  It stalls at its first read, before sending it, and a resume
+reads its node."
   (techo-sync-test-session
     (techo-sync-test-synced techo-sync-test-m0)
     (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
+    (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable"))))
     (dotimes (_ 2) (techo-sync-test-reply '(:error timeout)))
     (should (= (plist-get (techo-sync-test-record) :sends) 4))
     (techo-sync-test-reply (techo-sync-test-marked
@@ -3005,20 +2740,28 @@ The Note keeps its own stop and its reason."
   (techo-sync-test-session
     (techo-sync-test-synced techo-sync-test-m0)
     (techo-sync-test-save (techo-sync-test-text))
-    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
     (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "restored"))))
     (should (eq (techo-sync-test-sync :suspect) :unshown))
     (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))))
 
 (ert-deftest techo-sync-test-a-held-lookup-asks-the-given-up-ids-first ()
-  "Rule 9 before rule 5: a given-up ID not yet settled is asked before the own."
+  "Rule 9 before rule 5: a given-up ID not yet settled is asked before the own.
+One an earlier build left `unknown' (an `unknown_request' to a copy
+sent with no mark) is not settled: it is asked again."
   (should (equal (techo-sync--asking '(:machine upload :attempt (:rid "own")
                                                 :given-up ((:rid "g1" :landed 2)
                                                            (:rid "g2" :landed nil))))
                  "g2"))
   (should (equal (techo-sync--asking '(:machine upload :attempt (:rid "own")
                                                 :given-up ((:rid "g1" :landed unknown))))
+                 "g1"))
+  (should (equal (techo-sync--asking '(:machine upload :attempt (:rid "own")
+                                                :given-up ((:rid "g1" :landed 2))))
                  "own"))
+  ;; Rule 9's settle: the one left `unknown' is still to ask, never landed.
+  (should (equal (techo-sync--settle-facts '(:machine upload :attempt (:rid "own"))
+                                           '((:rid "g1" :landed unknown)) nil)
+                 '(given-up-open)))
   (should (equal (techo-sync--asking '(:machine create :rid "own"
                                                 :given-up ((:rid "c1" :landed nil))))
                  "c1")))
@@ -3030,7 +2773,7 @@ The Note keeps its own stop and its reason."
     (should (equal (plist-get (car (techo-sync-apply-effects
                                     '(:given-up ((:rid "g1" :landed 2)
                                                  (:rid "g2" :landed unknown)))
-                                    nil '(write-given-up) context))
+                                    '(write-given-up) context))
                               :given-up)
                    '((:rid "g1" :landed nil) (:rid "g2" :landed nil))))))
 
@@ -3038,21 +2781,6 @@ The Note keeps its own stop and its reason."
   "Return the latest save of the upload specs below: a Note value."
   (list :id techo-sync-test-id :kind "note" :title "Shopping" :body "* apples\n"
         :content-type "text/org" :tags ["work"] :props nil))
-
-(ert-deftest techo-sync-test-rule-1s-read-at-the-budget-is-spent ()
-  "Rule 1's read finds the node as it was, its budget spent: `budget-spent'.
-No named trace of the models reaches it; their explorations do."
-  (let* ((answer (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 7
-                                                                     '((tags . ["work"])))))
-         (node (techo-sync--node (techo-sync--json answer)))
-         (record (list :id techo-sync-test-id :machine 'upload :state 'checking :reading t
-                       :sends 4 :live 5 :save (techo-sync-test-upload-save) :base node
-                       :attempt (list :value (techo-sync-test-upload-save) :rid "r1"
-                                      :if-match 7 :mark "m" :was node))))
-    (should (equal (techo-sync-facts record '(:keeps t) 'head
-                                     (list :answer answer :token 5 :sync '(:synced "m")))
-                   '(flag-set base-mark-stale reading live holds-attempt as-it-was
-                              budget-spent)))))
 
 (ert-deftest techo-sync-test-own-replay-past-its-revision-at-the-budget-is-spent ()
   "Our own live replay, the node written since the revision it names, budget spent.
@@ -3068,7 +2796,7 @@ No named trace of the models reaches it; their explorations do."
                        :attempt (list :value (techo-sync-test-upload-save) :rid "r1"
                                       :if-match 7))))
     (should (memq 'budget-spent
-                  (techo-sync-facts record '(:keeps t) 'replayed
+                  (techo-sync-facts record 'replayed
                                     (list :answer answer :token 5 :rid-sent "r1"))))))
 
 (ert-deftest techo-sync-test-a-412-stall-resumes-with-the-heads-read ()
@@ -3077,61 +2805,31 @@ No named trace of the models reaches it; their explorations do."
   (should (eq (techo-sync--stage '(:machine upload) 'precondition-failed 'waiting nil)
               'checking)))
 
-(ert-deftest techo-sync-test-unknown-request-is-final-only-when-every-copy-was-marked ()
-  "A given-up ID's `unknown_request' is final only if every copy was marked.
-After a sync, a create sent with none (`bare'), or a PUT whose kept
-copy had none, stays unknown, not dropped."
+(ert-deftest techo-sync-test-unknown-request-drops-a-given-up-id ()
+  "A given-up ID's `unknown_request' is final: it never lands, and is dropped.
+Every copy carried a mark (rule 2), whatever was synced since: rule 9
+settles it, a create's or a PUT's, and the others stay to be asked in
+turn.  One an earlier build left `unknown' is dropped the same way."
   (let ((left (list :synced techo-sync-test-m1 :left (list techo-sync-test-m0))))
-    (cl-flet ((rest (record facts)
-                (techo-sync--given-up record (list :event 'not-so-far :facts facts
+    (cl-flet ((rest (record)
+                (techo-sync--given-up record (list :event 'not-so-far :facts '(live)
                                                    :rid-sent "g1" :sync left))))
-      (should (equal (rest '(:machine create :bare t
-                                      :given-up ((:rid "g1" :covered t :landed nil)))
-                           '(live))
-                     '((:rid "g1" :covered t :landed unknown))))
-      (should-not (rest '(:machine create
-                                   :given-up ((:rid "g1" :covered t :landed nil)))
-                        '(live))))
-    (cl-flet ((facts (mark)
-                (techo-sync-facts
-                 (list :machine 'upload :state 'looking :live 3
-                       :attempt '(:rid "own" :value (:body "b\n")) :sends 1
-                       :given-up '((:rid "g1" :covered t :landed nil))
-                       :kept (list (list :rid "g1" :mark mark)))
-                 nil 'not-so-far
-                 (list :answer (techo-sync-test-answer 404 '((code . "unknown_request")))
-                       :token 3 :rid-sent "g1" :sync left))))
-      (should (memq 'given-up-unmarked (facts nil)))
-      (should-not (memq 'given-up-unmarked (facts techo-sync-test-m0))))))
-
-(ert-deftest techo-sync-test-a-base-from-before-any-mark-is-read-first ()
-  "Rule 1: once a mark is held, a base kept with none is read before it is written.
-On the node as it was the request goes with the mark synced to;
-otherwise nothing goes."
-  (dolist (same '(t nil))
-    (techo-sync-test-session
-      (techo-sync-test-created)
-      (should-not (plist-get (techo-sync-test-record) :base-mark))
-      (techo-sync-test-synced techo-sync-test-m0)
-      (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
-      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
-      (should (plist-get (techo-sync-test-record) :reading))
-      (techo-sync-test-reply
-       (techo-sync-test-marked
-        techo-sync-test-m0
-        (techo-sync-test-answer 200 (techo-sync-test-node
-                                     techo-sync-test-id 1
-                                     (and (not same) '((title . "Theirs")))))))
-      (if (not same)
-          (progn (should-not techo-sync-test-wire)
-                 (should (plist-get (techo-sync-test-record) :stopped)))
-        (let ((put (techo-sync-test-request)))
-          (should (equal (plist-get put :method) "PUT"))
-          (should (equal (techo-sync-test-header put "If-Match") "\"1\""))
-          (should (equal (techo-sync-test-header put "Techo-Mark") techo-sync-test-m0))
-          (should (equal (plist-get (techo-sync-test-record) :base-mark)
-                         techo-sync-test-m0))
-          (should-not (plist-get (techo-sync-test-record) :reading)))))))
+      (should (equal (rest '(:machine create
+                                      :given-up ((:rid "g1" :landed nil) (:rid "g2" :landed nil))))
+                     '((:rid "g2" :landed nil))))
+      (should-not (rest '(:machine upload :given-up ((:rid "g1" :if-match 1 :landed nil)))))
+      (should-not (rest '(:machine upload :given-up ((:rid "g1" :landed unknown))))))
+    (let ((facts (techo-sync-facts
+                  (list :machine 'upload :state 'looking :live 3
+                        :attempt '(:rid "own" :value (:body "b\n")) :sends 1
+                        :given-up '((:rid "g1" :landed nil))
+                        :kept (list (list :rid "g1" :mark nil)))
+                  'not-so-far
+                  (list :answer (techo-sync-test-answer 404 '((code . "unknown_request")))
+                        :token 3 :rid-sent "g1" :sync left))))
+      (should (equal (list (and (memq 'asked facts) t) (and (memq 'given-up-none facts) t)
+                           (and (memq 'given-up-open facts) t))
+                     '(t t nil))))))
 
 (ert-deftest techo-sync-test-an-answer-showing-a-mark-left-behind-is-dropped ()
   "A late answer of the database a restore replaced settles nothing.
@@ -3179,19 +2877,15 @@ A request out is held and its node read; a Note at rest is unchanged."
 (ert-deftest techo-sync-test-a-held-create-goes-again-with-the-new-mark ()
   "A create out at a restore is held, its node read, its ID looked up.
 No node and `unknown_request': the same create again, its ID, with the
-new mark.  With the flag set by an earlier write, that is the fourth
-request of its budget, and it goes at once.  After a probe the hold's
-answered reads spent the budget: the Note stalls, saying so, and a
-resume sends it."
-  (dolist (probe '(nil t))
+new mark.  That is the fourth request of its budget, and it goes at
+once.  After a first copy refused 503 the hold's answered reads spent
+the budget: the Note stalls, saying so, and a resume sends it."
+  (dolist (refused '(nil t))
     (techo-sync-test-session
       (techo-sync-test-synced techo-sync-test-m0)
-      (unless probe
-        (techo-store-set-field techo-sync--store :fresh nil)
-        (techo-store-set-field techo-sync--store :keeps t))
       (techo-sync-test-save (techo-sync-test-text))
-      (when probe
-        (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request")))))
+      (when refused
+        (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable")))))
       (let* ((create (techo-sync-test-request))
              (rid (techo-sync-test-header create "Techo-Request-Id")))
         (techo-sync-test-reply (techo-sync-test-marked
@@ -3207,7 +2901,7 @@ resume sends it."
                         techo-sync-test-m1
                         (techo-sync-test-answer 404 '((code . "unknown_request")))))))
           (should (equal (plist-get lookup :url) (concat "http://techo.test/v1/requests/" rid))))
-        (when probe
+        (when refused
           (let ((record (techo-sync-test-record)))
             (should (equal (list (plist-get record :state) (plist-get record :stage)
                                  (plist-get record :sends) (plist-get record :stopped)
@@ -3233,11 +2927,13 @@ resume sends it."
 
 (defun techo-sync-test-held (&optional create)
   "Hold the Note's PUT after a restore, or with CREATE its create.
-Its node's read is on the wire.  Return the held request's ID."
+A create's first copy is refused 503, so the restore meets its second
+request.  Its node's read is on the wire.  Return the held request's
+ID."
   (techo-sync-test-synced techo-sync-test-m0)
   (if create
       (progn (techo-sync-test-save (techo-sync-test-text))
-             (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request")))))
+             (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable")))))
     (techo-sync-test-created)
     (techo-sync-test-save (techo-sync-test-text nil "* one\n")))
   (let ((rid (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id")))
@@ -3304,6 +3000,28 @@ resume starts the hold again; last the lookup and the request again."
        (equal (last sent 2) '(("GET" "/v1/requests/ID") ("PUT" "/v1/nodes/ID")))
        (cl-every (lambda (s) (member s '(("GET" "/v1/nodes/ID") ("GET" "/v1/requests/ID"))))
                  (butlast sent))))
+
+(ert-deftest techo-sync-test-a-lookups-plain-404-is-a-fault ()
+  "A lookup's 404 whose code is not `unknown_request' is not Techo's answer.
+A proxy's 404, with another code or none, says nothing of the ID: it is
+a fault, and the hold starts again from its read, as after a 503; the
+held request is not taken as never landed.  The hold then goes on to
+its end: the request again, as it was, under the new mark."
+  (dolist (plain (list (techo-sync-test-answer 404 '((code . "not_found")))
+                       (techo-sync-test-answer 404)))
+    (techo-sync-test-session
+      (let ((rid (techo-sync-test-held)))
+        (cl-flet ((m1 (answer) (techo-sync-test-marked techo-sync-test-m1 answer)))
+          (techo-sync-test-reply (m1 (techo-sync-test-answer
+                                      200 (techo-sync-test-node techo-sync-test-id 1))))
+          (should (equal (techo-sync-test-urls)
+                         (list (concat "http://techo.test/v1/requests/" rid))))
+          (techo-sync-test-reply (m1 plain))
+          (let ((record (techo-sync-test-record)))
+            (should (equal (list (plist-get record :held) (plist-get record :outcome)
+                                 (plist-get record :stopped) (techo-sync-test-urls))
+                           (list t nil nil (list (techo-sync-test-node-url))))))
+          (techo-sync-test-hold-goes-on rid))))))
 
 (ert-deftest techo-sync-test-a-timeout-in-the-hold-reads-the-node-again ()
   "A hold's read or lookup that gets no answer leaves the Note held.
@@ -4465,7 +4183,6 @@ put on by hand: a stand-in for a page shown while the request was out."
     (dolist (revision '(1 2))
       (techo-sync-test-session
         (techo-sync-test-save (techo-sync-test-text))
-        (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "unknown_request"))))
         (behind revision)
         (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
                                                             techo-sync-test-id 1)))
@@ -5683,7 +5400,7 @@ key from memory and says to log in; the work is kept."
   (techo-sync-test-session
     (setq techo-sync-server "http://other.test")
     (techo-sync--send (techo-http-make-request "GET" (techo-sync--url "/v1/account") nil nil)
-                      "probe" #'ignore)
+                      "account" #'ignore)
     (should (equal (plist-get (car techo-sync-test-sent) :url)
                    "http://other.test/v1/account"))
     (should-not (techo-sync-test-header (car techo-sync-test-sent) "Authorization"))))
@@ -5703,9 +5420,9 @@ Forgetting the last Note removes the hook."
               (should (techo-note-v7-p id))
               (should (memq #'techo-sync--after-save after-save-hook))
               (save-buffer)
-              (should (eq (plist-get (techo-sync-record id) :state) 'probing))
-              (should (string-search "/v1/requests/"
-                                     (plist-get (techo-sync-test-request) :url)))
+              (should (eq (plist-get (techo-sync-record id) :state) 'creating))
+              (should (equal (plist-get (techo-sync-test-request) :url)
+                             (concat "http://techo.test/v1/nodes/" id)))
               (techo-sync-forget (buffer-file-name))
               (should-not (memq #'techo-sync--after-save after-save-hook))))
         (kill-buffer buffer)))))
@@ -5762,28 +5479,32 @@ A record put again replaces it."
       (techo-store-close store))))
 
 (ert-deftest techo-sync-test-the-store-keeps-one-sync-record ()
-  "The client's one sync record starts synced to no mark, and is copied both ways."
+  "The client's one sync record starts with a sync due, and is copied both ways.
+It holds no mark, so its first write waits for the sync's own read."
   (let ((store (techo-store-open nil)))
     (unwind-protect
         (progn
           (should (equal (techo-store-sync store)
-                         '(:synced nil :left nil :suspect nil :sends 0 :round 0
+                         '(:synced nil :left nil :suspect :unshown :sends 0 :round 1
                                    :stalled nil)))
+          ;; Each read is a copy, the new store's too.
+          (plist-put (techo-store-sync store) :round 9)
+          (should (eql (plist-get (techo-store-sync store) :round) 1))
           (let ((sync (techo-store-sync store)))
             (techo-store-put-sync store (plist-put sync :synced "00000000000000a0"))
             (plist-put sync :synced "changed")
             (should (equal (plist-get (techo-store-sync store) :synced) "00000000000000a0"))
             (plist-put (techo-store-sync store) :round 9)
-            (should (eql (plist-get (techo-store-sync store) :round) 0))))
+            (should (eql (plist-get (techo-store-sync store) :round) 1))))
       (techo-store-close store))))
 
 (ert-deftest techo-sync-test-the-logs-are-bounded ()
   "Each log keeps `techo-sync-log-size' entries.
-Six requests answered, the probe first: the five puts after it are kept."
+Six requests answered, the create first: the five puts after it are kept."
   (techo-sync-test-session
     (let ((techo-sync-log-size 5))
       (techo-sync-test-created)
-      (dotimes (i 4)
+      (dotimes (i 5)
         (let ((title (format "Title %d" i)))
           (techo-sync-test-save (techo-sync-test-text title))
           (techo-sync-test-reply (techo-sync-test-echoed
@@ -5937,7 +5658,9 @@ session signed in under the lock."
       ;; Another account's key for the server: a first login never reads it.
       (techo-sync--key-save "techo.test" "80" techo-sync-test-k2 "techo_other")
       (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))
-      (should (equal (techo-sync-test-paths) '("/v1/login" "/v1/account" "/v1/changes/latest")))
+      ;; The feed's end, then the sync's own read: a new store's sync is due.
+      (should (equal (techo-sync-test-paths) '("/v1/login" "/v1/account" "/v1/changes/latest"
+                                               "/v1/changes/latest")))
       (should-not (string-search "techo_other" (format "%S" techo-sync-test-sent)))
       (should (equal seen nil))
       (should (eql (file-modes (techo-sync-test-scope)) #o700))
@@ -6123,24 +5846,43 @@ key for the same server, in auth-source, is never sent."
            (cl-letf (((symbol-function 'techo-sync--key-save) #'ignore))
              (should (eq (techo-sync-login "ada@example.com" "pass word") 'not-stored)))))
         (_
+         ;; The sign-in, the sync's own read (a new store's sync is due),
+         ;; then the logout's revoke.
          (let ((techo-sync-test-script
                 (append (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)
-                        (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+                        (list (lambda (_)
+                                (techo-sync-test-marked
+                                 techo-sync-test-m0
+                                 (techo-sync-test-answer 200 '((cursor . "c9") (seq . 9)))))
+                              (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
            (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))
            (should (eq (techo-sync-logout) 'signed-out)))))
       (techo-sync-test-restart)
       ;; Another data directory's key for the same server.
       (techo-sync--key-save "techo.test" "80" techo-sync-test-k2 "techo_b_secret")
-      (let ((techo-sync-test-script
-             (append (techo-sync-test-login-script techo-sync-test-k3 "techo_k3_secret")
-                     (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
-        (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+      ;; Each scripted answer meets its own request: the login, the account,
+      ;; then the feed's end where the store keeps no cursor, then the revoke
+      ;; of a key left for revoking.  The sync's own read, where one is due,
+      ;; stays on the wire.
+      (let* ((login (techo-sync-test-login-script techo-sync-test-k3 "techo_k3_secret"))
+             (techo-sync-test-script
+              (pcase case
+                ('killed (append login
+                                 (list (lambda (_) (techo-sync-test-answer
+                                                    200 '((revoked . 1)))))))
+                ('not-stored login)
+                (_ (seq-take login 2)))))
+        (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))
+        (should-not techo-sync-test-script))
       (should-not (string-search "techo_b_secret" (format "%S" techo-sync-test-sent)))
       (should (equal (list case (techo-sync-test-paths))
                      (list case (pcase case
+                                  ;; Then the sync's own read: no mark was ever read.
                                   ('killed (list "/v1/login" "/v1/account" "/v1/changes/latest"
-                                                 (format "/v1/keys/%s/revoke" techo-sync-test-k1)))
-                                  ('not-stored '("/v1/login" "/v1/account" "/v1/changes/latest"))
+                                                 (format "/v1/keys/%s/revoke" techo-sync-test-k1)
+                                                 "/v1/changes/latest"))
+                                  ('not-stored '("/v1/login" "/v1/account" "/v1/changes/latest"
+                                                 "/v1/changes/latest"))
                                   (_ '("/v1/login" "/v1/account")))))))))
 
 (ert-deftest techo-sync-test-a-new-key-is-left-for-revoking-till-it-signs-in ()
@@ -6161,7 +5903,8 @@ login's key."
         (advice-remove 'techo-sync--key-drop 'techo-sync-test))
       (should (equal (list (techo-sync-field :revoke) dropped (techo-sync-test-paths)
                            (techo-sync--key-read "techo.test" "80" techo-sync-test-k1))
-                     (list nil nil '("/v1/login" "/v1/account" "/v1/changes/latest")
+                     (list nil nil '("/v1/login" "/v1/account" "/v1/changes/latest"
+                                     "/v1/changes/latest")
                            (cons techo-sync-test-k1 techo-sync-test-key))))))
   (dolist (first '(t nil))
     (techo-sync-test-scoped
@@ -6406,10 +6149,12 @@ The buffer stays as it was, and the store does not name the file."
 
 (defun techo-sync-test-on-disk ()
   "Sign in to a store on disk, then enrol and create the Note.
-The feed's end is then seq 9."
+The feed's end is then seq 9.  The new store's sync is due: its own
+read, after the sign-in, shows the mark m0."
   (let ((techo-sync-test-script (techo-sync-test-login-script techo-sync-test-k1
                                                               techo-sync-test-key)))
     (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+  (techo-sync-test-read-mark techo-sync-test-m0)
   (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))
   (techo-sync-test-created))
 

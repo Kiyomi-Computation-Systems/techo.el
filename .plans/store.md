@@ -17,8 +17,16 @@ the store in memory, for the unit specs only (M1b3b).
 | Table | Rows |
 |---|---|
 | `meta` | `schema`, the schema's version (1); `sync`, the client's one sync record of the restore mark |
-| `fields` | the server's fields, by name: the flag (`:fresh`, `:keeps`), the cursor and `:seq`, `:account`, `:key-id`, the enrolled files |
-| `records` | each Note's record, by node ID: base, agreement, frozen request, request ID and covered mark, given-up IDs, tag acknowledgment, the hold, what is owed |
+| `fields` | the server's fields, by name: the cursor and `:seq`, `:account`, `:key-id`, the enrolled files |
+| `records` | each Note's record, by node ID: base, agreement, frozen request, request ID, given-up IDs, tag acknowledgment, the hold, what is owed |
+
+**A client that holds no mark has a sync due.** A new store has no sync
+record and reads as `(:synced nil :left nil :suspect :unshown :sends 0
+:round 1 :stalled nil)`: synced to none, a sync due with no mark shown to
+bring it (`techo-store-fresh-sync`). So no create or write goes before the
+sync's own read gives the first mark (restore-mark.md, rule 2). A stored
+record that holds no mark and has no sync due is read as due too, a round
+after its own (`techo-store-sync-due`).
 
 A value is Lisp: printed with every print variable bound (no cut, floats in
 full, newlines and control characters escaped) and read back with `read`,
@@ -38,7 +46,15 @@ or one holding a table the store did not make, beside ours or not, is refused
 with its version and this one's. The check runs before WAL is set, so a
 refused file is left as it was: its journal mode, and no log beside it.
 SQLite's own tables (`sqlite_stat1`, which `ANALYZE` makes) are not judged.
-Nothing is migrated.
+Nothing is migrated. Fields an earlier build stored that this one does
+not read are kept and ignored: a record's `:covered`, `:bare` and `:reading`,
+the server's `:fresh` and `:keeps`. A given-up ID an earlier build left
+`:landed unknown` is asked again (rule 9). A record left in `probing`
+takes no step: a save or a resume stops it, visibly
+([one-note.md](one-note.md#the-stops)); the file keeps the edit, and only
+forgetting the file and enrolling it again moves it on. An upload record
+whose base an earlier build kept with no mark is stopped at its next
+write, nothing sent: no write goes without a mark.
 
 ## The floors
 
@@ -142,14 +158,14 @@ A session opens the store at the first command, or the first read of a
 record or a field, that needs it: the login, an enrol, a save of an enrolled
 file. A store an earlier session left takes the restart first:
 
-- No fields yet: the flag is fresh.
 - Nothing is on the wire. Each Note whose request was out takes the event a
   lost answer gives it, through its table: `restart` (create) or `recover`
   (upload). That clears `:in-flight`; the request goes again, or is looked up.
   It counts against the Note's budget of 4 requests, as a timeout does: a
   Note in the middle of a restore's reads can stop saying its budget is spent,
-  for the person to resume. A new Note whose fourth probe was out stalls at
-  the sign-in, "no answer after 4 requests; resume to try again" (M1a2).
+  for the person to resume. A new Note whose fourth create was out stalls at
+  the sign-in, "the create got no answer after 4 requests; resume to try
+  again".
 - **A stalled Note stays stalled**, its words in its record: nothing of it was
   out, so the restart takes nothing for it. A save says it is stopped; a
   resume sends again.
@@ -177,7 +193,9 @@ file. A store an earlier session left takes the restart first:
   (M1c1), after the steps above: each regular `.techo-write-*` file beside
   an enrolled Note's file, the one a symbolic link names, goes.
 - Nothing is sent before the login. The login keeps a stored cursor: it does
-  not read the feed's end again.
+  not read the feed's end again. A new store's login reads it, and then the
+  sync, due since the store holds no mark, reads `GET /v1/changes/latest`
+  once more for the first mark.
 - **A stalled sync** of the restore mark is shown again at each sign-in, in
   the words `techo-sync-sync-stop` gives.
 - The sync's own read, if it was out, goes again; its count goes up by one.
@@ -186,27 +204,28 @@ file. A store an earlier session left takes the restart first:
 
 ## Verification
 
-- `make test`: 40 store ERT specifications
+- `make test`: 41 store ERT specifications
   ([techo-store-test.el](../test/techo-store-test.el)): the floors, the
   settings, the wrapper, the write path, the cursor, every kind of value a
-  record holds, the schema, SQLite only in the helpers; then the shell on a
+  record holds, a sync record with no mark read as due, the schema, SQLite
+  only in the helpers; then the shell on a
   fake server: one transaction per event and the send after it, an event that
   does not commit, the restore's one commit, a later session, a stalled sync
-  shown at each sign-in, a new Note's probes lost offline stalled across a
-  restart (M1a2), a waiting Note still waiting in a later session till
-  its facts change (M1a4), a cut save named, every backoff ended at a restart,
-  and **the round trip killed at each of its 21 commits**, right after and
+  shown at each sign-in, a new Note's creates lost offline stalled across a
+  restart, a waiting Note still waiting in a later session till
+  a step ends it (M1a4), a cut save named, every backoff ended at a restart,
+  and **the round trip killed at each of its 16 commits**, right after and
   just before, each finished by a new session: the worker's write sits
   between two of them. It fails if no commit was covered, or one skipped.
 - `make check-probes`: a child Emacs is killed with SIGKILL just before a
   commit and just after one; the reopened file has all of that transaction
   or none of it ([probe-store-kill.el](probe-store-kill.el)).
 - `make check-e2e-kills` (host): against a real server at the pin, the round
-  trip killed with SIGKILL after each of its 22 commits and file writes, with
+  trip killed with SIGKILL after each of its 17 commits and file writes, with
   url.el and with
   curl; a new Emacs on the same files finishes it. One node, created once; the
   final text on the server and in the file; the record at rest.
-- [store-mutations.md](store-mutations.md): 68 mutants: 68 killed, 0 survived.
+- [store-mutations.md](store-mutations.md): 70 mutants: 70 killed, 0 survived.
   `make check-e2e-breakages` adds three the kill sweep must fail.
 
 ## What is claimed about power loss

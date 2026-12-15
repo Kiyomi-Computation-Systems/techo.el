@@ -87,8 +87,8 @@ class Server(NamedTuple):
     fmt: int              # the cursor format
     clock: int
     breaks: int           # ghost: restores and swaps that changed what the server held
-    shows: bool = True    # it shows the mark on its answers and checks a write's (M1r2); False: a server
-    #                       before the mark, or a proxy that strips it: the guide's "not covered"
+    shows: bool = True    # it shows the mark on its answers and checks a write's (M1r2); False: no answer
+    #                       shows one, as through a proxy that strips it: the guide's "not covered"
 
 
 def node_of(s, n):
@@ -957,29 +957,25 @@ def explore(start, depth, swapped=True):
     return len(seen), transitions, counts, (blind, proved, marked)
 
 
-def world(left, synced=True, shows=True, held=True):
+def world(left, synced=True, shows=True):
     """Two nodes at revision 1 and the edge a -> b, made before the feed.
     SYNCED: the client holds them, caught up, with a's base; else it starts
     empty and replays from the beginning. SHOWS: the server shows the restore
     mark and checks a write's (M1r2); the client then holds the mark its
-    base was read with, unless not HELD: an install from before the mark,
-    whose base has none and is read again before it is written (rule 1);
-    else neither has one."""
+    base was read with; else neither has one."""
     a, b = SNode(1, 1, 1, "A", "t", HOME), SNode(1, 2, 1, "B", "t", HOME)
     rows = (Row("create", "a", 1, None, NO_LINK, 1), Row("create", "b", 1, None, NO_LINK, 2),
             Row("link", "a", 1, None, None, 3))
     versions = frozenset({("a", 1, 1, "A", "t", HOME, None), ("b", 1, 2, "B", "t", HOME, None)})
     s = Server((("a", a), ("b", b)), frozenset(), frozenset({EDGE}), rows,
                frozenset({("a", 1, ("A", "t")), ("b", 1, ("B", "t"))}), (), versions, versions, 0, 0, 3, 0, shows)
-    mark = 0 if shows and held else None
+    mark = 0 if shows else None
     if synced:
         c = Client(cursor=cursor(s, 3), seq=3, caught_up=True,
                    heads=(Head("a", 1, 1, 1, ("t", HOME)), Head("b", 1, 2, 1, ("t", HOME))),
                    bodies=(Body("a", 1, "A"), Body("b", 1, "B")), edges=frozenset({EDGE}), mark=mark)
     else:
-        c = Client(mark=mark)   # empty, the mark held from an earlier session; none if not HELD
-    if synced and not held:
-        c = replace(c, settle=frozenset({"a"}))   # rule 1: a base held from before the mark is read again
+        c = Client(mark=mark)   # empty, the mark held from an earlier session
     return World(s, None, c, Local(Base(1, 1, 1, "A", "t", HOME, mark=mark), ("A", "t", HOME)), 0, frozenset(), (),
                  left, Ghost())
 
@@ -1009,8 +1005,6 @@ SEEDS = (
      world(Left(peers=1, places=2, edits=1, backups=1, restores=1)), 12, Expect(True, marked=True)),
     ("Restore and purge, the mark: a backup, a peer act, a purge, our edit",
      world(Left(peers=1, purges=1, edits=1, backups=1, restores=1)), 12, Expect(True, marked=True)),
-    ("Restore with no mark held, the mark: an install from before it, a backup, two peer acts, our edit, a loss",
-     world(Left(peers=2, edits=1, drops=1, backups=1, restores=1), held=False), 12, Expect(True, marked=True)),
     ("A proxy strips the mark from the sync's read, a restore: a backup, a peer act, our edit, a loss",
      world(Left(peers=1, edits=1, drops=1, backups=1, restores=1))._replace(strips="sync"), 11, Expect(True)),
     ("A proxy strips every mark after one was learnt, a restore: a backup, a peer act, our edit, a loss",

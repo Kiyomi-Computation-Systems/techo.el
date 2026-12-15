@@ -18,18 +18,21 @@ contract; the server's traces and source are what this build does.
    of the answer it was read in. Upload and the queue keep it on the record
    (`mark`); the incoming core keeps it on `Base` and the epoch's mark on
    its record. A create holds no revision (a queue record made locally
-   keeps the mark of the last sync until its base comes). A base held from before the
-   client kept marks has none: once the client holds a mark, the node is
-   read again before that base is written (upload's `reading`: the request
-   is frozen, the head read, and it goes with the head's mark only on the
-   node as it was, else it is decided as after a `412`; the queue's
-   dispatch reads first).
+   keeps the mark of the last sync until its base comes). The guide adds:
+   "A revision you held before you kept marks has none: read its node
+   again before you write it." This build reads none such: nothing is
+   sent or taken before its first mark (rule 2), so every base it reads
+   comes with one. A record an earlier build stored is not migrated
+   ([store.md](store.md#what-is-kept-and-where)).
 2. **Send a revision only with its own mark.** A replace, a move, a Task
    or lifecycle command, a purge and move-children carry the base's mark. A
    create, a link, an unlink and a tag command carry the mark of the last
-   sync (`synced`). Before a first mark is held, none (a create that went
-   with none is marked `bare`: after a sync its `unknown_request` is not
-   final). A write frozen from a base read before the last sync carries
+   sync (`synced`). A client that holds no mark has a sync due from the
+   start, so its first write waits for the sync's own read: the guide,
+   "Before your first write, read once: `GET /v1/changes/latest` gives you
+   a mark. A client that keeps marks never sends a write without one." A
+   new store reads it once signed in, so a first save is one `PUT` answered
+   `201`. A write frozen from a base read before the last sync carries
    that base's old mark: the server refuses it `restored`, and the node is
    read again (rule 3). A revision is never sent with a mark it was not
    read in.
@@ -59,7 +62,7 @@ contract; the server's traces and source are what this build does.
    this one, and decides nothing (round 4). The same mark as
    synced to: the answer was late, its mark goes to `left`, and work goes
    on. None held yet: it is the first mark (the incoming core starts again
-   under it, so what it held from before the mark is read again). Another:
+   under it). Another:
    a restore. The new mark is the one synced to, and the old one is kept
    in `left`. Upload, create and the queue hold every request sent with
    the old mark and read its node again (`restore-learned`, every node);
@@ -125,9 +128,10 @@ contract; the server's traces and source are what this build does.
    it, for the database now serving to settle (the M1r4 review: else our
    own write was merged as a peer's). Found: it landed, the backup held it, at that
    revision: recovered as from a replay, never called lost, never applied
-   twice. `unknown_request`: it never lands, but only because every copy
-   carried a mark; a copy with none can still land, so such a request is
-   not final and reviews `unresolved`, as an uncovered one does. Then the
+   twice. `unknown_request`: it never lands, because every copy
+   carried a mark (the guide: "`unknown_request` is final here only because
+   every copy carried a mark"), and every copy this client sends carries
+   one. Then the
    frozen request: on the node as it was, it goes again unchanged, its ID,
    with the new mark; otherwise it is lost to the restore and decided as
    after a final `412`. A given-up request is never sent again; the guide
@@ -189,18 +193,18 @@ is looked up before anything, even with the fingerprint matching, and its
 ## A server or proxy that shows no mark
 
 The guide, "What it does not cover": no `Techo-Mark` where one should be
-means the client is not covered. A server that never shows one leaves the
-client as safe as it is today:
-
-- An answer with no mark is judged exactly as before. It neither reveals a
-  restore nor settles anything the mark would.
-- A request sent with no mark is never held as final by the mark: its
-  `unknown_request` after a restore is not final (a copy with none can still
-  land), and the old rules decide: rule 9, the covered flag, the review.
-- The rollback proofs and the `410` stay.
+means the client is not covered. The guide describes no Techo that shows
+none. This client sends no write without a mark: a client that holds none
+has a sync due, and only the sync's own read can give it one. Behind a
+server or proxy that shows none from the start, every such read shows
+none, and the sync stalls, visibly, before the first write (the sync
+table's `mark-none`, then `budget-spent`): nothing is sent and nothing
+settles. The incoming core's model keeps a run on a server that shows no
+mark, its write sent with none: the rollback proofs and the `410` are all
+it has there, and they stay.
 
 A proxy that strips the mark **after the client learnt one** is not
-covered either, and the client does not claim today's safety there; it
+covered either; the client
 stops, visibly, within a budget (the M1r2 review, round 3):
 
 - **Stripped from the sync's read alone** (S2-C): the read decides nothing
@@ -224,13 +228,11 @@ The 0h window: after `techo restore` a write of ours could land on a
 revision number the restore reused, over another device's version, unseen.
 With the mark sent, it cannot: an old-mark copy is refused, and a copy with
 the new mark names a revision read under it. The incoming explorations
-count no such write in the four `techo restore` runs (6, 170 and 0 before in
-the first three; the fourth starts from an install that holds no mark)
+count no such write in the three `techo restore` runs (6, 170 and 0 before)
 and assert it on every write that carried the mark.
 
-Not covered, as the guide says: a client that sends no mark; a server
-before the mark, or a proxy that strips it (above: a stall, not today's
-safety); a database file put back by hand (it keeps its mark: the
+Not covered, as the guide says: a client that sends no mark; a proxy that
+strips it (above: a stall); a database file put back by hand (it keeps its mark: the
 hand-swap run keeps its 8 writes, each the guide's limit). And, from this
 client: **what was settled before any sign of the restore stays**. A
 write that landed, was answered and taken before the client saw any
@@ -309,7 +311,7 @@ command, `review` and `watch`. The review's advice, round 5:
 - every `techo-machine-no-transition` stop: since round 5 a row takes only
   combinations of facts the models met (machines.md), so such a stop
   names a combination to explore in its model, then regenerate; the table
-  is never patched by hand. The shell's own specs met one, an uncovered
+  is never patched by hand. The shell's own specs met one, a
   create's budget spent, now a named spec.
 
 ## Bounds
@@ -349,41 +351,40 @@ command, `review` and `watch`. The review's advice, round 5:
   have the record and the answer as their only parameters, and that none
   has one for the database's mark "now". The evidence is the models' own
   deliveries, not that spec.
-- **The first mark.** Runs start on a server that shows the mark, with the
-  client holding it, or on one that never does; and, since the M1r2
-  review, from an install from before the mark (its bases hold none), with
-  no mark met yet or one met on another Note, with and without a restore.
-  The model's upgrade is to slice 10, before the mark: a server that starts
+- **The first mark.** The create model starts a fresh client too, which
+  holds no mark: its sync is due, and its first create waits for the
+  sync's read (the restore run serves that read on either side of a
+  restore). Upload and the queue start from a client that holds the mark;
+  each keeps a guard for one that holds none (`synced is None`) that no run
+  reaches. The incoming core's runs start on a server that shows the mark,
+  the client holding it, or on one that never does. A server that starts
   showing the mark mid-run is not modelled.
 - **The bulk tag command** takes the mark its call's answer shows, with no
   sync's read: a call names no revision and goes again whatever mark it
   carried, so a late answer's mark costs a refusal and another call, never
   a write on a version unseen.
-- **A copy sent with no mark.** After a sync, `unknown_request` is final
-  only if every copy carried a mark: upload keeps each request's mark,
-  the queue each `Sent`'s, create notes a copy sent with none (`bare`).
-- Explorations: upload to depth 4 from six restore seeds (the sixth, the
+- **Every copy carries a mark.** After a sync, `unknown_request` is final
+  only if every copy carried a mark. Create, upload and the queue check, on
+  every transition, that no create or write goes with none (rule 2).
+- Explorations: upload to depth 4 from seven restore seeds (among them the
   M1r2 review's round 3: our write landed after the backup, its `200`
   delayed and a copy out, so the replaced database's `200` meets a sync
-  due), to depth 5 from
+  due; and both sides of a restore, a copy answered before it and one
+  served after, in either order), to depth 5 from
   three records (merging, review, handoff) decided on a head the restore
   undoes, one peer act before the backup is restored and one after, and to
-  depth 5 from an install from before the mark (and one refused with its
-  base still unmarked, whose retry reads first), with and without a
-  restore, and from both sides of a restore (a copy answered before it,
-  one served after, in either order, for a client holding the mark and one
-  holding none), and to depth 5 from a late refusal of an old copy after
+  depth 5 from a late refusal of an old copy after
   the hold released its request (the run that reaches rule 5's finality
   check); create to depth 5 from seven, the third round 3's create made
-  after the backup with its `201` delayed, the last two both sides of a
-  restore in either order; upload and create to depth 7 from a write (a
+  after the backup with its `201` delayed, the sixth both sides of a
+  restore in either order, the seventh a fresh client whose sync's read is
+  out, served on either side of the restore; upload and create to depth 7 from a write (a
   create) out across a restore behind a proxy that strips the mark, from
   the sync's read alone or from every answer; the queue's restore script to its
   fixpoint (one peer act, one loss, no crash), the M1r2 review's script (a
   move refused, retried, refused again, three peer acts either side of the
-  restore, one loss, no resend on a timeout) to its fixpoint, and the restore
-  script from an install from before the mark, without a restore (with
-  resends) and with one (without), and a save across a restore behind
+  restore, one loss, no resend on a timeout) to its fixpoint, and a save
+  across a restore behind
   each stripping proxy to its fixpoint; and (round 4, so the runs find this
   class of fault themselves) rule 9's recovery of every kind of step across
   a restore, each to its fixpoint: a create refused once (409, its folder
@@ -398,24 +399,24 @@ command, `review` and `watch`. The review's advice, round 5:
   never met. A cell reached means a sync met such a record and every check
   held after it, not that each line of the sync's handling there is needed:
   the hold of a stalled request is redundant (its next copy is refused
-  `restored`, which holds it), kept so the hold comes at once (round 5); the incoming core's four restore runs at
-  depth 12 (the fourth from an install from before the mark), one behind
+  `restored`, which holds it), kept so the hold comes at once (round 5); the incoming core's three restore runs at
+  depth 12, one behind
   each stripping proxy at depth 11, and the one
   with archives and moves again on a server that shows no mark (the run
   that exposes a base's place taken from what was sent, which the mark's
   own runs never show: no write lands blind there).
   The bulk tag command's model has no restore run: named specifications
   hold its call, its refusal and its call again. What is left: upload's
-  five restore seeds keep one peer act (with two, depth 4 grows the run
+  seven restore seeds keep one peer act (with two, depth 4 grows the run
   about two and a half times and finds nothing new; the records' seeds
   carry the act before the restore instead), and its records' run reaches
   the review's path whole only in its drains (depth 6 reaches it directly,
   four times the states); the queue's review script runs with no resend on
-  a timeout, and so does its first-mark run across a restore. The sync's
-  read made the queue's restore runs about twice and its first-mark run
-  across a restore about ten times larger, round 3's sync before every
+  a timeout. The sync's
+  read made the queue's restore runs about twice larger,
+  round 3's sync before every
   answer about a third larger again, and round 4's quiet while a sync is
-  due smaller again: the queue's twenty-six runs take about ten minutes in
+  due smaller again: the queue's twenty-four runs take about ten minutes in
   the container.
 - After a restore, the per-node models check the mark's properties (below),
   not the one lineage's oracle (true base, precision): that oracle assumes
@@ -459,9 +460,8 @@ the sync stalled behind a proxy that strips its mark: never with a sync
 due and nothing to send. The M1r2
 review's paths, a merge decided on a head the restore undid, a queue
 recovery reading under the old mark across the sync, a landing taken under
-the old mark and lost to the restore (a create, a move), and a landing of
-the replaced database met with no mark held, are named specifications;
-the explorations above reach them.
+the old mark and lost to the restore (a create, a move), are named
+specifications; the explorations above reach them.
 
 The server's six restore trace files replay whole in
 [check-request-traces.py](check-request-traces.py), every mark compared.
@@ -568,8 +568,18 @@ the restored database.
   M1d2 removed it, and a create stalls at the model's 4)
   ([one-note.md](one-note.md#decisions-to-revisit)). Whether a create should
   stall sooner is not decided here.
-- **A fresh client's first mark.** A create or a write sent before a first
-  mark is held carries none and is not covered by it. Proposed as is.
+- **A fresh client's first mark.** A client that holds no mark has a sync
+  due from the start, so no create or write goes before the sync's own
+  read gives one (rule 2). A new store reads `GET /v1/changes/latest`
+  twice at sign-in: the login's read of the feed's end, then the sync's
+  read. Proposed as is.
+- **An edit not sent when a restore is learnt** (a known difference from
+  the guide). The guide's rule 5, at the pin: "An edit made before the sync
+  and not sent yet is held back the same way: its revision was read under
+  the old mark." This client sends it once, with its base's old mark; the
+  server refuses it `restored`, nothing written, and the request is then
+  held and its node read (rule 3). Nothing lands on a version unseen; it
+  costs one refused request. Planned for M2b.
 - **The sync's stall** (round 3). Four reads that show no mark, the attempt
   budget, then a stall the person resumes. Nothing settles while it lasts,
   so every Note waits on it. Proposed as is. M1r3 shows "no answer to the
@@ -612,18 +622,14 @@ restores the server three times ([one-note.md](one-note.md#verification)).
 | `restore-learned` (sync effect; create, upload, queue event) | Step every node machine with `restore-learned`: a request out is held and its node read again; a queue recovery reads again (a create's asks its given-up IDs anew); a landing taken is held again; a given-up ID's landing learnt is forgotten. The incoming core starts again as on a `410` (M2a ports the core) | Done for every Note, a stopped one too (its read is owed till resumed). The core's start again is M2a's: the feed's next page meets the `410` and stops |
 | `mark-old` (create, upload, queue) | The answer's mark is in `left`: the answer settles nothing | Done, before the table; its request goes again after the backoff |
 | `mark-none` (create, upload) | A `412` `restored` with no mark: to a copy with the synced mark, a sync (above); upload, to a base read before the sync, hold and read the node | Done |
-| `mark-unheld`, `bare`, `set-sent-unmarked` (create) | A create sent before any mark was held: noted, so its `unknown_request` after a sync is not final | Done |
 | `took-landing`, `set-landing-taken` (queue) | A landing taken under the old mark when the sync comes: hold that request again and look it up (rule 5) | Not in the shell: the queue is M3a's |
 | `base-mark-stale` (upload, queue) | The record's base mark is not the synced mark | Done (upload) |
-| `base-unmarked` (upload, queue) | A base from before any mark was kept: read the node before writing it | Done (upload) |
-| `reading`, `set-reading`, `clear-reading` (upload) | Rule 1's read, durable: the frozen request waits for it, none of it sent | Done |
 | `sent-mark-stale` (queue) | The frozen request's copies carry a mark that is not the synced one | Not in the shell: M3a |
-| `held`, `asked-held`, `no-node`, `frozen` (create); `asked-held`, `marked`, `as-it-was`, `frozen` (upload); `held`, `as-it-was` (queue) | Rule 5's facts, from the record, the read after the sync, the request's mark and its node as it was | Done as far as the lookup: `unknown_request` on the node as it was sends the request again; not as it was, the Note stops before the merge (M2b). `found` (the backup kept the write): the tables read that revision back (`fetching`, or a stall staged there when the budget is spent), which is M2b's, so the Note stops saying the write landed. Rule 9's lookups of given-up IDs they lead to, done |
+| `held`, `asked-held`, `no-node`, `frozen` (create); `asked-held`, `as-it-was`, `frozen` (upload); `held`, `as-it-was` (queue) | Rule 5's facts, from the record, the read after the sync and its node as it was | Done as far as the lookup: `unknown_request` on the node as it was sends the request again; not as it was, the Note stops before the merge (M2b). `found` (the backup kept the write): the tables read that revision back (`fetching`, or a stall staged there when the budget is spent), which is M2b's, so the Note stops saying the write landed. Rule 9's lookups of given-up IDs they lead to, done |
 | `restored` (event: create, upload, queue) | A `412` with code `restored` | Done (`techo-http-restored-p`) |
 | `write-base-mark` (upload, queue) | Store the base's mark with the base | Done: the mark synced to |
 | `set-held`, `clear-held` (all three) | The durable hold | Done (create, upload) |
-| Every write | `Techo-Mark`: the base's mark for a write naming a revision; the synced mark for a create, a link, an unlink, a tag command; none before any mark was met | Done for a create and a replace; the rest are M3a's |
-| Rule 1 | A base kept from before any mark was met: read its node again before writing it (`base-unmarked`) | Done |
+| Every write | `Techo-Mark`: the base's mark for a write naming a revision; the synced mark for a create, a link, an unlink, a tag command; no write before the first mark is held (a sync is due until then) | Done for a create and a replace; the rest are M3a's |
 | A record or a recovery the sync meets | Upload: hold a merging, review or handoff record and read its head again; queue: read again a node in rule 9's read or look (`restore-learned`) | A record here is a stopped Note: it takes `restore-learned`, its read owed till resumed |
 | The node as it was | Keep it with each waiting write: the base at freeze (upload, queue), nothing for a create | Done: the attempt's `:was` |
 
@@ -692,8 +698,8 @@ restores the server three times ([one-note.md](one-note.md#verification)).
   still stops the Note there.
 - **No dispatch while a sync is due or stalled.** The rows would send
   nothing; where a combination has no row, the Note would stop.
-- **`undecided`.** Where the models would merge, adopt or decide on a
-  head (a node not as it was, rule 1's read of another node), the shell
+- **`undecided`.** Where the models would merge or decide on a
+  head (a node not as it was), the shell
   stops the Note before the step.
 - **Backoffs.** The sync's read goes again after the create's backoff,
   never while one is out; a request whose answer showed a mark left

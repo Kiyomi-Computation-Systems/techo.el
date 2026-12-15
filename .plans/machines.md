@@ -42,11 +42,11 @@ No row matching signals `techo-machine-no-transition`; two would signal
 <!-- vocabulary create -->
 | | |
 |---|---|
-| States | `empty` `queued` `probing` `creating` `checking` `fetching` `looking` `stalled` `refused` `merging` `review` `established` `handoff` |
-| User and shell events | `capture` `save` `flag-set` (another Note's echo) `dispatch` `restart` `resume` `retry` `apply` `recheck` |
-| Answers | `created` (201), `replayed`, `precondition-failed` (412), `refused` (400, 409), `too-large` (413), `fault` (503, 500, 504), `unauthorized` (401), `not-found`, `head`, `revision`, `found`, `not-so-far`, `restored` (a 412 restored) |
+| States | `empty` `queued` `creating` `checking` `fetching` `looking` `stalled` `refused` `merging` `review` `established` `handoff` |
+| User and shell events | `capture` `save` `dispatch` `restart` `resume` `retry` `apply` |
+| Answers | `created` (201), `replayed`, `precondition-failed` (412), `refused` (400, 409), `too-large` (413), `fault` (503, 500, 504; in the shell also an answer without the request-ID echo), `unauthorized` (401), `not-found`, `head`, `revision`, `found`, `not-so-far`, `restored` (a 412 restored) |
 | The sync's event | `restore-learned` (the sync's read showed a restore: a create out is held, its node read again) |
-| Effects | a field each: the save, the frozen create, its request ID and covered mark, the base, the head, the tag acknowledgment, may-have-landed, the refusal, the result, the given-up IDs, the outcome and its maker's parent, the flag, the stall's stage, the request count, a copy sent with no mark, the hold; and `send-create`, `send-probe`, `send-get`, `send-getrev`, `send-lookup` |
+| Effects | a field each: the save, the frozen create, its request ID, the base, the head, the tag acknowledgment, may-have-landed, the refusal, the result, the given-up IDs, the outcome and its maker's parent, the stall's stage, the request count, the hold; and `send-create`, `send-get`, `send-getrev`, `send-lookup` |
 <!-- end -->
 
 ### Upload ([note-upload.md](note-upload.md), [check-note-upload.py](check-note-upload.py))
@@ -54,11 +54,11 @@ No row matching signals `techo-machine-no-transition`; two would signal
 <!-- vocabulary upload -->
 | | |
 |---|---|
-| States | `idle` `waiting` `probing` `checking` `fetching` `looking` `stalled` `refused` `merging` `review` `handoff` `dead` `stopped` |
-| User and shell events | `save` `save-title` `save-tags` `canonical-write` (the acknowledged tags written back) `flag-set` `dispatch` `recover` (a timeout or a restart) `resume` `retry` `apply` `recheck` |
+| States | `idle` `waiting` `checking` `fetching` `looking` `stalled` `refused` `merging` `review` `handoff` `dead` `stopped` |
+| User and shell events | `save` `save-title` `save-tags` `canonical-write` (the acknowledged tags written back) `dispatch` `recover` (a timeout or a restart) `resume` `retry` `apply` |
 | Answers | `applied` (200), `replayed`, `precondition-failed`, `refused` (400, 409, wrong_state), `too-large`, `request-id-reused`, `fault`, `unauthorized`, `not-found`, `head`, `revision`, `found`, `not-so-far`, `restored` |
-| The sync's event | `restore-learned` (the frozen request held, the head read again; rule 1's read asks its given-up IDs anew) |
-| Effects | as create's, with the attempt for the frozen create, the text, title, tags and generation for the save, the base's mark and rule 1's read; and `send-put` for `send-create` |
+| The sync's event | `restore-learned` (the frozen request held, the head read again) |
+| Effects | as create's, with the attempt for the frozen create, the text, title, tags and generation for the save, and the base's mark; and `send-put` for `send-create` |
 <!-- end -->
 
 The model's `clean`, `unsettled` and `pending` are `idle` seen through its
@@ -140,9 +140,9 @@ facts summarise:
   `set-result` or `set-reason`. The table knows only that the record is in
   `review`.
 - **The merge and the precondition checks**: `merge-conflict`, `merge-kept`,
-  `life-changed`, `adoptable`, `refusal-stands`, `refused-at-command` and the
+  `life-changed`, `refusal-stands`, `refused-at-command` and the
   like are computed by the model's own functions (`merge`, `holds`,
-  `agrees`, `precheck`) and enter as facts.
+  `precheck`) and enter as facts.
 - **The queue's entries**: operations.md's per-entry diagram (queued,
   waiting, held, frozen, done) is never stored by the model: waiting and
   held are worked out at dispatch. The table is the node's record.
@@ -236,7 +236,8 @@ M1a3's two Notes, 843, 1,488, 565 and 21 (1,174,404); with M1a5's
 probe not settled, the same counts, one create row wider (1,174,378);
 with M1d3b2's four waiting runs, 848 create rows, the others unchanged
 (1,175,879); with M1d6's tag-reorder runs, 1,498 upload rows
-(1,178,001). Each
+(1,178,001); with the guide's rule 7 gone (2026-12-14), 449, 763, 489 and
+21 (562,220). Each
 event's rows then name every fact its keys hold: one free in every row, met both
 ways in each, is split on once, both halves keeping the outcome.
 A combination with two facts of one exclusive group is impossible by
@@ -246,19 +247,7 @@ by hand. Since M1a4 a Note waits, sending nothing, where no row takes
 an event the client raises itself, and is tried again when its facts
 change; an answer with no row still stops it
 ([one-note.md](one-note.md#waiting), which lists the combinations met
-since). The shell met three, each now a named spec: an uncovered create's
-budget spent; (M1a2) a new Note's probes lost until its budget was
-spent, which stopped the Note in `probing` (a `restart`, then the
-resume's `dispatch`), a stop the store kept across restarts. The model
-stalls there and a resume asks again; no exploration went that deep.
-And (M1a3) two new Notes: the flag is the server's, so the Notes share
-it, and one Note's probe sets it while it is still fresh, since only a
-create's send clears that. A queued Note's `dispatch` then met `fresh`
-with `flag-set`, a pair the model met only in `creating`, after its
-own probe: its step for another Note, `flag-set`, is a write's echo,
-which clears fresh as it sets the flag. A Note freezing on a flag
-another's probe set sends its create covered, with no probe of its
-own: one row more, and one row's `(not fresh)` dropped.
+since). The shell met one, now a named spec: a create's budget spent.
 `python3 -B machine_tables.py --unmet` lists each
 row the tree gave and how many combinations it took that no key has. The
 specs hold it: no row of any table takes a combination its keys lack
@@ -267,7 +256,7 @@ specs hold it: no row of any table takes a combination its keys lack
 event's rows name exactly the facts its keys hold
 (`events-name-their-facts`); and a literal the closure alone needs counts
 as needed.
-The [mutation record](machine-mutations.md), 158 mutants: 154 killed, 4 survived, mutates the step
+The [mutation record](machine-mutations.md), 150 mutants: 146 killed, 4 survived, mutates the step
 function, each table (a next state changed, an effect dropped, added or
 swapped, a row removed, a guard inverted or dropped, and one per static
 check), the generator (its tie-break, prune, exclusivity, merge, leaf and
@@ -282,7 +271,7 @@ both has its row. These are outside.
 - **What the explorations do not reach.** They are bounded. Create's runs
   go four to seven events deep (one Note, one or two peer actions, the
   seeds note-create.md lists); upload's three to seven (one Note, at most
-  three peer actions, a server with the ID or without); the queue's twenty-six
+  three peer actions); the queue's twenty-four
   scripted runs go to a fixpoint, so each script is whole, but nothing
   beyond its nodes, commands and peer actions is in. An event in a state
   with facts no key of either corpus has together signals
@@ -299,70 +288,63 @@ both has its row. These are outside.
   files hold the shell to them, each step from the model's own record.
   - **The sync**
     ([techo-sync-trace-test.el](../test/techo-sync-trace-test.el)):
-    all 1,500 named steps, 311 with an effect: its facts, its state
+    all 1,251 named steps, 281 with an effect: its facts, its state
     and the six values its effects write. They agree everywhere, with
     no exception. Since M1d3b every sync key the explorations reach
     has a named step (two runs in `check-tag-nodes.py`).
   - **The create**
     ([techo-create-trace-test.el](../test/techo-create-trace-test.el)):
-    all 1,246 named steps, 1,169 with an effect: the event the shell
+    all 824 named steps, 767 with an effect: the event the shell
     gives an answer; its judgement of a `412` `restored` showing no
     mark; whether its mark sets the answer aside; its facts; its whole
     step (`techo-sync--take`: facts, table, effects) and the record
-    that step returns; and the 22 values the effects write.
-  - **Fifteen exceptions, each named with its slice,** and each excuses
+    that step returns; and the 18 values the effects write.
+  - **Ten exceptions, each named with its slice,** and each excuses
     only the difference its reason names; one that nothing needs fails
-    the specs. Not built yet: Decide, adopting a head as the base, a
-    late answer, a revision read, a merge's apply (M2b); the recheck
-    (M4c); a maker's parent, a save of the parent alone, adopting
-    under a parent (M3b); the tag preview (M4a); a Task (M3c). By
+    the specs. Not built yet: Decide, a
+    late answer, a revision read, a merge's apply (M2b); a maker's
+    parent, a save of the parent alone (M3b). By
     design: the shell sets a request's token on the wire and never
     clears it, the model clears it at each answer; no token is matched
-    twice. Three are findings, below. 138 of the 1,246 steps carry an
-    excused difference.
+    twice. Three are findings, below.
   - **Findings** (none reached by a person today but the third):
-    `set-result` writes the event's name, so `uncertain-review`, which
-    reads `identity` or `unresolved` there, never holds in the shell
-    (M4c; the upload's `unresolved-review` has the same cause). A
+    `set-result` writes the event's name, so a review not ours reads
+    in the shell as some other result, not `identity` (M4c). A
     replay of a purged node writes no head where the models write
     "404" (M3e); nothing reads it. When a restore is learnt the shell
     forgets a landed ID it had given up on, where the models give it
     back to be asked again: reached today by a second restore and then
     a resume, and it ends in a review or one more create that
     `If-None-Match` keeps from making a second node (for the owner).
-    By reading, not by trace: `techo-sync--create-agrees-p` compares
-    no props, the models' `agrees` does (M2b).
   - **The upload**
     ([techo-upload-trace-test.el](../test/techo-upload-trace-test.el)):
-    all 1,322 named steps, 1,252 with an effect, compared as the
-    create's are. Nine exceptions: Decide and rule 9's judgement on a
+    all 1,089 named steps, 1,025 with an effect, compared as the
+    create's are. Eight exceptions: Decide and rule 9's judgement on a
     head, a late answer, a landing read back, a revision read, a
-    merge's apply (M2b); a purged replay (M3e); the recheck (M4c); the
+    merge's apply (M2b); a purged replay (M3e); the
     canonical write (M4a); and by design the token, which the shell
-    takes on the wire and the model at the step (601 steps). 166 steps
-    carry an excused difference besides the token.
+    takes on the wire and the model at the step.
   - **The upload's findings,** listed apart from the exceptions in the
-    specs file. `unresolved-review` never holds, as the create's
-    `uncertain-review` (M4c). A lookup that finds its ID landed on a
+    specs file. A lookup that finds its ID landed on a
     purged node writes 200 as the refusal's code where the models
     write 404; nothing reads it (M3e). A landed given-up ID is
     forgotten at a sync, as the create's, here only in `fetching`
     (M2b). Fixed in M1d3c: a given-up request's record stayed after
     its ID was dropped, so a Note's record grew with each refusal.
-  - **What it does not hold.** The named traces only: of the 2,105
-    create keys the explorations reach, 1,908 have no named step. Of
+  - **What it does not hold.** The named traces only: of the 1,197
+    create keys the explorations reach, 1,065 have no named step. Of
     the 11 keys where a landed ID is found on a purged node (the head
     `gone`), one has a named step since M1d3b2.
     Two guards no shell spec fails without: `frozen` at a learnt
     restore needing a request ID, and the intended parent read from
     the save. The sync answer's `unmarked` flag and its read's round
     are the model's, fed in. Transport errors and a 5xx to the sync's
-    read are in no trace. Of the 2,816 upload keys the explorations
-    reach, 2,592 have no named step, most of them a head read while
-    `checking`. Five upload guards no spec fails without: no news from
+    read are in no trace. Of the 1,546 upload keys the explorations
+    reach, 1,384 have no named step, the largest share (240) a head read
+    while `checking`. Four upload guards no spec fails without: no news from
     a replay of a landing already known; `refusal-stands` on our own
     answer; rule 5's lookup finding a purged node; the landed IDs
-    dropped at a head; rule 1's rewrite of the attempt's mark. The
+    dropped at a head. The
     replays run the pure core (the facts, `techo-sync--take`, the
     effects): what `:agreed` holds, which events a save raises, the
     pump, the hand-off and its carried values no trace can hold. The
@@ -376,7 +358,7 @@ both has its row. These are outside.
   ([one-note.md](one-note.md#waiting)); the specs hold that each event's rows name
   exactly the facts its keys hold), and that guard is load-bearing. Most
   facts the export and the shell compute per event, so no such key comes
-  of them (`adoptable` on `created`); but both compute `held` for every
+  of them; but both compute `held` for every
   event. Since M1r4 the hold runs (a request held after a restore, met
   by every fault, a timeout, a save, a crash and a second restore) give
   explored keys holding it for upload's `fault`, `recover`,
@@ -392,10 +374,10 @@ both has its row. These are outside.
   `mark-old` where no model met it. The shell still sets such an answer
   aside before asking the table, as the models' `judge_mark` comes first
   ([one-note.md](one-note.md#the-restore-mark)): belt and braces.
-- **`restore-learned` where no model met it.** Upload's `probing`,
-  `looking`, `refused` and `stopped`, and create's `probing`, `checking`,
-  `merging` and `review` have no row for it, so a Note there at a restore
-  stops (`techo-machine-no-transition`); each is a combination to explore.
+- **`restore-learned` where no model met it.** Upload's `stopped`, and
+  create's `merging` and `review` have no row for it, so a Note there at a
+  restore stops (`techo-machine-no-transition`); each is a combination to
+  explore.
 
 ## Incoming: not tabled
 
@@ -424,8 +406,7 @@ Notes need.
 - **The facts mirror the models' code.** A fact the export computes wrongly
   would make the table agree with a wrong reading of the model. The
   explorations found several such slips while this slice was built, each
-  now a fact: a probe asked again only while the flag is still fresh; a
+  now a fact: a
   read with a copy due; the head a lookup decides against; a step queued
   on a lost node; and, with one effect per field, the values a step writes
-  that hang on data (`tags-acknowledged`, the covered mark of the write
-  recovered, a fault's code).
+  that hang on data (`tags-acknowledged`, a fault's code).

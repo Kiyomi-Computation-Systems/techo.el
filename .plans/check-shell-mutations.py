@@ -119,10 +119,8 @@ MUTANTS = (
      '(and rid t))'),
     (SYNC, 'sync-live-ignores-the-token', "       (eql (plist-get context :token) (plist-get record :live))))",
      '       t))'),
-    (SYNC, 'sync-fresh-ignored',
-     "         (when (plist-get server :fresh) (add 'fresh))\n         (when (plist-get server :keeps)",
-     "         (when (plist-get server :keeps)"),
-    (SYNC, 'sync-resume-keeps-the-count', "(eq event 'resume))", 'nil)'),
+    (SYNC, 'sync-resume-keeps-the-count', "(eq event 'resume))\n                                0",
+     'nil)\n                                0'),
     # M1d3a's review: two changes on keys the models reach and no named trace does.
     (SYNC, 'sync-stall-keeps-its-first-reason',
      """          ('set-sync-stalled (put :stalled (if (eq event 'dispatch) "unanswered"
@@ -136,9 +134,8 @@ MUTANTS = (
     # M1d2: a create that waits or stopped at its budget is resumed with the count it had.
     (SYNC, 'resume-keeps-a-waiting-creates-count',
      "                       (plist-put record :sends 0)\n", '                       record\n'),
-    (SYNC, 'sync-server-changed-in-place', '         (server (copy-sequence server))\n', '         (server server)\n'),
-    (SYNC, 'sync-attempt-without-hash', '                        :hash (plist-get old :hash)\n',
-     '                        :hash nil\n'),
+    (SYNC, 'sync-attempt-without-hash', '                      :hash (plist-get old :hash)\n',
+     '                      :hash nil\n'),
     (SYNC, 'sync-base-from-any-answer',
      "    (cond ((and (memq event '(created applied)) (techo-sync--own-live-p context))",
      "    (cond ((memq event '(created applied))"),
@@ -156,11 +153,10 @@ MUTANTS = (
      '            (null (plist-get record :given-up))'),
     (SYNC, 'sync-an-effect-unhandled', 'clear-head write-base-mark', 'write-base-mark'),
     # M1r2: a mark fact the shell does not list as computed (it never holds: the shell reads no mark).
-    (SYNC, 'sync-a-mark-fact-uncomputed', 'given-up-unmarked mark-new mark-old', 'given-up-unmarked mark-old'),
+    (SYNC, 'sync-a-mark-fact-uncomputed', 'held-open held-never asked mark-new mark-old',
+     'held-open held-never asked mark-old'),
     (SYNC, 'sync-create-without-if-none-match', '`(("If-None-Match" . "*") ("Techo-Request-Id"',
      '`(("Techo-Request-Id"'),
-    (SYNC, 'sync-probe-asks-the-node', "('probe (techo-sync-probe-request probe))",
-     "('probe (techo-sync-probe-request id))"),
     (SYNC, 'sync-echo-not-logged', '                           :echo (and (techo-sync--echo-p\n',
      '                           :echo (and nil (techo-sync--echo-p\n'),
     (SYNC, 'sync-if-match-off-by-one', '(format "\\"%d\\"" (plist-get attempt :if-match))',
@@ -175,9 +171,9 @@ MUTANTS = (
      "          ((and (memq event '(refused-never too-large)) (memq 'live facts))\n           (append"),
     (SYNC, 'sync-stop-changes-the-state', "      (setq record (plist-put record :stopped why))",
      "      (setq record (plist-put (plist-put record :state 'stopped) :stopped why))"),
-    (SYNC, 'sync-partial-save-kept', '        (cond (stop (techo-sync--stop id stop))',
-     '        (cond (stop (techo-store-put-record techo-sync--store id record)\n'
-     '                    (techo-sync--stop id stop))'),
+    (SYNC, 'sync-partial-save-kept', '        (if stop (techo-sync--stop id stop)\n',
+     '        (if stop (progn (techo-store-put-record techo-sync--store id record)\n'
+     '                        (techo-sync--stop id stop))\n'),
     (SYNC, 'sync-only-the-first-change', '        (dolist (event events)', '        (dolist (event (list (car events)))'),
     (SYNC, 'sync-415-is-a-fault', "               (404 'not-found)\n               ((or 500 503 504) 'fault))))))",
      "               (404 'not-found)\n               ((or 415 500 503 504) 'fault))))))"),
@@ -193,8 +189,10 @@ MUTANTS = (
     (SYNC, 'sync-tags-never-acknowledged', '         (cons raw (plist-get node :tags)))))', '         nil)))'),
     (SYNC, 'sync-props-change-sent', '           (not (and (equal (plist-get old :props) (plist-get value :props))',
      '           (not (or t (equal (plist-get old :props) (plist-get value :props))'),
-    (SYNC, 'sync-save-clears-live', '              (t (techo-store-put-record techo-sync--store id record)\n',
-     '              (t (techo-store-put-record techo-sync--store id (plist-put record :live nil))\n'),
+    (SYNC, 'sync-save-clears-live',
+     '        (if stop (techo-sync--stop id stop)\n          (techo-store-put-record techo-sync--store id record)',
+     '        (if stop (techo-sync--stop id stop)\n'
+     '          (techo-store-put-record techo-sync--store id (plist-put record :live nil))'),
     (SYNC, 'sync-stopped-answer-dropped',
      '          (techo-sync--commit id taken)\n          (techo-sync--log \'step "%s: an answer to a stopped Note settled: %s"',
      '          (techo-sync--log \'step "%s: an answer to a stopped Note settled: %s"'),
@@ -261,7 +259,7 @@ MUTANTS = (
     (SYNC, 'sync-log-follows-the-quoting-style', "  (let ((text (apply #'format format-string args)))",
      "  (let ((text (apply #'format-message format-string args)))"),
     (SYNC, 'sync-resume-not-autoloaded', ';;;###autoload\n(defun techo-sync-resume', '(defun techo-sync-resume'),
-    # M1r3: the restore mark, read and sent; the sync; the hold, rule 1 and rule 5.
+    # M1r3: the restore mark, read and sent; the sync; the hold and rule 5.
     (HTTP, 'mark-read-in-any-case', '(case-fold-search nil))\n    (and (stringp mark)',
      '(case-fold-search t))\n    (and (stringp mark)'),
     # The M1r3 review's fix round: true stops after a restore, and a held Note's own stop kept.
@@ -289,10 +287,6 @@ MUTANTS = (
      'given-up)'),
     (SYNC, 'review-create-unmarked-never', "(or (eq (plist-get record :machine) 'create)\n           (equal",
      '(or nil\n           (equal'),
-    (SYNC, 'review-bare-final', "                   (not (and (eq (plist-get record :machine) 'create)\n                             (plist-get record :bare)",
-     '                   (not (and nil\n                             (plist-get record :bare)'),
-    (SYNC, 'review-given-up-unmarked-never', "                  (unless (plist-get sent :mark)\n                    (add 'given-up-unmarked)",
-     "                  (unless t\n                    (add 'given-up-unmarked)"),
     # The closure over each event's facts (M1r3's fix round): `pending' is a state of `idle' alone; a fact
     # the shell computes for an event no model computes it for stops the step.
     (SYNC, 'sync-pending-in-every-state',
@@ -301,8 +295,8 @@ MUTANTS = (
     (SYNC, 'sync-stray-facts-unchecked', '(stray (and (listp known)', '(stray (and nil (listp known)'),
     (SYNC, 'sync-echo-read-on-a-401', "(and (not (eq event 'unauthorized)) (techo-sync--echo-p answer rid)))",
      '(techo-sync--echo-p answer rid))'),
-    (SYNC, 'sync-syncing-on-a-save', "(memq event '(dispatch recover resume retry recheck)))",
-     "(memq event '(save dispatch recover resume retry recheck)))"),
+    (SYNC, 'sync-syncing-on-a-save', "(memq event '(dispatch recover resume retry)))",
+     "(memq event '(save dispatch recover resume retry)))"),
     (HTTP, 'mark-every-412-restored', '(equal (alist-get \'code json) "restored")', 't'),
     (HTTP, 'mark-never-sent', '  (if mark\n      (plist-put', '  (if nil\n      (plist-put'),
     (SYNC, 'mark-put-without-base-mark', '     (plist-get record :base-mark))))', '     nil)))'),
@@ -333,13 +327,8 @@ MUTANTS = (
      "'(:revision)"),
     (SYNC, 'mark-base-mark-unwritten', "('write-base-mark (put :base-mark synced))", "('write-base-mark nil)"),
     (SYNC, 'mark-hold-unset', "('set-held (put :held t))", "('set-held nil)"),
-    (SYNC, 'mark-reading-kept', "('clear-reading (put :reading nil))", "('clear-reading nil)"),
-    (SYNC, 'mark-rule-1-skipped', '(when (and (null attempt) (null (plist-get record :base-mark))',
-     '(when (and nil (null attempt) (null (plist-get record :base-mark))'),
     (SYNC, 'mark-base-never-stale', "      (unless (equal (plist-get record :base-mark) (plist-get sync :synced))\n",
      '      (unless t\n'),
-    (SYNC, 'mark-unheld-ignored', "(when (and (null (plist-get sync :synced)) (not (plist-get record :bare)))",
-     "(when (and nil (null (plist-get sync :synced)) (not (plist-get record :bare)))"),
     (SYNC, 'mark-given-up-kept-at-the-hold', "(and (eq event 'restored) (memq 'base-mark-stale facts))",
      "(and nil (eq event 'restored) (memq 'base-mark-stale facts))"),
     (SYNC, 'mark-stall-stage-unchanged', "  (cond ((eq event 'restore-learned) 'checking)\n", '  (cond\n'),
@@ -365,65 +354,35 @@ MUTANTS = (
     (SYNC, 'hold-budget-said-unanswered', '                           (not (or (plist-get answer :error)\n',
      '                           (and nil (or (plist-get answer :error)\n'),
     (MACHINE, 'hold-timeout-row-sends-nothing',
-     '     (checking recover ((not syncing) base-mark-stale (not reading) held\n'
-     '                        (not held-open) (not given-up-open) frozen\n'
-     '                        (not budget-spent) flag-set covered) checking\n'
+     '     (checking recover ((not syncing) base-mark-stale held (not held-open)\n'
+     '                        (not given-up-open) frozen (not budget-spent)) checking\n'
      '               (clear-result set-may-have-landed write-request-count send-get))\n',
-     '     (checking recover ((not syncing) base-mark-stale (not reading) held\n'
-     '                        (not held-open) (not given-up-open) frozen\n'
-     '                        (not budget-spent) flag-set covered) checking\n'
+     '     (checking recover ((not syncing) base-mark-stale held (not held-open)\n'
+     '                        (not given-up-open) frozen (not budget-spent)) checking\n'
      '               (clear-result set-may-have-landed write-request-count))\n'),
     (MACHINE, 'hold-create-timeout-row-removed',
-     '     (checking restart ((not mark-unheld) held frozen (not fresh) flag-set\n'
-     '                        covered) checking (set-may-have-landed))\n', ''),
+     '     (checking restart (held frozen) checking (set-may-have-landed))\n', ''),
     (MACHINE, 'hold-fault-row-removed',
-     '     (checking fault ((not syncing) base-mark-stale (not reading) held\n'
-     '                      (not held-open) live (not own-write) (not landed-covered)\n'
-     '                      (not given-up-landed) (not given-up-open)\n'
-     '                      (not budget-spent) (not budget-left) (not fresh) flag-set\n'
-     '                      covered) checking\n'
+     '     (checking fault ((not syncing) base-mark-stale held (not held-open) live\n'
+     '                      (not own-write) (not given-up-landed) (not given-up-open)\n'
+     '                      (not budget-spent)) checking\n'
      '               (clear-result write-request-count send-get))\n', ''),
     (MACHINE, 'hold-save-row-ends-the-hold',
-     '     (checking save (base-mark-stale (not reading) held flag-set covered\n'
-     '                     (not refused-differs)) checking\n'
+     '     (checking save (base-mark-stale held (not refused-differs)) checking\n'
      '               (write-generation write-text))\n',
-     '     (checking save (base-mark-stale (not reading) held flag-set covered\n'
-     '                     (not refused-differs)) checking\n'
+     '     (checking save (base-mark-stale held (not refused-differs)) checking\n'
      '               (clear-held write-generation write-text))\n'),
     (MACHINE, 'hold-second-restore-row-removed',
-     '     (checking restore-learned (base-mark-stale (not reading) frozen\n'
-     '                                (not budget-spent) flag-set covered) checking\n'
+     '     (checking restore-learned (base-mark-stale frozen (not budget-spent))\n'
+     '               checking\n'
      '               (clear-head clear-outcome clear-result set-held write-given-up\n'
      '                write-request-count send-get))\n', ''),
-    # M1a2: a new Note whose probes are lost until its budget is spent stalls, saying so, and resumes; the
-    # regenerated row the lost probe stands on.
-    (SYNC, 'probe-stall-said-as-a-spent-budget', "                            (eq (plist-get record :stage) 'probing))",
-     "                            (eq (plist-get record :stage) 'never))"),
-    (MACHINE, 'probe-lost-row-removed',
-     '     (probing restart (mark-unheld (not held) frozen budget-spent fresh\n'
-     '                       (not flag-set) covered may-have-landed) probing\n'
-     '              (set-may-have-landed))\n', ''),
     # M1a3: a Note whose turn on the wire sends nothing leaves it to the next Note due, then to the feed's
     # page, in the same pump.
     (SYNC, 'pump-one-turn', '    (while (and (not techo-sync--out)\n',
      '    (while (and (null taken) (not techo-sync--out)\n'),
     (SYNC, 'pump-page-waits-behind-a-turn', '    (when (and (not techo-sync--out)\n',
      '    (when (and (null taken) (not techo-sync--out)\n'),
-    # M1a3: two new Notes share the flag; the regenerated rows a Note freezing on a flag another Note's probe
-    # set, still fresh, stands on: no mark held, and the mark held.
-    (MACHINE, 'shared-flag-unmarked-row-not-fresh',
-     '     (queued dispatch (mark-unheld (not syncing) (not held) (not frozen)\n'
-     '                       (not budget-spent) flag-set (not covered)\n',
-     '     (queued dispatch (mark-unheld (not syncing) (not held) (not frozen)\n'
-     '                       (not budget-spent) (not fresh) flag-set (not covered)\n'),
-    (MACHINE, 'shared-flag-marked-row-removed',
-     '     (queued dispatch ((not mark-unheld) (not syncing) (not held) (not frozen)\n'
-     '                       (not budget-spent) fresh flag-set (not covered)\n'
-     '                       (not may-have-landed)) creating\n'
-     '             (clear-flag-fresh clear-may-have-landed clear-outcome\n'
-     '              clear-refusal-code clear-result set-covered set-frozen\n'
-     '              set-request-id write-maker-parent write-request-count\n'
-     '              write-request-ids send-create))\n', ''),
     # M1a4: an event the client raises itself with no row makes the Note wait, visibly, sending nothing;
     # each pump tries it again on new facts only; a resume clears the wait. An answer with no row stops.
     (SYNC, 'wait-every-no-row-stops',
@@ -461,42 +420,15 @@ MUTANTS = (
      '       (not (plist-get record :stopped))))'),
     (SYNC, 'wait-kept-by-a-resume', '                   (plist-put :waiting nil)))\n    (when stalled',
      '                   (plist-put :waiting (plist-get record :waiting))))\n    (when stalled'),
-    # M1a5: a Note still probing, its probe not settled and nothing in doubt, meets a flag another Note set;
-    # the regenerated row no longer asks for a send in doubt.
-    (MACHINE, 'unsettled-probe-row-asks-for-doubt',
-     '     (probing dispatch ((not mark-unheld) (not syncing) (not held) frozen\n'
-     '                        (not budget-spent) (not fresh) flag-set covered)\n'
-     '              creating\n',
-     '     (probing dispatch ((not mark-unheld) (not syncing) (not held) frozen\n'
-     '                        (not budget-spent) (not fresh) flag-set covered\n'
-     '                        may-have-landed) creating\n'),
-    # M1d3b2: four combinations where the Note waited (or stopped), each a named run of the create model now;
-    # the regenerated rows the shell takes there, each put back as it was or removed.
-    (MACHINE, 'waited-lost-probes-flag-set-row-not-flag-set',
-     '     (creating dispatch (mark-unheld (not syncing) (not held) frozen\n'
-     '                         budget-spent fresh covered may-have-landed) stalled\n'
-     '               (set-result set-stage))\n',
-     '     (creating dispatch (mark-unheld (not syncing) (not held) frozen\n'
-     '                         budget-spent fresh (not flag-set) covered\n'
-     '                         may-have-landed) stalled (set-result set-stage))\n'),
-    (MACHINE, 'waited-refused-create-at-its-budget-row-removed',
-     '     (creating fault ((not syncing) (not held) bare (not asked-held)\n'
-     '                      (not no-node) live (not own-write) (not covered)\n'
-     '                      (not may-have-landed) (not may-have-applied)\n'
-     '                      (not given-up-open) holds-frozen) creating\n'
+    # M1d3b2: combinations where the Note waited (or stopped), each a named run of the create model now:
+    # the rows the shell takes for a create's 503 and for its lost answer, each removed.
+    (MACHINE, 'create-refused-503-row-removed',
+     '     (creating fault ((not syncing) (not held) (not asked-held) (not no-node)\n'
+     '                      live (not own-write) (not may-have-landed)\n'
+     '                      (not may-have-applied) (not given-up-open)) creating\n'
      '               (clear-may-have-landed))\n', ''),
-    (MACHINE, 'waited-restart-on-a-flag-set-since-row-removed',
-     '     (creating restart ((not mark-unheld) (not held) frozen budget-spent\n'
-     '                        (not fresh) flag-set (not covered) may-have-landed)\n'
-     '               creating\n'
-     '               (set-may-have-landed))\n', ''),
-    (MACHINE, 'waited-fresh-clear-flag-in-doubt-row-not-in-doubt',
-     '     (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen\n'
-     '                         (not budget-spent) fresh (not flag-set) covered)\n'
-     '               creating\n',
-     '     (creating dispatch ((not mark-unheld) (not syncing) (not held) frozen\n'
-     '                         (not budget-spent) fresh (not flag-set) covered\n'
-     '                         (not may-have-landed)) creating\n'),
+    (MACHINE, 'create-lost-answer-row-removed',
+     '     (creating restart ((not held) frozen) creating (set-may-have-landed))\n', ''),
     # M1b1: the login's checks. Plain http: off this machine (I9); the store is one account's; a fresh key
     # not kept is revoked or named (I5); the key goes to no other address (I6).
     (SYNC, 'plain-http-login-goes', "    (cond (problem (techo-sync--log 'user \"Not logged in: %s.\" problem)",
@@ -852,8 +784,8 @@ MUTANTS = (
     (SYNC, 'auto-save-kept-as-a-block', '         (reason (techo-note-blocked file))\n',
      "         (reason (or (techo-note-blocked file)\n"
      "                     (and (techo-note-newer-auto-save file) 'file-auto-saved)))\n"),
-    # M1d2: a create being sent stalls at the models' budget, every request of the frozen create counted, its probe
-    # included; the stall names that count; the backoff between resends doubles with it. The shell's cap is gone.
+    # M1d2: a create being sent stalls at the models' budget, every request of the frozen create counted;
+    # the stall names that count; the backoff between resends doubles with it. The shell's cap is gone.
     (SYNC, 'create-budget-spent-late', "(when (>= sends techo-sync-attempt-budget) (add 'budget-spent)))",
      "(when (> sends techo-sync-attempt-budget) (add 'budget-spent)))"),
     (SYNC, 'create-being-sent-never-spent', "(when (>= sends techo-sync-attempt-budget) (add 'budget-spent)))",
@@ -895,31 +827,25 @@ MUTANTS = (
      "      (pcase event\n        ('save"),
     (SYNC, 'trace-create-refused-differs-never', "('save (when (and (plist-get record :refused)",
      "('save (when (and nil (plist-get record :refused)"),
-    (SYNC, 'trace-create-flag-set-read-as-fresh',
-     "         (when (plist-get server :keeps) (add 'flag-set))\n         (when (plist-get record :covered) (add 'covered))\n"
-     "         (when (plist-get record :may-have-landed)",
-     "         (when (plist-get server :fresh) (add 'flag-set))\n         (when (plist-get record :covered) (add 'covered))\n"
-     "         (when (plist-get record :may-have-landed)"),
     (SYNC, 'trace-create-stage-fact-from-the-state', """('resume (add (intern (format "stage-%s" (plist-get record :stage)))))""",
      """('resume (add (intern (format "stage-%s" (plist-get record :state)))))"""),
     (SYNC, 'trace-create-budget-left-one-late', "(when (< sends (1- techo-sync-attempt-budget)) (add 'budget-left))",
      "(when (< sends techo-sync-attempt-budget) (add 'budget-left))"),
-    (SYNC, 'trace-create-503-may-have-applied',
-     "         (when (memq (plist-get answer :status) '(500 504))\n           (add 'may-have-applied))",
-     "         (when (memq (plist-get answer :status) '(500 503 504))\n           (add 'may-have-applied))"),
+    (SYNC, 'trace-503-may-have-applied', "    (or (memq status '(500 504))",
+     "    (or (memq status '(500 503 504))"),
     (SYNC, 'trace-create-mark-none-without-a-restore',
      "(when (and (eq event 'restored) (null mark)) (push 'mark-none facts))", "(when (null mark) (push 'mark-none facts))"),
     (SYNC, 'trace-create-no-node-for-any-head', "(when (eq (plist-get record :head) 'none) (add 'no-node))",
      "(when (plist-get record :head) (add 'no-node))"),
     (SYNC, 'trace-create-own-without-a-frozen-create', "(when (and frozen rid (equal sent rid)) (add 'own))",
      "(when (and rid (equal sent rid)) (add 'own))"),
-    (SYNC, 'trace-create-adopts-any-revision', "(eql (plist-get head :revision) 1)", "(natnump (plist-get head :revision))"),
     (SYNC, 'trace-create-other-open-always',
      "(when (cl-find-if (lambda (g) (not (equal (plist-get g :rid)\n"
      "                                                      (plist-get (car open) :rid))))\n                              open)",
      "(when open"),
-    (SYNC, 'trace-create-count-kept-at-a-quiet-step', "                      0)))\n      ;; A given-up request is kept",
-     "                      (or (plist-get old :sends) 0))))\n      ;; A given-up request is kept"),
+    (SYNC, 'trace-create-count-kept-at-a-quiet-step',
+     '                      0)))\n      ;; The answers that came without the echo',
+     '                      (or (plist-get old :sends) 0))))\n      ;; The answers that came without the echo'),
     (SYNC, 'trace-create-ids-forgotten',
      "(put :ids (append (plist-get old :ids)\n                             (list (techo-sync--need context :rid-new)))))",
      "(put :ids (list (techo-sync--need context :rid-new))))"),
@@ -928,9 +854,6 @@ MUTANTS = (
     (SYNC, 'trace-create-final-412-outcome-unnamed',
      "((and (eq event 'precondition-failed) (memq 'live facts))\n           (cons sent 'never))",
      "((and (eq event 'precondition-failed) (memq 'live facts))\n           (cons sent nil))"),
-    (SYNC, 'trace-create-given-up-uncovered',
-     "                               :covered (plist-get record :covered)\n                               :landed nil))))",
-     "                               :covered nil\n                               :landed nil))))"),
     (SYNC, 'trace-create-tag-ack-stored-as-raw',
      "                                      (plist-get (techo-sync--answer-node event json)\n"
      "                                                 :tags))))",
@@ -948,15 +871,13 @@ MUTANTS = (
     (SYNC, 'trace-create-replay-base-without-the-body',
      "(plist-put (techo-sync--node (alist-get 'node json)) :body\n                      (plist-get (techo-sync--sent record) :body)))",
      "(techo-sync--node (alist-get 'node json)))"),
-    (SYNC, 'trace-create-flag-set-unwritten', "('set-flag (setq server (plist-put server :keeps t)))",
-     "('set-flag (setq server (plist-put server :keeps (plist-get server :keeps))))"),
-    (SYNC, 'trace-create-sent-unmarked-unwritten', "('set-sent-unmarked (put :bare t))", "('set-sent-unmarked (put :bare nil))"),
     (SYNC, 'trace-create-unmarked-for-a-marked-412', "(and (eq event 'restored) (null (techo-http-mark answer))\n       (or",
      "(and (eq event 'restored)\n       (or"),
     # M1d3b's review: a head with the outcome known reads as Decide; the set-aside judgement, taken out of the
     # answer's handler; a node as the shell keeps it, built from the answer.
-    (SYNC, 'trace-create-decide-never-reached', "(cond (outcome (add 'outcome-known) (add 'undecided))",
-     "(cond (nil (add 'outcome-known) (add 'undecided))"),
+    (SYNC, 'trace-create-decide-never-reached',
+     "(when (and frozen outcome) (add 'outcome-known) (add 'undecided)))",
+     "(when (and frozen nil) (add 'outcome-known) (add 'undecided)))"),
     (SYNC, 'trace-create-set-aside-by-the-sync-alone',
      "  (cl-intersection '(syncing mark-old mark-new)\n                   (techo-sync--note-mark-facts sync answer event)))",
      "  (plist-get sync :suspect))"),
@@ -967,58 +888,39 @@ MUTANTS = (
      "           ;; Rule 5: the held request's own lookup, under the new mark.\n           (cons sent nil))"),
     (SYNC, 'trace-create-node-without-its-state', "(list :id (get 'id) :kind (get 'kind) :state (get 'state)",
      "(list :id (get 'id) :kind (get 'kind) :state nil"),
-    # M1d3b's review: a head is adopted only as the create made it, and while the save still holds it.
-    (SYNC, 'create-adopt-ignores-the-body', "         (equal (plist-get head :body) (plist-get frozen :body))\n",
-     "         t\n"),
-    (SYNC, 'create-adopt-ignores-the-title', "         (equal (plist-get head :title) (plist-get frozen :title))\n",
-     "         t\n"),
-    (SYNC, 'create-adopt-ignores-the-state', "         (equal (plist-get head :state) \"active\")\n", "         t\n"),
-    (SYNC, 'create-adopt-without-the-save',
-     "                          (techo-sync--holds save frozen)\n                          (techo-sync--create-agrees-p record node))",
-     "                          (techo-sync--create-agrees-p record node))"),
     # M1d3c: the upload's facts and values, held to every step of the models' named traces
     # (test/techo-upload-trace-test.el); one per fact family and value helper, written for that file.
     # The upload's facts: those every event reads.
-    (SYNC, 'trace-upload-flag-set-read-as-fresh',
-     "      (when (plist-get server :keeps) (add 'flag-set))\n      (when (plist-get record :covered) (add 'covered))\n      (unless",
-     "      (when (plist-get server :fresh) (add 'flag-set))\n      (when (plist-get record :covered) (add 'covered))\n      (unless"),
-    (SYNC, 'trace-upload-covered-forgotten',
-     "      (when (plist-get record :covered) (add 'covered))\n      (unless (equal (plist-get record :base-mark)",
-     "      (unless (equal (plist-get record :base-mark)"),
     (SYNC, 'trace-upload-held-forgotten',
-     "      (when (plist-get record :held) (add 'held))\n      (when (plist-get record :reading) (add 'reading))",
-     "      (when (plist-get record :reading) (add 'reading))"),
-    (SYNC, 'trace-upload-reading-forgotten', "      (when (plist-get record :reading) (add 'reading))\n", ''),
+     "      (when (plist-get record :held) (add 'held))\n      (when (and (plist-get sync :suspect)\n",
+     "      (when (and (plist-get sync :suspect)\n"),
     # A save; a send falling due; a timeout; a resume; a restore learnt.
     (SYNC, 'trace-upload-refused-differs-on-the-old-save',
      '(after (plist-put (copy-sequence save) key (plist-get new key))))', '(after save))'),
     (SYNC, 'trace-upload-ack-kept-never', "(when (and (eq event 'save-tags) (plist-get record :tag-ack)",
      "(when (and nil (eq event 'save-tags) (plist-get record :tag-ack)"),
-    (SYNC, 'trace-upload-dispatch-fresh-ignored',
-     "         (when (plist-get server :fresh) (add 'fresh))\n         (when (and (null attempt) (null (plist-get record :base-mark))",
-     "         (when (and (null attempt) (null (plist-get record :base-mark))"),
     (SYNC, 'trace-upload-recover-frozen-never', "        ('recover\n         (when attempt (add 'frozen))",
      "        ('recover\n         (when nil (add 'frozen))"),
     (SYNC, 'trace-upload-recover-settle-dropped', "         (cond ((eq (plist-get record :state) 'looking)\n                (dolist (fact (techo-sync--settle-facts",
      "         (cond ((and nil (eq (plist-get record :state) 'looking))\n                (dolist (fact (techo-sync--settle-facts"),
     (SYNC, 'trace-upload-recover-budget-ignored', "               (budget (add 'budget-spent))))\n        ('resume",
      "               (nil (add 'budget-spent))))\n        ('resume"),
-    (SYNC, 'trace-upload-resume-settles-on-the-old-count', "                          (plist-get record :may-have-landed) 0))",
-     "                          (plist-get record :may-have-landed)))"),
+    (SYNC, 'trace-upload-resume-settles-on-the-old-count',
+     '                          record (plist-get record :given-up) (plist-get record :head) 0))',
+     '                          record (plist-get record :given-up) (plist-get record :head)))'),
     (SYNC, 'trace-upload-restore-budget-ignored',
      "         (when attempt (add 'frozen))\n         (when budget (add 'budget-spent)))\n        ((guard answer)",
      "         (when attempt (add 'frozen)))\n        ((guard answer)"),
     # An answer's facts.
     (SYNC, 'trace-upload-live-in-any-state',
-     "      (when (and attempt (techo-sync--live-p record context)\n                 (memq (plist-get record :state)\n"
-     "                       '(waiting checking fetching probing looking)))",
-     "      (when (and attempt (techo-sync--live-p record context))"),
+     "      (when (and attempt (techo-sync--live-p record context)\n"
+     "                 (memq (plist-get record :state)\n"
+     "                       '(waiting checking fetching looking)))",
+     '      (when (and attempt (techo-sync--live-p record context))'),
     (SYNC, 'trace-upload-200-to-a-put-unnamed', "                          ((eq kind 'put) 'applied)))",
      "                          ((eq kind 'create) 'applied)))"),
     (SYNC, 'trace-upload-unmarked-for-a-stale-base',
      '           (equal (plist-get record :base-mark) (plist-get sync :synced)))))', '           t)))'),
-    (SYNC, 'trace-upload-503-may-have-applied', "(when (memq (plist-get answer :status) '(500 504)) (add 'may-have-applied))",
-     "(when (memq (plist-get answer :status) '(500 503 504)) (add 'may-have-applied))"),
     (SYNC, 'trace-upload-own-write-of-any-outcome',
      "      (when (and outcome attempt (equal (car outcome) (plist-get attempt :rid)))\n        (add 'own-write))",
      "      (when outcome\n        (add 'own-write))"),
@@ -1029,15 +931,9 @@ MUTANTS = (
      "                            (and node\n"),
     (SYNC, 'trace-upload-purged-never', "            (if (null node)\n                (add 'purged)", "            (if nil\n                (add 'purged)"),
     (SYNC, 'trace-upload-own-by-any-id', '(own (and attempt (equal sent (plist-get attempt :rid))))', '(own attempt)'),
-    (SYNC, 'trace-upload-given-up-covered-ignored', "(when (plist-get given :covered) (add 'given-up-covered))", 'nil'),
-    (SYNC, 'trace-upload-maker-in-any-state',
-     "              (when (and (memq (plist-get record :state) '(merging review handoff))\n                         outcome (equal (car outcome) sent))",
-     "              (when (and outcome (equal (car outcome) sent))"),
     (SYNC, 'trace-upload-no-news-strictly-below', '(when (or (and base r (<= r (plist-get base :revision)))',
      '(when (or (and base r (< r (plist-get base :revision)))'),
     (SYNC, 'trace-upload-at-revision-always', "(when (eql (plist-get node :revision) r) (add 'at-revision))", "(add 'at-revision)"),
-    (SYNC, 'trace-upload-unresolved-review-never', "              (when (eq (plist-get record :result) 'unresolved)\n",
-     '              (when nil\n'),
     (SYNC, 'trace-upload-refusal-cleared-by-its-id-alone',
      "                                 (or (equal (plist-get refused :rid) sent)\n                                     (techo-sync--at-base-p save node ack)))",
      "                                 (equal (plist-get refused :rid) sent))"),
@@ -1046,10 +942,6 @@ MUTANTS = (
     (SYNC, 'trace-upload-holds-attempt-always',
      "        (when (and attempt (techo-sync--holds save (plist-get attempt :value)))\n          (add 'holds-attempt))",
      "        (when attempt\n          (add 'holds-attempt))"),
-    (SYNC, 'trace-upload-landed-covered-ignored', "            (when (plist-get landed :covered) (add 'landed-covered))))", '            nil))'),
-    (SYNC, 'trace-upload-answer-landed-includes-unknown',
-     '        (let ((landed (cl-find-if (lambda (g) (natnump (plist-get g :landed)))',
-     '        (let ((landed (cl-find-if (lambda (g) (plist-get g :landed))'),
     # Rule 9's settle.
     (SYNC, 'trace-upload-settle-budget-ignored',
      "      (when (and attempt (>= sends techo-sync-attempt-budget)) (add 'budget-spent))\n      (cond ((cl-some",
@@ -1058,11 +950,8 @@ MUTANTS = (
      "      (cond ((cl-some (lambda (g) (plist-get g :landed)) given-up)"),
     (SYNC, 'trace-upload-settle-held-open-never', "            ((and held (null outcome)) (add 'held-open))",
      "            ((and nil held (null outcome)) (add 'held-open))"),
-    (SYNC, 'trace-upload-settle-unknown-is-none', "            (given-up (add 'given-up-unknown))", "            (nil (add 'given-up-unknown))"),
     (SYNC, 'trace-upload-held-never-of-any-outcome', "                           (equal outcome (cons (plist-get attempt :rid) 'never)))",
      '                           outcome)'),
-    (SYNC, 'trace-upload-true-base-needs-every-send-answered', '                     ((or outcome (not unresolved))\n',
-     '                     ((not unresolved)\n'),
     # The reads' facts: the head, a fault, a lookup.
     (SYNC, 'trace-upload-head-acknowledgment-unread',
      "      (when (and (eq event 'head) attempt\n                 (techo-sync--holds-tags-otherwise",
@@ -1070,38 +959,32 @@ MUTANTS = (
     (SYNC, 'trace-upload-fault-while-looking-unsettled',
      "       ((and (eq event 'fault) (eq state 'looking))\n        (settle given-up (plist-get record :head)))",
      "       ((and nil (eq event 'fault) (eq state 'looking))\n        (settle given-up (plist-get record :head)))"),
-    (SYNC, 'trace-upload-probe-budget-left-one-late', "             (< sends (1- techo-sync-attempt-budget)))\n        (add 'budget-left)",
-     "             (< sends techo-sync-attempt-budget))\n        (add 'budget-left)"),
-    (SYNC, 'trace-upload-probe-fresh-ignored', "        (add 'budget-left)\n        (when (plist-get server :fresh) (add 'fresh)))",
-     "        (add 'budget-left))"),
     (SYNC, 'trace-upload-asked-held-with-an-id-to-ask', '             (null (techo-sync--pending given-up)))\n        ;; Rule 5',
      '             t)\n        ;; Rule 5'),
-    (SYNC, 'trace-upload-marked-without-a-mark', "           (when (plist-get attempt :mark)\n             (add 'marked)",
-     "           (when t\n             (add 'marked)"),
     (SYNC, 'trace-upload-lookup-budget-ignored',
-     "                  (if (null (techo-sync--answer-node event json)) (add 'purged)\n                    (when budget (add 'budget-spent)))\n                (settle",
-     "                  (if (null (techo-sync--answer-node event json)) (add 'purged)\n                    nil)\n                (settle"),
-    (SYNC, 'trace-upload-unknown-id-kept-asked', "           collect (if (equal (plist-get g :rid) (plist-get asked :rid))\n",
-     '           collect (if nil\n'),
-    (SYNC, 'trace-upload-covered-unknown-id-kept',
-     '           unless (and covered (equal (plist-get g :rid) (plist-get asked :rid)))\n', ''),
+     "                  (when budget (add 'budget-spent)))\n"
+     "              (settle (techo-sync--given-up-asked given-up asked)",
+     "                  nil)\n"
+     "              (settle (techo-sync--given-up-asked given-up asked)"),
+    (SYNC, 'trace-upload-not-so-far-id-kept',
+     "  (cl-remove (plist-get asked :rid) given-up\n"
+     "             :key (lambda (g) (plist-get g :rid)) :test #'equal))",
+     '  given-up)'),
     # The upload's values.
-    (SYNC, 'trace-upload-freeze-if-match-unread', "                        :if-match (plist-get (plist-get old :base) :revision)\n",
-     '                        :if-match nil\n'),
-    (SYNC, 'trace-upload-freeze-mark-is-the-synced', '                        :mark (or (plist-get old :base-mark) synced)\n',
-     '                        :mark synced\n'),
-    (SYNC, 'trace-upload-freeze-forgets-the-node-as-it-was', '                        :was (plist-get old :base)))))',
-     '                        :was nil))))'),
+    (SYNC, 'trace-upload-freeze-if-match-unread',
+     '                      :if-match (plist-get (plist-get old :base) :revision)\n',
+     '                      :if-match nil\n'),
+    (SYNC, 'trace-upload-freeze-mark-is-the-synced',
+     '                      :mark (plist-get old :base-mark)\n', '                      :mark synced\n'),
+    (SYNC, 'trace-upload-freeze-forgets-the-node-as-it-was',
+     '                      :was (plist-get old :base))))', '                      :was nil)))'),
     (SYNC, 'trace-upload-generation-not-counted', "('write-generation (put :generation (1+ (or (plist-get old :generation) 0))))",
      "('write-generation (put :generation 1))"),
     (SYNC, 'trace-upload-title-saved-as-the-body', "('write-title (setq record (techo-sync--save-field record context :title)))",
      "('write-title (setq record (techo-sync--save-field record context :body)))"),
-    (SYNC, 'trace-upload-rule-1-put-counted-afresh',
-     "                                    (and (memq 'set-attempt effects)\n                                         (not (eq event 'head)))",
-     "                                    (memq 'set-attempt effects)"),
-    (SYNC, 'trace-upload-rule-1-base-unread', "        ('head (techo-sync--node json))\n        ('not-so-far (plist-get record :head))))))",
-     "        ('head nil)\n        ('not-so-far (plist-get record :head))))))"),
-    (SYNC, 'trace-upload-rule-5-base-unread', "        ('not-so-far (plist-get record :head))))))", "        ('not-so-far nil)))))"),
+    (SYNC, 'trace-upload-rule-5-base-unread',
+     "         (memq 'as-it-was facts) (memq 'live facts)\n         (plist-get record :head))))",
+     "         (memq 'as-it-was facts) (memq 'live facts)\n         nil)))"),
     (SYNC, 'trace-upload-found-at-revision-1', "           (cons sent (if (eq (plist-get record :machine) 'create) 1\n",
      '           (cons sent (if t 1\n'),
     (SYNC, 'trace-upload-given-up-without-its-if-match',
@@ -1118,9 +1001,6 @@ MUTANTS = (
     (SYNC, 'trace-upload-stall-stage-of-a-rule-1-read', "         (cond ((memq 'as-it-was facts) 'waiting)",
      "         (cond ((memq 'as-it-was facts) 'checking)"),
     (SYNC, 'trace-upload-hold-never-released', "('clear-held (put :held nil))", "('clear-held nil)"),
-    (SYNC, 'trace-upload-rule-1-read-unmarked', "('set-reading (put :reading t))", "('set-reading nil)"),
-    (SYNC, 'trace-upload-covered-never-cleared', "('clear-covered (put :covered nil))", "('clear-covered nil)"),
-    (SYNC, 'trace-upload-flag-never-cleared', "('clear-flag (setq server (plist-put server :keeps nil)))", "('clear-flag nil)"),
     (SYNC, 'trace-upload-attempt-never-cleared', "('clear-attempt (put :attempt nil))", "('clear-attempt nil)"),
     (SYNC, 'trace-upload-head-never-cleared', "('clear-head (put :head nil))", "('clear-head nil)"),
     (SYNC, 'trace-upload-landing-never-in-doubt', "('set-may-have-landed (put :may-have-landed t))", "('set-may-have-landed nil)"),
@@ -1132,8 +1012,6 @@ MUTANTS = (
      "    (cond ((and (memq event '(created applied replayed)) (memq 'own facts))\n           (cons sent (alist-get 'revision json)))",
      "    (cond ((and (memq event '(created applied replayed)) (memq 'own facts)\n"
      "                (or (not (eq event 'replayed)) (memq 'at-revision facts)))\n           (cons sent (alist-get 'revision json)))"),
-    (SYNC, 'trace-upload-rule-1-budget-ignored', "        (when (plist-get server :fresh) (add 'fresh))\n        (when budget (add 'budget-spent)))",
-     "        (when (plist-get server :fresh) (add 'fresh)))"),
     (SYNC, 'trace-upload-replay-past-r-budget-ignored',
      "                  (when budget (add 'budget-spent)))))))\n        (when (and attempt (techo-sync--holds save",
      "                  nil)))))\n        (when (and attempt (techo-sync--holds save"),
@@ -1146,68 +1024,39 @@ MUTANTS = (
     # Only with `ack-kept': no row writes `set-tag-ack' on a tag save without it, so only a pure spec meets this.
     (SYNC, 'reorder-keeps-the-acknowledgment-without-ack-kept',
      "(cond ((and (eq event 'save-tags) (memq 'ack-kept facts))", "(cond ((eq event 'save-tags)"),
-    # The regenerated rows a reorder after the create's hand-off stands on (no covered mark there): the
-    # flag set, the row put back as it was; the flag clear, the row removed.
-    (MACHINE, 'reorder-after-the-hand-off-row-needs-covered',
-     '     (idle save-tags ((not base-mark-stale) (not reading) (not held) flag-set\n'
-     '                      (not refused-differs) ack-kept) idle\n',
-     '     (idle save-tags ((not base-mark-stale) (not reading) (not held) flag-set\n'
-     '                      covered (not refused-differs) ack-kept) idle\n'),
-    (MACHINE, 'reorder-after-the-hand-off-flag-clear-row-removed',
-     '     (idle save-tags ((not base-mark-stale) (not reading) (not held)\n'
-     '                      (not flag-set) (not covered) (not refused-differs)\n'
-     '                      ack-kept) idle\n'
-     '           (set-tag-ack write-generation write-tags))\n', ''),
     # The regenerated rows a reorder with an acknowledgment held stands on while a request is out, while
     # Refused, and in a hold: each removed, or its behaviour changed.
     (MACHINE, 'reorder-while-a-put-is-out-row-drops-the-acknowledgment',
-     '                         flag-set (not refused-differs) ack-kept) waiting\n'
+     '     (waiting save-tags ((not held) (not refused-differs) ack-kept) waiting\n'
      '              (set-tag-ack write-generation write-tags))\n',
-     '                         flag-set (not refused-differs) ack-kept) waiting\n'
+     '     (waiting save-tags ((not held) (not refused-differs) ack-kept) waiting\n'
      '              (clear-tag-ack write-generation write-tags))\n'),
-    (MACHINE, 'reorder-while-a-put-is-out-flag-clear-row-removed',
-     '     (waiting save-tags ((not base-mark-stale) (not reading) (not held)\n'
-     '                         (not flag-set) (not covered) (not refused-differs)\n'
-     '                         ack-kept) waiting\n'
-     '              (set-tag-ack write-generation write-tags))\n', ''),
     (MACHINE, 'reorder-while-held-reading-the-node-row-removed',
-     '     (checking save-tags (base-mark-stale (not reading) held flag-set covered\n'
-     '                          (not refused-differs) ack-kept) checking\n'
+     '     (checking save-tags (base-mark-stale held (not refused-differs) ack-kept)\n'
+     '               checking\n'
      '               (set-tag-ack write-generation write-tags))\n', ''),
     (MACHINE, 'reorder-while-held-looking-row-drops-the-acknowledgment',
-     '                         (not refused-differs) ack-kept) looking\n'
+     '     (looking save-tags (base-mark-stale held (not refused-differs) ack-kept)\n'
+     '              looking\n'
      '              (set-tag-ack write-generation write-tags))\n',
-     '                         (not refused-differs) ack-kept) looking\n'
+     '     (looking save-tags (base-mark-stale held (not refused-differs) ack-kept)\n'
+     '              looking\n'
      '              (clear-tag-ack write-generation write-tags))\n'),
     (MACHINE, 'reorder-while-refused-row-leaves-refused',
-     '                         flag-set (not refused-differs) ack-kept) refused\n',
-     '                         flag-set (not refused-differs) ack-kept) idle\n'),
-    (MACHINE, 'reorder-while-refused-flag-clear-row-removed',
-     '     (refused save-tags ((not base-mark-stale) (not reading) (not held)\n'
-     '                         (not flag-set) (not covered) (not refused-differs)\n'
-     '                         ack-kept) refused\n'
-     '              (set-tag-ack write-generation write-tags))\n', ''),
-    # The rows a reorder stands on with the base read before the mark synced to (a restore learnt, or the first
-    # mark met since the hand-off), during rule 1's read, and with the flag set after an uncovered request.
-    (MACHINE, 'reorder-after-a-restore-learnt-row-removed',
-     '     (idle save-tags (base-mark-stale (not reading) (not held) flag-set\n'
-     '                      (not refused-differs) ack-kept) idle\n'
+     '     (refused save-tags ((not base-mark-stale) (not held) (not refused-differs)\n'
+     '                         ack-kept) refused\n',
+     '     (refused save-tags ((not base-mark-stale) (not held) (not refused-differs)\n'
+     '                         ack-kept) idle\n'),
+    # The row a reorder at rest stands on, after the create's hand-off or with the base read before the mark
+    # synced to (a restore learnt): removed, or its acknowledgment dropped.
+    (MACHINE, 'reorder-at-rest-row-removed',
+     '     (idle save-tags ((not held) (not refused-differs) ack-kept) idle\n'
      '           (set-tag-ack write-generation write-tags))\n', ''),
-    (MACHINE, 'reorder-while-a-put-is-out-after-a-restore-row-drops-the-acknowledgment',
-     '                         covered (not refused-differs) ack-kept) waiting\n'
-     '              (set-tag-ack write-generation write-tags))\n',
-     '                         covered (not refused-differs) ack-kept) waiting\n'
-     '              (clear-tag-ack write-generation write-tags))\n'),
-    (MACHINE, 'reorder-while-a-put-is-out-row-needs-covered',
-     '                         flag-set (not refused-differs) ack-kept) waiting\n',
-     '                         flag-set covered (not refused-differs) ack-kept) waiting\n'),
-    (MACHINE, 'reorder-while-reading-the-node-row-removed',
-     '     (checking save-tags (base-mark-stale reading (not held) flag-set covered\n'
-     '                          (not refused-differs) ack-kept) checking\n'
-     '               (set-tag-ack write-generation write-tags))\n', ''),
-    (MACHINE, 'reorder-while-refused-row-needs-covered',
-     '                         flag-set (not refused-differs) ack-kept) refused\n',
-     '                         flag-set covered (not refused-differs) ack-kept) refused\n'),
+    (MACHINE, 'reorder-at-rest-row-drops-the-acknowledgment',
+     '     (idle save-tags ((not held) (not refused-differs) ack-kept) idle\n'
+     '           (set-tag-ack write-generation write-tags))\n',
+     '     (idle save-tags ((not held) (not refused-differs) ack-kept) idle\n'
+     '           (clear-tag-ack write-generation write-tags))\n'),
     # M2a1a: a Note that cannot take a change holds only itself. Its record keeps the highest revision known to
     # wait and why (`:behind'), under the lock, committed only when it changes and before the page's cursor; the
     # person is told when the words change; the feed goes on. Each poll judges a Note behind again, reads the ready
@@ -1259,8 +1108,8 @@ MUTANTS = (
     (SYNC, 'behind-not-settled-by-an-acknowledgement',
      '                   (plist-put :base (plist-get intent :node))\n                   (techo-sync-behind-settled)\n',
      '                   (plist-put :base (plist-get intent :node))\n'),
-    (SYNC, 'behind-not-settled-by-a-step', '    (list (techo-sync-behind-settled record) server (nreverse sends))))',
-     '    (list record server (nreverse sends))))'),
+    (SYNC, 'behind-not-settled-by-a-step', '    (list (techo-sync-behind-settled record) (nreverse sends))))',
+     '    (list record (nreverse sends))))'),
     (SYNC, 'behind-not-carried-at-the-hand-off', "      (cl-loop for key in '(:behind :gone)",
      "      (cl-loop for key in '(:gone)"),
     (SYNC, 'gone-not-kept', '      (techo-store-put-record techo-sync--store id (plist-put record :gone why))',
@@ -1359,6 +1208,48 @@ MUTANTS = (
      'ON CONFLICT (id) DO NOTHING"'),
     (STORE, 'store-fresh-sync-shared', '(copy-sequence techo-store-fresh-sync)', 'techo-store-fresh-sync'),
     (STORE, 'store-ids-unsorted', '"SELECT id FROM records ORDER BY id"', '"SELECT id FROM records"'),
+    # Rule 7's removal: an answer to a write that is not Techo's word is a fault (a 401 aside), as is a
+    # lookup's 404 not `unknown_request'; such a write may have applied.  A client that holds no mark
+    # has a sync due, and its first create waits for the sync's own read.  A given-up ID left `unknown'
+    # by an earlier build is asked again; one `unknown_request' answers is dropped.
+    (SYNC, 'answer-not-techos-taken',
+     "          ((not (techo-sync--echo-p answer rid)) (and (not (eql status 413)) 'fault))\n", ''),
+    (SYNC, 'answer-not-techos-401-a-fault', "          ((eql status 401) 'unauthorized)\n", ''),
+    (SYNC, 'lookup-plain-404-taken-as-gone', "(404 (if (equal code \"unknown_request\") 'not-so-far 'fault))",
+     "(404 (if (equal code \"unknown_request\") 'not-so-far 'not-found))"),
+    (SYNC, 'answer-not-techos-not-in-doubt',
+     "        (and (eq event 'fault) (memq kind '(create put)) status\n             (not (eql status 503))))))",
+     '        nil)))'),
+    (SYNC, 'answer-not-techos-read-in-doubt', "(and (eq event 'fault) (memq kind '(create put)) status",
+     "(and (eq event 'fault) status"),
+    (STORE, 'fresh-sync-not-due', "'(:synced nil :left nil :suspect :unshown :sends 0 :round 1 :stalled nil)",
+     "'(:synced nil :left nil :suspect nil :sends 0 :round 0 :stalled nil)"),
+    (SYNC, 'create-dispatch-while-syncing', "(when (and (eq event 'dispatch) (plist-get sync :suspect)) (add 'syncing))",
+     "(when nil (add 'syncing))"),
+    (SYNC, 'given-up-unknown-taken-as-settled', '  (not (natnump (plist-get given :landed))))',
+     '  (null (plist-get given :landed)))'),
+    (SYNC, 'unknown-request-head-forgotten', "    ('not-so-far (plist-get record :head))\n", ''),
+    # The review round: no write goes without a mark, checked by the shell before it is owed; a 413 with
+    # no echo stops the Note, neither Techo's refusal nor in doubt; a stall whose budget went on answers
+    # without the echo says so, from a count kept outside the machine's facts.
+    (SYNC, 'unmarked-put-sent', "    ('put (and (null (plist-get record :base-mark))",
+     "    ('put (and nil (null (plist-get record :base-mark))"),
+    (SYNC, 'unmarked-create-sent', "    ('create (and (null (plist-get (techo-store-sync techo-sync--store) :synced))",
+     "    ('create (and nil (null (plist-get (techo-store-sync techo-sync--store) :synced))"),
+    (SYNC, 'unmarked-write-owed-anyway', '          (unmarked (techo-sync--stop id unmarked))\n', ''),
+    (SYNC, 'unechoed-413-a-fault', "((not (techo-sync--echo-p answer rid)) (and (not (eql status 413)) 'fault))",
+     "((not (techo-sync--echo-p answer rid)) 'fault)"),
+    (SYNC, 'unechoed-413-stops-unnamed',
+     "     ((and (null event) (memq kind '(create put)) (eql (plist-get answer :status) 413))",
+     "     ((and nil (null event) (memq kind '(create put)) (eql (plist-get answer :status) 413))"),
+    (SYNC, 'unechoed-not-counted', '    (when (techo-sync--unechoed-p event answer kind)\n',
+     '    (when nil\n'),
+    (SYNC, 'unechoed-counts-5xx', "(not (memq (plist-get answer :status) '(nil 500 503 504)))",
+     "(not (memq (plist-get answer :status) '(nil)))"),
+    (SYNC, 'unechoed-count-kept', "      (when (and (plist-get record :unechoed) (memq 'write-request-count effects)",
+     "      (when (and nil (plist-get record :unechoed) (memq 'write-request-count effects)"),
+    (SYNC, 'unechoed-said-as-no-answer', '                      ((plist-get record :unechoed)\n',
+     '                      ((and nil (plist-get record :unechoed))\n'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

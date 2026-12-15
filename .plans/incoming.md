@@ -174,7 +174,10 @@ landing: its node is settled again.
 
 **Only while the server echoes.** Rows carry request IDs only on a server
 that keeps them, so "our rows" and "a provisional landing missing" below
-apply only while 0c's rule-7 flag says this server echoes. Without it, an
+apply only while the server echoes. The guide's always does, and 0c takes
+an answer without the echo as a fault, never as applied; the model keeps
+the other case (`answered`'s `echoes`, held by one named spec). Without
+the echo, an
 applied answer makes no provisional landing and nothing waits for a row.
 What the client then loses: a hand-swapped file that drops our write with
 the cursor still valid goes unproved, a row at our revision made by
@@ -221,8 +224,7 @@ never lands on the restored data. The mark also reveals the restore: an
 answer showing another mark, or a first one, is set aside and a sync falls
 due; its own read, sent after that answer, decides (round 2 of the M1r2
 review): the mark synced to (the answer was late, its mark is left), the
-first (the client starts again under it, so its base from before the mark
-is read again), or another, a restore, which starts the client again as a
+first (the client starts again under it), or another, a restore, which starts the client again as a
 `410` does. While a sync is due every answer is set aside, whatever mark it
 shows: one showing the mark synced to can be a late answer of the replaced
 database (the M1r2 review, round 3). A `412` `restored` with its mark
@@ -501,7 +503,6 @@ steps:
 | Restore from a backup, the mark: a backup, two peer acts, our edit, a loss | 12 | 204,121 states, 491,113 transitions | 1,845 clean, 257 review prose, 508 review restored; none keeps a write of ours landed over another's version |
 | Restore with archives and moves, the mark: a backup, two archives or moves, a peer act, our edit | 12 | 353,349 states, 733,291 transitions | 10,337 clean, 1,063 review prose, 2,048 review restored; none keeps a write of ours landed over another's version |
 | Restore and purge, the mark: a backup, a peer act, a purge, our edit | 12 | 52,393 states, 106,779 transitions | 710 clean, 552 dead, 72 review prose, 186 review restored |
-| Restore with no mark held, the mark: an install from before it, a backup, two peer acts, our edit, a loss | 12 | 114,971 states, 284,928 transitions | 3,273 clean, 375 review prose, 17 review restored; none keeps a write of ours landed over another's version |
 | A proxy strips the mark from the sync's read, a restore: a backup, a peer act, our edit, a loss | 11 | 14,136 states, 32,301 transitions | 70 clean, 6 review prose; 426 end at the sync stalled, no mark to read (the person resumes) |
 | A proxy strips every mark after one was learnt, a restore: a backup, a peer act, our edit, a loss | 11 | 14,203 states, 32,504 transitions | 155 clean, 13 review prose, 82 review restored; 176 end at the sync stalled, no mark to read |
 | Restore with archives and moves on a server that shows no mark, a 410: a backup, two archives or moves, a peer act, our edit | 12 | 345,462 states, 721,881 transitions | 11,622 clean, 1,033 review prose, 3,049 review restored; 170 keep a write of ours landed over another's version, never learned |
@@ -509,10 +510,9 @@ steps:
 | A new cursor format, a 410: two peer acts, our edit, a loss, a crash | 11 | 212,354 states, 628,159 transitions | 647 clean, 99 review prose |
 
 Every check passed in every run. On a server that shows the restore mark
-(M1r2, [restore-mark.md](restore-mark.md)), the four `techo restore`
+(M1r2, [restore-mark.md](restore-mark.md)), the three `techo restore`
 runs learn every restore from the mark, before any proof, and end with no
-write of ours landed over another's version (0h counted 6, 170 and 0 for
-the first three; the fourth, an install that holds no mark yet, is new):
+write of ours landed over another's version (0h counted 6, 170 and 0):
 each write that carried the mark is asserted to land only on the version
 it was sent from. The run on a server that shows no mark, and the
 hand-swap run (the file keeps its mark), prove rollbacks without a 410 and
@@ -603,8 +603,9 @@ makes that 410 cost reads, not reviews.
   a replay naming a purged node, never from a read's 404; the Dead record
   keeps its request IDs; a rebuild settles Dead nodes, which can live
   again; a head read's floor; the base record's new fields; settle's
-  `landed` and `merge` enter its recovery and Decide; the rule-7 flag
-  decides whether a landing is provisional.
+  `landed` and `merge` enter its recovery and Decide; an applied answer
+  0c takes is always echoed (one without the echo is its fault), so its
+  landing is provisional as above.
 - **0d** ([operations.md](operations.md)): the re-key's create and re-targeted
   edge steps; a watched create, an edge record's IDs and a carrier settled
   from the feed.
