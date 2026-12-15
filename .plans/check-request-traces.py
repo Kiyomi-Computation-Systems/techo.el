@@ -33,13 +33,17 @@ offset. A request is its ID, node, create or If-Match, and parent; the body
 is not judged, so each carries a body named after its ID.
 
 A wrong server (v1, v3, v4, v6-none, v6-wrong, v7) must disagree with our model
-somewhere in each of its traces: that is the check watching itself fail.
+somewhere in each of its traces: that is the check watching itself fail. So
+must v2, a server from before request IDs: the guide describes no Techo
+older than its first release, and ours always echoes. The export's runs of an
+old build upgraded mid-trace (upgrade.json) are not held: nothing replays
+them.
 
 Slice M1r1 took the export at techo 6c2d7a1 (slice 11, the restore
-mark): its 21 files above are byte for byte the ones held, and six more show
-the mark. At 748a236, the pin from 2026-12-06, at 4b829a3, the pin from
+mark): its 21 files above are byte for byte the ones held, upgrade.json aside, and six
+more show the mark. At 748a236, the pin from 2026-12-06, at 4b829a3, the pin from
 2026-12-13, and at fc17c17, the pin since 2026-12-14, the export's script and every library it loads are those of
-6c2d7a1 (git diff), so the 27 files stand. Slice M1r2 replays those whole. Our servers keep the database's mark
+6c2d7a1 (git diff), so the 26 files held stand. Slice M1r2 replays those whole. Our servers keep the database's mark
 (0 at the start, the file's m0) and take a copy's (m0, m1, or none); a
 restore puts the server back to the trace's start under a mark it never had
 (m1); every answer and lookup is compared with its mark too, and so are
@@ -78,8 +82,7 @@ TRACES = sorted(Path(sys.argv[1] if len(sys.argv) > 1 else HERE / "request-trace
 
 MODEL = {"replace": "upload", "replace-twice": "upload", "create": "create", "create-purged": "create",
          "move": "ops", "link": "ops", "two-nodes": "ops", "trash-purge": "ops", "create-replace": "ops"}
-SERVERS = {"right": True, "v2": False}         # v2 is a server before slice 10: our old server
-WRONG = ("v1", "v3", "v4", "v6-none", "v6-wrong", "v7")
+WRONG = ("v1", "v2", "v3", "v4", "v6-none", "v6-wrong", "v7")   # v2: a server from before request IDs
 NO_OPS = "the operations model, check-operations.py, is not beside this check"
 OUT_OF_SCOPE = {} if OPS else {s: NO_OPS for s in ("link", "move", "two-nodes", "trash-purge", "create-replace", "v7")}
 # Client flags whose requests ours never sends: those runs are server conformance only.
@@ -111,7 +114,7 @@ def mark_count(value):
     if "steps" in value:
         return mark_count(value["steps"]) + ("mark" in value["end"])
     kind = value.get("step")
-    if kind in ("arrive", "arrive_reused", "probe", "ask"):
+    if kind in ("arrive", "arrive_reused", "ask"):
         return "mark" in value["answer"]
     if kind in ("read", "merge", "restore"):
         return "mark" in value
@@ -151,11 +154,11 @@ class UploadServer:
     """check-note-upload.py's server, stepped through the model's own edges, so
     the stamps are kept as the model keeps them."""
 
-    def __init__(self, start, modern):
+    def __init__(self, start):
         a = start_node(start, "A")
         assert a["revision"] is not None and a["state"] == "active", "upload: A starts made and active"
         first = UPLOAD["Version"](a["revision"], "-".join(a["content"]))
-        w = UPLOAD["World"](history=(first,), modern=modern, seen=frozenset({first.revision}))
+        w = UPLOAD["World"](history=(first,), seen=frozenset({first.revision}))
         # The trace's backup is its start: `techo restore` puts the server back to it (the model's edge).
         self.w = replace(w, backup=(w.history, w.stamps, w.bare, w.purged, w.landed))
         self.token = 0
@@ -189,7 +192,7 @@ class UploadServer:
 
     def serve(self, msg):
         return UPLOAD["serve"](self.w.history, msg, self.w.bare, self.w.purged, None, self.w.stamps,
-                               self.w.modern, self.w.upgraded, self.w.mark)[1]
+                               self.w.loosened, self.w.mark)[1]
 
     def ask(self, rid):
         self.token += 1
@@ -201,9 +204,6 @@ class UploadServer:
         reply = self.serve(UPLOAD["Message"]("get", self.token))
         head = None if reply.kind == "404" else {"revision": reply.data.revision, "state": reply.data.state}
         return head, reply.mark
-
-    def upgrade(self):
-        self.w = dict(UPLOAD["edges"](self.w, PEERS))["upgrade"]
 
     def restore(self):
         self.w = dict(UPLOAD["edges"](self.w, RESTORE))["restore"]
@@ -224,10 +224,10 @@ class CreateServer:
     """check-note-create.py's Server, through its own handle. Node A is ours to
     create; P, the parent, is its parent_valid flag: trashed or not."""
 
-    def __init__(self, start, modern):
+    def __init__(self, start):
         a, p = start_node(start, "A"), start_node(start, "P")
         assert a["revision"] is None and p["state"] == "active", "create: A starts unmade, under an active P"
-        self.server = CREATE["Server"](modern=modern)
+        self.server = CREATE["Server"]()
         self.backup = self.server   # the trace's backup is its start
         self.token = 0
 
@@ -262,10 +262,6 @@ class CreateServer:
         _, reply = self.server.handle(self.message("lookup", rid=rid))
         return CREATE["answer"](reply)
 
-    def upgrade(self):
-        w = CREATE["World"](server=self.server, upgraded=False)
-        self.server = dict(CREATE["enabled"](w, CREATE["DRAIN"]))["upgrade"].server
-
     def restore(self):
         """`techo restore` to the trace's start, through the model's own edge."""
         w = CREATE["World"](server=self.server, backup=self.backup)
@@ -296,13 +292,13 @@ class OpsServer:
 
     full_end = True
 
-    def __init__(self, start, modern):
+    def __init__(self, start):
         self.kinds = {n["node"]: n["kind"] for n in start["nodes"]}
         self.names = tuple(n["node"] for n in start["nodes"])
         nodes = {n["node"]: OPS["Node"](n["kind"], n["revision"], n["state"], n["parent"], "-".join(n["content"]))
                  for n in start["nodes"] if n["revision"] is not None}
         edges = frozenset((x["source"], x["type"], x["target"]) for x in start["links"])
-        self.s = OPS["Server"](nodes=tuple(sorted(nodes.items())), edges=edges, modern=modern)
+        self.s = OPS["Server"](nodes=tuple(sorted(nodes.items())), edges=edges)
         self.backup = self.s   # the trace's backup is its start
         self.gone = {}  # node: (the revision its purge's change row carries, the parent it had)
 
@@ -363,8 +359,6 @@ class OpsServer:
         self.s = s2
 
     def ask(self, rid):
-        if not self.s.modern:
-            return {"status": 404, "code": "not_found", "revision": None, "mark": None}
         found = OPS["lookup"](self.s, rid)
         if found is None:
             return {"status": 404, "code": "unknown_request", "revision": None, "mark": self.s.mark}
@@ -374,9 +368,6 @@ class OpsServer:
     def read(self, name):
         head = OPS["live"](self.s, name)
         return (None if head is None else {"revision": head.rev, "state": head.state}), self.s.mark
-
-    def upgrade(self):
-        self.s = self.s._replace(modern=True)
 
     def restore(self):
         """`techo restore` to the trace's start: the model's own, a fresh mark; what a purge since took
@@ -464,12 +455,11 @@ def compare_read(server, node, head, mark, what, i, compared, disagreements):
             disagreements.append((i, f"{what} {node}'s mark", MARKS[mark], ours_mark))
 
 
-def replay(run, trace, modern):
+def replay(run, trace):
     """Drive our server through one trace. Returns (compared, disagreements, missing). A step's mark, an
     answer's or a lookup's, a restore's and a sync's, is compared where the trace shows one."""
-    modern = modern and run.get("mode", "new") != "old"  # an old build answers as v2 until the upgrade step
-    server = {"upload": UploadServer, "create": CreateServer, "ops": OpsServer}[MODEL[run["scenario"]]](
-        run["start"], modern)
+    assert run.get("mode", "new") == "new", "a run of an old build: the guide describes none older than its first"
+    server = {"upload": UploadServer, "create": CreateServer, "ops": OpsServer}[MODEL[run["scenario"]]](run["start"])
     names = getattr(server, "names", ("A", "P"))
     requests = {r["id"]: r for r in run["start"]["requests"]}
     reused = {}
@@ -504,15 +494,6 @@ def replay(run, trace, modern):
                     disagreements.append((i, f"{kind} {step['id']}", theirs, ours))
             elif kind == "reuse":
                 reused[step["id"], step["how"]] = step["request"]
-            elif kind == "upgrade":
-                server.upgrade()
-            elif kind == "probe":
-                ours = server.ask(f"probe-{i}")  # a fresh ID no request uses
-                theirs = theirs_of(step["answer"], ("status", "code", "revision"))
-                compared["probes"] += 1
-                compared["marks"] += "mark" in theirs
-                if {f: ours[f] for f in theirs} != theirs:
-                    disagreements.append((i, "probe", theirs, ours))
             elif kind == "peer":
                 server.peer(step)
             elif kind == "ask":
@@ -533,7 +514,7 @@ def replay(run, trace, modern):
                                  disagreements)
             elif kind == "restore":
                 # Put back to the start, a backup's, under a mark the database never had. A file from before
-                # slice 11 (limits.json, rule 7's limit) shows none: its restore is not compared by mark.
+                # slice 11 (limits.json's restore limit) shows none: its restore is not compared by mark.
                 ours = server.restore()
                 compared["restores"] += 1
                 if "mark" in step:
@@ -594,7 +575,7 @@ def main():
                 conformance_only[f"{scenario} on {server}, whose client ({flag}) {NOT_OUR_CLIENT[flag]}"] += \
                     len(run["traces"])
             for trace in run["traces"]:
-                compared, disagreements, missing = replay(run, trace, SERVERS.get(server, True))
+                compared, disagreements, missing = replay(run, trace)
                 ended = next((i for i, kind, _ in missing if kind != "ask"), None)
                 if shows_mark:
                     restores["traces"] += 1
@@ -630,9 +611,9 @@ def main():
             assert totals["marks"] - before == mark_count(doc), \
                 f"{path.name}: {mark_count(doc)} marks shown, {totals['marks'] - before} compared"
     if findings:
-        print(f"Our model disagrees with {len(findings)} steps of right or v2 traces:")
+        print(f"Our model disagrees with {len(findings)} steps of right traces:")
         print("\n".join(findings[:40] + ([f"  ... and {len(findings) - 40} more"] if len(findings) > 40 else [])))
-    assert not findings, "a right or v2 trace disagrees with our model"
+    assert not findings, "a right trace disagrees with our model"
     assert not agreed, "a wrong server's trace that our model agrees with:\n" + "\n".join(agreed)
     assert not unmarked, ("traces that show the restore mark and are not replayed whole:\n" + "\n".join(unmarked))
     assert TRACES, "no request traces found"
@@ -648,8 +629,7 @@ def main():
           f"({totals['traces replayed whole']} whole, {totals['traces followed in part']} in part); "
           f"{totals['arrivals']} arrivals, {totals['lookups']} lookups, {totals['reads']} head reads and "
           f"{totals['end nodes']} end nodes, {totals['end parents']} end parents, {totals['end links']} traces' "
-          f"end links, {totals['probes']} probes and {totals['stamps']} traces' stamps compared; every right and "
-          f"v2 trace agrees.")
+          f"end links and {totals['stamps']} traces' stamps compared; every right trace agrees.")
     if totals["traces followed in part"]:
         links = totals["part: end links not compared"]
         links = f", {links} traces' end links" if links else ""

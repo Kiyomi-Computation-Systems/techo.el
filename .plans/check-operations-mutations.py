@@ -388,24 +388,21 @@ MARK = (
       "    if (head is None and sent.was is None and n not in s.purged) if sent.step.op == \"create\" else "
       "(head is not None and sent.was is not None and head.rev == sent.was.rev):"),
     m("m1r2-restored-as-a-plain-412", '    if a.code != "restored":\n        return None', "    return None"),
-    m("m1r2-unmarked-taken-as-final", "    if sent.rid is not None and sent.mark is None:", "    if False:"),
     m("m1r2-edge-not-held", "            c = c._replace(edges=put(c.edges, edge, e._replace(kept=True)))", "            pass"),
-    m("m1r2-server-ignores-the-mark", "    if s.mark is not None and mark is not None and mark != s.mark:", "    if False:"),
+    m("m1r2-server-ignores-the-mark", "    if mark is not None and mark != s.mark:", "    if False:"),
     m("m1r2-no-mark-is-a-restore", "    if a.mark is None:\n        return None\n    if a.mark in c.left:",
       "    if a.mark is None and c.synced is None:\n        return None\n    if a.mark in c.left:"),
     m("m1r2-server-judges-the-mark-first",
-      '    if q.rid is not None and s.modern:\n        row = get(s.ids, q.rid)',
-      '    if s.mark is not None and q.mark is not None and q.mark != s.mark:\n'
+      '    if q.rid is not None:\n        row = get(s.ids, q.rid)',
+      '    if q.mark is not None and q.mark != s.mark:\n'
       '        return s, Ans(q.rid, q.node, q.op, 412, "restored", arg=q.arg, mark=s.mark)\n'
-      '    if q.rid is not None and s.modern:\n        row = get(s.ids, q.rid)'),
-    # The M1r2 review's round: a recovery the sync meets, the hold's given-up IDs, the first mark.
+      '    if q.rid is not None:\n        row = get(s.ids, q.rid)'),
+    # The M1r2 review's round: a recovery the sync meets, the hold's given-up IDs.
     m("m1r2-look-record-not-read-again",
       '        elif r.ph in ("read", "look") and not r.held:\n            c = setrec(c, n, read_again(r))\n', ''),
     m("m1r2-hold-keeps-given-up-landings",
       "                                   given=tuple(g._replace(landed=None) for g in r.given)))",
       "                                   given=r.given))"),
-    m("m1r2-held-unmarked-given-up-taken-as-final", "        if found is None and g.mark is not None:",
-      "        if found is None:"),
     # Round 2: no mark is taken from an answer; the sync's own read decides; a landing taken under the old
     # mark is held again.
     m("m1r2-another-mark-taken-at-once",
@@ -414,8 +411,6 @@ MARK = (
       "                else c._replace(synced=a.mark))\n    if a.code"),
     m("m1r2-late-mark-taken-as-a-restore", "    if c.synced is None or a.mark == c.synced:\n        return d",
       "    if c.synced is None:\n        return d"),
-    m("m1r2-first-mark-kept-from-the-answer", "    d = c._replace(suspect=None, synced=a.mark,",
-      "    d = c._replace(suspect=None, synced=c.suspect if c.synced is None else a.mark,"),
     m("m1r2-sync-read-never-sent",
       '    if room and c.suspect is not None and not c.sync_stalled:',
       "    if False:"),
@@ -454,15 +449,11 @@ MARK = (
     m("m1r2-read-shows-ignored", "    if mark is None or mark == c.synced:\n        return None",
       "    if True:\n        return None"),
     m("m1r2-on-answer-takes-now", "def on_answer(c, a):", "def on_answer(c, a, now=None):"),
-    m("m1r2-read-takes-the-first-mark",
-      "    c, s = w.client, w.server\n    r = rec(c, n)\n    if r.held:\n        head = live(s, n)",
-      "    c, s = w.client, w.server\n    c = c._replace(synced=s.mark) if c.synced is None else c\n    r = rec(c, n)\n"
-      "    if r.held:\n        head = live(s, n)"),
     m("m1r2-taken-landing-not-held-again", "    if r.took is not None:\n        return r._replace(ph=\"read\", held=True",
       "    if False:\n        return r._replace(ph=\"read\", held=True"),
-    m("m1r2-unmarked-base-written-unread",
-      '        if st.op != "create" and r.mark is None and c.synced is not None:',
-      '        if False:'),
+    # Rule 2: a client that keeps marks never sends a write without one; a create sends the mark of the last sync.
+    m("rule2-create-sent-with-no-mark", "                mark=r.mark if r.base is not None else c.synced, was=r.base)",
+      "                mark=r.mark if r.base is not None else None, was=r.base)"),
 )
 
 

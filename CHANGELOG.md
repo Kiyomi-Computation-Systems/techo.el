@@ -9,6 +9,13 @@ Note round trip against a disposable server (`make check-e2e`).
 
 ### Changed
 
+- The client no longer supports a Techo from before request IDs and
+  restore marks: the server's guide describes none. It asks no question
+  before a Note's first save, and it sends no write until it has read
+  the server's restore mark.
+- An answer to a write that does not carry the request ID back is
+  treated as a failed request and sent again, never as the server's
+  word. A `413` of that kind stops the Note.
 - A Note that cannot take a change from the server (open in a buffer,
   edited locally, stopped, archived, a file that cannot be written) no
   longer stops the feed for every other Note. It is marked behind and

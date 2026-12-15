@@ -12,7 +12,7 @@ table generator, [machine_tables.py](machine_tables.py), gives the committed
 tables. Table and note mutants run against the ERT alone: the generator owns the
 tables, and its check would catch any edit by comparison alone.
 
-158 mutants: 154 killed, 4 survived.
+150 mutants: 146 killed, 4 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
@@ -34,45 +34,44 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | Mutant | File | Verdict | First failing check and tests |
 |---|---|---|---|
 | `create-next-changed` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
-| `create-effect-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
+| `create-effect-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `create-effects-declared`, `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
 | `create-effect-added` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
 | `create-effects-swapped` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
 | `create-row-removed` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
 | `create-guard-inverted` | `techo-machine.el` | killed | techo-machine-test.el: `create-deterministic`, `create-every-key-taken`, `create-literals-witnessed` (run against techo-machine-test.el alone) |
-| `T1-create-literal-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `create-no-row-for-an-unmet-neighbour`, `create-no-row-guesses` (run against techo-machine-test.el alone) |
-| `create-own-write-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `create-deterministic`, `create-every-key-taken`, `create-no-row-for-an-unmet-neighbour` and 2 more (run against techo-machine-test.el alone) |
-| `create-budget-left-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `create-deterministic`, `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
+| `T1-create-literal-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `create-deterministic`, `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
+| `create-own-write-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `create-deterministic`, `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
+| `create-budget-left-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `create-no-row-for-an-unmet-neighbour`, `create-no-row-guesses` (run against techo-machine-test.el alone) |
 | `create-state-undeclared` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-rows-well-formed` (run against techo-machine-test.el alone) |
 | `create-fact-unused` | `techo-machine.el` | killed | techo-machine-test.el: `create-vocabulary-used` (run against techo-machine-test.el alone) |
 | `create-effect-undeclared` | `techo-machine.el` | killed | techo-machine-test.el: `create-effects-declared` (run against techo-machine-test.el alone) |
 | `create-row-unused` | `techo-machine.el` | killed | techo-machine-test.el: `create-no-row-guesses`, `create-rows-exercised` (run against techo-machine-test.el alone) |
 | `create-stages-not-exclusive` | `techo-machine.el` | killed | techo-machine-test.el: `create-deterministic`, `create-no-row-for-an-unmet-neighbour`, `create-no-row-guesses` (run against techo-machine-test.el alone) |
 | `create-explored-stale-answer-moves` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
-| `create-explored-save-writes-nothing` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
-| `create-explored-restart-effect-changed` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken`, `create-replay` (run against techo-machine-test.el alone) |
-| `create-explored-effects-swapped` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
+| `create-explored-too-large-writes-nothing` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
+| `create-explored-dispatch-effect-changed` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
+| `create-explored-too-large-effects-swapped` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
 | `create-explored-row-removed` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
 | `create-explored-idle-literal` | `techo-machine.el` | killed | techo-machine-test.el: `create-events-name-their-facts`, `create-literals-witnessed` (run against techo-machine-test.el alone) |
-| `create-merging-unreachable` | `techo-machine.el` | killed | techo-machine-test.el: `create-every-key-taken` (run against techo-machine-test.el alone) |
 | `create-state-unreached` | `techo-machine.el` | killed | techo-machine-test.el: `create-design-vocabulary`, `create-reachable`, `create-vocabulary-used` (run against techo-machine-test.el alone) |
-| `create-closure-literal-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `create-no-row-for-an-unmet-neighbour`, `create-no-row-guesses` (run against techo-machine-test.el alone) |
+| `create-closure-literal-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `create-deterministic`, `create-every-key-taken` (run against techo-machine-test.el alone) |
 | `upload-next-changed` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken` (run against techo-machine-test.el alone) |
 | `upload-effect-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken`, `upload-replay` (run against techo-machine-test.el alone) |
 | `upload-effect-added` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken`, `upload-replay` (run against techo-machine-test.el alone) |
 | `upload-effects-swapped` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken`, `upload-replay` (run against techo-machine-test.el alone) |
 | `upload-row-removed` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken`, `upload-replay` (run against techo-machine-test.el alone) |
-| `upload-guard-inverted` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken`, `upload-literals-witnessed`, `upload-no-row-for-an-unmet-neighbour` and 3 more (run against techo-machine-test.el alone) |
+| `upload-guard-inverted` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken`, `upload-literals-witnessed`, `upload-no-row-for-an-unmet-neighbour` and 2 more (run against techo-machine-test.el alone) |
 | `upload-given-up-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `upload-no-row-for-an-unmet-neighbour`, `upload-no-row-guesses` (run against techo-machine-test.el alone) |
-| `upload-echo-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `upload-deterministic`, `upload-every-key-taken` (run against techo-machine-test.el alone) |
-| `upload-landed-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `upload-deterministic`, `upload-every-key-taken`, `upload-no-row-for-an-unmet-neighbour` and 1 more (run against techo-machine-test.el alone) |
-| `upload-state-undeclared` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken`, `upload-rows-well-formed` (run against techo-machine-test.el alone) |
+| `upload-echo-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `upload-no-row-for-an-unmet-neighbour`, `upload-no-row-guesses` (run against techo-machine-test.el alone) |
+| `upload-landed-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `upload-deterministic`, `upload-every-key-taken`, `upload-replay` (run against techo-machine-test.el alone) |
+| `upload-state-undeclared` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken`, `upload-replay`, `upload-rows-well-formed` (run against techo-machine-test.el alone) |
 | `upload-effect-undeclared` | `techo-machine.el` | killed | techo-machine-test.el: `upload-effects-declared` (run against techo-machine-test.el alone) |
 | `upload-stopped-unreachable` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken`, `upload-reachable`, `upload-replay` (run against techo-machine-test.el alone) |
 | `upload-state-unused` | `techo-machine.el` | killed | techo-machine-test.el: `upload-design-vocabulary`, `upload-reachable`, `upload-vocabulary-used` (run against techo-machine-test.el alone) |
 | `upload-explored-stale-answer-moves` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken` (run against techo-machine-test.el alone) |
 | `upload-explored-save-title-effect-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken` (run against techo-machine-test.el alone) |
-| `upload-explored-stale-guard-inverted` | `techo-machine.el` | killed | techo-machine-test.el: `upload-deterministic`, `upload-every-key-taken`, `upload-replay` (run against techo-machine-test.el alone) |
-| `upload-explored-row-removed` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken` (run against techo-machine-test.el alone) |
+| `upload-explored-stale-guard-inverted` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken`, `upload-literals-witnessed`, `upload-no-row-for-an-unmet-neighbour` and 2 more (run against techo-machine-test.el alone) |
+| `upload-explored-row-removed` | `techo-machine.el` | killed | techo-machine-test.el: `upload-every-key-taken`, `upload-literals-witnessed` (run against techo-machine-test.el alone) |
 | `upload-explored-idle-literal` | `techo-machine.el` | killed | techo-machine-test.el: `upload-events-name-their-facts`, `upload-literals-witnessed` (run against techo-machine-test.el alone) |
 | `upload-groups-not-exclusive` | `techo-machine.el` | killed | techo-machine-test.el: `upload-deterministic`, `upload-no-row-for-an-unmet-neighbour`, `upload-no-row-guesses` (run against techo-machine-test.el alone) |
 | `upload-mark-old-literal-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `upload-no-row-for-an-unmet-neighbour`, `upload-no-row-guesses` (run against techo-machine-test.el alone) |
@@ -105,7 +104,7 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | `sync-literal-unwitnessed` | `techo-machine.el` | killed | techo-machine-test.el: `sync-events-name-their-facts`, `sync-literals-witnessed` (run against techo-machine-test.el alone) |
 | `sync-effect-undeclared` | `techo-machine.el` | killed | techo-machine-test.el: `sync-effects-declared` (run against techo-machine-test.el alone) |
 | `sync-state-unreached` | `techo-machine.el` | killed | techo-machine-test.el: `sync-design-vocabulary`, `sync-reachable`, `sync-vocabulary-used` (run against techo-machine-test.el alone) |
-| `queue-sends-while-syncing` | `techo-machine.el` | killed | techo-machine-test.el: `queue-every-key-taken` (run against techo-machine-test.el alone) |
+| `queue-sends-while-syncing` | `techo-machine.el` | killed | techo-machine-test.el: `queue-every-key-taken`, `queue-replay` (run against techo-machine-test.el alone) |
 | `sync-late-read-after-the-stall-ignored` | `techo-machine.el` | killed | techo-machine-test.el: `sync-every-key-taken`, `sync-replay` (run against techo-machine-test.el alone) |
 | `sync-earlier-round-decides` | `techo-machine.el` | killed | techo-machine-test.el: `sync-every-key-taken`, `sync-replay` (run against techo-machine-test.el alone) |
 | `sync-closure-literal-dropped` | `techo-machine.el` | killed | techo-machine-test.el: `sync-no-row-for-an-unmet-neighbour`, `sync-no-row-guesses` (run against techo-machine-test.el alone) |
@@ -127,12 +126,9 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | `export-effects-reordered` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-flag-value-inverted` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-create-head-stem` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
-| `export-create-ghost-write-counted` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-create-413-as-refused` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-create-restart-misnamed` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-upload-tags-as-text` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
-| `export-upload-probe-flag-ignored` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
-| `export-upload-unknown-as-open` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-queue-resend-unseen` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-queue-slot-uncredited` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-queue-cause-misnamed` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
@@ -167,15 +163,11 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | `M1-create-refusal-code-unrecorded` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
 | `M4-create-rebase-keeps-the-old-base` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
 | `M6-upload-refusal-keeps-no-request` | `.plans/check-note-upload.py` | killed | machine_traces.py --check: `(assertion)` |
-| `M7-upload-probe-budget-one-lower` | `.plans/check-note-upload.py` | killed | machine_traces.py --check: `(assertion)` |
 | `M8-queue-settle-keeps-settled` | `.plans/check-operations.py` | killed | machine_traces.py --check: `(assertion)` |
-| `M11-create-echo-elsewhere-leaves-fresh` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
 | `create-refusal-gives-nothing-up` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
 | `create-budget-one-late` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
 | `create-restart-forgets-the-send` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
 | `create-revision-acknowledges-any-maker` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
-| `create-recheck-skips-revision-1` | `.plans/check-note-create.py` | killed | machine_traces.py --check: `(assertion)` |
-| `upload-412-final-uncovered` | `.plans/check-note-upload.py` | killed | machine_traces.py --check: `(assertion)` |
 | `upload-tag-save-keeps-any-ack` | `.plans/check-note-upload.py` | killed | machine_traces.py --check: `(assertion)` |
 | `upload-recover-forgets-the-send` | `.plans/check-note-upload.py` | killed | machine_traces.py --check: `(assertion)` |
 | `upload-retry-keeps-the-refusal` | `.plans/check-note-upload.py` | killed | machine_traces.py --check: `(assertion)` |

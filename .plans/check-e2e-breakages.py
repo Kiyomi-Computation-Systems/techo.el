@@ -20,7 +20,7 @@ from mutation_runner import Check, Mutant, Suite, main
 PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 SERVER = Path(os.environ.get('TECHO_SERVER', ROOT.parent / 'techo')).resolve()
-SYNC, HTTP, MACHINE = 'techo-sync.el', 'techo-http.el', 'techo-machine.el'
+SYNC, HTTP, MACHINE, STORE = 'techo-sync.el', 'techo-http.el', 'techo-machine.el', 'techo-store.el'
 FILES = ('techo-machine.el', 'techo-store.el', HTTP, 'techo-note.el', SYNC, 'test/techo-e2e.el', 'test/check-e2e.py',
          '.plans/server_pin.py', '.plans/check-incoming-http.py')
 
@@ -42,11 +42,6 @@ BREAKAGES = (
      '("X-Not-Techo" . ,(plist-get attempt :rid)))'),
     (SYNC, 'create-request-id-not-sent', '("Techo-Request-Id" . ,(plist-get record :rid)))',
      '("X-Not-Techo" . ,(plist-get record :rid)))'),
-    (SYNC, 'probe-skipped',
-     "         (token (cl-incf techo-sync--tokens)))\n    (setq record (plist-put record :live token))",
-     "         (token (cl-incf techo-sync--tokens)))\n"
-     "    (when (eq kind 'probe) (setq request (techo-sync-create-request record) kind 'create))\n"
-     "    (setq record (plist-put record :live token))"),
     (SYNC, 'race-not-redecided',
      "     ((or (techo-sync-local-edit-p record)\n          (not (eql (plist-get record :generation)\n"
      "                    (plist-get techo-sync--feed :generation))))",
@@ -71,12 +66,15 @@ BREAKAGES = (
     (SYNC, 'stall-words-changed', "showed the restore mark; every \\\n", "showed no mark; every \\\n"),
     # M1r4: a hold met by a 5xx stays held and reads its node again; without its row the Note stops.
     (MACHINE, 'held-fault-row-removed',
-     '     (checking fault ((not syncing) base-mark-stale (not reading) held\n'
-     '                      (not held-open) live (not own-write) (not landed-covered)\n'
-     '                      (not given-up-landed) (not given-up-open)\n'
-     '                      (not budget-spent) (not budget-left) (not fresh) flag-set\n'
-     '                      covered) checking\n'
+     '     (checking fault ((not syncing) base-mark-stale held (not held-open) live\n'
+     '                      (not own-write) (not given-up-landed) (not given-up-open)\n'
+     '                      (not budget-spent)) checking\n'
      '               (clear-result write-request-count send-get))\n', ''),
+    # Rule 2: a client that holds no mark reads one before its first write.  A new store
+    # that starts out believing it holds a mark it never read sends its first create with it.
+    (STORE, 'first-write-before-the-mark-is-read',
+     "'(:synced nil :left nil :suspect :unshown :sends 0 :round 1 :stalled nil)",
+     "'(:synced \"00000000000000ff\" :left nil :suspect nil :sends 0 :round 1 :stalled nil)"),
     (HTTP, 'bearer-not-registered', '(url-register-auth-scheme "bearer" #\'techo-http--url-no-bearer 1)', 'nil'),
     (HTTP, 'url-headers-not-unibyte', '(url-request-extra-headers (plist-get sendable :headers))',
      '(url-request-extra-headers (plist-get request :headers))'),

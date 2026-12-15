@@ -902,11 +902,14 @@ rule that avoids it.
   can be the first to arrive. Taking its mark as synced, the client
   called a write landed on a database that had lost it, or dropped every
   answer of the live database as late and never drained.
-- **See it again:** `check-operations-mutations.py --only
-  m1r2-first-mark-kept-from-the-answer` puts the mistake back;
-  `a_landing_of_the_replaced_database_met_with_no_mark_ends_on_the_database_now`
-  and `the_first_mark_either_order_ends_on_the_mark_the_syncs_read_shows`
-  fail. Reproduced 2026-12-05.
+- **See it again:** `check-feed-mutations.py --only
+  m1r2-first-mark-kept-from-the-answer` puts the mistake back in the
+  incoming core, and `the_first_mark_is_confirmed_by_the_syncs_read`
+  fails; `check-tag-mutations.py --only
+  m1r2-create-first-mark-kept-from-the-answer` puts it back in the create
+  model, and `fresh_create_waits_for_the_syncs_read_before_its_first_create`
+  fails. Reproduced 2026-12-14 (first on 2026-12-05, in the queue's
+  model, whose clients now hold a mark from the start).
 - **Rule:** a mark is never adopted from the answer that surprised the
   client. That answer is set aside, and the client takes the mark shown
   by a read it sends afterwards. A model must not hand the client the
@@ -1014,6 +1017,8 @@ rule that avoids it.
   2026-12-07.
 - **Rule:** before a state becomes durable, check that every stop it can
   hold has a way out that the person is told.
+- **Since:** the probe and the flag left with the guide's rule 7
+  (2026-12-14), so this no longer runs; the rule stands.
 
 ## A flag the Notes share makes a combination no one-Note model meets
 
@@ -1031,6 +1036,8 @@ rule that avoids it.
   p-two-notes'` prints the stop. Reproduced 2026-12-07.
 - **Rule:** a fact two Notes share needs a spec with two Notes before
   the shell runs two.
+- **Since:** the probe and the flag left with the guide's rule 7
+  (2026-12-14), so this no longer runs; the rule stands.
 
 ## SQLite keeps a pointer to a bound string, and Emacs moves the string
 

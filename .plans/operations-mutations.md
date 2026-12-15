@@ -5,13 +5,13 @@ specifications in [check-operations-specs.py](check-operations-specs.py), the se
 traces in [check-request-traces.py](check-request-traces.py), and the explorations.
 Each is a plain mistake in one rule of [operations.md](operations.md).
 
-141 mutants: 141 killed, 0 survived.
+137 mutants: 137 killed, 0 survived.
 
 Every mutant ran in its own scratch copy against the whole suite, and
 stopped at the first check that failed. A check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 
-Baseline: `check-operations-specs.py` 144 tests; `check-request-traces.py` passes; `check-operations.py` passes.
+Baseline: `check-operations-specs.py` 137 tests; `check-request-traces.py` passes; `check-operations.py` passes.
 
 ## Killed
 
@@ -37,7 +37,7 @@ Baseline: `check-operations-specs.py` 144 tests; `check-request-traces.py` passe
 | `precheck-status-ignored` | `check-operations.py` | killed | check-operations-specs.py: `precheck_refuses_a_command_on_a_non_task_or_one_its_status_forbids` |
 | `self-link-allowed` | `check-operations.py` | killed | check-operations-specs.py: `related_is_born_at_the_save_and_a_self_link_is_refused` |
 | `journal-holds-any-kind` | `check-operations.py` | killed | check-operations-specs.py: `create_kinds_and_their_parents`, `precheck_refuses_a_parent_that_cannot_hold_the_kind` |
-| `timeout-never-resends` | `check-operations.py` | killed | check-operations-specs.py: `a_lost_move_children_answer_still_re_checks_the_child`, `b1_the_child_never_waits_while_its_parent_can_be_created`, `a_create_in_rule_9s_look_the_backup_held_is_found_ours` and 11 more |
+| `timeout-never-resends` | `check-operations.py` | killed | check-operations-specs.py: `a_lost_move_children_answer_still_re_checks_the_child`, `b1_the_child_never_waits_while_its_parent_can_be_created`, `a_create_in_rule_9s_look_the_backup_held_is_found_ours` and 9 more |
 | `precheck-no-loop` | `check-operations.py` | killed | check-operations-specs.py: `precheck_refuses_a_loop_in_the_projected_tree` |
 | `precheck-kind-ignored` | `check-operations.py` | killed | check-operations-specs.py: `precheck_refuses_a_parent_that_cannot_hold_the_kind` |
 | `precheck-after-purge` | `check-operations.py` | killed | check-operations-specs.py: `nothing_is_queued_after_a_purge` |
@@ -62,15 +62,15 @@ Baseline: `check-operations-specs.py` 144 tests; `check-request-traces.py` passe
 | `replay-of-purged-node-dead` | `check-operations.py` | killed | check-operations-specs.py: `purge_replay_of_a_purged_node_ends_purged` |
 | `create-412-skips-rule-9` | `check-operations.py` | killed | check-operations-specs.py: `a_given_up_carrier_learnt_by_rule_9_owes_the_sweep`, `a_create_in_rule_9s_look_the_backup_held_is_found_ours`, `a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again` |
 | `late-landing-frees-another-refusal` | `check-operations.py` | killed | check-operations-specs.py: `a_late_landing_of_a_cancelled_step_leaves_another_refusal_standing` |
-| `rule-9-skipped` | `check-operations.py` | killed | check-operations-specs.py: `a_record_in_look_living_through_a_sync_reads_the_head_again`, `a_late_200_while_the_retry_is_out_is_marked_and_rule_9_uses_it`, `rule_9_asks_the_lookup_after_the_head_read` and 2 more |
+| `rule-9-skipped` | `check-operations.py` | killed | check-operations-specs.py: `a_record_in_look_living_through_a_sync_reads_the_head_again`, `a_late_200_while_the_retry_is_out_is_marked_and_rule_9_uses_it`, `rule_9_asks_the_lookup_after_the_head_read` and 1 more |
 | `rule-9-landed-mark-ignored` | `check-operations.py` | killed | check-operations-specs.py: `a_late_200_while_the_retry_is_out_is_marked_and_rule_9_uses_it` |
 | `request-id-reused-not-stopped` | `check-operations.py` | killed | check-operations-specs.py: `request_id_reused_stops` |
 | `rebase-satisfied-steps-kept` | `check-operations.py` | killed | check-operations-specs.py: `remote_equal_to_local_drops_the_satisfied_steps` |
-| `rebase-unchanged-remote-drops-steps` | `check-operations.py` | killed | check-operations-specs.py: `echoed_412_is_final_and_rebases`, `rule_9_unknown_request_is_never_after_the_head_read`, `a_head_adopted_from_another_client_gives_no_intents` and 3 more |
+| `rebase-unchanged-remote-drops-steps` | `check-operations.py` | killed | check-operations-specs.py: `echoed_412_is_final_and_rebases`, `rule_9_unknown_request_is_never_after_the_head_read`, `a_head_adopted_from_another_client_gives_no_intents` and 2 more |
 | `rebase-conflict-drops-steps` | `check-operations.py` | killed | check-operations-specs.py: `a_parent_changed_on_both_sides_reviews`, `both_changed_reviews_with_the_field_as_reason` |
 | `rebase-keeps-the-old-parent` | `check-operations.py` | killed | check-operations-specs.py: `a_delete_refused_has_children_runs_the_loop_again`, `a_lost_move_children_answer_still_re_checks_the_child`, `t1_a_folder_purge_on_a_trashed_folder_untrashes_first_and_its_held_save_goes_in_order` and 4 more |
 | `rebase-prose-conflict-keeps-ours` | `check-operations.py` | killed | check-operations-specs.py: `a_prose_conflict_reviews`, `a_held_request_on_the_same_revision_with_other_content_is_not_sent_again` |
-| `rebase-content-takes-the-head` | `check-operations.py` | killed | check-operations-specs.py: `t1_a_peer_trash_under_a_queued_save_then_a_folder_purge`, `a_step_on_a_trashed_base_is_held_and_untrash_releases_it`, `a_field_with_no_step_adopts_the_head` and 3 more |
+| `rebase-content-takes-the-head` | `check-operations.py` | killed | check-operations-specs.py: `t1_a_peer_trash_under_a_queued_save_then_a_folder_purge`, `a_step_on_a_trashed_base_is_held_and_untrash_releases_it`, `a_field_with_no_step_adopts_the_head` and 2 more |
 | `purged-elsewhere-dead-with-our-purge` | `check-operations.py` | killed | check-operations-specs.py: `purged_elsewhere_with_our_purge_queued_is_purged` |
 | `purge-before-the-loop-ends` | `check-operations.py` | killed | check-operations-specs.py: `a_delete_refused_has_children_runs_the_loop_again`, `t1_a_folder_purge_on_a_trashed_folder_untrashes_first_and_its_held_save_goes_in_order`, `t1_a_peer_trash_under_a_queued_save_then_a_folder_purge` and 2 more |
 | `has-children-ignored` | `check-operations.py` | killed | check-operations-specs.py: `a_lost_move_children_answer_still_re_checks_the_child`, `the_folder_purge_reviews_has_children_when_a_trashed_child_is_left` |
@@ -117,44 +117,40 @@ Baseline: `check-operations-specs.py` 144 tests; `check-request-traces.py` passe
 | `identity-review-cancel-watched` | `check-operations.py` | killed | check-operations-specs.py: `cancelling_an_identity_review_drops_it` |
 | `link-replay-revision-read` | `check-operations.py` | killed | check-operations-specs.py: `a_link_replay_revision_is_not_read` |
 | `settled-review-cancel-dropped` | `check-operations.py` | killed | check-operations-specs.py: `t3_cancelling_a_settled_create_rechecks_then_trashes_it` |
-| `m1r2-link-sends-no-mark` | `check-operations.py` | killed | check-operations-specs.py: `a_late_copy_can_undo_a_later_request_and_its_id_is_recorded`, `a_held_edge_is_looked_up_then_sent_again`, `a_write_carries_its_base_mark_and_a_link_the_mark_of_the_last_sync` |
+| `m1r2-link-sends-no-mark` | `check-operations.py` | killed | check-operations-specs.py: `a_link_waits_for_both_ends`, `promotion_sends_the_note_once_the_task_exists`, `a_late_copy_can_undo_a_later_request_and_its_id_is_recorded` and 10 more |
 | `m1r2-write-carries-the-synced-mark` | `check-operations.py` | killed | check-operations-specs.py: `a_write_from_a_base_read_before_the_sync_is_held_and_sent_again` |
-| `m1r2-base-mark-not-kept` | `check-operations.py` | killed | check-operations-specs.py: `a_base_held_from_before_the_mark_is_read_again_before_it_is_written`, `a_held_request_on_a_node_not_as_it_was_rebases_as_after_a_412`, `a_refused_records_given_up_landing_of_the_replaced_database_is_not_taken_as_landed` and 1 more |
+| `m1r2-base-mark-not-kept` | `check-operations.py` | killed | check-operations-specs.py: `a_held_request_on_a_node_not_as_it_was_rebases_as_after_a_412` |
 | `m1r2-wrong-mark-answer-settles` | `check-operations.py` | killed | check-operations-specs.py: `a_create_in_rule_9s_look_the_backup_held_is_found_ours`, `a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again`, `an_answer_of_the_replaced_database_settles_nothing` |
 | `m1r2-hold-skipped` | `check-operations.py` | killed | check-operations-specs.py: `a_held_request_on_a_node_not_as_it_was_rebases_as_after_a_412`, `a_held_request_on_the_same_revision_with_other_content_is_not_sent_again`, `a_held_request_the_backup_held_is_found_not_reviewed` and 6 more |
 | `m1r2-lookup-skipped` | `check-operations.py` | killed | check-operations-specs.py: `a_held_request_the_backup_held_is_found_not_reviewed` |
 | `m1r2-resend-without-comparing` | `check-operations.py` | killed | check-operations-specs.py: `a_held_request_on_a_node_not_as_it_was_rebases_as_after_a_412`, `a_held_request_on_the_same_revision_with_other_content_is_not_sent_again` |
 | `m1r2-resend-on-revision-only` | `check-operations.py` | killed | check-operations-specs.py: `a_held_request_on_the_same_revision_with_other_content_is_not_sent_again` |
 | `m1r2-restored-as-a-plain-412` | `check-operations.py` | killed | check-operations-specs.py: `a_restored_refusal_showing_no_mark_brings_a_sync`, `a_write_from_a_base_read_before_the_sync_is_held_and_sent_again` |
-| `m1r2-unmarked-taken-as-final` | `check-operations.py` | killed | check-operations-specs.py: `a_held_request_sent_with_no_mark_reviews` |
 | `m1r2-edge-not-held` | `check-operations.py` | killed | check-operations-specs.py: `a_held_edge_is_looked_up_then_sent_again` |
 | `m1r2-server-ignores-the-mark` | `check-operations.py` | killed | check-operations-specs.py: `a_held_edge_is_looked_up_then_sent_again`, `a_held_request_on_the_same_revision_with_other_content_is_not_sent_again`, `a_proxy_that_strips_every_mark_stalls_the_sync_rather_than_rebase_without_end` and 8 more |
 | `m1r2-no-mark-is-a-restore` | `check-operations.py` | killed | check-operations-specs.py: `a_server_that_shows_no_mark_is_judged_as_before` |
 | `m1r2-server-judges-the-mark-first` | `check-operations.py` | killed | check-operations-specs.py: `a_held_request_the_backup_held_is_found_not_reviewed`, `the_backup_holding_our_write_is_neither_lost_nor_applied_twice`, `the_server_replays_whatever_mark_and_refuses_another_before_the_node` |
 | `m1r2-look-record-not-read-again` | `check-operations.py` | killed | check-operations-specs.py: `a_create_whose_landing_the_restore_lost_is_held_and_sent_again`, `a_move_whose_landing_the_restore_lost_is_held_and_sent_again`, `a_record_in_look_living_through_a_sync_reads_the_head_again` |
 | `m1r2-hold-keeps-given-up-landings` | `check-operations.py` | killed | check-operations-specs.py: `the_hold_asks_every_given_up_id_anew` |
-| `m1r2-held-unmarked-given-up-taken-as-final` | `check-operations.py` | killed | check-operations-specs.py: `a_held_given_up_id_sent_with_no_mark_reviews_on_unknown` |
-| `m1r2-another-mark-taken-at-once` | `check-operations.py` | killed | check-operations-specs.py: `a_create_in_rule_9s_look_the_backup_held_is_found_ours`, `a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again`, `a_create_whose_landing_the_restore_lost_is_held_and_sent_again` and 16 more |
-| `m1r2-late-mark-taken-as-a-restore` | `check-operations.py` | killed | check-operations-specs.py: `the_first_mark_either_order_ends_on_the_mark_the_syncs_read_shows` |
-| `m1r2-first-mark-kept-from-the-answer` | `check-operations.py` | killed | check-operations-specs.py: `a_landing_of_the_replaced_database_met_with_no_mark_ends_on_the_database_now`, `the_first_mark_either_order_ends_on_the_mark_the_syncs_read_shows` |
-| `m1r2-sync-read-never-sent` | `check-operations.py` | killed | check-operations-specs.py: `a_create_in_rule_9s_look_the_backup_held_is_found_ours`, `a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again`, `a_create_whose_landing_the_restore_lost_is_held_and_sent_again` and 18 more |
+| `m1r2-another-mark-taken-at-once` | `check-operations.py` | killed | check-operations-specs.py: `a_create_in_rule_9s_look_the_backup_held_is_found_ours`, `a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again`, `a_create_whose_landing_the_restore_lost_is_held_and_sent_again` and 13 more |
+| `m1r2-late-mark-taken-as-a-restore` | `check-operations.py` | killed | check-operations-specs.py: `a_syncs_read_showing_the_mark_synced_to_holds_nothing` |
+| `m1r2-sync-read-never-sent` | `check-operations.py` | killed | check-operations-specs.py: `a_create_in_rule_9s_look_the_backup_held_is_found_ours`, `a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again`, `a_create_whose_landing_the_restore_lost_is_held_and_sent_again` and 15 more |
 | `m1r3-answer-taken-while-syncing` | `check-operations.py` | killed | check-operations-specs.py: `an_answer_showing_the_mark_synced_to_is_set_aside_while_a_sync_is_due` |
 | `m1r3-unshown-restored-judged-as-a-412` | `check-operations.py` | killed | check-operations-specs.py: `a_proxy_that_strips_every_mark_stalls_the_sync_rather_than_rebase_without_end`, `a_restored_refusal_showing_no_mark_brings_a_sync` |
 | `m1r3-unshown-restored-of-a-stale-copy-syncs` | `check-operations.py` | killed | check-operations-specs.py: `a_restored_refusal_showing_no_mark_brings_a_sync` |
 | `m1r3-sync-never-stalls` | `check-operations.py` | killed | check-operations-specs.py: `a_proxy_that_strips_every_mark_stalls_the_sync_rather_than_rebase_without_end`, `a_sync_whose_read_shows_no_mark_stalls_after_its_budget` |
 | `m1r3-resume-keeps-the-count` | `check-operations.py` | killed | check-operations-specs.py: `a_sync_whose_read_shows_no_mark_stalls_after_its_budget` |
-| `m1r3-leave-keeps-the-mark-now` | `check-operations.py` | killed | check-operations-specs.py: `a_create_in_rule_9s_look_the_backup_held_is_found_ours`, `a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again`, `a_create_whose_landing_the_restore_lost_is_held_and_sent_again` and 13 more |
+| `m1r3-leave-keeps-the-mark-now` | `check-operations.py` | killed | check-operations-specs.py: `a_create_in_rule_9s_look_the_backup_held_is_found_ours`, `a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again`, `a_create_whose_landing_the_restore_lost_is_held_and_sent_again` and 11 more |
 | `m1r3-strip-stall-never-ends-the-drain` | `check-operations.py` | killed | check-operations-specs.py: `a_proxy_that_strips_every_mark_stalls_the_sync_rather_than_rebase_without_end`, `a_sync_whose_read_shows_no_mark_stalls_after_its_budget` |
 | `m1r4-create-recovery-reads-from-no-base` | `check-operations.py` | killed | check-operations-specs.py: `a_create_in_rule_9s_look_the_backup_held_is_found_ours`, `a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again` |
 | `m1r4-create-with-no-node-reviewed` | `check-operations.py` | killed | check-operations-specs.py: `a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again` |
 | `m1r4-sends-go-while-syncing` | `check-operations.py` | killed | check-operations-specs.py: `sends_wait_while_a_sync_is_due` |
 | `m1r4-earlier-round-decides` | `check-operations.py` | killed | check-operations-specs.py: `a_syncs_read_answered_after_the_stall_decides` |
 | `m1r4-late-read-after-the-stall-ignored` | `check-operations.py` | killed | check-operations-specs.py: `a_syncs_read_answered_after_the_stall_decides` |
-| `m1r4-landing-of-the-replaced-database-kept` | `check-operations.py` | killed | check-operations-specs.py: `a_given_up_landing_of_the_replaced_database_is_asked_anew`, `a_refused_records_given_up_landing_of_the_replaced_database_is_not_taken_as_landed` |
+| `m1r4-landing-of-the-replaced-database-kept` | `check-operations.py` | killed | check-operations-specs.py: `a_given_up_landing_of_the_replaced_database_is_asked_anew` |
 | `m1r5-resume-while-syncing-swallowed` | `check-operations.py` | killed | check-operations-specs.py: `a_resume_while_a_sync_is_due_is_kept` |
 | `m1r4-restore-runs-cover-nothing` | `check-operations.py` | killed | check-operations.py: `(assertion)` |
 | `m1r2-read-shows-ignored` | `check-operations.py` | killed | check-operations.py: `(assertion)` |
 | `m1r2-on-answer-takes-now` | `check-operations.py` | killed | check-operations-specs.py: `marks_are_judged_from_the_answer_alone` |
-| `m1r2-read-takes-the-first-mark` | `check-operations.py` | killed | check-operations-specs.py: `a_read_takes_no_first_mark` |
 | `m1r2-taken-landing-not-held-again` | `check-operations.py` | killed | check-operations-specs.py: `a_create_whose_landing_the_restore_lost_is_held_and_sent_again`, `a_move_whose_landing_the_restore_lost_is_held_and_sent_again` |
-| `m1r2-unmarked-base-written-unread` | `check-operations.py` | killed | check-operations-specs.py: `a_base_held_from_before_the_mark_is_read_again_before_it_is_written`, `a_refused_records_given_up_landing_of_the_replaced_database_is_not_taken_as_landed` |
+| `rule2-create-sent-with-no-mark` | `check-operations.py` | killed | check-operations-specs.py: `a_task_made_done`, `create_201_is_the_base`, `a_given_up_carrier_learnt_by_rule_9_owes_the_sweep` and 24 more |

@@ -8,8 +8,8 @@
 ;; `techo-create-trace-test.el' replays the create's.
 ;;
 ;; Each step starts from the model's own record before it, not from the
-;; step before: the shell's upload record, the server's fields and the
-;; sync record are built from the step's `before', and the event's data
+;; step before: the shell's upload record and the sync record are built
+;; from the step's `before', and the event's data
 ;; from its `answer' or, for a save, from the save the step made.  Then:
 ;;
 ;; - the shell's event for an answer is the trace's
@@ -22,7 +22,7 @@
 ;;   (`techo-sync-facts');
 ;; - the shell's whole step (`techo-sync--take': its facts, the table,
 ;;   its effects) goes from the step's state to its next, and where it
-;;   does, the record and server fields it leaves are the model's after
+;;   does, the record it leaves is the model's after
 ;;   the step, field by field, the callback token included
 ;;   (`techo-upload-trace-test-taken');
 ;; - the trace's own effects, written by `techo-sync-apply-effects' with
@@ -37,8 +37,7 @@
 ;; mark and the node as it was.  The model's count of IDs made, N, is the
 ;; shell's list "r1" to "rN"; a mark, an integer, the shell's in 16 hex
 ;; digits; the head a recovery decides against (`conflict'), the shell's
-;; `:head'.  The flag (`keeps', `fresh') is the server's fields.  The
-;; shell's agreement (`:agreed'), which the model does not keep, is the
+;; `:head'.  The shell's agreement (`:agreed'), which the model does not keep, is the
 ;; base's text, title and tags, the raw ones an acknowledgment of the
 ;; base's stored tags names (`techo-upload-trace-test-agreed'); it is
 ;; read, never compared.  An answer is built as the wire carries it,
@@ -49,8 +48,8 @@
 ;; the trace's, never by the shell's own readers.  A step leaves out
 ;; each field that holds the model's default.
 ;;
-;; A result is compared as far as the shell reads one: a 401, an
-;; unresolved review, or some other (`set-result' writes the event).  A
+;; A result is compared as far as the shell reads one: a 401, or some
+;; other (`set-result' writes the event).  A
 ;; request's own generation, which the shell does not keep, is not
 ;; compared.
 ;;
@@ -123,12 +122,10 @@ As `CODES' and `answer' in `check-note-upload.py' have them.")
     (:head :conflict) (:tag-ack :tag_ack) (:sends :sends)
     (:may-have-landed :unresolved) (:refused :refused) (:refusal-code :error)
     (:result :result) (:ids :ids) (:outcome :outcome) (:stage :stage)
-    (:covered :covered) (:given-up :given_up) (:kept :kept) (:base-mark :mark)
-    (:held :held) (:reading :reading) (:keeps :keeps) (:fresh :fresh))
+    (:given-up :given_up) (:kept :kept) (:base-mark :mark) (:held :held))
   "The values the upload's effects write, each (KEY FIELD).
-KEY is the shell's, in the Note's record or, for `:keeps' and `:fresh',
-the server's fields; FIELD the model's, as a step names it (`:save' is
-the model's `local', `title' and `tags').")
+KEY is the shell's, in the Note's record; FIELD the model's, as a step
+names it (`:save' is the model's `local', `title' and `tags').")
 
 (defconst techo-upload-trace-test-taken
   (cons '(:live :token) techo-upload-trace-test-fields)
@@ -188,10 +185,9 @@ of VALUES, which the shell cannot compute (`techo-sync--take')."
             values))
 
 (defconst techo-upload-trace-test-decisions
-  '("life-changed" "merge-conflict" "merge-kept" "merge-changes" "adoptable"
-    "refusal-stands")
+  '("life-changed" "merge-conflict" "merge-kept" "merge-changes" "refusal-stands")
   "The facts of rule 9's judgement on a head.
-Decide's, adopting it, and whether a refusal stands after either.")
+Decide's, and whether a refusal stands after it.")
 
 (defun techo-upload-trace-test-decides-p (step)
   "Return non-nil when the model's judgement on a head decides at STEP.
@@ -210,10 +206,9 @@ the node, which is not as it was."
   `((decide (facts state effects) "M2b"
             "A head read, or a lookup or a fault that settles on the head read \
 before it, with every given-up ID settled (`given-up-none'), is rule 9's \
-judgement: Decide, adopting a head provably ours, or a review of one that is \
-not.  Where the models compute `life-changed', `merge-conflict', `merge-kept', \
-`merge-changes', `adoptable' or `refusal-stands', or none of them for a review, \
-the shell computes `undecided' and stops before the step \
+judgement: Decide, or a review.  Where the models compute `life-changed', \
+`merge-conflict', `merge-kept', `merge-changes' or `refusal-stands', or none \
+of them for a review, the shell computes `undecided' and stops before the step \
 \(`techo-sync--take'); nor can it write the head, or the node the request was \
 made from, as the base."
             ,(lambda (step difference)
@@ -229,8 +224,7 @@ made from, as the base."
                                       difference 'base)))))))
     (late-answer (state effects) "M2b"
                  "A 200 or a replay that is not our latest request's own live \
-answer (an older copy's, a given-up ID's, a record's maker), that its mark does \
-not set aside and that names a node, gives a base, an outcome, given-up IDs or \
+answer (an older copy's, a given-up ID's), that its mark does not set aside and that names a node, gives a base, an outcome, given-up IDs or \
 an acknowledgment the shell cannot write: it stops (one-note.md, \"The \
 stops\").  Learning a landing is M2b's."
                  ,(lambda (step difference)
@@ -308,19 +302,6 @@ it and cannot write its base, nor the refused request the merge rewrites."
                      ('state (techo-upload-trace-test-writes-p difference 'base))
                      ('effects (techo-upload-trace-test-unwritten-p
                                 difference 'base 'refused))))))
-    (recheck (facts state) "M4c"
-             "The recheck that leaves a settled review is a review's resolution, \
-which the shell never raises: it computes no `base-is-write' for it, so its \
-step reads our write's copy (`fetching') where the models read the head, or no \
-row takes it."
-             ,(lambda (step difference)
-                (and (techo-upload-trace-test-event-p step "recheck")
-                     (pcase (car difference)
-                       ('facts (techo-upload-trace-test-facts-but-p
-                                difference '("base-is-write")))
-                       ('state (or (techo-upload-trace-test-ends-in-p difference "fetching")
-                                   (techo-upload-trace-test-stops-p difference
-                                                                    "has no row")))))))
     (canonical-write (facts effects taken:save taken:tag-ack) "M4a"
                      "Writing the acknowledged tags back into the file is M4a's: \
 the shell raises no `canonical-write' and computes no `acknowledged' for it, so \
@@ -366,19 +347,7 @@ entry's comparisons that excuses no difference fails the specs, so none
 outlives its gap.")
 
 (defconst techo-upload-trace-test-findings
-  `((review-result (:result taken:result) "M4c"
-                   "As the create's (M1d3b): the shell's result is the event \
-that set it (`set-result'), never a review's reason, so `unresolved-review', \
-which reads `unresolved' there, never holds in the shell.  Only a late answer \
-in a review reads it, and that stops (`late-answer')."
-                   ,(lambda (step difference)
-                      (and (seq-contains-p (plist-get step :effects) "set-result")
-                           (equal (plist-get (plist-get (plist-get step :after) :result)
-                                             :review)
-                                  "unresolved")
-                           (eq (nth 1 difference) 'unresolved)
-                           (eq (nth 2 difference) t))))
-    (dead-refusal-code (:refusal-code taken:refusal-code) "M3e"
+  `((dead-refusal-code (:refusal-code taken:refusal-code) "M3e"
                        "A lookup that found the ID landed on a node since purged \
 writes the answer's status, 200, as the refusal code (`set-refusal-code'), where \
 the models write 404.  The Note is dead; nothing reads the code before a \
@@ -500,12 +469,8 @@ A review is its reason, a stall its cause (\"401\" the shell's
 
 (defun techo-upload-trace-test-given-up (given-up)
   "Return the shell's given-up IDs for the model's GIVEN-UP.
-Each model entry is (ID IF-MATCH COVERED LANDED); LANDED is null, a
-revision, or \"unknown\" (the shell's `unknown')."
-  (mapcar (lambda (g)
-            (let ((landed (aref g 3)))
-              (list :rid (aref g 0) :if-match (aref g 1) :covered (aref g 2)
-                    :landed (if (stringp landed) (intern landed) landed))))
+Each model entry is (ID IF-MATCH LANDED); LANDED is null or a revision."
+  (mapcar (lambda (g) (list :rid (aref g 0) :if-match (aref g 1) :landed (aref g 2)))
           given-up))
 
 (defun techo-upload-trace-test-agreed (values)
@@ -554,19 +519,10 @@ the model's default."
             :outcome (and outcome
                           (cons (aref outcome 0) (or (aref outcome 1) 'never)))
             :stage (and (get :stage) (intern (get :stage)))
-            :covered (get :covered)
             :given-up (techo-upload-trace-test-given-up (get :given_up []))
             :kept (mapcar #'techo-upload-trace-test-attempt (get :kept []))
             :base-mark (techo-sync-trace-test-mark (get :mark 0))
-            :held (get :held) :reading (get :reading)))))
-
-(defun techo-upload-trace-test-server (values)
-  "Return the server's fields for VALUES, a step's `before' or `after'.
-The flag the model keeps on its client, as the shell keeps it per
-server: whether this server keeps the contract, and whether nothing has
-been sent to it yet."
-  (list :keeps (techo-upload-trace-test-get values :keeps t)
-        :fresh (techo-upload-trace-test-get values :fresh nil)))
+            :held (get :held)))))
 
 (defun techo-upload-trace-test-answer (data rid)
   "Return the answer DATA describes, as a transport gives it to the shell.
@@ -602,16 +558,14 @@ a lookup's data, its revision and the node."
 
 (defun techo-upload-trace-test-kind (data before)
   "Return the kind of the shell's request the answer DATA is to, or nil.
-BEFORE is the step's record before, the model's.  A fault names the
-request it answers; a lookup's own answers, and a plain 404 to one,
-answer a probe while probing and a lookup otherwise; a read's, and a
-404 that names no request ID, a read of the node; the rest a PUT.  A
-read of a revision is no request of the shell's (M2b): nil.  So is no
+BEFORE is the step's record before, the model's, which no answer's
+kind needs now.  A fault names the request it answers; a lookup's own
+answers, and a plain 404 to one, answer a lookup; a read's, and a 404
+that names no request ID, a read of the node; the rest a PUT.  A read
+of a revision is no request of the shell's (M2b): nil.  So is no
 answer."
-  (let ((kind (plist-get data :kind))
-        (lookup (if (equal (techo-upload-trace-test-get before :phase "idle") "probing")
-                    'probe
-                  'lookup)))
+  (ignore before)
+  (let ((kind (plist-get data :kind)) (lookup 'lookup))
     (cond ((or (null kind) (member kind '("rev" "norev"))) nil)
           ((member kind '("found" "unknown")) lookup)
           ((equal kind "read") 'get)
@@ -630,12 +584,11 @@ BEFORE is the step's record before, the model's.  A PUT's, as the
 answer carries it, or the frozen request's when it names none (a
 fault, or an answer a spec made by hand); for a lookup, the ID the
 model's `asking' gives: the first given-up ID not yet settled, else
-the frozen request's.  A probe asks a fresh ID the shell keeps none
-of, and a read names none."
+the frozen request's.  A read names none."
   (let ((own (plist-get (techo-upload-trace-test-get before :attempt nil) :rid)))
     (pcase kind
       ('put (or (plist-get data :rid) own))
-      ('lookup (let ((open (seq-find (lambda (g) (null (aref g 3)))
+      ('lookup (let ((open (seq-find (lambda (g) (null (aref g 2)))
                                      (techo-upload-trace-test-get before :given_up []))))
                  (if open (aref open 0) own))))))
 
@@ -695,48 +648,45 @@ or a restart, the transport's error."
 
 (defun techo-upload-trace-test-event (step)
   "Return the shell's event for STEP's answer, as a symbol; nil for none."
-  (pcase-let ((`(,answer ,kind ,_rid) (techo-upload-trace-test-wire step)))
-    (and kind (techo-sync-answer-event 'upload kind answer))))
+  (pcase-let ((`(,answer ,kind ,rid) (techo-upload-trace-test-wire step)))
+    (and kind (techo-sync-answer-event 'upload kind answer rid))))
 
 (defun techo-upload-trace-test-after (step)
-  "Return the shell's record and server fields after STEP, as (RECORD SERVER).
+  "Return the shell's record after STEP, as (RECORD).
 The trace's own effects, written with the trace's facts.  When the
 shell cannot write them, return (:outside DATA), DATA the signal's."
   (let ((before (plist-get step :before)))
     (condition-case problem
         (let ((written (techo-sync-apply-effects
                         (techo-upload-trace-test-record before)
-                        (techo-upload-trace-test-server before)
                         (mapcar #'intern (plist-get step :effects))
                         (append (list :event (intern (plist-get step :event))
                                       :state (intern (plist-get step :state))
                                       :facts (mapcar #'intern (plist-get step :facts)))
                                 (techo-upload-trace-test-context step)))))
-          (list (nth 0 written) (nth 1 written)))
+          (list (nth 0 written)))
       (techo-sync-outside-slice (list :outside (cdr problem))))))
 
 (defun techo-upload-trace-test-take (step)
-  "Return the shell's whole step on STEP, as (ENDS RECORD SERVER).
+  "Return the shell's whole step on STEP, as (ENDS RECORD).
 ENDS is the name of the state it ends in, or (stop WHY) when
-`techo-sync--take' stops; RECORD and SERVER, what it leaves, or nil
-when it stops."
+`techo-sync--take' stops; RECORD, what it leaves, or nil when it
+stops."
   (let* ((before (plist-get step :before))
          (taken (techo-sync--take (techo-upload-trace-test-record before)
-                                  (techo-upload-trace-test-server before)
                                   (intern (plist-get step :event))
                                   (techo-upload-trace-test-context step))))
     (if (plist-get taken :stop)
-        (list (list 'stop (plist-get taken :stop)) nil nil)
-      (list (symbol-name (plist-get taken :next))
-            (plist-get taken :record) (plist-get taken :server)))))
+        (list (list 'stop (plist-get taken :stop)) nil)
+      (list (symbol-name (plist-get taken :next)) (plist-get taken :record)))))
 
-(defun techo-upload-trace-test-value (key record server)
-  "Return the value of KEY in RECORD, or in SERVER for the flag, to compare.
-A result as far as the shell reads one: a 401 (`unauthorized'), an
-unresolved review (`unresolved'), or some other (t)."
-  (let ((value (plist-get (if (memq key '(:keeps :fresh)) server record) key)))
+(defun techo-upload-trace-test-value (key record)
+  "Return the value of KEY in RECORD, to compare.
+A result as far as the shell reads one: a 401 (`unauthorized'), or
+some other (t)."
+  (let ((value (plist-get record key)))
     (pcase key
-      (:result (if (memq value '(nil unauthorized unresolved)) value t))
+      (:result (if (memq value '(nil unauthorized)) value t))
       (_ value))))
 
 (defun techo-upload-trace-test-set-aside-by-p (step)
@@ -784,11 +734,9 @@ whether its mark sets it aside (`techo-sync-set-aside-p')."
                (sort (delete-dups
                       (mapcar #'symbol-name
                               (techo-sync-facts (techo-upload-trace-test-record before)
-                                                (techo-upload-trace-test-server before)
                                                 (intern event) context)))
                      #'string<))
       (let ((want (techo-upload-trace-test-record after))
-            (server (techo-upload-trace-test-server after))
             (taken (techo-upload-trace-test-take step))
             (got (techo-upload-trace-test-after step)))
         (compare 'state (list (plist-get step :state) (plist-get step :next))
@@ -799,14 +747,14 @@ whether its mark sets it aside (`techo-sync-set-aside-p')."
           (dolist (field techo-upload-trace-test-taken)
             (let ((key (car field)))
               (compare (intern (concat "taken" (symbol-name key)))
-                       (techo-upload-trace-test-value key want server)
-                       (techo-upload-trace-test-value key (nth 1 taken) (nth 2 taken))))))
+                       (techo-upload-trace-test-value key want)
+                       (techo-upload-trace-test-value key (nth 1 taken))))))
         (if (eq (car got) :outside)
             (compare 'effects 'written got)
           (dolist (field techo-upload-trace-test-fields)
             (let ((key (car field)))
-              (compare key (techo-upload-trace-test-value key want server)
-                       (techo-upload-trace-test-value key (nth 0 got) (nth 1 got))))))))
+              (compare key (techo-upload-trace-test-value key want)
+                       (techo-upload-trace-test-value key (nth 0 got))))))))
     (nreverse differences)))
 
 ;;;; Every step
@@ -869,9 +817,8 @@ differences there are and the first five."
   "The events of an answer to the Note's own request.")
 
 (defconst techo-upload-trace-test-events
-  (append '("save" "save-title" "save-tags" "canonical-write" "flag-set"
-            "dispatch" "recover" "resume" "retry" "apply" "recheck"
-            "restore-learned")
+  (append '("save" "save-title" "save-tags" "canonical-write" "dispatch"
+            "recover" "resume" "retry" "apply" "restore-learned")
           techo-upload-trace-test-answers)
   "Every event of the upload machine.")
 

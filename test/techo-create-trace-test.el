@@ -8,8 +8,8 @@
 ;; `techo-sync-trace-test.el' replays the sync's.
 ;;
 ;; Each step starts from the model's own record before it, not from the
-;; step before: the shell's create record, the server's fields and the
-;; sync record are built from the step's `before', and the event's data
+;; step before: the shell's create record and the sync record are built
+;; from the step's `before', and the event's data
 ;; from its `answer' or, for a save, from the save the step made.  Then:
 ;;
 ;; - the shell's event for an answer is the trace's
@@ -22,7 +22,7 @@
 ;;   (`techo-sync-facts');
 ;; - the shell's whole step (`techo-sync--take': its facts, the table,
 ;;   its effects) goes from the step's state to its next, and where it
-;;   does, the record and server fields it leaves are the model's after
+;;   does, the record it leaves is the model's after
 ;;   the step, field by field, the callback token included
 ;;   (`techo-create-trace-test-taken');
 ;; - the trace's own effects, written by `techo-sync-apply-effects' with
@@ -30,11 +30,10 @@
 ;;   (`techo-create-trace-test-fields'): the values alone, on every
 ;;   step, the shell's step taken or not.
 ;;
-;; A model's request ID is the shell's as it is ("c1"; a probe's fresh
-;; "q1" is none, as the shell keeps none); its count of IDs made, N, is
-;; the shell's list "c1" to "cN".  A model's mark is an integer, the
-;; shell's in 16 hex digits.  The flag (`keeps', `fresh') is the
-;; server's fields.  An answer is built as the wire carries it, status,
+;; A model's request ID is the shell's as it is ("c1"); its count of IDs
+;; made, N, is the shell's list "c1" to "cN".  A model's mark is an
+;; integer, the shell's in 16 hex digits.  An answer is built as the
+;; wire carries it, status,
 ;; code, headers and a JSON body, so the shell reads it as it reads any
 ;; (`techo-create-trace-test-answer').  The values the shell expects,
 ;; a node among them, are built here from the trace's, never by the
@@ -42,8 +41,8 @@
 ;; model's default.
 ;;
 ;; Two values are compared as far as the shell reads them: a result is
-;; a 401, an uncertain review, or some other (`set-result' writes the
-;; event); a refusal, its value.  The model's "none" (no node yet) is
+;; a 401, a review not ours (`identity'), or some other (`set-result'
+;; writes the event); a refusal, its value.  The model's "none" (no node yet) is
 ;; the shell's `none'; its "404" (the node is gone) is `none' after a
 ;; read's 404 and `gone' after a lookup that found the ID landed on a
 ;; node since purged: no fact tells them apart where either can be.  A parent, which the shell's
@@ -112,11 +111,10 @@ As `CODES' and `answer' in `check-note-create.py' have them.")
     (:base :base) (:head :detail) (:tag-ack :tag_ack) (:sends :sends)
     (:may-have-landed :unresolved) (:refused :refused) (:refusal-code :error)
     (:result :result) (:given-up :given_up) (:outcome :outcome)
-    (:maker-parent :under) (:stage :stage) (:covered :covered) (:held :held)
-    (:bare :bare) (:keeps :keeps) (:fresh :fresh))
+    (:maker-parent :under) (:stage :stage) (:held :held))
   "The values the create's effects write, each (KEY FIELD).
-KEY is the shell's, in the Note's record or, for `:keeps' and `:fresh',
-the server's fields; FIELD the model's, as a step names it.")
+KEY is the shell's, in the Note's record; FIELD the model's, as a step
+names it.")
 
 (defconst techo-create-trace-test-taken
   (cons '(:live :live) techo-create-trace-test-fields)
@@ -171,18 +169,6 @@ DIFFERENCE is (state WANT GOT); STATE, a name."
 DIFFERENCE is (effects WANT GOT); VALUE a symbol, `base' or `outcome'."
   (equal (nth 2 difference) (list :outside (list value))))
 
-(defun techo-create-trace-test-adopts-p (step)
-  "Return non-nil when STEP is a head read the models adopt the node on."
-  (and (techo-create-trace-test-event-p step "head")
-       (techo-create-trace-test-fact-p step "adoptable")))
-
-(defun techo-create-trace-test-reviews-p (difference)
-  "Return non-nil when DIFFERENCE is the shell reviewing a head the models adopt.
-Its facts lack `adoptable' and nothing else; its step ends in `review'."
-  (pcase (car difference)
-    ('facts (techo-create-trace-test-facts-but-p difference '("adoptable")))
-    ('state (techo-create-trace-test-ends-in-p difference "review"))))
-
 (defconst techo-create-trace-test-exceptions
   `((decide (facts state effects) "M2b"
             "A head read with the outcome known is Decide.  Where the models \
@@ -199,21 +185,10 @@ shell computes `undecided' in their place and stops before the step \
                                '("undecided")))
                       ('state (techo-create-trace-test-stops-p difference "a merge decides it"))
                       ('effects (techo-create-trace-test-unwritten-p difference 'base))))))
-    (adopt (state effects) "M2b"
-           "A head read outside a hold that adopts a node provably ours \
-\(`adoptable': the fallback after a 412, or after a lost 201 on an older \
-server) takes the head as the base, which the shell cannot write; where it \
-computes `adoptable' too, its step stops there (one-note.md, \"The stops\")."
-           ,(lambda (step difference)
-              (and (techo-create-trace-test-adopts-p step)
-                   (not (techo-create-trace-test-fact-p step "held"))
-                   (pcase (car difference)
-                     ('state (techo-create-trace-test-stops-p difference "writes (base)"))
-                     ('effects (techo-create-trace-test-unwritten-p difference 'base))))))
     (late-answer (state effects) "M2b"
                  "A 201 or a replay that is not our latest request's own live \
-answer (an older copy's, a given-up ID's, a review's maker), and that its mark \
-does not set aside, gives a base (a 201) or an outcome (a replay) the shell \
+answer (an older copy's, a given-up ID's), and that its mark does not set \
+aside, gives a base (a 201) or an outcome (a replay) the shell \
 cannot write: it stops (one-note.md, \"The stops\").  A landing is read back \
 in M2b."
                  ,(lambda (step difference)
@@ -247,15 +222,6 @@ base."
                    (pcase (car difference)
                      ('state (techo-create-trace-test-stops-p difference "writes (base)"))
                      ('effects (techo-create-trace-test-unwritten-p difference 'base))))))
-    (recheck (facts state) "M4c"
-             "The recheck that leaves a settled review is a review's resolution, \
-which the shell never raises: it computes no `base-known' for it, so its step \
-reads revision 1 again (`fetching') where the models read the head."
-             ,(lambda (step difference)
-                (and (techo-create-trace-test-event-p step "recheck")
-                     (pcase (car difference)
-                       ('facts (techo-create-trace-test-facts-but-p difference '("base-known")))
-                       ('state (techo-create-trace-test-ends-in-p difference "fetching"))))))
     (maker-parent (:maker-parent taken:maker-parent) "M3b"
                   "A parent is outside the slice (TECHO_PARENT is refused): the \
 shell writes no maker's parent (`write-maker-parent')."
@@ -275,42 +241,16 @@ and no row for the save (TECHO_PARENT is outside the slice)."
                            ('facts (techo-create-trace-test-facts-but-p
                                     difference '("refused-differs")))
                            ('state (techo-create-trace-test-stops-p difference "has no row"))))))
-    (parent-adopt (facts state) "M3b"
-                  "The shell adopts a head only at the top level \
-\(`techo-sync--create-agrees-p'): for a create under a parent it computes no \
-`adoptable' and reviews the node where the models adopt it."
-                  ,(lambda (step difference)
-                     (and (techo-create-trace-test-adopts-p step)
-                          (plist-get (plist-get (plist-get step :before) :frozen) :parent)
-                          (techo-create-trace-test-reviews-p difference))))
-    (tag-preview (facts state) "M4a"
-                 "The shell has no tag preview: it adopts a head only when its \
-stored tags are the create's raw ones as a set (`techo-sync--create-agrees-p'), \
-so it reviews a node whose tags the server folded (\"Work Space\", stored \
-\"work-space\"), which the models prove theirs and adopt."
-                 ,(lambda (step difference)
-                    (let ((frozen (plist-get (plist-get step :before) :frozen))
-                          (node (plist-get (plist-get (plist-get step :answer) :data)
-                                           :payload)))
-                      (and (techo-create-trace-test-adopts-p step)
-                           (not (equal (plist-get frozen :tags) (plist-get node :tags)))
-                           (techo-create-trace-test-reviews-p difference)))))
-    (task (facts state) "M3c"
-          "The shell adopts only a Note: it reviews a Task the models adopt."
-          ,(lambda (step difference)
-             (and (techo-create-trace-test-adopts-p step)
-                  (plist-get (plist-get (plist-get step :before) :frozen) :kind)
-                  (techo-create-trace-test-reviews-p difference))))
     (review-result (:result taken:result) "M4c"
                    "A finding of M1d3b: the shell's result is the event that set \
-it (`set-result'), never a review's reason, so `uncertain-review', which reads \
-`identity' or `unresolved' there, never holds in the shell."
+it (`set-result'), never a review's reason, so a review not ours reads as \
+some other result in the shell, not `identity'."
                    ,(lambda (step difference)
                       (and (seq-contains-p (plist-get step :effects) "set-result")
-                           (member (plist-get (plist-get (plist-get step :after) :result)
-                                              :review)
-                                   '("identity" "unresolved"))
-                           (memq (nth 1 difference) '(identity unresolved))
+                           (equal (plist-get (plist-get (plist-get step :after) :result)
+                                             :review)
+                                  "identity")
+                           (eq (nth 1 difference) 'identity)
                            (eq (nth 2 difference) t))))
     (landed-asked-again (:given-up taken:given-up) "the owner's"
                         "A finding of M1d3b, for the owner: on learning a restore \
@@ -458,12 +398,9 @@ one."
 
 (defun techo-create-trace-test-given-up (given-up)
   "Return the shell's given-up IDs for the model's GIVEN-UP.
-Each model entry is (ID PARENT COVERED LANDED); LANDED is null, 1, or
-\"unknown\" (the shell's `unknown').  The shell keeps no parent."
-  (mapcar (lambda (g)
-            (let ((landed (aref g 3)))
-              (list :rid (aref g 0) :if-match nil :covered (aref g 2)
-                    :landed (if (stringp landed) (intern landed) landed))))
+Each model entry is (ID PARENT LANDED); LANDED is null or 1.  The
+shell keeps no parent."
+  (mapcar (lambda (g) (list :rid (aref g 0) :if-match nil :landed (aref g 2)))
           given-up))
 
 (defun techo-create-trace-test-record (values &optional event)
@@ -494,15 +431,7 @@ head was learnt (`techo-create-trace-test-head')."
                           (cons (aref outcome 0) (or (aref outcome 1) 'never)))
             :maker-parent (get :under)
             :stage (and (get :stage) (intern (get :stage)))
-            :covered (get :covered) :held (get :held) :bare (get :bare)))))
-
-(defun techo-create-trace-test-server (values)
-  "Return the server's fields for VALUES, a step's `before' or `after'.
-The flag the model keeps on its client, as the shell keeps it per
-server: whether this server keeps the contract, and whether nothing has
-been sent to it yet."
-  (list :keeps (techo-create-trace-test-get values :keeps t)
-        :fresh (techo-create-trace-test-get values :fresh nil)))
+            :held (get :held)))))
 
 (defun techo-create-trace-test-answer (data)
   "Return the answer DATA describes, as a transport gives it to the shell.
@@ -537,21 +466,18 @@ body; a replay's or a lookup's data, its revision and the node."
 
 (defun techo-create-trace-test-sent (data record)
   "Return the request ID the shell sent with the request DATA answers.
-A create's, or the ID a lookup asked; a probe asks a fresh ID the
-shell keeps none of (the model's \"q1\"), and a read names none.  A
-lookup's answer a spec made by hand names no ID: the shell's is the one
-it asks RECORD's next (`techo-sync--asking'), as the model's is."
-  (let ((rid (plist-get data :rid)))
-    (cond ((null rid)
-           (and (eq (techo-create-trace-test-kind data) 'lookup)
-                (techo-sync--asking record)))
-          ((not (string-prefix-p "q" rid)) rid))))
+A create's, or the ID a lookup asked; a read names none.  A lookup's
+answer a spec made by hand names no ID: the shell's is the one it asks
+RECORD's next (`techo-sync--asking'), as the model's is."
+  (or (plist-get data :rid)
+      (and (eq (techo-create-trace-test-kind data) 'lookup)
+           (techo-sync--asking record))))
 
 (defun techo-create-trace-test-kind (data)
   "Return the kind of the shell's request the answer DATA is to, or nil.
-A lookup or a probe for a lookup's own answers and a 404 that names
-an ID; a read of the node for a read's and a 404 that names none; a
-create for the rest.  A fault or a 401 to any request is the same
+A lookup for a lookup's own answers and a 404 that names an ID; a read
+of the node for a read's and a 404 that names none; a create for the
+rest.  A fault or a 401 to any request is the same
 event to every kind.  A read of a revision is no request of the
 shell's (M2b): nil.  So is no answer."
   (let ((kind (plist-get data :kind)))
@@ -612,54 +538,54 @@ answer's, the transport's error."
      (list :sync sync))))
 
 (defun techo-create-trace-test-event (step)
-  "Return the shell's event for STEP's answer, as a symbol; nil for none."
+  "Return the shell's event for STEP's answer, as a symbol; nil for none.
+The request ID the create carried is the one its echo would bring back."
   (let* ((data (plist-get step :answer))
          (kind (and data (techo-create-trace-test-kind data))))
     (and kind
-         (techo-sync-answer-event 'create kind
-                                  (techo-create-trace-test-answer data)))))
+         (techo-sync-answer-event
+          'create kind (techo-create-trace-test-answer data)
+          (techo-create-trace-test-sent
+           data (techo-create-trace-test-record (plist-get step :before)))))))
 
 (defun techo-create-trace-test-after (step)
-  "Return the shell's record and server fields after STEP, as (RECORD SERVER).
+  "Return the shell's record after STEP, as (RECORD).
 The trace's own effects, written with the trace's facts.  When the
 shell cannot write them, return (:outside DATA), DATA the signal's."
   (let ((before (plist-get step :before)))
     (condition-case problem
         (let ((written (techo-sync-apply-effects
                         (techo-create-trace-test-record before)
-                        (techo-create-trace-test-server before)
                         (mapcar #'intern (plist-get step :effects))
                         (append (list :event (intern (plist-get step :event))
                                       :state (intern (plist-get step :state))
                                       :facts (mapcar #'intern (plist-get step :facts)))
                                 (techo-create-trace-test-context step)))))
-          (list (nth 0 written) (nth 1 written)))
+          (list (nth 0 written)))
       (techo-sync-outside-slice (list :outside (cdr problem))))))
 
 (defun techo-create-trace-test-take (step)
-  "Return the shell's whole step on STEP, as (ENDS RECORD SERVER).
+  "Return the shell's whole step on STEP, as (ENDS RECORD).
 ENDS is the name of the state it ends in, or (stop WHY) when
-`techo-sync--take' stops; RECORD and SERVER, what it leaves, or nil
-when it stops."
+`techo-sync--take' stops; RECORD, what it leaves, or nil when it
+stops."
   (let* ((before (plist-get step :before))
          (taken (techo-sync--take (techo-create-trace-test-record before)
-                                  (techo-create-trace-test-server before)
                                   (intern (plist-get step :event))
                                   (techo-create-trace-test-context step))))
     (if (plist-get taken :stop)
-        (list (list 'stop (plist-get taken :stop)) nil nil)
-      (list (symbol-name (plist-get taken :next))
-            (plist-get taken :record) (plist-get taken :server)))))
+        (list (list 'stop (plist-get taken :stop)) nil)
+      (list (symbol-name (plist-get taken :next)) (plist-get taken :record)))))
 
-(defun techo-create-trace-test-value (key record server)
-  "Return the value of KEY in RECORD, or in SERVER for the flag, to compare.
+(defun techo-create-trace-test-value (key record)
+  "Return the value of KEY in RECORD, to compare.
 A refusal's value only: the request ID the shell keeps with it is its
 own.  A result as far as the shell reads one: a 401 (`unauthorized'),
-an uncertain review (`identity', `unresolved'), or some other (t)."
-  (let ((value (plist-get (if (memq key '(:keeps :fresh)) server record) key)))
+a review not ours (`identity'), or some other (t)."
+  (let ((value (plist-get record key)))
     (pcase key
       (:refused (plist-get value :value))
-      (:result (if (memq value '(nil unauthorized identity unresolved)) value t))
+      (:result (if (memq value '(nil unauthorized identity)) value t))
       (_ value))))
 
 (defun techo-create-trace-test-compare (step)
@@ -697,12 +623,10 @@ whether its mark sets it aside (`techo-sync-set-aside-p')."
       (compare 'facts (sort (append (plist-get step :facts) nil) #'string<)
                (sort (mapcar #'symbol-name
                              (techo-sync-facts (techo-create-trace-test-record before)
-                                               (techo-create-trace-test-server before)
                                                (intern event)
                                                (techo-create-trace-test-context step)))
                      #'string<))
       (let ((want (techo-create-trace-test-record after event))
-            (server (techo-create-trace-test-server after))
             (taken (techo-create-trace-test-take step))
             (got (techo-create-trace-test-after step)))
         (compare 'state (list (plist-get step :state) (plist-get step :next))
@@ -713,14 +637,14 @@ whether its mark sets it aside (`techo-sync-set-aside-p')."
           (dolist (field techo-create-trace-test-taken)
             (let ((key (car field)))
               (compare (intern (concat "taken" (symbol-name key)))
-                       (techo-create-trace-test-value key want server)
-                       (techo-create-trace-test-value key (nth 1 taken) (nth 2 taken))))))
+                       (techo-create-trace-test-value key want)
+                       (techo-create-trace-test-value key (nth 1 taken))))))
         (if (eq (car got) :outside)
             (compare 'effects 'written got)
           (dolist (field techo-create-trace-test-fields)
             (let ((key (car field)))
-              (compare key (techo-create-trace-test-value key want server)
-                       (techo-create-trace-test-value key (nth 0 got) (nth 1 got))))))))
+              (compare key (techo-create-trace-test-value key want)
+                       (techo-create-trace-test-value key (nth 0 got))))))))
     (nreverse differences)))
 
 ;;;; Every step
@@ -779,8 +703,8 @@ differences there are and the first five."
   "The events of an answer to the Note's own request.")
 
 (defconst techo-create-trace-test-events
-  (append '("capture" "save" "dispatch" "restart" "resume" "retry" "recheck"
-            "apply" "flag-set" "restore-learned")
+  (append '("capture" "save" "dispatch" "restart" "resume" "retry" "apply"
+            "restore-learned")
           techo-create-trace-test-answers)
   "Every event of the create machine.")
 

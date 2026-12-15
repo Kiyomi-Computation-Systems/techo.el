@@ -88,7 +88,7 @@ modules. All commands in this index run from the **repository root**.
 | [check-body-contract-mutations.py](check-body-contract-mutations.py) | Mutates the contract prototype in scratch copies; every named spec must be failed by some mutant, by an assertion |
 | [identity-machine.el](identity-machine.el), [identity-shell.el](identity-shell.el), [check-identity.el](check-identity.el) | The identity state machine, the shell's small decisions as pure functions, and their ERT specifications, which also check the document's tables; part of `make test` |
 | [check-identity-mutations.py](check-identity-mutations.py) | Mutates the identity prototypes, the lock probe and the document's tables in scratch copies |
-| [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create, upload and operations servers against the Techo server's protocol traces at `f0122af` (creates, replaces, moves, links, two nodes, trash and purge, create then replace), the same 21 files at the pin; and the pin's six restore files (slice 11), replayed whole since M1r2, every mark compared. The traces are what that build does, not the contract |
+| [check-request-traces.py](check-request-traces.py), [request-traces/](request-traces/) | Server conformance: our create, upload and operations servers against the Techo server's protocol traces at `f0122af` (creates, replaces, moves, links, two nodes, trash and purge, create then replace), 20 of the same 21 files at the pin (not `upgrade.json`, a build from before the request ID); and the pin's six restore files (slice 11), replayed whole since M1r2, every mark compared. The traces are what that build does, not the contract |
 | [check-incoming.py](check-incoming.py), [check-bootstrap.py](check-bootstrap.py) | Historical: bounded models of the superseded content-apply/two-cursor design, not the feed contract |
 | [feed_model.py](feed_model.py), [check-feed-contract.py](check-feed-contract.py), [check-feed.py](check-feed.py) | The incoming core, its named specifications and its bounded explorations with a drain property |
 | [check-feed-mutations.py](check-feed-mutations.py) | Mutation run for the incoming core; a mutant can name the checks it runs against |
@@ -145,10 +145,10 @@ Read their bounds before extending a claim.
 
 | Record | Evidence |
 |---|---|
-| [tag-verification.md](tag-verification.md) | 345 named tag specifications and four bounded model explorations |
-| [tag-model-mutations.md](tag-model-mutations.md) | 396 mutants: 395 killed, 1 survived (it is equivalent) |
+| [tag-verification.md](tag-verification.md) | 274 named tag specifications and four bounded model explorations |
+| [tag-model-mutations.md](tag-model-mutations.md) | 317 mutants: 316 killed, 1 survived (it is equivalent) |
 | [tags.md](tags.md), [tag-bulk-mutations.md](tag-bulk-mutations.md) | 33 named bulk specifications and five explorations run to a fixpoint; 41 mutants: 41 killed, 0 survived |
-| [operations.md](operations.md), [operations-mutations.md](operations-mutations.md) | 144 named operations specifications and twenty-six explorations run to a fixpoint; 141 mutants: 141 killed, 0 survived |
+| [operations.md](operations.md), [operations-mutations.md](operations-mutations.md) | 137 named operations specifications and twenty-four explorations run to a fixpoint; 137 mutants: 137 killed, 0 survived |
 | [body-contract.md](body-contract.md), [body-contract-mutations.md](body-contract-mutations.md) | 76 body-contract ERT specifications, a seeded fuzz with Org as oracle; 159 mutants: 159 killed, 0 survived |
 | [identity.md](identity.md), [identity-mutations.md](identity-mutations.md) | 55 identity ERT specifications, a 28-case two-process probe; 119 mutants: 118 killed, 1 survived (it is equivalent) |
 | [org-tag-boundary.md](org-tag-boundary.md) | 71 org-tag ERT specifications, local-save/promotion probes and normalization findings |
@@ -156,12 +156,12 @@ Read their bounds before extending a claim.
 | [tag-normalization-results.json](tag-normalization-results.json) | Corpus/source/runtime hashes and measured Unicode differences |
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
-| [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 158 mutants: 154 killed, 4 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 293 shell ERT specifications; 555 mutants: 553 killed, 2 survived (each equivalent); twenty-five breakages the round trip fails |
-| [store.md](store.md), [store-mutations.md](store-mutations.md) | 40 store ERT specifications, the round trip killed at each of its 21 commits in ERT, and at each of its 22 commits and file writes against a real server with both transports, a two-case SIGKILL probe; 68 mutants: 68 killed, 0 survived |
+| [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 150 mutants: 146 killed, 4 survived |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 286 shell ERT specifications; 520 mutants: 518 killed, 2 survived (each equivalent); twenty-five breakages the round trip fails |
+| [store.md](store.md), [store-mutations.md](store-mutations.md) | 41 store ERT specifications, the round trip killed at each of its 16 commits in ERT, and at each of its 17 commits and file writes against a real server with both transports, a two-case SIGKILL probe; 70 mutants: 70 killed, 0 survived |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
-| [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 128 named incoming specifications and thirteen explorations, each state drained; 194 mutants: 194 killed, 0 survived |
+| [incoming.md](incoming.md), [feed-contract-mutations.md](feed-contract-mutations.md) | 128 named incoming specifications and twelve explorations, each state drained; 194 mutants: 194 killed, 0 survived |
 
 Important boundaries to carry into implementation:
 
