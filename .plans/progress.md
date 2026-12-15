@@ -118,10 +118,15 @@ close-out under **Close-outs**, newest first.
   Notes and its feed reads while the server is failing. The guide at
   the pin says a `503` has `Retry-After`. M2c's poll carries it
   ([milestones.md](milestones.md)).
-- **What a slice runs** (the owner, 2026-12-10): `make check-slice`, the
-  specs, the lint, the mutation suites the slice touched and the records
-  check, then the host's end-to-end checks. `make check-all` runs before
-  a stack of slices merges and at a milestone's exit. The records check
+- **What a slice runs** (the owner, 2026-12-10 and 2026-12-15):
+  `make check-slice`, the specs, the lint, the quick mutation run of
+  the suites the slice touched and the records check, then the host's
+  end-to-end checks. The quick run gives each mutant the tests its
+  record names first, and the whole suite to a new mutant or one those
+  tests no longer fail; it writes no record. Whole mutation suites,
+  their records and `make check-all` run before a stack of slices
+  merges and at a milestone's exit, so a slice's close-out may name
+  mutants a record does not hold yet. The records check
   reuses an exploration's kept output unless that model's own sources
   changed (its file and the files it names; M1d3a): a slice that edits
   the mutants, the records check or the trace export runs none again
@@ -153,6 +158,26 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### The quick mutation run (2026-12-15)
+
+- **Why:** the shell suite's whole run had grown to about two hours,
+  and a slice and its builder each waited on it (the owner: "the two -
+  five hour runs are significantly slowing down this project").
+- **Delivers:** `--quick RECORD` in
+  [mutation_runner.py](mutation_runner.py). A mutant meets first the
+  tests its record names as failing for it, run alone; one failing an
+  assertion is a kill. A mutant the record does not name, or whose
+  named tests pass, only error or are gone, meets the whole suite as
+  before, so the quick run gives no verdict a whole run would not.
+  `make check-slice` uses it.
+- **Measured:** the shell suite at `main`, ten at once: 291 seconds,
+  with the verdicts of its [record](shell-mutations.md); all but
+  three met only their recorded tests.
+- **What it does not give:** a record, or the check that every test
+  is failed by some mutant. Both stay with the whole run.
+- **Evidence:** the runner's 37 toy-suite tests; its own suite, where each of
+  its 43 mutations is killed; `make test`; the records check.
 
 ### The pin moves to aab486a (2026-12-15)
 

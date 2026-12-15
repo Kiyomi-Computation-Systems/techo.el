@@ -220,15 +220,18 @@ check-e2e-breakages: ## (host) Break the shell on purpose, once per breakage, an
 # In this order: the probes measure time and kill processes, so they run
 # before the checks that load every core; check-records reuses what
 # check-models printed.
-# What a slice runs: the specs, the lint, and only the mutation suites whose
-# files it touched.  SUITES names them as check-NAME-mutations.py does, e.g.
+# What a slice runs: the specs, the lint, and the quick run of the mutation
+# suites whose files it touched: each mutant meets first the tests its
+# record names as failing for it, and the whole suite only when none of
+# them fails, as a new mutant's does (mutation_runner.py, --quick).  It
+# writes no record.  SUITES names them as check-NAME-mutations.py does, e.g.
 # `make check-slice SUITES="shell"`.  The whole of check-all runs before a
 # stack of slices merges and at a milestone's exit.
 SUITES ?= shell store
-check-slice: check-help test checkdoc ## Run the specs, the lint, the mutation suites in SUITES (default: shell store) and the records check
+check-slice: check-help test checkdoc ## Run the specs, the lint, the quick mutation run of SUITES (default: shell store) and the records check
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 1 \
-	  $(foreach s,$(SUITES),check-$(s)-mutations.py)
+	  $(foreach s,$(SUITES),'check-$(s)-mutations.py --quick $(PLANS)/$(s)-mutations.md')
 	$(MAKE) check-records
 
 check-all: check-help test checkdoc check-probes check-models check-mutations check-records ## Run every check that needs no server
