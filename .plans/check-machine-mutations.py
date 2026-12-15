@@ -31,7 +31,10 @@ MODELS = ('.plans/check-tag-nodes.py', C, U, '.plans/check-incoming.py', '.plans
           '.plans/tag_model.py', O, '.plans/check-operations-specs.py')
 TRACES = tuple(f'test/traces/{m}{kind}.json' for m in ('create', 'upload', 'queue', 'sync')
                for kind in ('', '-explored'))
-FILES = (M, D, 'test/techo-machine-test.el', X, G) + MODELS + TRACES
+# The feed's calls (M2a1b): the export checks them with the named traces. It runs every named spec of the
+# incoming core, the excused ones too, and some of those load the core's world (check-feed.py).
+FEED = ('.plans/feed_model.py', '.plans/check-feed-contract.py', '.plans/check-feed.py', 'test/traces/feed.json')
+FILES = (M, D, 'test/techo-machine-test.el', X, G) + MODELS + TRACES + FEED
 ERT = 'techo-machine-test.el'
 TABLES = 'machine_tables.py --check'
 

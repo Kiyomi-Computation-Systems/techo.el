@@ -74,12 +74,24 @@ close-out under **Close-outs**, newest first.
   and the mutation records
   ([milestones.md](milestones.md#m1d-models-and-evidence)). M1d is
   done: M1d1, M1d2, M1d3a, M1d3b, M1d3b2, M1d3c, M1d4, M1d5 and M1d6.
-- **M2a1a is done** (2026-12-14): a Note the feed cannot bring up to
-  date holds only itself. **M2a1b is next:** the page checks, heads and
-  purges held to the feed model's named specs
+- **M2a1 is done:** M2a1a (2026-12-14), a Note the feed cannot bring
+  up to date holds only itself; M2a1b (2026-12-15), the page checks,
+  heads and purges held to the feed model's named specs. **M2a2 is
+  next:** starting again on a `410` and after a restore's sync
   ([milestones.md](milestones.md#m2a-the-incoming-core)).
 - **Rule 7's machinery is out** (2026-12-14): no probe, no flag, no
-  "uncovered" request, no write without a mark. **M2a1b is next.**
+  "uncovered" request, no write without a mark.
+- **For the owner:** a read's `404` marks a Note gone until an item
+  shows its node alive; the feed model clears such a mark once the
+  feed is caught up. A proxy's false `404` so keeps a Note gone with
+  nothing to lift it (the re-cut of 2026-12-13; M2d shows gone
+  Notes).
+- **Guide gaps, for the owner** (the client is safe without them):
+  "An item's `node` always carries `snapshot`, a revision from 1 to
+  its `revision`." "An item's `node.revision` is its `revision` or
+  later." "A page is empty only when your `after` is at
+  `latest.seq`." Also: the client takes a cursor of up to 65,536
+  bytes where the guide says at most 255 characters.
 - **The pin is at the guide's newest text** (`aab486a`, 2026-12-15).
   The client already does two of its four new things: no write while a
   read shows no mark, and a lookup's other `404` settles nothing. The
@@ -159,6 +171,36 @@ close-out under **Close-outs**, newest first.
 
 ## Close-outs
 
+### M2 slice M2a1b: the feed model's specs replayed (2026-12-15)
+
+- **Delivers:** the feed model's named specs for pages, heads and
+  purges run against the shell's pure feed functions, from calls the
+  model exports: 37 specs in 56 calls, 91 excused by name, no
+  exception ([machines.md](machines.md)). A new pure
+  `techo-sync-page-position` says which cursor and seq a page leaves.
+- **Three gaps the replay showed, fixed:** an op the guide does not
+  list stopped the whole feed, and is now "this node changed"; a node
+  with no `snapshot` skipped its body read and agreed the old body at
+  the new revision, a lost update, and is now always read; an empty
+  page below its `latest.seq` was taken as caught up, and is now
+  refused. A page whose node contradicts its item or itself is
+  refused, and so is an item with no node object, which before
+  marked the Note gone ([one-note.md](one-note.md#the-stops)).
+- **Two rounds.** A read-only review found no lost update. It found
+  18 specs excused that replay cleanly, now replayed, and the export
+  now fails on an excuse that excuses nothing; one read compared
+  with the shell's own answer; a cursor write no spec held; the item
+  with no node.
+- **Left:** the replay holds the pure functions only; the 13
+  explorations of `check-feed.py` are not replayed; the gone mark
+  kept after a false `404` (for the owner, above).
+- **Evidence:** 721 ERT tests; 298 shell ERT specifications, each new
+  one seen to fail first; the [shell record](shell-mutations.md),
+  533 mutants: 531 killed, 2 survived; the machine and feed-contract records, their
+  counts unchanged; the records check; the host's round trip (267
+  checks a transport), kill sweep and breakages. `make check-all`
+  was not run.
+
 ### The quick mutation run (2026-12-15)
 
 - **Why:** the shell suite's whole run had grown to about two hours,
@@ -230,7 +272,7 @@ close-out under **Close-outs**, newest first.
   mark that no upload or queue run reaches
   ([restore-mark.md](restore-mark.md)); two reads of
   `/v1/changes/latest` at a new store's sign-in.
-- **Evidence:** 709 ERT tests; 286 shell ERT specifications, each new
+- **Evidence:** 709 ERT tests; 298 shell ERT specifications, each new
   one seen to fail first; every model, and the explored keys
   (`make check-models`); the tag, queue, machine, feed, shell, store and
   local-boundary mutation suites on the final files, each in its
@@ -288,7 +330,7 @@ close-out under **Close-outs**, newest first.
 - **For M2a1b**, found by its plan: a missing `snapshot` skips the body
   read; an empty page below `latest.seq` is taken as caught up; an
   unknown op stops the feed where the guide says "this node changed".
-- **Evidence:** 286 shell ERT specifications, each new one seen to
+- **Evidence:** 298 shell ERT specifications, each new one seen to
   fail first; the [shell record](shell-mutations.md), 58 of its
   mutants this slice's; the records check; the host's round trip (269
   checks a transport, a second Note in it), kill sweep and breakages.
@@ -381,7 +423,7 @@ close-out under **Close-outs**, newest first.
   ([one-note.md](one-note.md#waiting)). One row (a PUT out, the flag
   set elsewhere) no shell path reaches: one request is on the wire at
   a time; the replay alone holds it.
-- **Evidence:** 286 shell ERT specifications, each new one seen to
+- **Evidence:** 298 shell ERT specifications, each new one seen to
   fail first; the model broken once and all 14 runs seen to fail; the
   shell, machine, store, operations and tag suites; the records
   check; the host's round trip, kill sweep and breakages. `make
@@ -441,7 +483,7 @@ close-out under **Close-outs**, newest first.
 - **Findings** ([machines.md](machines.md)): one a person reaches
   today, the tag reorder that stops a Note
   ([one-note.md](one-note.md#waiting)); three nothing observes yet.
-- **Evidence:** 286 shell ERT specifications; the shell and store
+- **Evidence:** 298 shell ERT specifications; the shell and store
   suites; the records check; the host's round trip, kill sweep and
   breakages. `make check-all` was not run.
 
@@ -464,7 +506,7 @@ close-out under **Close-outs**, newest first.
 - **One spec changed:** a resume giving a waiting create a new budget
   ran on these combinations; it now runs on a table with the rows
   taken out.
-- **Evidence:** 286 shell ERT specifications; the shell, machine,
+- **Evidence:** 298 shell ERT specifications; the shell, machine,
   store, operations and tag suites; the records check; the host's
   round trip, kill sweep and breakages. `make check-all` was not run.
 
@@ -486,7 +528,7 @@ close-out under **Close-outs**, newest first.
   ([machines.md](machines.md)): one finding is reached today, rarely.
 - **Not done:** the four waiting combinations change the create table
   and are the next slice.
-- **Evidence:** 286 shell ERT specifications; the shell suite and its
+- **Evidence:** 298 shell ERT specifications; the shell suite and its
   record rewritten; the tag suite for the two model specs; the records check;
   the host's round trip, kill sweep and breakages. `create.json` grew
   from 352 kB to 1.3 MB; the tables and the explored keys are byte for
@@ -1332,7 +1374,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 286 shell ERT specifications (84 at the time); the
+- **Evidence:** 298 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

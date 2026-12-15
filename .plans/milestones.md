@@ -295,8 +295,9 @@ is first used.
     model's named specs for them, replayed from exported calls as M1d3
     did. **In two parts: M2a1a, done 2026-12-13,** the Note holds only
     itself, gone, links passed over
-    ([one-note.md](one-note.md#the-stops)); **M2a1b,** the model's named
-    specs replayed.
+    ([one-note.md](one-note.md#the-stops)); **M2a1b, done 2026-12-15,** the model's named
+    specs replayed: 25 of the 39 for pages, heads and purges, the
+    other 14 excused by name ([machines.md](machines.md)).
   - **M2a2, starting again.** On a `410`, and after a restore's sync, the
     feed replays from no `after` and each Note is read again: as it was,
     its base stands; changed with no local edit, the read is taken;

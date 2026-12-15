@@ -350,6 +350,33 @@ both has its row. These are outside.
     pump, the hand-off and its carried values no trace can hold. The
     upload model never starts from a hand-off. The queue has no shell
     yet (M3a).
+  - **The feed** (M2a1b,
+    [techo-feed-trace-test.el](../test/techo-feed-trace-test.el)):
+    the feed model has no table, so its named specs' `accept_page`
+    calls are exported (`test/traces/feed.json`) and replayed
+    through the shell's pure feed functions,
+    `techo-sync-page-problem`, `techo-sync-caught-up-p`,
+    `techo-sync-page-position` and `techo-sync-item-action`. Of the
+    128 named specs, 37 replay in 56 calls (Pages 11, Heads 7,
+    Purges 7, Links 11, Rebuilds 1): 12 refused, each by its class,
+    and 16 item actions. The expected answers are the model's
+    outputs. No exception is listed.
+  - **The feed's excuses.** 91 specs are excused by name: settle
+    20, landings 18, mark 17, rollback 11, heads 7, edges 6, scan
+    4, restart 3, stale 3, one-gone 2. The export holds each
+    excuse: 68 make no page call, 21 make a call the projection
+    cannot hold, and two differ from the shell by design, which a
+    spec requires: a link item without its link is taken (no links
+    kept until M3d), and a purge row for a Note a `404` already
+    marked gone is passed over. An excuse that excuses nothing
+    fails the export.
+  - **What the feed replay does not hold.** The pure functions
+    only: reads, the gone mark and the store's writes are the
+    shell's, held by its specs. A node the model does not know is
+    not compared, only its page. Whether the body is read is
+    compared only where the model holds a body (4 calls). A gone
+    Note's second decision mirrors `techo-sync--feed-next`. The 13
+    explorations of `check-feed.py` are not replayed.
 - **A fact no key of its event holds.** The closure is over each event's
   facts, not every fact of the machine: a key holding a fact no key of its
   event holds still matches a row. The shell does not take such a step

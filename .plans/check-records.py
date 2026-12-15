@@ -221,7 +221,7 @@ MUTATION_RECORDS = {'tag-model-mutations.md': 'check-tag-mutations.py',
                     'store-mutations.md': 'check-store-mutations.py'}
 # The shell's ERT suites (slice 0k), counted together as "shell".
 SHELL_TESTS = ('techo-note-test.el', 'techo-http-test.el', 'techo-sync-test.el', 'techo-sync-trace-test.el',
-               'techo-create-trace-test.el', 'techo-upload-trace-test.el')
+               'techo-create-trace-test.el', 'techo-upload-trace-test.el', 'techo-feed-trace-test.el')
 SUMMARY = re.compile(r'\d+ mutants: \d+ killed, \d+ survived')
 
 

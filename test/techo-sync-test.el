@@ -622,9 +622,9 @@ Tags compare as sets; what the server keeps unnormalised is no edit."
     (should (techo-sync-page-problem (page nil 3) 1))
     (should (techo-sync-page-problem (page "" 3) 1))
     (should-not (techo-sync-page-problem
-                 (page (make-string techo-sync-cursor-bound ?a) 3) 1))
+                 (page (make-string techo-sync-cursor-bound ?a) 3) 3))
     (should (techo-sync-page-problem
-             (page (make-string (1+ techo-sync-cursor-bound) ?a) 3) 1))
+             (page (make-string (1+ techo-sync-cursor-bound) ?a) 3) 3))
     (should (techo-sync-page-problem (page "c" 3 (item 3)) 1))
     (should (techo-sync-page-problem (page "c" 3 (item 2) (item 4)) 1))
     (should (techo-sync-page-problem (page "c" 3 (item 4)) 3))
@@ -633,11 +633,63 @@ Tags compare as sets; what the server keeps unnormalised is no edit."
     (should (techo-sync-caught-up-p (page "c" 3 (item 2) (item 3))))
     (should-not (techo-sync-caught-up-p (page "c" 4 (item 2) (item 3))))))
 
+(ert-deftest techo-sync-test-an-item-whose-node-contradicts-itself-is-refused ()
+  "An item's node shows a snapshot from 1 to its revision, and is not older.
+A node that shows no snapshot, or a null one, is not refused: its body
+is read (`techo-sync-test-a-node-that-shows-no-snapshot-is-read')."
+  (cl-flet ((page (&rest items)
+              `((items . ,(vconcat items)) (cursor . "c") (latest . ((seq . 2)))))
+            (item (revision node)
+              `((seq . 2) (op . "update") (id . "a") (revision . ,revision)
+                (node . ,(cons '(id . "a") node)))))
+    (dolist (node '(((revision . 2) (snapshot . 1)) ((revision . 2) (snapshot . 2))
+                    ((revision . 2)) ((revision . 2) (snapshot . :null))))
+      (should-not (techo-sync-page-problem (page (item 2 node)) 1)))
+    (dolist (node '(((revision . 2) (snapshot . 0)) ((revision . 2) (snapshot . 3))
+                    ((revision . 2) (snapshot . "1")) ((snapshot . 1))))
+      (should (techo-sync-page-problem (page (item 2 node)) 1)))
+    (should (techo-sync-page-problem (page (item 3 '((revision . 2) (snapshot . 1)))) 1))))
+
+(ert-deftest techo-sync-test-an-item-with-no-node-object-is-refused ()
+  "An item's `node' is an object or null: absent, or anything else, refused.
+Never read as a node deleted on the server."
+  (cl-flet ((page (members)
+              `((items . [((seq . 2) (op . "update") (id . "a") (revision . 2)
+                           ,@members)])
+                (cursor . "c") (latest . ((seq . 2))))))
+    (should-not (techo-sync-page-problem (page '((node . :null))) 1))
+    (should-not (techo-sync-page-problem
+                 (page '((node . ((id . "a") (revision . 2) (snapshot . 2))))) 1))
+    (dolist (members '(() ((node . "a")) ((node . 2)) ((node . ["a"])) ((node . :false))))
+      (should (string-match-p "node" (or (techo-sync-page-problem (page members) 1) ""))))))
+
+(ert-deftest techo-sync-test-an-empty-page-below-its-latest-is-refused ()
+  "An empty page is at its latest: below the seq it was asked after, refused.
+With that seq not known, nothing says it is below."
+  (let ((page '((items . []) (cursor . "c") (latest . ((seq . 3))))))
+    (should (techo-sync-page-problem page 1))
+    (should-not (techo-sync-page-problem page 3))
+    (should-not (techo-sync-page-problem page nil))))
+
+(ert-deftest techo-sync-test-a-page-gives-the-position-to-keep ()
+  "A page of items gives its cursor and its last seq; an empty one keeps both.
+An empty page gives back the cursor it was asked after, so the cursor
+stored stays; with none stored, the page's is kept."
+  (cl-flet ((page (cursor &rest seqs)
+              `((items . ,(vconcat (mapcar (lambda (s) `((seq . ,s))) seqs)))
+                (cursor . ,cursor) (latest . ((seq . 9))))))
+    (should (equal (techo-sync-page-position (page "c3" 2 3) "c1" 1) '("c3" . 3)))
+    (should (equal (techo-sync-page-position (page "c3" 2 3) nil nil) '("c3" . 3)))
+    (should (equal (techo-sync-page-position (page "c9") "c1" 1) '("c1" . 1)))
+    (should (equal (techo-sync-page-position (page "c9") nil 0) '("c9" . 0)))
+    (should (equal (techo-sync-page-position (page "c9") nil nil) '("c9")))))
+
 (ert-deftest techo-sync-test-what-the-feed-does-with-an-item ()
   "Skip what is not ours, held, a link or gone; apply to a clean Note.
 A Note that cannot take the item is behind, a deleted node marks its
-Note gone, a node alive brings a gone Note back, and only an op the
-guide does not list stops the feed."
+Note gone, a node alive brings a gone Note back, and an op the guide
+does not list is the node changed.  A node that shows no snapshot is
+read."
   (let* ((base '(:revision 3 :state "active" :parent nil :body "b\n" :title "t"
                            :tags []))
          (clean (list :machine 'upload :state 'idle :base base
@@ -655,10 +707,17 @@ guide does not list stops the feed."
     (should (equal (techo-sync-item-action (funcall item "update" 4 4) clean)
                    '(apply . t)))
     (should (equal (techo-sync-item-action (funcall item "tags" 4 3) clean) '(apply)))
-    (should (eq (car (techo-sync-item-action (funcall item "frobnicate" 4 4) clean))
-                'stop))
+    (should (equal (techo-sync-item-action (funcall item "frobnicate" 4 4) clean)
+                   '(apply . t)))
+    (should (equal (techo-sync-item-action (funcall item "frobnicate" 3 3) clean)
+                   '(skip . "held")))
     (should (eq (car (techo-sync-item-action (funcall item "frobnicate" 4 4) gone))
-                'stop))
+                'back))
+    (dolist (node '(((id . "a") (state . "active") (parent . :null) (revision . 4))
+                    ((id . "a") (state . "active") (parent . :null) (revision . 4)
+                     (snapshot . :null))))
+      (should (equal (techo-sync-item-action (funcall item "tags" 4 nil node) clean)
+                     '(apply . t))))
     (should (eq (car (techo-sync-item-action (funcall item "purge" 5 3 :null) clean))
                 'gone))
     (should (equal (techo-sync-item-action (funcall item "purge" 5 3 :null) gone)
@@ -4014,14 +4073,70 @@ o.org's change after it is taken, and the cursor moves on."
                          techo-sync-test-wire)
                    '(nil nil 1 "c3" nil nil)))))
 
+(ert-deftest techo-sync-test-an-op-the-guide-does-not-list-is-the-node-changed ()
+  "An item of an op the guide does not list is taken as \"this node changed\".
+The Note's node is read and written, the other Note's change after it
+is taken too, and the cursor moves on: the feed does not stop."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-both-changed nil "frobnicate"))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-read-answer))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
+    (techo-sync-test-reply (techo-sync-test-other-read))
+    (should (string-search "bread" (techo-sync-test-bytes "n.org")))
+    (should (string-search "bread" (techo-sync-test-bytes "o/o.org")))
+    (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                         (techo-sync-test-behind) (techo-sync-field :cursor)
+                         (techo-sync-feed-stop) techo-sync-test-wire)
+                   '(2 nil "c2" nil nil)))))
+
+(ert-deftest techo-sync-test-an-empty-page-leaves-the-stored-cursor ()
+  "An empty page gives back the cursor it was asked after; another stays unkept.
+The stored cursor and seq stay, whatever cursor the empty page carries."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-poll)
+    (let ((cursor (techo-sync-field :cursor)) (seq (techo-sync-field :seq)))
+      (should (equal (plist-get (techo-sync-test-request) :url)
+                     (techo-sync-test-page-url cursor)))
+      (techo-sync-test-reply (techo-sync-test-answer
+                              200 `((items . []) (cursor . "c9")
+                                    (latest . ((seq . ,seq))))))
+      (should (equal (list (techo-sync-field :cursor) (techo-sync-field :seq)
+                           (techo-sync-feed-stop) techo-sync-test-wire)
+                     (list cursor seq nil nil))))))
+
+(ert-deftest techo-sync-test-a-node-that-shows-no-snapshot-is-read ()
+  "An item whose node shows no snapshot, or a null one, has its node read.
+The old body is never agreed at the new revision unread."
+  (dolist (snapshot '(none :null))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-sync-poll)
+      (let ((node `((id . ,techo-sync-test-id) (state . "active") (parent . :null)
+                    (title . "Shopping") (content_type . "text/org") (tags . [])
+                    (revision . 2))))
+        (techo-sync-test-reply
+         (techo-sync-test-answer
+          200 `((items . [((seq . 1) (op . "update") (id . ,techo-sync-test-id)
+                           (revision . 2)
+                           (node . ,(if (eq snapshot 'none) node
+                                      (append node '((snapshot . :null))))))])
+                (cursor . "c1") (latest . ((seq . 1)))))))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (string-search "bread" (techo-sync-test-bytes "n.org")))
+      (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                           (techo-sync-field :cursor) (techo-sync-feed-stop))
+                     '(2 "c1" nil))))))
+
 (ert-deftest techo-sync-test-what-stops-the-whole-feed-still-does ()
-  "An op the guide does not list, a refused page or a malformed one stops the feed.
+  "A refused page or a malformed one stops the feed.
 The cursor stays; no Note is behind, and the other Note's change after
 it is not read."
-  (dolist (page (list (techo-sync-test-items
-                       (techo-sync-test-item 1 techo-sync-test-id 2 "frobnicate")
-                       (techo-sync-test-item 2 techo-sync-test-other-id 2))
-                      (techo-sync-test-answer 500 '((code . "internal")))
+  (dolist (page (list (techo-sync-test-answer 500 '((code . "internal")))
                       (techo-sync-test-items
                        (techo-sync-test-item 2 techo-sync-test-id 2)
                        (techo-sync-test-item 3 techo-sync-test-other-id 2))))

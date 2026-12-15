@@ -56,10 +56,11 @@
 ;; judged again, and read and written if it can take it now
 ;; (`techo-sync--judge-behind').  A node deleted on the server, or read
 ;; as a 404, marks its Note gone (`:gone'); `link' and `unlink' items
-;; are passed over.  Only an answer the feed cannot read stops the
-;; whole feed, with a message, and the cursor stays where it was: a
-;; refused or malformed page, a 410, an op the guide does not list, a
-;; mark left behind, an error in the shell.
+;; are passed over.  An op the guide does not list is "this node
+;; changed", as the guide says (slice M2a1b).  Only an answer the feed
+;; cannot read stops the whole feed, with a message, and the cursor
+;; stays where it was: a refused or malformed page, a 410, a mark left
+;; behind, an error in the shell.
 ;;
 ;; Write intents (slice M1c1, `.plans/local-boundary.md', L2 to L4).
 ;; Before the worker's write a commit of its own puts the intent on the
@@ -187,11 +188,6 @@ At most a minute.  The waits count the requests of the create's budget
 
 (defconst techo-sync-cursor-bound 65536
   "The longest cursor, in bytes, a page may carry: the client's own bound.")
-
-(defconst techo-sync-ops
-  '("create" "update" "restore" "archive" "unarchive" "trash" "untrash" "move"
-    "tags" "done" "wontdo" "reopen" "link" "unlink" "purge")
-  "Every op the guide lists for a feed item.")
 
 (defconst techo-sync--continues
   '((create empty queued creating refused established)
@@ -3630,7 +3626,9 @@ it, else `unknown'."
   "Return why PAGE, a feed page asked after the item SEQ, is refused; or nil.
 SEQ nil is unknown.  The cursor must be text of 1 to
 `techo-sync-cursor-bound' bytes; the items' seqs follow SEQ with none
-skipped, up to `latest.seq'; an item's node is its own."
+skipped, up to `latest.seq', and a page of none is at it; an item's
+node is an object, which agrees with the item and with itself
+\(`techo-sync--node-problem'), or null."
   (let ((cursor (alist-get 'cursor page)) (items (alist-get 'items page))
         (latest (alist-get 'seq (alist-get 'latest page))))
     (cond ((not (and (stringp cursor)
@@ -3638,9 +3636,11 @@ skipped, up to `latest.seq'; an item's node is its own."
            "its cursor is missing, empty or too long")
           ((not (vectorp items)) "it has no items")
           ((not (natnump latest)) "it has no latest seq")
+          ((and seq (zerop (length items)) (> latest seq))
+           (format "it is empty below its latest, %s" latest))
           (t (let ((next (and seq (1+ seq))) (problem nil))
                (seq-doseq (item items)
-                 (let ((at (alist-get 'seq item)) (node (alist-get 'node item)))
+                 (let ((at (alist-get 'seq item)))
                    (cond (problem)
                          ((not (natnump at)) (setq problem "an item has no seq"))
                          ((and next (/= at next))
@@ -3648,11 +3648,43 @@ skipped, up to `latest.seq'; an item's node is its own."
                          ((> at latest)
                           (setq problem (format "seq %s is past the latest, %s"
                                                 at latest)))
-                         ((and (consp node)
-                               (not (equal (alist-get 'id node) (alist-get 'id item))))
-                          (setq problem (format "item %s shows another node" at))))
+                         ((not (or (consp (alist-get 'node item))
+                                   (eq (alist-get 'node item) :null)))
+                          (setq problem (format "item %s carries no node object, nor \
+null" at)))
+                         ((consp (alist-get 'node item))
+                          (setq problem (techo-sync--node-problem item))))
                    (setq next (and (natnump at) (1+ at)))))
                problem)))))
+
+(defun techo-sync--node-problem (item)
+  "Return the problem with the node ITEM carries, or nil.
+The node is the item's own; a snapshot it shows is a revision from 1
+to its own (a node that shows none, or null, is read:
+`techo-sync-item-action'); and its revision is the item's or later,
+the node being as it is now."
+  (let* ((node (alist-get 'node item)) (at (alist-get 'seq item))
+         (revision (alist-get 'revision node))
+         (snapshot (techo-sync--null (alist-get 'snapshot node)))
+         (made (alist-get 'revision item)))
+    (cond ((not (equal (alist-get 'id node) (alist-get 'id item)))
+           (format "item %s shows another node" at))
+          ((and snapshot (not (and (natnump snapshot) (natnump revision)
+                                   (<= 1 snapshot revision))))
+           (format "item %s shows a node whose snapshot, %S, is not one of its \
+revisions" at snapshot))
+          ((and (natnump made) (natnump revision) (> made revision))
+           (format "item %s shows a node older than the item" at)))))
+
+(defun techo-sync-page-position (page cursor seq)
+  "Return (CURSOR . SEQ) to keep once PAGE, asked after CURSOR at SEQ, is applied.
+A page of items gives its own cursor and its last item's seq.  An
+empty one gives back the cursor it was asked after: CURSOR stays, or,
+none stored, the page's is kept; SEQ stays."
+  (let ((items (alist-get 'items page)))
+    (if (> (length items) 0)
+        (cons (alist-get 'cursor page) (alist-get 'seq (aref items (1- (length items)))))
+      (cons (or cursor (alist-get 'cursor page)) seq))))
 
 (defun techo-sync-caught-up-p (page)
   "Return non-nil when PAGE is the feed's end: empty, or reaching its latest.
@@ -3685,20 +3717,19 @@ or a request not settled; merging is not in this slice"
 
 (defun techo-sync-item-action (item record)
   "Return what the feed does with ITEM given its node's RECORD.
-\(skip . WHY); (stop . WHY), which stops the whole feed; (behind . WHY)
-when the Note cannot take it now; (gone . WHY) when its node is
-deleted; (back . WHY) when a Note gone shows its node alive again, to
-take the item afresh once it is no longer gone; or (apply . FETCH),
-FETCH non-nil when the body changed past the base, so the node must
-be read.  A Note gone takes no item that shows no node, and a `link'
-or `unlink' item is passed over."
+\(skip . WHY); (behind . WHY) when the Note cannot take it now;
+\(gone . WHY) when its node is deleted; (back . WHY) when a Note gone
+shows its node alive again, to take the item afresh once it is no
+longer gone; or (apply . FETCH), FETCH non-nil when the body changed
+past the base, or the node shows no snapshot to tell, so the node
+must be read.  A Note gone takes no item that shows no node, and a
+`link' or `unlink' item is passed over.  An op the guide does not
+list is taken as \"this node changed\", as the guide says."
   (let* ((op (alist-get 'op item))
          (node (techo-sync--node (alist-get 'node item)))
          (base (plist-get record :base))
          (hold (techo-sync-note-hold record)))
     (cond ((null record) '(skip . "not enrolled"))
-          ((not (member op techo-sync-ops))
-           (cons 'stop (format "an op the guide does not list: %s" op)))
           ((plist-get record :gone)
            (if node '(back . "its node is on the server again")
              '(skip . "gone on the server")))
@@ -3713,8 +3744,9 @@ or `unlink' item is passed over."
                      (equal (plist-get node :parent) (plist-get base :parent))))
            (cons 'behind (format "the Note was %s on the server; that is not in \
 this slice" op)))
-          (t (cons 'apply (> (or (plist-get node :snapshot) 0)
-                             (plist-get base :revision)))))))
+          (t (cons 'apply (let ((snapshot (plist-get node :snapshot)))
+                            (or (null snapshot)
+                                (> snapshot (plist-get base :revision)))))))))
 
 (defun techo-sync-behind-p (record)
   "Return non-nil when RECORD's Note is behind the server, and not gone.
@@ -4030,7 +4062,6 @@ gone (`techo-sync--gone'), and a node alive brings a gone Note back
                             item (plist-put (copy-sequence record) :gone nil))))
             (pcase (car action)
               ('skip nil)
-              ('stop (setq done t) (techo-sync--feed-stop (cdr action)))
               ('behind (techo-sync--fall-behind
                         id (alist-get 'revision (alist-get 'node item)) (cdr action)))
               ('gone (techo-sync--gone id (cdr action)))
@@ -4394,12 +4425,12 @@ and a Note behind already is kept so.  A poll kept during the page
 asks again, its Notes to catch up first."
   (let* ((page (plist-get techo-sync--feed :page))
          (items (alist-get 'items page))
-         (last (and (> (length items) 0) (aref items (1- (length items))))))
-    (when (> (length items) 0)
-      (techo-store-set-field techo-sync--store :cursor (alist-get 'cursor page))
-      (techo-store-set-field techo-sync--store :seq (alist-get 'seq last)))
-    (unless (techo-sync-field :cursor)
-      (techo-store-set-field techo-sync--store :cursor (alist-get 'cursor page)))
+         (position (techo-sync-page-position page (techo-sync-field :cursor)
+                                             (techo-sync-field :seq))))
+    (unless (equal (car position) (techo-sync-field :cursor))
+      (techo-store-set-field techo-sync--store :cursor (car position)))
+    (unless (equal (cdr position) (techo-sync-field :seq))
+      (techo-store-set-field techo-sync--store :seq (cdr position)))
     (setq techo-sync--feed
           (list :wanted (or (not (techo-sync-caught-up-p page))
                             (plist-get techo-sync--feed :again))

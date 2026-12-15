@@ -16,6 +16,12 @@ Note round trip against a disposable server (`make check-e2e`).
 - An answer to a write that does not carry the request ID back is
   treated as a failed request and sent again, never as the server's
   word. A `413` of that kind stops the Note.
+- A change of a kind this client does not know is taken as "this
+  Note changed", as the server's guide says; it no longer stops the
+  feed.
+- A page of changes that contradicts itself is refused whole: an
+  empty page that is not at the end, an item with no node, or a node
+  older than its item.
 - A Note that cannot take a change from the server (open in a buffer,
   edited locally, stopped, archived, a file that cannot be written) no
   longer stops the feed for every other Note. It is marked behind and
@@ -24,6 +30,8 @@ Note round trip against a disposable server (`make check-e2e`).
 
 ### Fixed
 
+- A changed Note whose item does not say whether its body changed is
+  read again. Before, the old body was kept as if current.
 - A save that only reorders a Note's tags no longer stops the Note
   when the server stores those tags otherwise (`Work` kept as `work`).
   Two rare cases still stop: see `.plans/one-note.md`, "Waiting".
