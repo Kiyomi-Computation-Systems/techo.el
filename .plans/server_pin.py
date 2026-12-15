@@ -4,8 +4,8 @@
 # guide's five sentences a client author asked for (#42): the guide names
 # `openapi.yaml` and stays the contract, lists four error codes it had
 # left out, says a 503 has `Retry-After`, and says a write settled under
-# the old mark is not held back after a restore. Moved from 748a236,
-# 2026-12-13. Move it in one commit with the probe results and every
+# the old mark is not held back after a restore; then its guide PRs to
+# #49, no server code. Moved from fc17c17, 2026-12-15. Move it in one commit with the probe results and every
 # record check-records.py reads; `make renumber-citations FROM=<old pin>`
 # renumbers the records' line citations.
-SERVER_PIN = 'fc17c17d78f4a47c6badb4d404d1c95e38964cda'
+SERVER_PIN = 'aab486a2ee37c52c29f72a220a1aa3122ac9649c'

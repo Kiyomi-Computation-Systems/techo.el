@@ -34,11 +34,11 @@ close-out under **Close-outs**, newest first.
   ([local-boundary.md](local-boundary.md)); the create and upload machines
   on the server's request ID ([note-create.md](note-create.md),
   [note-upload.md](note-upload.md)).
-- **The server pin is `fc17c17`** ([server_pin.py](server_pin.py)), Techo
+- **The server pin is `aab486a`** ([server_pin.py](server_pin.py)), Techo
   `main` after its slice 13, the OpenAPI description, and its guide
-  PRs #42 to #47 (moved from `4b829a3` on 2026-12-14). Both server
+  PRs #42 to #49 (moved from `fc17c17` on 2026-12-15). Both server
   probes, `make check-e2e`, its kill sweep and its breakages pass
-  there, on the host, 2026-12-14.
+  there, on the host, 2026-12-15.
 - **The models and the tables hold the restore mark** (M1r2,
   [restore-mark.md](restore-mark.md)): a mark kept with every base, a
   sync whose own read gives the mark, nothing settled or sent while it
@@ -80,10 +80,20 @@ close-out under **Close-outs**, newest first.
   ([milestones.md](milestones.md#m2a-the-incoming-core)).
 - **Rule 7's machinery is out** (2026-12-14): no probe, no flag, no
   "uncovered" request, no write without a mark. **M2a1b is next.**
-- **Then the pin moves to the guide's newest text** (`aab486a` or
-  later): "send no write" when a read shows no mark, a lookup's other
-  `404` "settles nothing", the unsent edit read first, a body's `id:`
-  link. Read the guide there first.
+- **The pin is at the guide's newest text** (`aab486a`, 2026-12-15).
+  The client already does two of its four new things: no write while a
+  read shows no mark, and a lookup's other `404` settles nothing. The
+  unsent edit read first is M2b's, below. A body's `id:` link is for
+  the slice that writes links in bodies: Org follows an `id:` link to
+  a file it has not opened only if `org-id-locations` knows the file,
+  so that slice registers each Note's file and tests the link.
+- **For the owner, before M3d:** M3d plans `mentions` made from a
+  body's `id:` links (decision 8,
+  [milestones.md](milestones.md#m3d-contacts-bodies-that-are-not-org-links)).
+  The guide at the pin forbids it: "Do not make or remove `mentions`,
+  `related` or `blocks` from what a body says." M3d needs re-cutting:
+  a body's links stay in the body, and backlinks for them are worked
+  out from the bodies held.
 - **For M2b:** an edit not yet sent when a restore is learnt is sent
   once with the old mark and refused; the guide says to hold it back and
   read first ([restore-mark.md](restore-mark.md#open-for-the-owner)).
@@ -143,6 +153,28 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### The pin moves to aab486a (2026-12-15)
+
+- **What moved:** two guide PRs on the server's `main` (#48, #49) and
+  no server code: `git diff fc17c17 aab486a` touches `docs/api.md`
+  only.
+- **The guide now:** describes `main` until the first release; a first
+  read that shows no mark means a proxy is stripping it, "send no
+  write"; a lookup's `404` with any other code "settles nothing"; an
+  unsent edit held back across a restore has no ID to look up, so its
+  node is read and the edit sent with the new mark or merged; a link
+  in a `text/org` body is Org's `id:` link with a lower-case id, makes
+  no link on the server, and is shown as broken when its node cannot
+  be opened.
+- **The client:** nothing changed. It does the first two since the
+  rule 7 removal; the unsent edit is M2b's; body links have no slice
+  yet.
+- **Citations:** `make renumber-citations FROM=fc17c17 APPLY=1` moved
+  37; none needed a person.
+- **Evidence:** both server probes, `make check-e2e`, the kill sweep
+  and the breakages at the pin, on the host; the records check.
+  `make check-all` was not run.
 
 ### Rule 7's machinery removed (2026-12-14)
 
