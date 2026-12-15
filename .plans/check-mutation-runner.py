@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from mutation_runner import Check, Mutant, Suite, main, read_output
+from mutation_runner import Check, Mutant, Suite, main, read_output, read_record, selected
 
 MODEL = 'def double(n):\n    return n * 2\n\n\ndef unused(n):\n    return n + 1\n'
 TESTS = ('import unittest\nfrom toy import double\n\n\nclass T(unittest.TestCase):\n'
@@ -188,6 +188,93 @@ class RunnerTests(unittest.TestCase):
         checks = (Check('explore.py', 'script', (sys.executable, '-B', '{dir}/explore.py')),)
         code, _ = self.run_suite([CRASH], checks=checks)
         self.assertIn('crash: explore.py did not run as the baseline does', str(code))
+
+    def quick(self, mutants, record, **keys):
+        """Run the toy suite with --quick on a record of these ROWS."""
+        rows = ''.join(f'| `{name}` | `toy.py` | killed | {note} |\n' for name, note in record)
+        tree = {'toy.py': MODEL, 'check_toy.py': TESTS, 'explore.py': SCRIPT, 'record.md': '## Killed\n\n' + rows}
+        return self.run_suite(mutants, tree=tree, argv=['--quick', '{root}/record.md'], **keys)
+
+    def test_quick_kills_by_the_recorded_test_run_alone(self):
+        code, out = self.quick([WRONG], [('wrong', 'check_toy.py: `zero`')])
+        self.assertEqual(code, 0)
+        self.assertIn('KILLED   wrong: check_toy.py: zero (its recorded tests, run alone)', out)
+        self.assertIn('1 mutants: 1 killed, 0 survived.', out)
+        self.assertIn('1 met only the tests the record names for them; 0 met the whole suite.', out)
+
+    def test_quick_sends_a_mutant_its_record_no_longer_kills_to_the_whole_suite(self):
+        code, out = self.quick([TRIPLE], [('triple', 'check_toy.py: `zero`')])
+        self.assertEqual(code, 0)
+        self.assertIn('KILLED   triple: check_toy.py: double\n', out)
+        self.assertIn('0 met only the tests the record names for them; 1 met the whole suite.', out)
+
+    def test_quick_sends_a_mutant_the_record_does_not_name_to_the_whole_suite(self):
+        code, out = self.quick([WRONG, UNSEEN], [('other', 'check_toy.py: `zero`')])
+        self.assertEqual(code, 1)
+        self.assertIn('KILLED   wrong: check_toy.py: double, zero\n', out)
+        self.assertIn('FAILED unseen: survived the whole suite', out)
+
+    def test_quick_does_not_take_a_recorded_test_that_is_gone(self):
+        code, out = self.quick([WRONG], [('wrong', 'check_toy.py: `renamed`')])
+        self.assertEqual(code, 0)
+        self.assertIn('0 met only the tests the record names for them; 1 met the whole suite.', out)
+
+    def test_quick_kills_only_by_a_test_the_record_names(self):
+        # `-k test_zer` runs test_zero, which fails; the record did not name it.
+        code, out = self.quick([WRONG], [('wrong', 'check_toy.py: `zer`')])
+        self.assertEqual(code, 0)
+        self.assertIn('0 met only the tests the record names for them; 1 met the whole suite.', out)
+
+    def test_quick_takes_the_recorded_check_only_when_the_mutant_runs_against_it(self):
+        checks = (Check('check_toy.py', 'unittest', (sys.executable, '-B', '{dir}/check_toy.py'), prefix='test_'),
+                  Check('explore.py', 'script', (sys.executable, '-B', '{dir}/explore.py')))
+        alone = Mutant('alone', 'toy.py', 'n * 2', 'n * 3 + 1', checks=('explore.py',))
+        code, out = self.quick([alone], [('alone', 'check_toy.py: `zero`')], checks=checks)
+        self.assertEqual(code, 0)
+        self.assertIn('KILLED   alone: explore.py: (assertion)\n', out)
+
+    def test_quick_does_not_ask_that_every_test_be_failed(self):
+        code, out = self.quick([TRIPLE], [('triple', 'check_toy.py: `double`')])
+        self.assertEqual(code, 0)
+        self.assertNotIn('no mutant fails', out)
+
+    def test_quick_skips_a_prediction_it_did_not_run(self):
+        code, out = self.quick([WRONG], [('wrong', 'check_toy.py: `zero`')])
+        self.assertNotIn('predicted', out)
+
+    def test_quick_still_marks_a_kill_by_error(self):
+        code, out = self.quick([CRASH], [('crash', 'check_toy.py: `double`')])
+        self.assertEqual(code, 1)
+        self.assertIn('crash: killed only by an error, not an assertion', out)
+        self.assertIn('0 met only the tests the record names for them; 1 met the whole suite.', out)
+
+    def test_quick_takes_a_listed_kill_by_error(self):
+        code, out = self.quick([CRASH], [('crash', 'check_toy.py: `double`')], error_kills=('crash',))
+        self.assertEqual(code, 0)
+        self.assertIn('1 met only the tests the record names for them; 0 met the whole suite.', out)
+
+    def test_quick_writes_no_report(self):
+        code, _ = self.run_suite([WRONG], argv=['--quick', '{root}/toy.py', '--report', '{root}/report.md'])
+        self.assertIn('--quick writes no report', str(code))
+
+    def test_a_record_gives_each_killed_mutant_its_check_and_named_tests(self):
+        with tempfile.TemporaryDirectory() as temp:
+            record = Path(temp) / 'r.md'
+            record.write_text('| `gone` | `a.el` | slice 0z |\n'
+                              '| `one` | `a.el` | killed | shell-ert: `x-a`, `x-b`, `x-c` and 4 more |\n'
+                              '| `two` | `a.el` | killed (error) | ert: `y` (run against ert alone) |\n'
+                              '| `three` | `a.py` | killed | explore.py: `(assertion)` |\n')
+            self.assertEqual(read_record(record), {'one': ('shell-ert', ('x-a', 'x-b', 'x-c')), 'two': ('ert', ('y',)),
+                                                   'three': ('explore.py', ('(assertion)',))})
+
+    def test_ert_runs_a_chosen_few_by_name(self):
+        ert = Check('ert', 'ert', ('emacs', '--batch', '-l', 't.el', '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-')
+        self.assertEqual(selected(ert, ('a-b', 'c')).argv,
+                         ('emacs', '--batch', '-l', 't.el', '--eval', "(ert-run-tests-batch-and-exit '(member techo-a-b techo-c))"))
+        self.assertIsNone(selected(ert, ('a) (kill-emacs',)))
+        self.assertIsNone(selected(ert, ()))
+        self.assertIsNone(selected(Check('ert', 'ert', ('emacs', '--batch'), prefix='techo-'), ('a',)))
+        self.assertIsNone(selected(Check('explore.py', 'script', ('python3', 'explore.py')), ('(assertion)',)))
 
     def test_stale_site_stops_the_run(self):
         code, _ = self.run_suite([Mutant('gone', 'toy.py', 'n * 4', 'n')])

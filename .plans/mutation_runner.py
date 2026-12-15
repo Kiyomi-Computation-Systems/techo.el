@@ -16,6 +16,15 @@ failed by no mutant: nothing has shown that test can fail.
 A suite lists the survivors it expects, each with the slice that will kill
 it. The run fails on a survivor that is not listed, and on a listed one
 that is now killed, so the list cannot go stale either way.
+
+`--quick RECORD` is the short run, for a slice: each mutant first meets
+only the tests RECORD, a report an earlier whole run wrote, names as
+failing for it. One of those failing an assertion is a kill. Anything else (the tests
+pass, only error, do not load, are gone, or the record does not name the mutant, as
+for a new one) sends the mutant to the whole suite as above, so a quick
+run never calls a mutant survived, or killed, on less than a whole run
+would. It writes no report, and it does not ask that every test be
+failed by some mutant: it does not learn every test a mutant fails.
 """
 
 import argparse
@@ -128,19 +137,72 @@ def read_output(kind, prefix, returncode, output):
     return Result('fail', count, names, 'assertion' if asserted else 'error', output)
 
 
+SELECTABLE = re.compile(r'[\w+*/<>=.:-]+')
+ERT_ALL = ('-f', 'ert-run-tests-batch-and-exit')
+
+
+def selected(check, tests):
+    """Return CHECK running only TESTS, names without their prefix; or None
+    when this check cannot run a chosen few."""
+    names = [check.prefix + test for test in tests]
+    if not names or not all(SELECTABLE.fullmatch(name) for name in names):
+        return None
+    if check.kind == 'ert' and check.argv[-2:] == ERT_ALL:
+        chosen = ' '.join(names)
+        return Check(check.name, check.kind, check.argv[:-2] + (
+            '--eval', f"(ert-run-tests-batch-and-exit '(member {chosen}))"), check.prefix, check.timeout)
+    if check.kind == 'unittest':
+        argv = check.argv + tuple(part for name in names for part in ('-k', name))
+        return Check(check.name, check.kind, argv, check.prefix, check.timeout)
+    return None
+
+
+def read_record(path):
+    """Return {mutant: (check, tests)} from the report a whole run wrote:
+    for each killed mutant, the check that failed and the tests it names."""
+    recorded = {}
+    for line in Path(path).read_text().splitlines():
+        row = re.fullmatch(r'\| `([^`]+)` \| `[^`]+` \| killed[^|]*\| ([^:|]+): (.*) \|', line)
+        if row:
+            tests = tuple(re.findall(r'`([^`]+)`', row.group(3)))
+            if tests:
+                recorded[row.group(1)] = (row.group(2), tests)
+    return recorded
+
+
+def quick_kill(suite, mutant, directory, recorded):
+    """Return (check name, Result) when a test MUTANT's record names fails
+    for it in DIRECTORY, run without the rest of its check; else None."""
+    name, tests = recorded.get(mutant.name, ('', ()))
+    for check in suite.checks:
+        if check.name == name and (not mutant.checks or name in mutant.checks):
+            few = selected(check, tests)
+            result = few and run_check(few, directory)
+            if result and result.verdict == 'fail' and set(result.failed) & set(tests):
+                # An error alone is weaker than the whole run may give: let it judge.
+                if result.how == 'assertion' or mutant.name in suite.error_kills:
+                    return name, result
+    return None
+
+
 def copy_suite(suite, directory):
     for name in suite.files:
         (directory / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(suite.root / name, directory / name)
 
 
-def judge(suite, mutant, baseline, scratch):
-    """Return (verdict, check name, Result) for MUTANT in its own copy."""
+def judge(suite, mutant, baseline, scratch, recorded=None):
+    """Return (verdict, check name, Result) for MUTANT in its own copy.
+    RECORDED, when given, is tried first (`quick_kill`); its verdict is
+    then `quick`."""
     directory = Path(scratch) / mutant.name
     directory.mkdir()
     copy_suite(suite, directory)
     target = directory / mutant.file
     target.write_text(target.read_text().replace(mutant.old, mutant.new, 1))
+    quick = recorded and quick_kill(suite, mutant, directory, recorded)
+    if quick:
+        return 'quick', quick[0], quick[1]
     for check in [c for c in suite.checks if not mutant.checks or c.name in mutant.checks]:
         result = run_check(check, directory)
         if result.verdict == 'invalid' or (result.ran is not None and result.ran != baseline[check.name]):
@@ -162,7 +224,12 @@ def main(suite, argv=None):
     parser.add_argument('--report', type=Path)
     parser.add_argument('--jobs', type=int, default=jobs_default())
     parser.add_argument('--only', action='append', help='run only this mutant; repeatable')
+    parser.add_argument('--quick', type=Path, metavar='RECORD',
+                        help="try first the tests this report names for each mutant; writes no report")
     args = parser.parse_args(argv)
+    if args.quick and args.report:
+        raise SystemExit('--quick writes no report: a record is a whole run.')
+    recorded = read_record(args.quick) if args.quick else None
     if not __debug__:
         raise SystemExit('Run without -O so model assertions are enabled.')
 
@@ -202,7 +269,7 @@ def main(suite, argv=None):
                 named[check.name] = result.passed
         jobs = max(1, min(args.jobs, suite.max_jobs) if suite.max_jobs else args.jobs)
         with ThreadPoolExecutor(jobs) as pool:
-            outcomes = list(pool.map(lambda m: judge(suite, m, baseline, scratch), mutants))
+            outcomes = list(pool.map(lambda m: judge(suite, m, baseline, scratch, recorded), mutants))
 
     rows, problems, killers = [], [], {}
     for mutant, (verdict, check, result) in zip(mutants, outcomes):
@@ -210,11 +277,12 @@ def main(suite, argv=None):
         if verdict == 'invalid':
             raise SystemExit(f'{mutant.name}: {check} did not run as the baseline does; '
                              f'that is not evidence:\n{result.output[-2000:]}')
+        quick, verdict = verdict == 'quick', 'killed' if verdict == 'quick' else verdict
         if verdict == 'killed':
             for test in result.failed:
                 killers.setdefault((check, test), []).append(mutant.name)
             missing = set(mutant.tests) - set(result.failed)
-            if missing:
+            if missing and not quick:
                 problems.append(f'{mutant.name}: predicted {sorted(missing)} would fail; '
                                 f'{check} failed {list(result.failed)}')
             if expected:
@@ -227,7 +295,8 @@ def main(suite, argv=None):
             how = '' if result.how == 'assertion' else f' ({result.how})'
             alone = f' (run against {", ".join(mutant.checks)} alone)' if mutant.checks else ''
             rows.append((mutant, 'killed' + how, f'{check}: {shown}{more}{alone}'))
-            print(f'KILLED   {mutant.name}: {check}: {", ".join(result.failed[:3])}{more}{how}', flush=True)
+            print(f'KILLED   {mutant.name}: {check}: {", ".join(result.failed[:3])}{more}{how}'
+                  + (' (its recorded tests, run alone)' if quick else ''), flush=True)
         else:
             if not expected:
                 problems.append(f'{mutant.name}: survived the whole suite')
@@ -235,7 +304,7 @@ def main(suite, argv=None):
             rows.append((mutant, 'survived', reason))
             print(f'SURVIVED {mutant.name}: {reason}', flush=True)
 
-    if not args.only:
+    if not args.only and not args.quick:
         for check, tests in named.items():
             for test in tests:
                 if (check, test) not in killers:
@@ -262,6 +331,9 @@ def main(suite, argv=None):
         lines += [f'| `{m.name}` | `{m.file}` | {v} | {note} |' for m, v, note in rows if v != 'survived']
         args.report.write_text('\n'.join(lines) + '\n')
     print(summary)
+    if args.quick:
+        alone = sum(verdict == 'quick' for verdict, _, _ in outcomes)
+        print(f'{alone} met only the tests the record names for them; {len(rows) - alone} met the whole suite.')
     if problems:
         for problem in problems:
             print(f'FAILED {problem}', file=sys.stderr)
