@@ -224,7 +224,6 @@ person gone, back, gone, once for each of its items; the end is right.
 
 | What | |
 |---|---|
-| `410` | starting again is M2a2's |
 | A malformed page, a refused page, a mark left behind, an error in the shell | |
 
 **A malformed page** is one the page checks refuse, as the feed model
@@ -233,6 +232,31 @@ does: a cursor missing, empty or too long; seqs out of order or past
 whose `node` is neither an object nor `null`, is another node, shows
 a `snapshot` outside 1 to its `revision`, or is older than the item
 (M2a1b). No server that keeps the guide sends one.
+
+**A `410` starts the feed again** (M2a2), and so does a restore the
+sync learns. In one commit the cursor goes and every Note at rest is
+marked to settle; a Note with a request out stays with its hold
+([restore-mark.md](restore-mark.md)). Then, in this order:
+`GET /v1/changes/latest` for a new cursor, one read of each Note to
+settle, the page. Until its read decides, a Note to settle sends
+nothing. Its read ends one of five ways:
+
+| The read shows | The Note |
+|---|---|
+| its base as it was | is confirmed: nothing written, the base takes the read's mark, an edit then goes |
+| a newer revision under the same mark | takes it as a feed item |
+| anything else, no local edit | takes the server's version; the message names the revision lost |
+| anything else, a local edit or a file changed on disk | is in review `restored`: nothing sent or written, saves kept, resume repeats the reason |
+| `404` | is gone |
+
+A read with no answer, or whose answer shows no mark, settles
+nothing and is made again at the next poll. So is the read of a Note
+whose take is held (an open buffer), and of a Note whose last write
+is not acknowledged. A write recovered under a mark that is not the
+synced one marks its Note to settle again. Review has no way out
+but forget and enrol until M2b. **A `410` to the cursor `latest`
+just gave,** under the same mark, stops the feed, and stays stopped
+at each poll without another start: no loop.
 
 **An op the guide does not list** is "this node changed", as the
 guide says: the item is taken as an update is (M2a1b). **A node that
@@ -266,14 +290,12 @@ version again, unannounced, as any file equal to its base does.
 
 **No-transition cases met:** in the unit specs, on purpose, a
 `409 request_id_reused` to a create (`creating`, `request-id-reused`).
-The round trip meets three, each a combination to explore in the
+The round trip meets one, a combination to explore in the
 upload model: `restore-learned` in `looking` (no model met a second
-restore there), where a Note already stopped there stops again; and,
-after a restore, a `401` and a resume's `dispatch` in `waiting` with a
-base read before the last sync, where the Note stops at the `401`
-instead of stalling to log in again (a known gap the round trip
-prints); a resume's `dispatch` there has no row either, so since M1a4
-it waits (by the rule; the round trip does not resume it). No row either for `restore-learned` in upload's
+restore there), where a Note already stopped there stops again. A
+`401` and a resume's `dispatch` in `waiting` with a base read before
+the last sync have no row either, and since M2a2 the shell cannot
+reach them: a Note at rest sends nothing until its read settles it. No row either for `restore-learned` in upload's
 `stopped`, nor create's
 `merging` and `review`: a Note resting there at a restore stops. Nor
 (M1a4) for a create's `restart` in `looking` with `budget-spent`: its
@@ -555,7 +577,7 @@ decide each Note's step; around them:
   a Note holds only itself and purges mark it gone (M2a1a, done); the
   page checks, heads and purges held to the model's specs (M2a1b,
   done: [machines.md](machines.md));
-  starting again on a `410` (M2a2). Provisional landings, rollback
+  starting again on a `410` (M2a2, done). Provisional landings, rollback
   proofs and a cache of heads are not built.
 - **The rest of the tables:** the head read and Decide after a `412`, and
   recovery reads (M2b); re-keying (M3e); the queue's order among Notes and
@@ -600,10 +622,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 298 shell ERT specifications: the shell with a fake
+- `make test` runs 326 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 533 mutants: 531 killed, 2
+- [The mutation record](shell-mutations.md): 565 mutants: 563 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
@@ -649,11 +671,13 @@ decide each Note's step; around them:
   build left `unknown` taken as settled; `unknown_request`'s head
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
-- `make check-e2e` (host): the round trip with url.el and with curl, 269
-  checks each (two more since M1a: the store's files hold no key), three `techo restore`s among them (the first with a hold
-  whose node read the proxy fails once, M1r4), and two known gaps
+- `make check-e2e` (host): the round trip with url.el and with curl, 279
+  checks each, four `techo restore`s among them (the first with a hold
+  whose node read the proxy fails once, M1r4; the last polled first, M2a2),
+  a `410` to a 48-character cursor (what this build does, not the
+  guide's promise), and one known gap
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
-- `make check-e2e-kills` (host): the round trip killed after each of its 17
+- `make check-e2e-kills` (host): the round trip killed after each of its 25
   commits and file writes, with each transport, and finished ([store.md](store.md)).
 - `make check-e2e-breakages` (host): twenty-five deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the

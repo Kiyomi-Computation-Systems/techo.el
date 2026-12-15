@@ -16,6 +16,14 @@ Note round trip against a disposable server (`make check-e2e`).
 - An answer to a write that does not carry the request ID back is
   treated as a failed request and sent again, never as the server's
   word. A `413` of that kind stops the Note.
+- A `410` from the server's feed, or a restore of the server from a
+  backup, no longer stops the feed. The client starts again: it reads
+  each Note once. A Note the server holds as before carries on. A
+  Note the server holds differently takes the server's version, and
+  the message names the revision lost; if it has an edit of yours it
+  goes into review instead, and nothing is sent or overwritten.
+  Forgetting the Note and enrolling it again is the way out of
+  review for now. `techo-sync-behind` names each.
 - A change of a kind this client does not know is taken as "this
   Note changed", as the server's guide says; it no longer stops the
   feed.
