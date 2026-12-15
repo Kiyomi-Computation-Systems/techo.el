@@ -630,29 +630,29 @@ The file keeps it, the Note is behind, the save is sent and meets a
     (techo-e2e-check "pending: forgotten, the feed goes on" (null (techo-sync-feed-stop)))))
 
 (defun techo-e2e-unknown-op ()
-  "Check that an op the guide does not list stops the feed.
-Forgotten, the Note's items are skipped."
+  "Check that an op the guide does not list is taken as \"this node changed\".
+The Note's node is read and its edit written; the feed goes on."
   (let* ((id (techo-e2e-new-note "b.org" "#+title: Canary\nbody\n"))
-         (file (techo-e2e-file "b.org")) (bytes (techo-e2e-bytes file)) (cursor nil))
+         (file (techo-e2e-file "b.org")) (cursor nil) (mark nil))
     (techo-sync-poll)
     (techo-e2e-wait)
     (setq cursor (techo-sync-field :cursor))
     (techo-e2e-edit id "Canary" "changed\n" (techo-e2e-getenv "CANARY"))
+    (setq mark (techo-e2e-mark))
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "unknown op: the stop names it"
-      (string-match-p (regexp-quote (techo-e2e-getenv "UNKNOWN_OP"))
-                      (or (techo-e2e-feed-stop "unknown op") "")))
     (techo-e2e-check "unknown op: the page came through HTTP with the word"
       (equal (alist-get 'op (aref (alist-get 'items (plist-get (car techo-e2e-pages) :json)) 0))
              (techo-e2e-getenv "UNKNOWN_OP")))
-    (techo-e2e-check "unknown op: the file and the cursor stay"
-      (and (equal (techo-e2e-bytes file) bytes) (equal (techo-sync-field :cursor) cursor)))
-    (techo-sync-forget file)
-    (techo-sync-poll)
-    (techo-e2e-wait)
-    (techo-e2e-check "forgotten, its items are skipped"
-      (and (null (techo-sync-feed-stop)) (not (equal (techo-sync-field :cursor) cursor))))))
+    (techo-e2e-check "unknown op: this node changed: a page, then the node read"
+      (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)))
+      (techo-e2e-since mark) (techo-sync-feed-stop))
+    (techo-e2e-check "unknown op: the edit is in the file, and the feed goes on past it"
+      (and (null (techo-sync-feed-stop))
+           (string-suffix-p "#+title: Canary\nchanged\n" (techo-e2e-bytes file))
+           (not (equal (techo-sync-field :cursor) cursor)))
+      (techo-sync-feed-stop) (techo-e2e-bytes file))
+    (techo-sync-forget file)))
 
 (defun techo-e2e-purge ()
   "A Note deleted on the server is marked gone, and the feed carries on."

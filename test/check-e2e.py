@@ -56,7 +56,7 @@ from server_pin import SERVER_PIN  # noqa: E402
 
 # A request ID the round trip's "other device" puts on one write; the proxy
 # renames the op of that write's feed item, since no real server sends an
-# op the guide does not list.
+# op the guide does not list. The client takes it as "this node changed".
 CANARY = '0c0c0c0c-0000-4000-8000-00000000000f'
 UNKNOWN_OP = 'frobnicate'
 

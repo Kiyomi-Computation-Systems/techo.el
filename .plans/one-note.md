@@ -224,9 +224,20 @@ person gone, back, gone, once for each of its items; the end is right.
 
 | What | |
 |---|---|
-| An op the guide does not list | the guide says "this node changed"; the slice stops instead (M2a1b) |
 | `410` | starting again is M2a2's |
 | A malformed page, a refused page, a mark left behind, an error in the shell | |
+
+**A malformed page** is one the page checks refuse, as the feed model
+does: a cursor missing, empty or too long; seqs out of order or past
+`latest.seq`; an empty page below the seq it was asked after; an item
+whose `node` is neither an object nor `null`, is another node, shows
+a `snapshot` outside 1 to its `revision`, or is older than the item
+(M2a1b). No server that keeps the guide sends one.
+
+**An op the guide does not list** is "this node changed", as the
+guide says: the item is taken as an update is (M2a1b). **A node that
+shows no `snapshot`,** or `null`, is always read: nothing says its
+body is unchanged.
 
 **Not enrolled is not a stop:** items of other nodes are skipped; this
 client keeps no copy of them. **A poll during a page** is kept until the
@@ -351,7 +362,8 @@ Checked on real pages, with both transports:
 - **`snapshot`** is within 1 and `revision`; a tag's rename (op `tags`)
   raises `revision` and leaves `snapshot`, so it costs no node read.
 - **An unknown op**: no server sends one, so the harness's proxy renames
-  one item's op to `frobnicate`; the client gets it over HTTP and stops.
+  one item's op to `frobnicate`; the client gets it over HTTP, reads
+  the node and writes the edit, and the feed goes on (M2a1b).
 - **`410`**: a stored cursor of 48 digits, the guide's pre-feed form,
   gets `410 cursor_expired`.
 
@@ -541,7 +553,8 @@ decide each Note's step; around them:
 - **The incoming core** (0h), the part enrolled Notes need (the re-cut
   of 2026-12-13, [milestones.md](milestones.md#m2a-the-incoming-core)):
   a Note holds only itself and purges mark it gone (M2a1a, done); the
-  page checks, heads and purges held to the model's specs (M2a1b);
+  page checks, heads and purges held to the model's specs (M2a1b,
+  done: [machines.md](machines.md));
   starting again on a `410` (M2a2). Provisional landings, rollback
   proofs and a cache of heads are not built.
 - **The rest of the tables:** the head read and Decide after a `412`, and
@@ -587,10 +600,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 286 shell ERT specifications: the shell with a fake
+- `make test` runs 298 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 520 mutants: 518 killed, 2
+- [The mutation record](shell-mutations.md): 533 mutants: 531 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

@@ -21,7 +21,7 @@ read the client's own way), which the guide has since corrected.
 | `GET /v1/changes?after=&limit=` | No `after`: from your first change. `limit` as in paging (default 50, over 100 counts as 100) |
 | `after` | "A cursor, exactly as an answer gave it. Never build or edit a cursor. Anything that is not one is a `400`" |
 | Page `items` | The changes after the cursor, in `seq` order; every change, whatever state its node is in now |
-| Page `cursor` | Pass it as the next `after`; never `null`; an empty page gives your `after` back; at most 255 characters |
+| Page `cursor` | Pass it as the next `after`; never `null` and never empty; an empty page gives your `after` back; at most 255 characters |
 | Page `latest.seq` | The newest change's `seq`, read at the same moment as the items; a number, not a cursor |
 | Item `seq` | 1, 2, 3 in your account, none skipped |
 | Item `op` | `create`, `update`, `restore`, `archive`, `unarchive`, `trash`, `untrash`, `move`, `tags`, `done`, `wontdo`, `reopen`, `link`, `unlink`, `purge`; a word you do not know is "this node changed" |

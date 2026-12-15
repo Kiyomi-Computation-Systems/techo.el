@@ -60,11 +60,11 @@ Baseline: `check-feed-contract.py` 128 tests; `check-feed.py` passes.
 | `sequence-gap-accepted` | `feed_model.py` | killed | check-feed-contract.py: `a_gap_or_disorder_refuses_the_whole_page` |
 | `link-item-without-link-taken` | `feed_model.py` | killed | check-feed-contract.py: `a_link_item_without_its_link_is_refused` |
 | `checkpoint-loses-obligation` | `feed_model.py` | killed | check-feed-contract.py: `a_legacy_null_link_owes_the_source_its_links`, `a_node_first_met_by_another_op_owes_its_links`, `T5_a_purge_retires_the_body_and_links_owed` |
-| `event-revision-guards-head` | `feed_model.py` | killed | check-feed-contract.py: `changed_head_uses_node_revision_not_event_revision` |
+| `event-revision-guards-head` | `feed_model.py` | killed | check-feed-contract.py: `an_unknown_operation_refreshes_known_node_data`, `changed_head_uses_node_revision_not_event_revision` |
 | `head-regresses` | `feed_model.py` | killed | check-feed-contract.py: `older_head_does_not_replace_a_newer_observation` |
 | `page-head-snapshot-not-kept` | `feed_model.py` | killed | check-feed-contract.py: `a_page_gives_the_snapshot_a_node_read_lacks` |
 | `revision-not-snapshot` | `feed_model.py` | killed | check-feed-contract.py: `a_body_read_at_the_snapshot_needs_no_read`, `a_node_read_rechecks_the_latest_snapshot`, `tag_only_head_reuses_body_fetched_at_later_revision` |
-| `snapshot-never-refreshes` | `feed_model.py` | killed | check-feed-contract.py: `drained_needs_every_obligation_clear`, `a_node_read_rechecks_the_latest_snapshot`, `new_snapshot_needs_body_even_when_event_is_old` and 1 more |
+| `snapshot-never-refreshes` | `feed_model.py` | killed | check-feed-contract.py: `drained_needs_every_obligation_clear`, `a_node_read_rechecks_the_latest_snapshot`, `an_unknown_operation_refreshes_known_node_data` and 2 more |
 | `body-response-clears-newer-need` | `feed_model.py` | killed | check-feed-contract.py: `T1_a_node_read_folds_its_metadata_into_the_head`, `a_node_read_rechecks_the_latest_snapshot`, `a_late_answer_of_the_replaced_database_is_set_aside_while_a_sync_is_due` |
 | `late-body-revives-purge` | `feed_model.py` | killed | check-feed-contract.py: `a_body_arriving_after_a_purge_cannot_restore_the_cache` |
 | `fold-loses-snapshot` | `feed_model.py` | killed | check-feed-contract.py: `T1_a_node_read_folds_its_metadata_into_the_head` |

@@ -32,7 +32,7 @@ BREAKAGES = (
      "                (content_type . ,(plist-get (plist-get record :base)",
      "      (append `((title . ,(plist-get value :title))\n"
      "                (content_type . ,(plist-get (plist-get record :base)"),
-    (SYNC, 'cursor-not-advanced', '(when (> (length items) 0)', '(when nil'),
+    (SYNC, 'cursor-not-advanced', '(if (> (length items) 0)', '(if nil'),
     (SYNC, 'remote-edit-to-the-wrong-file',
      '(techo-note-write file text (plist-get read :attributes))',
      '(techo-note-write (concat file ".remote") text nil)'),

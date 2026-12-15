@@ -1255,3 +1255,19 @@ rule that avoids it.
   2026-12-14.
 - **Rule:** a spec that bounds a pause binds `gc-cons-threshold` high
   around what it times, or the bound measures the suite's size.
+
+## A mutation suite's scratch copy lacks a file its checks load
+
+- **Expected:** a mutation suite that ran yesterday runs today, when
+  no mutant and no file it lists changed.
+- **Happened:** the machine suite's baseline failed once the trace
+  export began running the feed contract's excused specs: some load
+  `check-feed.py`, which the suite's `FILES` did not list, so the
+  scratch copy had no such file.
+- **See it again:** drop `.plans/check-feed.py` from `FEED` in
+  [check-machine-mutations.py](check-machine-mutations.py) and run it
+  with `--only negation-ignored`: the baseline fails in
+  `feed_export`. Reproduced 2026-12-15.
+- **Rule:** a suite's `FILES` lists every file its checks load,
+  through every import; a check that starts loading a new file adds
+  it there in the same change.

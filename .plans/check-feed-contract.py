@@ -209,9 +209,11 @@ class Heads(unittest.TestCase):
         after = take(client, None, Page(FIRST, 1, (Item(1, "tags", "a", 7, A),)))
         self.assertEqual(after.heads, (A,))
 
-    # An operation the client does not know is "this node changed".
+    # An operation the client does not know is "this node changed": a node held takes its newer head,
+    # and its body is read once the snapshot is past the body held.
     def test_an_unknown_operation_refreshes_known_node_data(self):
-        after = take(Client(), None, Page(FIRST, 1, (Item(1, "future-op", "a", 1, A),)))
+        client = Client(heads=(Head("a", 2, 20, 2),), bodies=(Body("a", 2, "old"),))
+        after = take(client, None, Page(FIRST, 1, (Item(1, "future-op", "a", 1, A),)))
         self.assertEqual((after.heads, body_needed(after)), ((A,), frozenset({"a"})))
 
 

@@ -73,6 +73,36 @@ from its tags.
 A trace's state jumps only at a `restore`: where the model restored the
 record after a crash, or a spec set it by hand. Any other jump fails the
 export.
+
+The feed (M2a1b), DIR/feed.json. The incoming core has no machine: each call
+of `accept_page` its named specs in check-feed-contract.py make, for pages,
+heads and purges, is kept for the shell's pure feed functions
+(test/techo-feed-trace-test.el). A spec is excused by name with its reason
+(FEED_OUT, FEED_REASONS), and the excuse is checked: the spec makes no call,
+or a call the projection cannot hold (an assertion below), or it is named in
+FEED_DIFFERS with the comparison in which the shell differs by design; its
+calls then go apart, under `differs`, and the ERT shows each difference. An
+excused spec whose calls all project fails the export. Every spec not excused
+must pass and make a call. Each call keeps:
+
+  cursor, seq  the client's stored cursor and seq before it
+  records      the shell's record of each node the model holds a head, a
+               body or a tombstone of: its base's revision (the body's
+               answer, else the head's) and whether it is gone; a node the
+               model holds none of is not enrolled, and not compared
+  page         the page as the wire carries it (`feed_page`)
+  refused      the class of a refusal, from the model's message; or
+  caught_up    whether the page is the feed's end, and
+  kept         the cursor and seq kept once it is taken, and
+  actions      what the model says of each node's first item that is not a
+               link item with a node (`feed_actions`); `fetch` only where
+               the model holds a body to judge the read by, else the read
+               is not compared
+
+Every answer is the model's output, never the shell's rule. The projection
+cannot hold a stale call, a rollback, our own requests on the feed, or a
+page that shows one node two ways: its assertion fails the export unless the
+spec is excused, and then holds the excuse.
 """
 
 import argparse
@@ -1967,6 +1997,220 @@ silent('pure', TAGS + 'NodeTagTests.',
        'test_reconcile_word_equal_to_a_stored_tag_is_proven')
 
 
+# ------------------------------------------------------------------ the feed (M2a1b)
+
+
+FEED_SPECS = 'check-feed-contract.py'
+FEED_REASONS = {
+    'edges': ("links and the edge cache: the shell keeps no links until M3d, so a links read's answer has no "
+              'page to replay, and a link item without its link member is not refused'),
+    'rollback': 'a rollback proof: not built, by the owner (2026-12-13); a hand-swapped database goes unseen',
+    'landings': 'our own writes on the feed, provisional landings: not built, by the owner (2026-12-13)',
+    'restart': "a rebuild and the reads that follow it, with no page to replay: starting again is M2a2's",
+    'settle': 'settling a node after a restart: no merge after a restore, by the owner (2026-12-13); M2a2',
+    'scan': "the scan and its listing: M5a's",
+    'mark': "the restore mark's functions: the shell's sync table, held by techo-sync-trace-test.el",
+    'heads': ('a node read folded into a head, or the body need asked of a hand-made client: no page to replay, '
+              'and the shell keeps one base, head and body at one revision, by the owner (2026-12-13)'),
+    'one-gone': ("the shell's one gone mark (M2a1a): a read's 404 marks the Note gone at once, so the purge row that "
+                 "confirms it tells the shell nothing, where the model's tombstone waits for it; and a feed "
+                 "tombstone the model keeps apart has no second mark to be demoted to"),
+    'stale': ('a stale answer, from another epoch or after a cursor no longer stored: the shell asks one page at a '
+              'time, after its stored cursor, and keeps no epoch until M2a2'),
+}
+FEED_OUT = {}   # spec name -> reason key
+# Excused specs whose every call projects, but whose replay differs from the shell by design: each with the
+# comparison it differs in. Their calls are exported apart (`differs`), and the ERT shows each difference.
+FEED_DIFFERS = {
+    # The shell keeps no links (M3d), so it does not refuse a link item that lacks its link member.
+    'Pages.test_a_link_item_without_its_link_is_refused': 'refused',
+    # The shell marked the Note gone at the read's 404 (M2a1a); the purge row that confirms it tells the
+    # model's node machine, and the shell, gone already, passes it over.
+    'Purges.test_a_read_404_stops_reads_until_the_feed_confirms_it': 'action',
+}
+FEED_REFUSALS = {'cursor missing or too long': 'cursor', 'sequence gap or disorder': 'sequence',
+                 'sequence above latest': 'latest', 'node identity, snapshot or revision': 'node',
+                 'a link item without its link': 'link'}
+
+
+def feed_out(reason, cls, *tests):
+    """Excuse CLS's TESTS, or every test of CLS when none is named, for REASON."""
+    FEED_OUT[(cls, tests)] = reason
+
+
+feed_out('stale', 'Pages', 'test_a_stale_page_after_commit_is_a_noop', 'test_a_page_from_another_epoch_changes_nothing')
+feed_out('edges', 'Pages', 'test_a_link_item_without_its_link_is_refused')
+feed_out('heads', 'Heads', 'test_a_body_read_at_the_snapshot_needs_no_read',
+         'test_a_body_read_at_the_snapshot_is_appliable', 'test_a_node_read_rechecks_the_latest_snapshot',
+         'test_an_older_read_does_not_replace_a_newer_body', 'test_a_node_read_never_moves_a_head_back')
+feed_out('heads', 'Purges', 'test_a_body_arriving_after_a_purge_cannot_restore_the_cache')
+feed_out('landings', 'Purges', 'test_a_purge_keeps_our_requests_on_the_node')
+feed_out('one-gone', 'Purges', 'test_a_read_404_never_demotes_a_feed_tombstone',
+         'test_a_read_404_stops_reads_until_the_feed_confirms_it')
+feed_out('stale', 'Purges', 'test_a_read_404_from_another_epoch_changes_nothing')
+feed_out('rollback', 'Purges', 'test_a_node_the_feed_purged_seen_alive_proves_a_rollback')
+feed_out('edges', 'Links', 'test_a_links_answer_replaces_only_its_source', 'test_links_of_another_source_are_refused',
+         'test_a_links_answer_never_brings_back_an_edge_to_a_purged_node',
+         'test_a_links_answer_for_a_source_a_read_found_gone_changes_nothing',
+         'test_a_links_answer_from_another_epoch_changes_nothing')
+feed_out('rollback', 'Lineage')
+feed_out('landings', 'OwnWrites')
+feed_out('restart', 'Rebuilds', 'test_T4_after_a_rebuild_an_old_epoch_read_is_ignored',
+         'test_a_rebuild_drops_the_cache_and_keeps_our_requests', 'test_settled_leaves_the_settle_set')
+feed_out('settle', 'Settle')
+feed_out('scan', 'Scan')
+feed_out('mark', 'RestoreMark')
+feed_out('heads', 'Drain')
+
+
+def feed_node(head):
+    """HEAD, a model's node, as a page carries it. The model's `meta` is opaque: every node is an active
+    Note at the top level, as a clean base is."""
+    return {'id': head.id, 'kind': 'note', 'state': 'active', 'parent': None, 'revision': head.revision,
+            'updated': head.updated, 'snapshot': head.snapshot}
+
+
+def feed_page(page, F):
+    """PAGE, a model's page, as the wire carries it: an item's link absent where the model's is NO_LINK."""
+    def item(i):
+        out = {'seq': i.seq, 'op': i.op, 'id': i.id, 'revision': i.revision, 'request': i.request,
+               'node': None if i.node is None else feed_node(i.node)}
+        if i.link is not F.NO_LINK:
+            out['link'] = None if i.link is None else {'type': i.link[0], 'target': i.link[1]}
+        return out
+    return {'items': [item(i) for i in page.items], 'cursor': page.cursor, 'latest': {'seq': page.latest}}
+
+
+def feed_records(client):
+    """The shell's record of each node CLIENT holds a head, a body or a tombstone of: its base's revision,
+    the body's answer, else the head's, else none; and gone when tombstoned, by the feed or a read's 404."""
+    heads = {h.id: h for h in client.heads}
+    bodies = {b.id: b for b in client.bodies}
+    tombs = dict(client.tombs)
+    out = {}
+    for node in sorted(set(heads) | set(bodies) | set(tombs)):
+        base = bodies[node].answer if node in bodies else heads[node].revision if node in heads else None
+        out[node] = dict({'base': base}, **({'gone': True} if node in tombs else {}))
+    return out
+
+
+def feed_actions(client, page, after, events, F):
+    """What the shell is to do with PAGE's items, from the model's outputs: AFTER, its client once the page
+    is taken, and EVENTS. One action per node CLIENT holds, for its first item that is not a link item with
+    a node: the shell passes a link item over, and every item of one node carries the node as it is now.
+
+      a node null   `gone` when the model tells the node machine it is purged, else `skip` (gone already)
+      a node        `apply` when the model says the node changed, else `skip`; `back` when a read's 404
+                    had tombstoned it; and `fetch`, whether its body is needed after the page, only when
+                    the model holds a body the base can stand for: no head, or one at the body's revision.
+                    No `fetch` means the read is not compared: the model holds no body to judge it by.
+
+    A node whose head and body the model holds at two revisions has no action: no base stands for both."""
+    heads = {h.id: h for h in client.heads}
+    bodies = {b.id: b for b in client.bodies}
+    tombs = dict(client.tombs)
+    changed = Counter(e[1] for e in events if e[0] == 'changed')
+    purged = {e[1] for e in events if e[0] == 'purged'}
+    out = []
+    for node in feed_records(client):
+        items = [i for i in page.items if i.id == node and (i.node is None or i.op not in F.LINK_OPS)]
+        if not items:
+            continue
+        first = items[0]
+        assert len({i.node is None for i in items}) == 1, f'{node}: a null node and a live one in one page'
+        if first.node is None:
+            out.append({'seq': first.seq, 'action': 'gone' if node in purged else 'skip'})
+            continue
+        assert len({i.node for i in items}) == 1 and changed[node] <= 1, f'{node}: two nodes in one page'
+        assert tombs.get(node) != 'feed', f'{node}: purged, then alive'
+        head, body = heads.get(node), bodies.get(node)
+        if head is not None and body is not None and head.revision != body.answer:
+            continue      # no base stands for a head apart from its body
+        # A base from a body alone stands for a head at the body's revision, which the model does not hold.
+        assert head is not None or body is None or first.node.revision > body.answer, \
+            f'{node}: a node at or below the body held, with no head'
+        action = {'seq': first.seq, 'action': 'apply' if changed[node] else 'skip'}
+        if node in tombs:
+            action['back'] = True
+        if body is not None and changed[node]:
+            action['fetch'] = node in F.body_needed(after)
+        out.append(action)
+    return sorted(out, key=lambda a: a['seq'])
+
+
+def feed_call(spec, number, client, epoch, after, page, outcome, F):
+    """One call of `accept_page`, projected: what the shell holds before it, the page, and the model's
+    answer, a refusal's class or what is caught up, kept and done with each item."""
+    assert epoch == client.epoch and after == client.cursor, f'{spec}: a stale call; excuse the spec'
+    assert not client.own and not client.settle, f'{spec}: requests of ours or nodes to settle; excuse it'
+    call = {'spec': spec, 'call': number, 'cursor': client.cursor, 'seq': client.seq,
+            'records': feed_records(client), 'page': feed_page(page, F)}
+    if isinstance(outcome, F.Refused):
+        return dict(call, refused=FEED_REFUSALS[str(outcome)])
+    out, events = outcome
+    assert all(e[0] in ('changed', 'purged') for e in events), f'{spec}: {events}; excuse it'
+    return dict(call, caught_up=out.caught_up, kept={'cursor': out.cursor, 'seq': out.seq},
+                actions=feed_actions(client, page, out, events, F))
+
+
+def feed_export():
+    """The calls of `accept_page` the incoming core's named specs make, each projected for the shell's pure
+    feed functions (test/techo-feed-trace-test.el); the specs excused, each by name with its reason, and
+    the calls of those that differ from the shell by design (`differs`). Every spec passes; every spec not
+    excused makes a call; every name excused is a spec, and its excuse holds (the module's docstring)."""
+    import feed_model as F
+    ns = run_path(str(HERE / FEED_SPECS))
+    specs = {cls: unittest.TestLoader().getTestCaseNames(value) for cls, value in ns.items()
+             if isinstance(value, type) and issubclass(value, unittest.TestCase)}
+    out = {}
+    for (cls, tests), reason in FEED_OUT.items():
+        assert reason in FEED_REASONS, reason
+        assert cls in specs and set(tests) <= set(specs[cls]), f'FEED_OUT names no such spec: {cls} {tests}'
+        out.update({f'{FEED_SPECS} {cls}.{test}': reason for test in tests or specs[cls]})
+    assert len(out) == sum(len(t) or len(specs[c]) for c, t in FEED_OUT), 'FEED_OUT names a spec twice'
+    differs = {f'{FEED_SPECS} {name}': how for name, how in FEED_DIFFERS.items()}
+    assert set(differs) <= set(out), 'FEED_DIFFERS names a spec not excused'
+    real, calls = ns['accept_page'], []
+
+    def recording(client, epoch, after, page, since=frozenset()):
+        try:
+            result = real(client, epoch, after, page, since)
+        except F.Refused as refused:
+            calls.append((client, epoch, after, page, refused))
+            raise
+        calls.append((client, epoch, after, page, result))
+        return result
+    ns['take'].__globals__['accept_page'] = recording
+    projected, shown, replayable = [], [], []
+    for cls, tests in specs.items():
+        for test in tests:
+            spec = f'{FEED_SPECS} {cls}.{test}'
+            calls.clear()
+            result = unittest.TestResult()
+            ns[cls](test).run(result)
+            assert result.wasSuccessful(), (test, result.failures, result.errors)
+            if spec not in out:
+                assert calls, f'{spec} makes no call of accept_page; excuse it'
+                projected += [feed_call(spec, k, *call, F) for k, call in enumerate(calls, 1)]
+                continue
+            # An excuse holds when the spec makes no call, or a call the projection cannot hold.
+            try:
+                mine = [feed_call(spec, k, *call, F) for k, call in enumerate(calls, 1)]
+            except AssertionError:
+                assert spec not in differs, f'{spec}: in FEED_DIFFERS, yet a call cannot be projected'
+                continue
+            if not mine:
+                assert spec not in differs, f'{spec}: in FEED_DIFFERS, yet it makes no call'
+            elif spec in differs:
+                shown.append({'spec': spec, 'comparison': differs[spec], 'calls': mine})
+            else:
+                replayable.append(spec)
+    assert not replayable, ('excused, yet every call projects: replay it, or name how the shell differs '
+                            '(FEED_DIFFERS):\n  ' + '\n  '.join(replayable))
+    return {'core': 'feed', 'sources': [FEED_SPECS, 'feed_model.py'], 'reasons': FEED_REASONS,
+            'out': out, 'calls': projected, 'differs': shown}
+
+
 # ------------------------------------------------------------------ the files
 
 
@@ -1993,6 +2237,7 @@ def export():
     assert not unlisted, 'named specs that move no machine and are not in SILENT:\n  ' + '\n  '.join(unlisted)
     assert not wrong, 'named specs in SILENT that move a machine:\n  ' + '\n  '.join(wrong)
     assert not unknown, 'SILENT names no such spec:\n  ' + '\n  '.join(unknown)
+    out['feed'] = feed_export()
     return out
 
 

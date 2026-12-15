@@ -1,12 +1,14 @@
 """Mutants of slice 0k's shell, each against the shell's whole ERT suite.
 
-The suite is the six ERT files of the shell: the Note file's projection
+The suite is the seven ERT files of the shell: the Note file's projection
 and the worker's write (held to the Org contract's prototype), the
 transports (url.el against a loopback server written in the spec, curl as a
-fake program), the shell through a fake transport, and (M1d3a, M1d3b, M1d3c)
+fake program), the shell through a fake transport, (M1d3a, M1d3b, M1d3c)
 the sync's, the create's and the upload's facts and values held to every step
 of the models' named traces of them (test/traces/sync.json, create.json and
-upload.json, copied with them). No Techo server:
+upload.json, copied with them), and (M2a1b) the feed's pure functions held to
+the incoming core's named specs for pages, heads and purges
+(test/traces/feed.json). No Techo server:
 the end-to-end run is `make check-e2e`, and its own breakages are
 check-e2e-breakages.py. Mutants were written against the code, one guard
 or one value each, before the run showed which spec each fails.
@@ -21,10 +23,11 @@ PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 NOTE, HTTP, SYNC, STORE, MACHINE = 'techo-note.el', 'techo-http.el', 'techo-sync.el', 'techo-store.el', 'techo-machine.el'
 TESTS = ('test/techo-note-test.el', 'test/techo-http-test.el', 'test/techo-sync-test.el',
-         'test/techo-sync-trace-test.el', 'test/techo-create-trace-test.el', 'test/techo-upload-trace-test.el')
+         'test/techo-sync-trace-test.el', 'test/techo-create-trace-test.el', 'test/techo-upload-trace-test.el',
+         'test/techo-feed-trace-test.el')
 FILES = (('techo-machine.el', STORE, HTTP, NOTE, SYNC) + TESTS
          + ('.plans/body-contract.el', '.plans/org-tags.el', 'test/traces/sync.json', 'test/traces/create.json',
-            'test/traces/upload.json'))
+            'test/traces/upload.json', 'test/traces/feed.json'))
 ERT = 'shell-ert'
 
 ENROL_EVENT = '    ;; In an event, so under the lock, and before the buffer changes: a\n    ;; lock lost leaves the buffer as it was.\n    (techo-sync--event\n     (lambda ()\n       (unless (techo-sync--enrolled-p (file-truename file))\n         (techo-store-set-field techo-sync--store :enrolled\n                                (cons (file-truename file)\n                                      (techo-sync-field :enrolled))))))\n'
@@ -207,8 +210,8 @@ MUTANTS = (
     (SYNC, 'sync-move-is-a-new-note', "          ((and same-id (not (equal (plist-get same-id :file) truename)))\n           ;; The Note's file moved",
      "          ((and nil same-id (not (equal (plist-get same-id :file) truename)))\n           ;; The Note's file moved"),
     # The feed.
-    (SYNC, 'sync-never-reads-the-node', "          (t (cons 'apply (> (or (plist-get node :snapshot) 0)",
-     "          (t (cons 'apply (> (or (plist-get node :revision) 0)"),
+    (SYNC, 'sync-never-reads-the-node', "          (t (cons 'apply (let ((snapshot (plist-get node :snapshot)))",
+     "          (t (cons 'apply (let ((snapshot (plist-get node :revision)))"),
     (SYNC, 'sync-race-not-redecided',
      "     ((or (techo-sync-local-edit-p record)\n          (not (eql (plist-get record :generation)\n"
      "                    (plist-get techo-sync--feed :generation))))",
@@ -233,7 +236,11 @@ MUTANTS = (
     (SYNC, 'sync-caught-up-by-count', "        (>= (alist-get 'seq (aref items (1- (length items))))\n"
      "            (alist-get 'seq (alist-get 'latest page))))))",
      '        (< (length items) techo-sync-page-limit))))'),
-    (SYNC, 'sync-cursor-not-moved', '    (when (> (length items) 0)\n      (techo-store-set-field', '    (when nil\n      (techo-store-set-field'),
+    (SYNC, 'sync-cursor-not-moved',
+     '    (unless (equal (car position) (techo-sync-field :cursor))\n'
+     '      (techo-store-set-field techo-sync--store :cursor (car position)))\n'
+     '    (unless (equal (cdr position) (techo-sync-field :seq))\n'
+     '      (techo-store-set-field techo-sync--store :seq (cdr position)))\n', ''),
     # Login, enrolment, the session.
     (SYNC, 'sync-key-under-the-account', '(techo-sync--key-save (car address) (cdr address) key-id key)',
      '(techo-sync--key-save (car address) (cdr address) account key)'),
@@ -1063,7 +1070,7 @@ MUTANTS = (
     # ones once before the page (a kept poll's after its page), and passes over one no longer behind. A base that
     # reaches the revision settles it: a step's, an acknowledgement's; the hand-off carries it. A node null or a
     # read's 404 marks the Note gone, under the lock, and a gone Note is neither tried nor given its items; link
-    # items are passed over; an op the guide does not list still stops the whole feed.
+    # items are passed over (an op the guide does not list stopped the whole feed until M2a1b).
     (SYNC, 'behind-not-kept',
      '        (techo-store-put-record techo-sync--store id (plist-put record :behind behind)))',
      '        (ignore id))'),
@@ -1126,8 +1133,50 @@ MUTANTS = (
     (SYNC, 'read-404-not-gone', '         ((eql status 404)\n', '         ((eql status 4040)\n'),
     (SYNC, 'link-not-passed-over', "          ((member op '(\"link\" \"unlink\"))\n", "          ((member op '(\"unlink\"))\n"),
     (SYNC, 'unlink-not-passed-over', "          ((member op '(\"link\" \"unlink\"))\n", "          ((member op '(\"link\"))\n"),
-    (SYNC, 'unknown-op-holds-only-its-note', '(cons \'stop (format "an op the guide does not list: %s" op)))',
-     '(cons \'behind (format "an op the guide does not list: %s" op)))'),
+    # M2a1b: the feed's pure functions held to the incoming core's named specs (test/techo-feed-trace-test.el).
+    # An op the guide does not list is "this node changed"; a node that contradicts its item or itself, or an
+    # empty page below its latest, refuses the page; a node that shows no snapshot is read; the position kept
+    # is a pure function of the page.
+    (SYNC, 'feed-unknown-op-passed-over', "    (cond ((null record) '(skip . \"not enrolled\"))\n",
+     "    (cond ((null record) '(skip . \"not enrolled\"))\n"
+     "          ((not (member op '(\"create\" \"update\" \"restore\" \"archive\" \"unarchive\" \"trash\" \"untrash\"\n"
+     "                             \"move\" \"tags\" \"done\" \"wontdo\" \"reopen\" \"link\" \"unlink\" \"purge\")))\n"
+     "           '(skip . \"an op the guide does not list\"))\n"),
+    (SYNC, 'feed-unknown-op-held-back', "    (cond ((null record) '(skip . \"not enrolled\"))\n",
+     "    (cond ((null record) '(skip . \"not enrolled\"))\n"
+     "          ((not (member op '(\"create\" \"update\" \"restore\" \"archive\" \"unarchive\" \"trash\" \"untrash\"\n"
+     "                             \"move\" \"tags\" \"done\" \"wontdo\" \"reopen\" \"link\" \"unlink\" \"purge\")))\n"
+     "           '(behind . \"an op the guide does not list\"))\n"),
+    (SYNC, 'feed-held-by-the-item-revision',
+     "((and base (>= (plist-get base :revision) (plist-get node :revision)))",
+     "((and base (>= (plist-get base :revision) (alist-get 'revision item)))"),
+    (SYNC, 'feed-null-node-judged-after-link',
+     "          ((null node)\n           (cons 'gone (format \"its node was deleted on the server (%s)\" op)))\n"
+     "          ((member op '(\"link\" \"unlink\"))\n           '(skip . \"a link changed; links are not in this slice\"))\n",
+     "          ((member op '(\"link\" \"unlink\"))\n           '(skip . \"a link changed; links are not in this slice\"))\n"
+     "          ((null node)\n           (cons 'gone (format \"its node was deleted on the server (%s)\" op)))\n"),
+    (SYNC, 'feed-no-snapshot-not-read', '(or (null snapshot)', '(and snapshot'),
+    (SYNC, 'feed-snapshot-unchecked', '((and snapshot (not (and (natnump snapshot)', '((and nil (not (and (natnump snapshot)'),
+    (SYNC, 'feed-node-older-than-its-item-taken', '((and (natnump made) (natnump revision) (> made revision))',
+     '((and nil (natnump made) (natnump revision) (> made revision))'),
+    (SYNC, 'feed-empty-page-below-latest-taken', '((and seq (zerop (length items)) (> latest seq))',
+     '((and nil seq (zerop (length items)) (> latest seq))'),
+    (SYNC, 'feed-empty-page-at-an-unknown-seq-refused', '((and seq (zerop (length items)) (> latest seq))',
+     '((and (zerop (length items)) (> latest (or seq 0)))'),
+    (SYNC, 'feed-empty-page-takes-its-cursor', "(cons (or cursor (alist-get 'cursor page)) seq)",
+     "(cons (alist-get 'cursor page) seq)"),
+    (SYNC, 'feed-kept-seq-not-the-last', "(cons (alist-get 'cursor page) (alist-get 'seq (aref items (1- (length items)))))",
+     "(cons (alist-get 'cursor page) (alist-get 'seq (aref items 0)))"),
+    # The M2a1b review: the page's cursor written even from an empty page; an item with no node object read as
+    # a node deleted; a Note gone told of its purge again, which would end the shell's difference by design.
+    (SYNC, 'feed-done-writes-the-pages-cursor',
+     '    (unless (equal (car position) (techo-sync-field :cursor))\n'
+     '      (techo-store-set-field techo-sync--store :cursor (car position)))\n',
+     "    (techo-store-set-field techo-sync--store :cursor (alist-get 'cursor page))\n"),
+    (SYNC, 'feed-item-without-a-node-taken', "(eq (alist-get 'node item) :null)))",
+     "(eq (alist-get 'node item) :null) t))"),
+    (SYNC, 'feed-gone-note-told-again', "             '(skip . \"gone on the server\")))",
+     "             '(gone . \"gone on the server\")))"),
     # M2a1a, round two (the review): a gone Note comes back when an item shows its node alive, under the lock; a
     # cause only a read shows keeps that read's revision (`:tried'), and the poll reads it no more till a newer
     # one waits; an error judging one Note, or a file it cannot read, holds only that Note; a read the server
@@ -1264,8 +1313,10 @@ SUITE = Suite(
            '[techo-sync-test.el](../test/techo-sync-test.el) (the shell through a fake transport),\n'
            '[techo-sync-trace-test.el](../test/techo-sync-trace-test.el) (the sync\'s facts and values\n'
            'held to every step of the models\' named traces),\n'
-           '[techo-create-trace-test.el](../test/techo-create-trace-test.el) (the create\'s, likewise) and\n'
-           '[techo-upload-trace-test.el](../test/techo-upload-trace-test.el) (the upload\'s, likewise).\n'
+           '[techo-create-trace-test.el](../test/techo-create-trace-test.el) (the create\'s, likewise),\n'
+           '[techo-upload-trace-test.el](../test/techo-upload-trace-test.el) (the upload\'s, likewise) and\n'
+           '[techo-feed-trace-test.el](../test/techo-feed-trace-test.el) (the feed\'s pure functions held\n'
+           'to the incoming core\'s named specs for pages, heads and purges).\n'
            'No Techo server: the end-to-end run and its deliberate breakages are\n'
            '[one-note.md](one-note.md)\'s.'),
     files=FILES,
@@ -1274,6 +1325,7 @@ SUITE = Suite(
                                '-l', '{dir}/test/techo-sync-trace-test.el',
                                '-l', '{dir}/test/techo-create-trace-test.el',
                                '-l', '{dir}/test/techo-upload-trace-test.el',
+                               '-l', '{dir}/test/techo-feed-trace-test.el',
                                '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-'),),
     mutants=tuple(Mutant(name, path, old, new) for path, name, old, new in MUTANTS),
     root=ROOT,
