@@ -35,6 +35,10 @@
 ;; fourth restore, which the feed's page shows first, leaves each Note
 ;; confirmed, taken, in review or gone.  The kill sweep plants a
 ;; slice-8 cursor once.
+;;
+;; Resolving a review (slice M2b2): keep.org, in review after the first
+;; restore, keeps its file, which one PUT sends; r3.org, in review
+;; after the fourth, takes the server's version, and nothing is sent.
 
 ;;; Code:
 
@@ -903,8 +907,10 @@ again with the new mark, even when its hold's read fails once.  The
 Notes at rest are then to settle (M2a2): each edit waits for its
 Note's read, and the next poll reads them.  same.org, as it was, is
 confirmed and its edit goes with the new mark; keep.org, which the
-restore took back, is in review, sending nothing; late.org, made after
-the backup, is gone.  STOPPED, a Note stopped before, takes the restore
+restore took back, is in review, sending nothing, till resolved by
+keeping its file (M2b2), which then goes on the revision the review
+read; late.org, made after the backup, is gone.  STOPPED, a Note
+stopped before, takes the restore
 and owes its read till resumed.  Return the IDs of the Notes made:
 \(KEEP SAME LATE AFTER)."
   (let* ((m0 (techo-e2e-sync :synced))
@@ -1030,8 +1036,28 @@ then the lookup"
           (and (eql (plist-get (plist-get record :review) :revision) 1)
                (null (plist-get record :settle))
                (string-suffix-p "* three\n" (techo-e2e-bytes (techo-e2e-file "keep.org")))
-               (eql (alist-get 'revision (techo-e2e-node keep)) 1)))
+               (eql (alist-get 'revision (techo-e2e-node keep)) 1)
+               (string-search "techo-sync-resolve"
+                              (or (techo-sync-behind (techo-e2e-file "keep.org")) ""))))
         (techo-sync-record keep))
+      ;; M2b2: its review resolved by keeping the file, which goes on top
+      ;; of the revision the review's read showed, under its mark.
+      (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+      (techo-sync-resolve (techo-e2e-file "keep.org"))
+      (techo-e2e-wait)
+      (techo-e2e-check "restore: keep.org resolved, keeping the file: one PUT on revision 1, \
+the new mark; the server holds the file's text"
+        (let ((record (techo-sync-record keep)) (node (techo-e2e-node keep)))
+          (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+               (equal (techo-e2e-marks-sent sent) (list (list "PUT" "/v1/nodes/ID" m1)))
+               (eql (alist-get 'revision node) 2)
+               (equal (alist-get 'body node) "* one\n* two\n* three\n")
+               (null (plist-get record :review)) (eq (plist-get record :state) 'idle)
+               (eql (plist-get (plist-get record :base) :revision) 2)
+               (equal (plist-get record :base-mark) m1)
+               (not (techo-sync-pending-p record))
+               (null (techo-sync-behind (techo-e2e-file "keep.org")))))
+        (techo-e2e-since mark) (techo-sync-record keep) (techo-e2e-node keep))
       (techo-e2e-check "restore: twice.org, its write landed under the new mark, is not to settle"
         (let ((record (techo-sync-record twice)))
           (and (null (plist-get record :settle)) (equal (plist-get record :base-mark) m1)
@@ -1190,8 +1216,9 @@ edited and then changed on disk, and R4 made.  Once restored, a poll
 meets the page's 410 with the new mark: one sync, then the feed
 starts again, `latest', each Note at rest read, then the page.  R1 is
 confirmed; R2 takes the backup's version; R3 is in review, and nothing
-is sent; R4 is gone.  Every Note is then as listed: confirmed or
-taken, in review, gone, or stopped."
+is sent, till resolved by taking the server's version (M2b2); R4 is
+gone.  Every Note is then as listed: confirmed or taken, gone, or
+stopped."
   (techo-sync-poll)
   (techo-e2e-wait)
   (let* ((r1 (techo-e2e-new-note "r1.org" "#+title: R1\n* one\n"))
@@ -1254,6 +1281,24 @@ taken, in review, gone, or stopped."
                (string-prefix-p "in review, revision 1: "
                                 (or (techo-sync-behind (techo-e2e-file "r3.org")) "")))
           record))
+      ;; M2b2: its review resolved by taking the server's version, which
+      ;; replaces the file's; nothing is sent.
+      (let ((before (techo-e2e-mark)))
+        (techo-sync-resolve (techo-e2e-file "r3.org") t)
+        (techo-e2e-wait)
+        (let ((record (techo-sync-record r3)) (bytes (techo-e2e-bytes (techo-e2e-file "r3.org"))))
+          (techo-e2e-check "polled restore: r3.org resolved, taking the server's version: the \
+file holds it, nothing is sent"
+            (and (null (techo-e2e-since before))
+                 (string-suffix-p "#+title: R3\n* one\n" bytes)
+                 (not (string-search "another program" bytes))
+                 (eq (techo-e2e-status-of record m4) 'synced)
+                 (eql (plist-get (plist-get record :base) :revision) 1)
+                 (not (techo-sync-pending-p record))
+                 (equal (plist-get record :agreed-hash)
+                        (secure-hash 'sha256 (encode-coding-string bytes 'utf-8-unix)))
+                 (null (techo-sync-behind (techo-e2e-file "r3.org"))))
+            (techo-e2e-since before) record bytes)))
       (techo-e2e-check "polled restore: nothing was sent but reads"
         (cl-every (lambda (r) (equal (car r) "GET")) since)
         since)
@@ -1267,13 +1312,14 @@ taken, in review, gone, or stopped."
                                             (techo-e2e-status-of record m4))))
                                   (techo-store-ids techo-sync--store))
                           (lambda (a b) (string< (car a) (car b))))))
-        (techo-e2e-check "polled restore: every Note is confirmed, taken, in review, gone or stopped"
-          ;; a.org and same.org stopped with a write out; keep.org in
-          ;; review since the first restore; after.org, late.org and
-          ;; twice.org gone, read after a restore that holds no node.
+        (techo-e2e-check "polled restore: every Note is confirmed, taken, gone or stopped"
+          ;; a.org and same.org stopped with a write out; r3.org resolved
+          ;; by taking the server's version; after.org, keep.org (resolved
+          ;; at the first restore), late.org and twice.org gone, read
+          ;; after a restore that holds no node.
           (equal listed '(("a.org" . stopped) ("after.org" . gone) ("held.org" . synced)
-                          ("keep.org" . review) ("late.org" . gone) ("r1.org" . synced)
-                          ("r2.org" . synced) ("r3.org" . review) ("r4.org" . gone)
+                          ("keep.org" . gone) ("late.org" . gone) ("r1.org" . synced)
+                          ("r2.org" . synced) ("r3.org" . synced) ("r4.org" . gone)
                           ("same.org" . stopped) ("twice.org" . gone)))
           listed)))))
 

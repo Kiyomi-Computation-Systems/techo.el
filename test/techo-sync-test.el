@@ -890,6 +890,169 @@ read showed a cause only a read sees."
   (should (techo-sync-catch-up-p '(:settle read :behind (:revision 2 :why "a" :tried 2))))
   (should-not (techo-sync-catch-up-p '(:behind (:revision 2 :why "a" :tried 2)))))
 
+;;;; Resolving a review (M2b2): the pure parts
+
+(ert-deftest techo-sync-test-a-review-keeps-the-version-it-was-decided-on ()
+  "A review keeps the node its read showed and the mark that answer showed.
+For a local edit and for a file changed on disk.  Its words name its
+two ways out, resolve and resolve with a prefix.  The review's kind,
+node and mark are what `techo-sync-review-of' gives; a review an
+earlier build kept has no node, and a Note not in review no review."
+  (let ((older (techo-sync-test-settle-node :revision 1 :body "theirs\n")))
+    (dolist (case (list (list (techo-sync-test-settling :save '(:body "mine\n" :title "t" :tags []))
+                              "h3")
+                        (list (techo-sync-test-settling) "h-other")))
+      (let ((review (cdr (techo-sync-settle-outcome (car case) older "m1" (cadr case)))))
+        (should (equal (list (plist-get review :revision) (plist-get review :node)
+                             (plist-get review :mark))
+                       (list 1 older "m1")))
+        (should (techo-sync-test-said "nothing is sent or written: M-x techo-sync-resolve keeps \
+the file and sends it on top of the server's version; C-u M-x techo-sync-resolve takes the \
+server's version into the file\\'"
+                                      (plist-get review :words)))))
+    (should (equal (techo-sync-review-of
+                    (techo-sync-test-settling :review (list :revision 1 :words "w" :node older
+                                                            :mark "m1")))
+                   (list :kind 'restored :node older :mark "m1")))
+    (should (equal (techo-sync-review-of (techo-sync-test-settling :review '(:revision 1 :words "w")))
+                   '(:kind restored :node nil :mark nil)))
+    (should-not (techo-sync-review-of (techo-sync-test-settling)))))
+
+(defun techo-sync-test-parsed-node (revision &optional body)
+  "Return the Note's node at REVISION, with BODY, parsed as the shell does."
+  (techo-sync--node (techo-sync--json (techo-sync-test-answer
+                                       200 (techo-sync-test-node techo-sync-test-id revision
+                                                                 (and body `((body . ,body))))))))
+
+(defun techo-sync-test-in-review (&rest changes)
+  "Return n.org's record in review: its read showed the backup's revision 1.
+It rests on revision 2, \"* one\", read under m0, refused with a
+request given up, its last save and its agreement \"* one\"; to settle
+again since, and behind.  The review's node is revision 1, \"* apples\",
+read under m1.  CHANGES, a plist, change it."
+  (let* ((one (techo-sync-test-text nil "* one\n"))
+         (value (plist-get (techo-note-project one) :value))
+         (record (list :id techo-sync-test-id :file "/n/n.org" :machine 'upload
+                       :state 'refused :base (techo-sync-test-parsed-node 2 "* one\n")
+                       :base-mark "m0" :save value :agreed value
+                       :agreed-hash (techo-sync-test-hash one) :hash (techo-sync-test-hash one)
+                       :sends 0 :generation 2 :tag-ack '(["a"] . ["a"])
+                       :given-up '((:rid "g" :if-match 2 :landed nil)) :kept '((:rid "g"))
+                       :refused (list :value value :rid "g") :refusal-code "invalid"
+                       :head (techo-sync-test-parsed-node 1) :result 'refused
+                       :review (list :revision 1 :words "w"
+                                     :node (techo-sync-test-parsed-node 1) :mark "m1")
+                       :settle t :behind '(:revision 3 :why "the Note is in review: w"))))
+    (cl-loop for (key value) on changes by #'cddr
+             do (setq record (plist-put record key value)))
+    record))
+
+(ert-deftest techo-sync-test-resolved-rests-on-the-reviews-version ()
+  "Keeping the file rests the Note on the review's node, the file's text to send.
+Its base is the node, under the mark the review's read showed; its
+agreement what that node means for the file; its save and hash the
+file's.  The review goes, and with it the Note's given-up requests,
+refusal, head, result and wait: at rest in `idle'.  It stays to settle:
+a later start again put the review's node in doubt.  A revision the
+feed left waiting past that node still waits, in words that no longer
+say the Note is in review; one the node holds waits no more.  Its tag
+acknowledgment, count and generation stay; the record given is not
+changed.  A file with other text has a local edit: one holding the
+old base's text too, for the base moved.  One holding the node's text
+has none."
+  (should-not (plist-get (techo-sync-resolved (techo-sync-test-in-review
+                                               :behind '(:revision 1 :why "the Note is in review"))
+                                              (techo-sync-test-text nil "* mine\n"))
+                         :behind))
+  (let* ((record (techo-sync-test-in-review :waiting '(:event dispatch :facts nil :why "w")))
+         (before (copy-tree record))
+         (node (techo-sync-test-parsed-node 1)))
+    (dolist (case `((,(techo-sync-test-text nil "* mine\n") t)
+                    (,(techo-sync-test-text nil "* one\n") t)
+                    (,(techo-sync-test-text nil "* apples\n" "[]") nil)))
+      (let* ((text (car case)) (resolved (techo-sync-resolved record text))
+             (injected (plist-get (techo-note-inject text (techo-sync--node-value node)) :text)))
+        (should (equal record before))
+        (should (equal (list (plist-get resolved :state) (plist-get resolved :base)
+                             (plist-get resolved :base-mark)
+                             (plist-get resolved :agreed)
+                             (plist-get resolved :agreed-hash)
+                             (plist-get resolved :save) (plist-get resolved :hash))
+                       (list 'idle node "m1"
+                             (plist-get (techo-note-project injected) :value)
+                             (techo-sync-test-hash injected)
+                             (plist-get (techo-note-project text) :value)
+                             (techo-sync-test-hash text))))
+        (should (equal (plist-get (plist-get resolved :agreed) :body) "* apples\n"))
+        (should (equal (mapcar (lambda (key) (plist-get resolved key))
+                               '(:review :given-up :kept :refused :refusal-code :head :result
+                                         :waiting))
+                       (make-list 8 nil)))
+        (should (equal (list (plist-get resolved :settle) (plist-get resolved :behind))
+                       '(t (:revision 3 :why "its review was resolved, and the next poll \
+reads it"))))
+        (should (equal (mapcar (lambda (key) (plist-get resolved key))
+                               '(:id :file :machine :tag-ack :sends :generation))
+                       (mapcar (lambda (key) (plist-get record key))
+                               '(:id :file :machine :tag-ack :sends :generation))))
+        (should (equal (list (car case) (techo-sync-pending-p resolved))
+                       (list (car case) (cadr case))))))))
+
+(ert-deftest techo-sync-test-what-a-resolve-refuses ()
+  "A resolve is refused, saying why: the first cause of the Note's own.
+Not in review, or a review an earlier build kept with no node; stopped,
+or its ID in two files; a request out or owed; keeping the file, a
+buffer's unsaved edits; a file that cannot be read, is not valid text,
+or is no Note the slice syncs; keeping the file, a TECHO_AT or a
+content type not the review's node's, which keeping would never send,
+as a save that changes either stops a Note; a server version the file
+cannot hold.  Taking the server's version, a buffer's unsaved edits
+are not the command's to refuse: they hold its write; nor a TECHO_AT,
+which the server's version replaces."
+  (let* ((record (techo-sync-test-in-review))
+         (read (list :text (techo-sync-test-text nil "* mine\n") :hash "h"))
+         (other (list :text (string-replace techo-sync-test-id
+                                            "019ae000-0000-7000-8000-000000000002"
+                                            (techo-sync-test-text nil "* mine\n"))
+                      :hash "h"))
+         (at (list :text (string-replace ":END:" ":TECHO_AT: 2026-12-01\n:END:"
+                                         (techo-sync-test-text nil "* mine\n"))
+                   :hash "h"))
+         (markdown (techo-sync-test-in-review
+                    :review (list :revision 1 :words "w" :mark "m1"
+                                  :node (plist-put (techo-sync-test-parsed-node 1)
+                                                   :content-type "text/markdown")))))
+    (should-not (techo-sync-resolve-problem record read))
+    (should-not (techo-sync-resolve-problem record read t t))
+    (should-not (techo-sync-resolve-problem record at t))
+    (dolist (case (list (list record at) (list markdown read)))
+      (should (techo-sync-test-said "\\`n\\.org: a change of TECHO_AT or the content type is \
+not in this slice"
+                                    (apply #'techo-sync-resolve-problem case))))
+    (dolist (case `((,(techo-sync-test-in-review :review nil) ,read t nil
+                     "\\`n\\.org is not in review: there is nothing to resolve\\'")
+                    (,(techo-sync-test-in-review :review '(:revision 1 :words "w")) ,read nil nil
+                     "\\`n\\.org's review was kept by an earlier build")
+                    (,(techo-sync-test-in-review :stopped "s") ,read t nil
+                     "\\`n\\.org cannot be resolved now: the Note is stopped\\'")
+                    (,(techo-sync-test-in-review :conflict "/n/m.org") ,read nil nil
+                     "\\`n\\.org cannot be resolved now: the Note's ID is in two files\\'")
+                    (,(techo-sync-test-in-review :in-flight 3) ,read t nil
+                     "\\`n\\.org has a request out")
+                    (,(techo-sync-test-in-review :owed 'put) ,read nil nil
+                     "\\`n\\.org has a request out")
+                    (,record ,read nil t "\\`n\\.org has unsaved edits in a buffer: save first")
+                    (,record nil t nil "\\`n\\.org cannot be read")
+                    (,record (:refused file-encoding :detail crlf) t nil
+                     "\\`n\\.org is not valid text (file-encoding crlf)")
+                    (,record (:text "* no drawer\n" :hash "h") nil nil
+                     "\\`n\\.org is not a Note this slice can sync (not-managed)")
+                    (,record ,other t nil "\\`the server's version cannot be written into \
+n\\.org (identity-mismatch")))
+      (let ((problem (apply #'techo-sync-resolve-problem (seq-take case 4))))
+        (should (equal (list (nth 4 case) (and (techo-sync-test-said (nth 4 case) problem) t))
+                       (list (nth 4 case) t)))))))
+
 (defconst techo-sync-test-shell-events
   '((create capture save dispatch restart resume restore-learned created replayed
             precondition-failed refused too-large fault unauthorized not-found
@@ -4295,6 +4458,389 @@ The next poll, its cursor kept, reads the Note before the page."
     (techo-sync-test-reply (techo-sync-test-page 1 1 1 2))
     (should (equal (techo-sync-field :cursor) "c1"))
     (should (string-search "after=c1" (plist-get (techo-sync-test-request) :url)))))
+
+;;;; Resolving a review (M2b2): the shell
+
+(defun techo-sync-test-reviewed ()
+  "Put n.org in review, its file changed on disk to \"* theirs\", unsaved.
+The Note rests on revision 2, \"* one\", under m0; a restore to m1
+gives back revision 1, \"* apples\", which the review keeps.  The page
+after c5 is answered, empty.  Return the file's text."
+  (let ((theirs (techo-sync-test-text nil "* theirs\n")))
+    (techo-sync-test-settled-by (techo-sync-test-backup-node)
+                                (lambda () (with-temp-file "n.org" (insert theirs))))
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-empty-page 5)))
+    (should (eql (plist-get (plist-get (techo-sync-test-record) :review) :revision) 1))
+    theirs))
+
+(ert-deftest techo-sync-test-keep-mine-sends-the-file-on-the-reviews-version ()
+  "Resolving a review sends the file as it is on disk, on the review's version.
+One PUT, `If-Match' the revision the review's read showed, under the
+mark it showed, the file's body: not the last save's, for the file
+changed after it.  The file is not changed.  Answered, the Note rests
+on the server's new revision with nothing to send, and is behind
+nothing; the person was told once."
+  (techo-sync-test-session
+    (let ((theirs (techo-sync-test-reviewed)))
+      (should (techo-sync-test-said "techo-sync-resolve" (techo-sync-behind "n.org")))
+      (techo-sync-resolve "n.org")
+      (let ((put (techo-sync-test-request)))
+        (should (equal (list (length techo-sync-test-wire) (plist-get put :method)
+                             (techo-sync-test-header put "If-Match")
+                             (techo-sync-test-header put "Techo-Mark")
+                             (alist-get 'body (techo-sync-test-body put))
+                             (techo-sync-test-bytes "n.org"))
+                       (list 1 "PUT" "\"1\"" techo-sync-test-m1 "* theirs\n" theirs))))
+      (should (= 1 (techo-sync-test-told "\\`n\\.org is resolved, keeping the file: it is sent \
+on top of the server's revision 1\\'")))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1
+                              (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                           techo-sync-test-id 2
+                                                           '((body . "* theirs\n"))))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (plist-get (plist-get record :base) :revision)
+                             (plist-get record :base-mark) (plist-get record :review)
+                             (techo-sync-pending-p record) (plist-get record :agreed-hash)
+                             techo-sync-test-wire (techo-sync-behind "n.org")
+                             (techo-sync-test-bytes "n.org"))
+                       (list 'idle 2 techo-sync-test-m1 nil nil (techo-sync-test-hash theirs)
+                             nil nil theirs)))))))
+
+(ert-deftest techo-sync-test-keep-mine-is-one-commit-with-its-dispatch ()
+  "Keeping the file commits with the dispatch it falls due, or not at all.
+An error after the record is resolved, in the same event, leaves the
+review as it was, and sends nothing."
+  (techo-sync-test-session
+    (techo-sync-test-reviewed)
+    (let ((before (techo-sync-test-record)))
+      (should (equal (cl-letf (((symbol-function 'techo-sync--pump)
+                                (lambda () (error "A stand-in failure"))))
+                       (condition-case problem (progn (techo-sync-resolve "n.org") nil)
+                         (error (cadr problem))))
+                     "A stand-in failure"))
+      (should (equal (list (techo-sync-test-record) techo-sync-test-wire) (list before nil))))))
+
+(ert-deftest techo-sync-test-take-theirs-writes-the-reviews-version ()
+  "Resolving a review with a prefix takes its version into the file and the buffer.
+Run as a command, with the file open in one unmodified buffer: both
+hold the version the review's read showed, the buffer not modified,
+marked saved, nothing to undo; nothing is sent.  The Note rests on
+that version under the mark its read showed, its review ended, with
+nothing to send and behind nothing."
+  (techo-sync-test-session
+    (techo-sync-test-reviewed)
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn
+            (let ((this-command 'techo-sync-resolve)) (techo-sync-resolve "n.org" t))
+            (with-current-buffer buffer
+              (should (equal (techo-sync-test-buffer-state "* apples\n") '(t t nil t nil))))
+            (should (= 1 (techo-sync-test-told "\\`n\\.org is resolved, taking the server's \
+revision 1 into the file; nothing is sent\\'")))
+            (let ((record (techo-sync-test-record)))
+              (should (equal (list (plist-get record :review) (plist-get record :state)
+                                   (plist-get (plist-get record :base) :revision)
+                                   (plist-get record :base-mark) (techo-sync-pending-p record)
+                                   (plist-get record :intent) (plist-get record :agreed-hash)
+                                   techo-sync-test-wire (techo-sync-busy-p)
+                                   (techo-sync-behind "n.org"))
+                             (list nil 'idle 1 techo-sync-test-m1 nil nil
+                                   (techo-sync-test-hash (techo-sync-test-bytes "n.org"))
+                                   nil nil nil)))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-take-theirs-held-keeps-the-review ()
+  "Taking the review's version is held as a feed write is: the review stays.
+With unsaved edits in a buffer, neither the file nor the buffer takes
+it, no write is intended, nothing is sent, and the person is told why
+and how to try again."
+  (techo-sync-test-session
+    (let* ((theirs (techo-sync-test-reviewed)) (buffer (techo-sync-test-edited "n.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-resolve "n.org" t)
+            (should (equal (list (techo-sync-test-bytes "n.org")
+                                 (with-current-buffer buffer (buffer-modified-p))
+                                 (plist-get (plist-get (techo-sync-test-record) :review) :revision)
+                                 (plist-get (techo-sync-test-record) :intent) techo-sync-test-wire)
+                           (list theirs t 1 nil nil)))
+            (should (= 1 (techo-sync-test-told "\\`n\\.org stays in review, the server's \
+revision 1 not taken: n\\.org has unsaved edits in a buffer.*C-u M-x techo-sync-resolve tries \
+again\\'"))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-a-resolve-refused-changes-nothing ()
+  "A resolve refused changes nothing, sends nothing, and says why.
+A Note at rest, not in review.  In review: kept with unsaved edits in
+its buffer; with a request out, or stopped, either way; its file not
+valid text, either way.  A file not synced."
+  (dolist (case '(at-rest unsaved out stopped crlf not-synced))
+    (dolist (theirs (if (memq case '(out stopped crlf)) '(nil t) '(nil)))
+      (techo-sync-test-session
+        (let ((buffer nil) (file "n.org"))
+          (pcase case
+            ('at-rest (techo-sync-test-created))
+            ('not-synced (techo-sync-test-created)
+                         (setq file "m.org")
+                         (write-region "#+title: M\n" nil file nil 'silent))
+            (_ (techo-sync-test-reviewed)))
+          (pcase case
+            ('unsaved (setq buffer (techo-sync-test-edited "n.org")))
+            ('out (techo-store-put-record techo-sync--store techo-sync-test-id
+                                          (plist-put (techo-sync-test-record) :in-flight 9)))
+            ('stopped (techo-sync-test-stand-in-stop))
+            ('crlf (let ((coding-system-for-write 'utf-8-dos))
+                     (write-region (techo-sync-test-text nil "* theirs\n") nil "n.org" nil
+                                   'silent))))
+          (unwind-protect
+              (let ((record (techo-sync-test-record)) (bytes (techo-sync-test-bytes "n.org"))
+                    (log techo-sync-log))
+                (techo-sync-resolve file theirs)
+                (should (equal (list case theirs (techo-sync-test-record)
+                                     (techo-sync-test-bytes "n.org") techo-sync-test-wire)
+                               (list case theirs record bytes nil)))
+                (should (equal (list case theirs
+                                     (and (techo-sync-test-said
+                                           (pcase case
+                                             ('at-rest "\\`n\\.org is not in review")
+                                             ('unsaved "\\`n\\.org has unsaved edits in a buffer: \
+save first")
+                                             ('out "\\`n\\.org has a request out")
+                                             ('stopped "\\`n\\.org cannot be resolved now: the Note \
+is stopped")
+                                             ('crlf "\\`n\\.org is not valid text (file-encoding \
+crlf)")
+                                             ('not-synced "\\`m\\.org is not synced"))
+                                           (nth 2 (car techo-sync-log)))
+                                          t)
+                                     (length techo-sync-log))
+                               (list case theirs t (1+ (length log))))))
+            (when buffer (techo-sync-test-kill buffer))))))))
+
+(ert-deftest techo-sync-test-take-theirs-after-a-later-restore-keeps-its-mark ()
+  "A Note in review meets a later restore: marked to settle, its review kept.
+Its version taken then rests on that version under the mark its read
+showed, not the one synced to now, and the Note stays to settle: its
+next read decides again."
+  (techo-sync-test-session
+    (techo-sync-test-reviewed)
+    (let ((m2 "00000000000000a2"))
+      (techo-store-put-sync techo-sync--store
+                            (thread-first (techo-store-sync techo-sync--store)
+                                          (plist-put :suspect m2) (plist-put :round 1)))
+      (techo-sync-push)
+      (techo-sync-test-read-mark m2)
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :settle)
+                             (plist-get (plist-get record :review) :mark))
+                       (list t techo-sync-test-m1))))
+      (techo-sync-resolve "n.org" t)
+      (let ((record (techo-sync-test-record)))
+        (should (string-suffix-p "* apples\n" (techo-sync-test-bytes "n.org")))
+        (should (equal (list (plist-get record :review) (plist-get record :base-mark)
+                             (plist-get record :settle) (techo-sync-test-sync :synced))
+                       (list nil techo-sync-test-m1 t m2)))))))
+
+(ert-deftest techo-sync-test-a-resolved-note-starts-again-as-any-note ()
+  "A resolved Note is an ordinary one at the next start again.
+Kept, its write answered: a 410 marks it to settle, and its read, its
+base as it was, confirms it.  And a Note in review whose read after a
+later start again shows its base as it was is confirmed too: the
+confirmation lifts the review."
+  (techo-sync-test-session
+    (techo-sync-test-reviewed)
+    (techo-sync-resolve "n.org")
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1
+                            (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                         techo-sync-test-id 2
+                                                         '((body . "* theirs\n"))))))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-expired)))
+    (should (eq (plist-get (techo-sync-test-record) :settle) t))
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                   (techo-sync-test-latest-answer "c6" 6)))
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                   (techo-sync-test-answer
+                                                    200 (techo-sync-test-node
+                                                         techo-sync-test-id 2
+                                                         '((body . "* theirs\n"))))))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :settle) (plist-get record :review)
+                           (plist-get (plist-get record :base) :revision)
+                           (techo-sync-test-urls))
+                     (list nil nil 2 (list (techo-sync-test-page-url "c6")))))))
+  (techo-sync-test-session
+    (techo-sync-test-reviewed)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-expired)))
+    (should (equal (list (plist-get (techo-sync-test-record) :settle)
+                         (and (plist-get (techo-sync-test-record) :review) t))
+                   '(t t)))
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                   (techo-sync-test-latest-answer "c6" 6)))
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                   (techo-sync-test-answer
+                                                    200 (techo-sync-test-node
+                                                         techo-sync-test-id 2
+                                                         '((body . "* one\n"))))))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :settle) (plist-get record :review)
+                           (plist-get record :base-mark))
+                     (list nil nil techo-sync-test-m1))))))
+
+;; Round 2 of M2b2 (the review): a revision waiting past the review's is
+;; read after a resolve; keeping the file refuses a TECHO_AT it would
+;; never send; a stopped Note in review is resumed; keeping the file after
+;; a later restore waits for the Note's read; a take inside another
+;; command is held.
+
+(defun techo-sync-test-newer-in-review ()
+  "Answer a page with n.org, in review, at revision 3: it falls behind."
+  (techo-sync-poll)
+  (techo-sync-test-reply (techo-sync-test-marked
+                          techo-sync-test-m1
+                          (techo-sync-test-items (techo-sync-test-item 6 techo-sync-test-id 3))))
+  (should (eql (techo-sync-test-behind :revision) 3)))
+
+(defun techo-sync-test-reads-revision-3 ()
+  "Poll: n.org's waiting revision 3 is read and written into its file."
+  (techo-sync-poll)
+  (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+  (techo-sync-test-reply (techo-sync-test-marked
+                          techo-sync-test-m1
+                          (techo-sync-test-answer 200 (techo-sync-test-node
+                                                       techo-sync-test-id 3
+                                                       '((body . "* three\n"))))))
+  (should (string-suffix-p "* three\n" (techo-sync-test-bytes "n.org")))
+  (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                       (techo-sync-behind "n.org"))
+                 '(3 nil))))
+
+(ert-deftest techo-sync-test-keep-mine-with-nothing-to-send-reads-a-newer-revision ()
+  "Keeping a file that holds the review's version sends nothing; a newer one waits.
+The feed showed revision 3 while the Note was in review.  Resolved,
+nothing is to send, and revision 3 still waits, in words that no
+longer say the Note is in review; the next poll reads it and writes it."
+  (techo-sync-test-session
+    (techo-sync-test-reviewed)
+    (let ((coding-system-for-write 'utf-8-unix))
+      (write-region (techo-sync-test-text nil "* apples\n" "[]") nil "n.org" nil 'silent))
+    (techo-sync-test-newer-in-review)
+    (techo-sync-resolve "n.org")
+    (should (equal (list techo-sync-test-wire (techo-sync-pending-p (techo-sync-test-record))
+                         (techo-sync-behind "n.org"))
+                   '(nil nil "revision 3 waits: its review was resolved, and the next poll \
+reads it")))
+    (should (= 1 (techo-sync-test-told "\\`n\\.org is resolved, keeping the file: it holds \
+the server's revision 1 already, so nothing is sent\\'")))
+    (techo-sync-test-reads-revision-3)))
+
+(ert-deftest techo-sync-test-take-theirs-with-a-newer-revision-waiting-reads-it-next ()
+  "Taking the review's version leaves a newer revision waiting, in fresh words.
+The feed showed revision 3 while the Note was in review.  Taken, the
+Note says revision 3 waits for the next poll, which reads it and
+writes it."
+  (techo-sync-test-session
+    (techo-sync-test-reviewed)
+    (techo-sync-test-newer-in-review)
+    (techo-sync-resolve "n.org" t)
+    (should (equal (list (string-suffix-p "* apples\n" (techo-sync-test-bytes "n.org"))
+                         (techo-sync-behind "n.org"))
+                   '(t "revision 3 waits: its review was resolved, and the next poll reads it")))
+    (techo-sync-test-reads-revision-3)))
+
+(ert-deftest techo-sync-test-a-stopped-note-in-review-is-resumed-then-resolved ()
+  "A Note in review that a save stopped is resumed: not stopped, still in review.
+A TECHO_AT change saved in review stops it.  A resume clears the stop,
+keeps the review and names its ways out.  Keeping the file is then
+refused, for the change would never be sent; taking the server's
+version writes it, TECHO_AT and all."
+  (techo-sync-test-session
+    (techo-sync-test-reviewed)
+    (techo-sync-test-save (string-replace ":END:" ":TECHO_AT: 2026-12-01\n:END:"
+                                          (techo-sync-test-text nil "* theirs\n")))
+    (should (plist-get (techo-sync-test-record) :stopped))
+    (techo-sync-resume "n.org")
+    (should (equal (list (plist-get (techo-sync-test-record) :stopped)
+                         (plist-get (plist-get (techo-sync-test-record) :review) :revision))
+                   '(nil 1)))
+    (should (techo-sync-test-said "\\`n\\.org stays in review: .*C-u M-x techo-sync-resolve"
+                                  (nth 2 (car techo-sync-log))))
+    (techo-sync-resolve "n.org")
+    (should (techo-sync-test-said "\\`n\\.org: a change of TECHO_AT or the content type is not \
+in this slice" (nth 2 (car techo-sync-log))))
+    (should (equal (list techo-sync-test-wire
+                         (plist-get (plist-get (techo-sync-test-record) :review) :revision))
+                   '(nil 1)))
+    (techo-sync-resolve "n.org" t)
+    (should (equal (list (plist-get (techo-sync-test-record) :review) techo-sync-test-wire
+                         (and (string-search "TECHO_AT" (techo-sync-test-bytes "n.org")) t)
+                         (string-suffix-p "* apples\n" (techo-sync-test-bytes "n.org")))
+                   '(nil nil nil t)))))
+
+(ert-deftest techo-sync-test-keep-mine-after-a-later-restore-waits-for-its-read ()
+  "Keeping the file after a later restore sends nothing till the Note's read.
+The review's version was read under m1; the client synced to m2 since,
+so the Note is to settle, and stays so: no write goes under m1.  Its
+read decides: the review's version as it was confirms it, and the file
+goes `If-Match' that revision under m2; another version puts the Note
+in review again, the file's edit kept, nothing sent."
+  (dolist (as-it-was '(t nil))
+    (techo-sync-test-session
+      (let ((theirs (techo-sync-test-reviewed)) (m2 "00000000000000a2"))
+        (techo-store-put-sync techo-sync--store
+                              (thread-first (techo-store-sync techo-sync--store)
+                                            (plist-put :suspect m2) (plist-put :round 1)))
+        (techo-sync-push)
+        (techo-sync-test-read-mark m2)
+        (techo-sync-resolve "n.org")
+        (should (equal (list as-it-was (plist-get (techo-sync-test-record) :settle)
+                             (plist-get (techo-sync-test-record) :review) techo-sync-test-wire
+                             (techo-sync-pending-p (techo-sync-test-record)))
+                       (list as-it-was t nil nil t)))
+        (should (= 1 (techo-sync-test-told "\\`n\\.org is resolved, keeping the file: it is \
+sent on top of the server's revision 1 once the Note's read since the feed started again \
+settles it\\'")))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-marked m2 (techo-sync-test-latest-answer "c7" 7)))
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+        (techo-sync-test-reply (techo-sync-test-marked
+                                m2 (techo-sync-test-answer
+                                    200 (techo-sync-test-node techo-sync-test-id 1
+                                                              (and (not as-it-was)
+                                                                   '((body . "* other\n")))))))
+        (let ((record (techo-sync-test-record))
+              (puts (mapcar (lambda (e)
+                              (list (techo-sync-test-header (car e) "If-Match")
+                                    (techo-sync-test-header (car e) "Techo-Mark")
+                                    (alist-get 'body (techo-sync-test-body (car e)))))
+                            (techo-sync-test-puts))))
+          (should (equal (list as-it-was (plist-get record :settle) puts
+                               (plist-get (plist-get record :review) :mark)
+                               (techo-sync-test-bytes "n.org"))
+                         (list as-it-was nil
+                               (and as-it-was (list (list "\"1\"" m2 "* theirs\n")))
+                               (and (not as-it-was) m2) theirs))))))))
+
+(ert-deftest techo-sync-test-take-theirs-inside-another-command-is-held ()
+  "Taking the review's version while another command is under way is held.
+Called from Lisp inside, say, `query-replace', with the file open in an
+unmodified buffer: neither the buffer nor the file changes, the review
+stays, and the person is told why."
+  (techo-sync-test-session
+    (let ((theirs (techo-sync-test-reviewed)) (buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn
+            (let ((this-command 'query-replace)) (techo-sync-resolve "n.org" t))
+            (should (equal (list (with-current-buffer buffer (buffer-string))
+                                 (techo-sync-test-bytes "n.org")
+                                 (plist-get (plist-get (techo-sync-test-record) :review) :revision))
+                           (list theirs theirs 1)))
+            (should (= 1 (techo-sync-test-told "\\`n\\.org stays in review, the server's \
+revision 1 not taken: Emacs is in the middle of a command"))))
+        (techo-sync-test-kill buffer)))))
 
 ;;;; Blocked writes (M1c2)
 
@@ -7936,6 +8482,94 @@ No store is opened again for the Note's words."
                  (lambda (account) (cl-incf opens) (funcall open account))))
         (techo-sync-poll))
       (should (equal (list opens techo-sync--store) '(0 nil))))))
+
+;;;; Resolving a review across a restart (M2b2)
+
+(defun techo-sync-test-reviewed-on-disk ()
+  "In a store on disk, put n.org in review: its file changed, then a restore.
+Created at revision 1 under m0, its file then holds \"* theirs\",
+unsaved; the restore to m1 gives back revision 1 with \"* backup\",
+which the review keeps.  Return the file's text."
+  (techo-sync-test-on-disk)
+  (let ((theirs (techo-sync-test-text nil "* theirs\n")))
+    (with-temp-file "n.org" (insert theirs))
+    (techo-sync-test-restore-due)
+    (techo-sync-test-read-mark techo-sync-test-m1)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                   (techo-sync-test-latest-answer "c10" 10)))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1
+                            (techo-sync-test-answer 200 (techo-sync-test-node
+                                                         techo-sync-test-id 1
+                                                         '((body . "* backup\n"))))))
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                   (techo-sync-test-empty-page 10)))
+    (should (eql (plist-get (plist-get (techo-sync-test-record) :review) :revision) 1))
+    theirs))
+
+(ert-deftest techo-sync-test-keep-mine-cut-after-its-commit-sends-at-the-next-session ()
+  "Keeping the file, cut after its commit, no answer: the next session sends.
+The PUT was out.  The store opened again holds the Note resolved, and
+the same write goes again, with its request ID, `If-Match' the
+review's revision, under its mark, the file's body."
+  (techo-sync-test-scoped
+    (techo-sync-test-reviewed-on-disk)
+    (techo-sync-resolve "n.org")
+    (let ((put (techo-sync-test-request)))
+      (techo-sync-test-reopened)
+      (should-not (plist-get (techo-sync-test-record) :review))
+      (techo-sync-test-key-again)
+      (techo-sync-push)
+      (should (equal (mapcar (lambda (request)
+                               (list (plist-get request :method)
+                                     (techo-sync-test-header request "If-Match")
+                                     (techo-sync-test-header request "Techo-Mark")
+                                     (techo-sync-test-header request "Techo-Request-Id")
+                                     (alist-get 'body (techo-sync-test-body request))))
+                             (list put (techo-sync-test-request)))
+                     (make-list 2 (list "PUT" "\"1\"" techo-sync-test-m1
+                                        (techo-sync-test-header put "Techo-Request-Id")
+                                        "* theirs\n")))))))
+
+(defun techo-sync-test-take-cut (where)
+  "Take the review's version into n.org, cut short at WHERE as a kill would.
+`write': after the intent's commit, before the file is written.
+`ack': after the file is written, before the acknowledgement's commit."
+  (let ((real (symbol-function 'techo-note-write)))
+    (catch 'techo-sync-test-killed
+      (cl-letf (((symbol-function 'techo-note-write)
+                 (lambda (&rest args)
+                   (when (eq where 'ack) (apply real args))
+                   (throw 'techo-sync-test-killed where))))
+        (techo-sync-resolve "n.org" t)))))
+
+(ert-deftest techo-sync-test-take-theirs-cut-ends-in-the-review-or-the-take ()
+  "Taking the review's version, cut short, ends in the review or in the take.
+Cut before the file is written: the next session retires the intent,
+and the Note is in review as it was, its file unchanged.  Cut after:
+the next session acknowledges the write, the review ended, the Note on
+the review's version under its mark and, the client synced to another
+mark since, to settle again.  Never the review put back over the
+server's version, nor the take without it."
+  (dolist (where '(write ack))
+    (techo-sync-test-scoped
+      (let* ((theirs (techo-sync-test-reviewed-on-disk)) (before (techo-sync-test-record)))
+        (should (eq (techo-sync-test-take-cut where) where))
+        (should (plist-get (techo-sync-test-record) :intent))
+        (when (eq where 'ack)
+          (techo-sync-test-synced "00000000000000a2" (list techo-sync-test-m0 techo-sync-test-m1)))
+        (techo-sync-test-reopened)
+        (let ((record (techo-sync-test-record)))
+          (if (eq where 'write)
+              (should (equal (list (techo-sync-test-bytes "n.org") record)
+                             (list theirs (append before '(:intent nil)))))
+            (should (string-suffix-p "* backup\n" (techo-sync-test-bytes "n.org")))
+            (should (equal (list (plist-get record :review) (plist-get record :intent)
+                                 (plist-get (plist-get record :base) :revision)
+                                 (plist-get record :base-mark) (plist-get record :settle)
+                                 (techo-sync-pending-p record))
+                           (list nil nil 1 techo-sync-test-m1 t nil)))))))))
 
 (provide 'techo-sync-test)
 

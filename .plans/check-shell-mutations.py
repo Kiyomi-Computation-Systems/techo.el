@@ -213,17 +213,20 @@ MUTANTS = (
     # The feed.
     (SYNC, 'sync-never-reads-the-node', "          (t (cons 'apply (let ((snapshot (plist-get node :snapshot)))",
      "          (t (cons 'apply (let ((snapshot (plist-get node :revision)))"),
+    # M2b2: re-pointed past the take's exception, the same guard.
     (SYNC, 'sync-race-not-redecided',
-     "     ((or (techo-sync-local-edit-p record)\n          (not (eql (plist-get record :generation)\n"
-     "                    (plist-get techo-sync--feed :generation))))",
+     "     ((and (not took)\n           (or (techo-sync-local-edit-p record)\n"
+     "               (not (eql (plist-get record :generation)\n"
+     "                         (plist-get techo-sync--feed :generation)))))",
      '     (nil'),
     (SYNC, 'sync-agreed-is-the-server-value', "  (let* ((agreed (plist-get (techo-note-project text) :value))\n",
      '  (let* ((agreed (techo-sync--node-value (plist-get intent :node)))\n'),
     # M2b1: re-pointed from any open buffer to the check that one can take the server's version.
     (SYNC, 'sync-open-buffer-unchecked', '          ((techo-sync--open-buffer-problem file))\n',
      '          ((and nil (techo-sync--open-buffer-problem file)))\n'),
-    (SYNC, 'sync-disk-hash-unchecked', '          ((not (equal (plist-get (techo-note-read file) :hash)',
-     '          ((and nil (equal (plist-get (techo-note-read file) :hash)'),
+    (SYNC, 'sync-disk-hash-unchecked',
+     '          ((and (not took)\n                (not (equal (plist-get (techo-note-read file) :hash)',
+     '          ((and nil (not took)\n                (not (equal (plist-get (techo-note-read file) :hash)'),
     (SYNC, 'sync-gone-file-unnamed', '    (cond ((not (file-exists-p file))', '    (cond ((and nil (not (file-exists-p file)))'),
     (SYNC, 'sync-feed-error-swallowed', "     (error (techo-sync--feed-stop\n             (format \"an error while applying the feed: %s\"",
      "     (error (ignore\n             (format \"an error while applying the feed: %s\""),
@@ -671,8 +674,8 @@ MUTANTS = (
      "(list :before (plist-get read :hash)\n                           :after (secure-hash",
      "(list :after (plist-get read :hash)\n                           :before (secure-hash"),
     (SYNC, 'intent-without-its-mark',
-     "                           :mark (plist-get (techo-store-sync techo-sync--store)\n"
-     "                                            :synced)))\n             (buffers (techo-note-buffers file))",
+     "                           :mark (or took (plist-get (techo-store-sync techo-sync--store)\n"
+     "                                                     :synced))))\n             (buffers (techo-note-buffers file))",
      "                           :mark nil))\n             (buffers (techo-note-buffers file))"),
     (SYNC, 'recovery-labels-the-base-with-the-mark-now',
      '                   (plist-put :base-mark (plist-get intent :mark))',
@@ -767,9 +770,9 @@ MUTANTS = (
      '(problem (or (techo-sync--file-problem record)\n                      (techo-sync--write-problem id record))))',
      '(problem (techo-sync--file-problem record)))'),
     (SYNC, 'blocked-unchecked-before-the-intent',
-     '(problem (or (techo-sync--file-problem record)\n                      (techo-sync--write-problem id record)))\n'
+     '(problem (or (techo-sync--file-problem record took)\n                      (techo-sync--write-problem id record)))\n'
      '         (read',
-     '(problem (techo-sync--file-problem record))\n         (read'),
+     '(problem (techo-sync--file-problem record took))\n         (read'),
     (SYNC, 'blocked-not-kept',
      '      (techo-store-put-record techo-sync--store id\n'
      '                              (plist-put (copy-sequence record) :blocked reason)))',
@@ -1220,8 +1223,9 @@ MUTANTS = (
     (SYNC, 'late-hold-keeps-a-settled-conflict',
      '          (let ((hold (techo-sync--read-hold (techo-sync--conflict-settled record))))',
      '          (let ((hold (techo-sync--read-hold record)))'),
-    (SYNC, 'late-hold-unchecked-at-the-write', '     ((techo-sync-note-hold record)\n',
-     '     ((and nil (techo-sync-note-hold record))\n'),
+    (SYNC, 'late-hold-unchecked-at-the-write',
+     '     (hold (techo-sync--fall-behind id (plist-get node :revision) hold))\n',
+     '     ((and nil hold) (techo-sync--fall-behind id (plist-get node :revision) hold))\n'),
     (SYNC, 'forgotten-read-stops-the-feed',
      '         ((null record)\n          (techo-sync--log \'step "%s, read for the feed, is no longer synced" id))\n', ''),
     (SYNC, 'judge-ignores-the-notes-hold', '                              (or (techo-sync-note-hold record)\n',
@@ -1297,10 +1301,12 @@ MUTANTS = (
      "          ((and nil (plist-get record :settle))\n           (if node '(behind . \"read again since the feed started again\")"),
     (SYNC, 'review-dispatches', '       (not (plist-get record :review)) (not (plist-get record :settle))\n',
      '       (not (plist-get record :settle))\n'),
+    # M2b2: re-pointed to the review's branch, which since clears a stop or a wait and keeps the review.
     (SYNC, 'review-resume-clears',
-     "     ((plist-get record :review)\n      (techo-sync--log 'user \"%s stays in review: %s\" (techo-sync--name record)\n"
-     "                       (plist-get (plist-get record :review) :words)))\n",
-     "     ((plist-get record :review)\n      (techo-sync--carry-on (plist-put record :review nil)))\n"),
+     "     ((plist-get record :review)\n      ;; Its stop or wait goes, so a resolve can take it; the review stays.\n"
+     "      (when (or (plist-get record :stopped) (plist-get record :waiting))\n",
+     "     ((plist-get record :review)\n      (techo-sync--carry-on (plist-put record :review nil))\n"
+     "      (when nil\n"),
     (SYNC, 'recovery-clears-settle', '         intent (plist-get read :text) hash)\n',
      '         intent (plist-get read :text) hash t)\n'),
     (SYNC, 'restart-loop-unguarded', '          ((and (eql status 410) (plist-get techo-sync--feed :fresh)\n',
@@ -1413,7 +1419,7 @@ MUTANTS = (
     (SYNC, 'buffer-unibyte-unchecked', '((not (plist-get (car buffers) :multibyte))',
      '((and nil (plist-get (car buffers) :multibyte))'),
     (SYNC, 'buffer-busy-unchecked', '          (busy "Emacs is in the middle', '          (nil "Emacs is in the middle'),
-    (SYNC, 'buffer-busy-command-ignored', '(> (minibuffer-depth) 0) (and this-command t))',
+    (SYNC, 'buffer-busy-command-ignored', '(> (minibuffer-depth) 0) (and (not own) this-command t))',
      '(> (minibuffer-depth) 0) nil)'),
     # The shell: the buffer judged again just before its change; a refusal holds the Note.
     (SYNC, 'refresh-skipped', '                     (car buffers) file text (plist-get read :attributes)',
@@ -1447,6 +1453,74 @@ MUTANTS = (
     (NOTE, 'refresh-saved-size-kept', '        (setq buffer-saved-size (buffer-size))\n', ''),
     (NOTE, 'refresh-left-modified', '        (set-buffer-modified-p nil)\n        (unless (eq undo t)',
      '        (unless (eq undo t)'),
+    # M2b2: one command for every review.  A review keeps the node its read showed and that answer's mark; keep
+    # mine rests the Note on them, its agreement what the node means for the file, so the file's text goes, in
+    # one commit with its dispatch; take theirs writes the node through the feed's write and its
+    # acknowledgement ends the review, under the review's mark; a refusal changes nothing.
+    (SYNC, 'review-keeps-no-node',
+     "name held now techo-sync--review-ways-out)\n                       :node node :mark mark)))\n"
+     "          ((and disk",
+     "name held now techo-sync--review-ways-out)\n                       :mark mark)))\n"
+     "          ((and disk"),
+    (SYNC, 'review-keeps-no-mark',
+     "name held now techo-sync--review-ways-out)\n                       :node node :mark mark)))\n"
+     "          (t (cons 'taken",
+     "name held now techo-sync--review-ways-out)\n                       :node node)))\n"
+     "          (t (cons 'taken"),
+    (SYNC, 'resolve-keeps-the-old-base', '                  (plist-put :base (plist-get review :node))\n', ''),
+    (SYNC, 'resolve-keeps-the-old-mark', '                  (plist-put :base-mark (plist-get review :mark))\n', ''),
+    (SYNC, 'resolve-agrees-the-file', '(plist-put :agreed (plist-get agreed :value))',
+     '(plist-put :agreed (plist-get (techo-note-project text) :value))'),
+    (SYNC, 'resolve-agrees-the-old-base', '                  (plist-put :agreed (plist-get agreed :value))\n', ''),
+    (SYNC, 'resolve-save-not-the-file',
+     '                  (plist-put :save (plist-get (techo-note-project text) :value))\n', ''),
+    (SYNC, 'resolve-leaves-the-review',
+     "(dolist (key '(:review :given-up :kept :refused :refusal-code :head :result :waiting))",
+     "(dolist (key '(:given-up :kept :refused :refusal-code :head :result :waiting))"),
+    (SYNC, 'resolve-unsaved-edits-unchecked', '          ((and modified (not theirs))\n',
+     '          ((and nil modified (not theirs))\n'),
+    (SYNC, 'resolve-request-out-unchecked',
+     '          ((or (plist-get record :in-flight) (plist-get record :owed))\n',
+     '          ((and nil (or (plist-get record :in-flight) (plist-get record :owed)))\n'),
+    (SYNC, 'resolve-not-in-review', '    (cond ((null review)\n           (format "%s is not in review',
+     '    (cond ((and nil (null review))\n           (format "%s is not in review'),
+    (SYNC, 'resolve-outside-an-event', '  (let ((said (techo-sync--event\n               (lambda ()',
+     '  (let ((said (funcall\n               (lambda ()'),
+    (SYNC, 'take-sends', '       (if theirs (techo-sync--take-theirs file) (techo-sync--keep-mine file))',
+     '       (techo-sync--keep-mine file)'),
+    (SYNC, 'take-keeps-the-review',
+     '                                  ((plist-get record :review) (techo-sync--review-ended record))\n', ''),
+    (SYNC, 'take-busy-by-its-own-command', '(techo-sync--busy-p own)', '(techo-sync--busy-p)'),
+    (SYNC, 'take-intent-marked-synced', ':mark (or took (plist-get (techo-store-sync techo-sync--store)',
+     ':mark (or nil (plist-get (techo-store-sync techo-sync--store)'),
+    (SYNC, 'take-held-by-its-edit', '     ((and (not took)\n           (or (techo-sync-local-edit-p record)',
+     '     ((and t\n           (or (techo-sync-local-edit-p record)'),
+    (SYNC, 'take-held-by-the-disk',
+     '          ((and (not took)\n                (not (equal (plist-get (techo-note-read file) :hash)',
+     '          ((and t\n                (not (equal (plist-get (techo-note-read file) :hash)'),
+    (SYNC, 'confirmation-keeps-the-review', "  (dolist (key '(:settle :gone :review) record)",
+     "  (dolist (key '(:settle :gone) record)"),
+    # M2b2, round two (the review): a revision waiting past the review's node still waits after a resolve, in
+    # fresh words, and one the node holds no longer; keeping the file keeps the Note to settle and ends a wait;
+    # it refuses a TECHO_AT or content type it would never send; a resume clears a review's stop; a take is held
+    # under any command but the resolve itself.
+    (SYNC, 'resolve-drops-settle', '                  (plist-put :base (plist-get review :node))\n',
+     '                  (plist-put :settle nil)\n                  (plist-put :base (plist-get review :node))\n'),
+    (SYNC, 'resolve-drops-a-newer-revision',
+     '                  (plist-put :hash (techo-sync--text-hash text))\n                  (techo-sync-behind-settled))))',
+     '                  (plist-put :hash (techo-sync--text-hash text))\n                  (plist-put :behind nil))))'),
+    (SYNC, 'resolve-keeps-a-revision-it-holds',
+     '                  (plist-put :hash (techo-sync--text-hash text))\n                  (techo-sync-behind-settled))))',
+     '                  (plist-put :hash (techo-sync--text-hash text)))))'),
+    (SYNC, 'resolve-keeps-a-wait', ':refusal-code :head :result :waiting))', ':refusal-code :head :result))'),
+    (SYNC, 'review-ended-keeps-the-why', '    (when (plist-get record :behind)\n      (setq record (plist-put record :behind\n',
+     '    (when nil\n      (setq record (plist-put record :behind\n'),
+    (SYNC, 'resolve-techo-at-unchecked',
+     '          ((and (not theirs)\n                (let ((value (plist-get projected :value))',
+     '          ((and nil (not theirs)\n                (let ((value (plist-get projected :value))'),
+    (SYNC, 'review-resume-keeps-the-stop', '      (when (or (plist-get record :stopped) (plist-get record :waiting))\n',
+     '      (when (and nil (or (plist-get record :stopped) (plist-get record :waiting)))\n'),
+    (SYNC, 'take-busy-under-any-command', "(eq this-command 'techo-sync-resolve)", 't'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

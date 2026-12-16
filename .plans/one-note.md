@@ -256,8 +256,30 @@ A read with no answer, or whose answer shows no mark, settles
 nothing and is made again at the next poll. So is the read of a Note
 whose take is held (an open buffer), and of a Note whose last write
 is not acknowledged. A write recovered under a mark that is not the
-synced one marks its Note to settle again. Review has no way out
-but forget and enrol until M2b. **A `410` to the cursor `latest`
+synced one marks its Note to settle again.
+
+**Resolve is the way out of a review** (M2b2). A review keeps the
+server's version it was decided on, and the mark of the answer that
+showed it. `M-x techo-sync-resolve` keeps the file: in one commit
+the Note rests on that version, and the file goes as an ordinary
+edit, `If-Match` that revision under that mark. With `C-u` it takes
+that version into the file, as a feed write does, and sends nothing.
+
+| Resolve meets | What happens |
+|---|---|
+| unsaved edits in a buffer, keeping the file | refused: save first |
+| a request out, a stop, a Note not in review | refused, with the reason |
+| a `TECHO_AT` or content type the file changed, keeping the file | refused: upload never sends them. Taking the server's version is allowed |
+| a review an earlier build kept, with no version | refused: forget and enrol |
+| a hold on the write, taking the server's version | the review stays and the words say why |
+| a newer revision already waiting | it still waits, and the next poll reads it |
+| a restore learnt since the review | the Note still waits for its read: confirmed, the file then goes under the new mark; anything else is a review again, the file kept |
+| a file that already holds the version | nothing is sent |
+
+Resume clears a stop on a Note in review and keeps the review. The
+given-up request IDs of a resolved Note are dropped without a
+lookup: a review follows a start again, and a copy from before it
+cannot land (reasoned, not run). **A `410` to the cursor `latest`
 just gave,** under the same mark, stops the feed, and stays stopped
 at each poll without another start: no loop.
 
@@ -632,10 +654,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 348 shell ERT specifications: the shell with a fake
+- `make test` runs 365 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 590 mutants: 588 killed, 2
+- [The mutation record](shell-mutations.md): 617 mutants: 615 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
@@ -681,7 +703,7 @@ decide each Note's step; around them:
   build left `unknown` taken as settled; `unknown_request`'s head
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
-- `make check-e2e` (host): the round trip with url.el and with curl, 284
+- `make check-e2e` (host): the round trip with url.el and with curl, 286
   checks each, four `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4; the last polled first, M2a2),
   a `410` to a 48-character cursor (what this build does, not the
@@ -689,7 +711,7 @@ decide each Note's step; around them:
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
 - `make check-e2e-kills` (host): the round trip killed after each of its 25
   commits and file writes, with each transport, and finished ([store.md](store.md)).
-- `make check-e2e-breakages` (host): twenty-six deliberate breakages, each
+- `make check-e2e-breakages` (host): twenty-seven deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the
