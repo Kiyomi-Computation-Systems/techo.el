@@ -2920,9 +2920,17 @@ synced until one is removed or given a new ID"
 
 (defun techo-sync--save-events (record value hash)
   "Feed RECORD's machine what the save VALUE, its bytes hashing to HASH, changed.
-All of one save's events are taken together, or none of them."
+All of one save's events are taken together, or none of them.  A save
+whose Note is not the merge, in body, title, tags or anything else it
+projects to, drops the merge's undo record (`:merge'): the file no
+longer holds the merge, so a record kept can always be undone
+\(`techo-sync-undo-problem')."
   (let* ((id (plist-get record :id)) (old (plist-get record :save))
+         (merged (plist-get (plist-get record :merge) :merged))
          (record (plist-put (copy-sequence record) :hash hash))
+         (record (if (and merged (not (equal value merged)))
+                     (plist-put record :merge nil)
+                   record))
          (events
           (if (eq (plist-get record :machine) 'create)
               (unless (techo-sync--holds value old) '(save))
@@ -4362,14 +4370,17 @@ KIND says why the Note is in review: `restored', its read after the
 feed started again showed another version than its base while it had
 a local edit or its file had changed (`techo-sync-settle-outcome');
 `prose', `title' or `tags', both sides changed it after a final 412
-\(`techo-sync-decide', the review's `:reason').  NODE is the server's
-version the review was decided on, and MARK the restore mark its read
-showed: a resolve rests the Note on them (`techo-sync-resolved').
-NODE is nil for a review an earlier build kept.  Nil for a Note not in
-review.  Pure."
+\(`techo-sync-decide', the review's `:reason'); `undone', the person
+undid a merge (`techo-sync-undo-merge', the review's `:undone').  NODE
+is the server's version the review was decided on, and MARK the
+restore mark its read showed: a resolve rests the Note on them
+\(`techo-sync-resolved').  NODE is nil for a review an earlier build
+kept.  Nil for a Note not in review.  Pure."
   (let ((review (plist-get record :review)))
     (and review
-         (list :kind (or (plist-get review :reason) 'restored)
+         (list :kind (cond ((plist-get review :reason))
+                           ((plist-get review :undone) 'undone)
+                           (t 'restored))
                :node (plist-get review :node) :mark (plist-get review :mark)))))
 
 (defun techo-sync--text-hash (text)
@@ -4443,9 +4454,14 @@ MODIFIED is non-nil when a buffer visiting the file has unsaved edits.
 SYNCED is the restore mark synced to.  In words for the person, the
 first of: the Note is not in review, or its review, an earlier
 build's, keeps no server version; it is stopped, or its ID is in two
-files (`techo-sync--own-hold'); a 412's review (slice M2b3) whose read
-showed another mark than SYNCED, or whose Note is held: a restore came
-that the Note did not take; a request of it is out or owed; keeping
+files (`techo-sync--own-hold'); a write into its file, an undo's among
+them, is not acknowledged yet (`techo-sync--intent-words'); taking the
+server's version, the node is gone on the server; a 412's review
+\(slice M2b3) whose read showed another mark than SYNCED, or whose Note
+is held: a restore came
+that the Note did not take (a `restored' or `undone' review keeps its
+older mark: its Note is to settle, and sends nothing till its read
+does); a request of it is out or owed; keeping
 the file, a buffer has unsaved edits, for the saved text is what
 goes; the file cannot be read, is
 not valid text, or is no Note this slice syncs; keeping the file, its
@@ -4467,7 +4483,13 @@ write's, and the server's TECHO_AT replaces the file's.  Pure."
            (format "%s's review was kept by an earlier build, with no server version to \
 rest on: forget the Note, then enrol it again" name))
           (hold (format "%s cannot be resolved now: %s" name hold))
-          ((and (not (eq (plist-get review :kind) 'restored))
+          ;; A write not acknowledged, an undo's among them: its recovery
+          ;; decides the file first.
+          ((plist-get record :intent) (techo-sync--intent-words record))
+          ((and theirs (plist-get record :gone))
+           (format "%s is gone on the server, so there is no server version to take: %s"
+                   name (plist-get record :gone)))
+          ((and (not (memq (plist-get review :kind) '(restored undone)))
                 (or (plist-get record :held)
                     (and synced (not (equal (plist-get review :mark) synced)))))
            (format "%s's review was decided on a version read before the server was \
@@ -4993,8 +5015,9 @@ A command is under way (`this-command', which the command loop sets
 for each command and clears between them), or a recursive edit or a
 minibuffer is open: a buffer may be waiting in it, as `query-replace'
 at its prompt, on text that must not move under it.  OWN non-nil: the
-command under way is the one that writes, `techo-sync-resolve' run by
-the person, and only a recursive edit or a minibuffer counts."
+command under way is the one that writes, `techo-sync-resolve' or
+`techo-sync-undo-merge' run by the person, and only a recursive edit
+or a minibuffer counts."
   (or (> (recursion-depth) 0) (> (minibuffer-depth) 0) (and (not own) this-command t)))
 
 (defun techo-sync--judge-buffers (file buffers text &optional busy)
@@ -5018,21 +5041,41 @@ the read it sends is answered between commands."
                                (and buffers (file-readable-p file)
                                     (plist-get (techo-note-read file) :text)))))
 
+(defun techo-sync--intent-what (intent)
+  "Return what the worker's write of INTENT writes, in the person's words.
+A merge's (`:apply'), an undo's (`:undo'), or the server's version."
+  (cond ((plist-get intent :apply) "the merge")
+        ((plist-get intent :undo) "what it held before the merge")
+        (t "the server's version")))
+
+(defun techo-sync--intent-words (record)
+  "Return why RECORD's Note waits for its write intent, in the person's words.
+The worker's write is not acknowledged yet, and the next poll decides
+it (`techo-sync--recover-intent'): an undo's or a merge's, named so; or
+a write of the server's version, which the poll tries again."
+  (let ((name (techo-sync--name record)) (intent (plist-get record :intent)))
+    (cond ((plist-get intent :undo)
+           (format "the undo of %s's merge is not acknowledged yet: the next poll decides it"
+                   name))
+          ((plist-get intent :apply)
+           (format "the merge into %s is not acknowledged yet: the next poll decides it" name))
+          (t (format "a write of the server's version into %s is not acknowledged \
+yet: the next poll tries again" name)))))
+
 (defun techo-sync--file-problem (record &optional took)
   "Return why RECORD's file cannot take a server version now, or nil.
 It must exist, be open in no buffer but one that can take it too
 \(`techo-sync--open-buffer-problem'), hold no write not yet
 acknowledged, be readable, and hold the bytes last agreed.  TOOK
 non-nil: the person takes the server's version from a review
-\(`techo-sync-resolve'), and the bytes it holds are theirs to replace."
+\(`techo-sync-resolve'), or undoes a merge (`techo-sync-undo-merge'),
+and the bytes it holds are theirs to replace."
   (let ((file (plist-get record :file)))
     (cond ((not (file-exists-p file))
            (format "the file of an enrolled Note, %s, is gone: restore it, or \
 forget it" (file-name-nondirectory file)))
           ((techo-sync--open-buffer-problem file))
-          ((plist-get record :intent)
-           (format "a write of the server's version into %s is not acknowledged \
-yet: the next poll tries again" (file-name-nondirectory file)))
+          ((plist-get record :intent) (techo-sync--intent-words record))
           ((not (file-readable-p file))
            (format "%s cannot be read: make it readable, then poll again"
                    (file-name-nondirectory file)))
@@ -5161,9 +5204,17 @@ page being applied goes on."
 (defun techo-sync--settled (record)
   "Return RECORD with no `:settle', `:gone' or `:review': its read settled it.
 Its read showed its node: neither gone nor to be read again.  A key it
-does not hold is not added."
-  (dolist (key '(:settle :gone :review) record)
-    (when (plist-get record key) (setq record (plist-put record key nil)))))
+does not hold is not added.  A review of an undone merge stays
+\(`techo-sync-undo-merge'): only the person ends it.  It rests on
+RECORD's base and its mark, as the read left them."
+  (let ((review (plist-get record :review)))
+    (dolist (key '(:settle :gone :review))
+      (when (plist-get record key) (setq record (plist-put record key nil))))
+    (if (plist-get review :undone)
+        (plist-put record :review (thread-first (copy-sequence review)
+                                                (plist-put :node (plist-get record :base))
+                                                (plist-put :mark (plist-get record :base-mark))))
+      record)))
 
 (defun techo-sync--disk-hash (record)
   "Return the hash of the bytes of RECORD's file now, for its settle; or nil.
@@ -5589,18 +5640,28 @@ projection of the file's bytes, hashing to HASH.  The latest save is
 VALUE, the write intent and any hold of the merge go, and the merge's
 undo record is kept (`:merge'): the base and the head it merged, the
 file's projection before it, the merge, the head's revision and the
-body's hunks.  Pure."
-  (thread-first record
-                (plist-put :save value)
-                (plist-put :hash hash)
-                (plist-put :intent nil)
-                (plist-put :apply-held nil)
-                (plist-put :merge (list :base (plist-get before :base)
-                                        :local (plist-get intent :local)
-                                        :remote (plist-get intent :node)
-                                        :merged value
-                                        :revision (plist-get (plist-get intent :node) :revision)
-                                        :hunks (plist-get intent :hunks)))))
+body's hunks.  A merge made on an earlier one, the file still holding
+it (BEFORE's `:merge'), reaches back past it: the record keeps the
+earlier one's base and projection before it, the text the person
+saved, so an undo puts that back; the head, the merge, the revision
+and the hunks are this merge's, the hunks against this merge's own
+base.  Pure."
+  (let* ((earlier (plist-get before :merge))
+         (chained (and earlier (equal (plist-get intent :local) (plist-get earlier :merged)))))
+    (thread-first record
+                  (plist-put :save value)
+                  (plist-put :hash hash)
+                  (plist-put :intent nil)
+                  (plist-put :apply-held nil)
+                  (plist-put :merge (list :base (if chained (plist-get earlier :base)
+                                                  (plist-get before :base))
+                                          :local (if chained (plist-get earlier :local)
+                                                   (plist-get intent :local))
+                                          :remote (plist-get intent :node)
+                                          :merged value
+                                          :revision (plist-get (plist-get intent :node)
+                                                               :revision)
+                                          :hunks (plist-get intent :hunks))))))
 
 (defun techo-sync--applied (id intent text hash)
   "Acknowledge the merge TEXT, its bytes hashing to HASH, in node ID's file.
@@ -5628,10 +5689,237 @@ its intent cleared: the file holds the merge, the record does not."
                                            (techo-sync--merged (plist-get taken :record)
                                                                record intent value hash)))
          (techo-sync--log 'user "%s: the server's revision %s is merged into the file, \
-which goes to the server as a new edit" (techo-sync--name record)
+which goes to the server as a new edit; M-x techo-sync-undo-merge puts back what the file \
+held before the merge" (techo-sync--name record)
                           (plist-get (plist-get intent :node) :revision))
          (techo-sync--after-step id (plist-get taken :next) (plist-get taken :sends)
                                  context))))))
+
+;;;; Undoing a merge (slice M2b4)
+
+(defun techo-sync--undone-value (merge)
+  "Return what undoing MERGE, a Note's undo record (`:merge'), writes.
+The file's projection before the merge, its title, body and tags, with
+the merge's props: the head's TECHO_AT, which the upload never sends,
+so a file holding another could never be resolved by keeping it.
+Pure."
+  (plist-put (copy-sequence (plist-get merge :local)) :props
+             (plist-get (plist-get merge :merged) :props)))
+
+(defun techo-sync--undone-words (record &optional changed)
+  "Return the words of the review RECORD's Note is in once its merge is undone.
+What the file holds, what is sent and when, and the ways out
+\(`techo-sync-resolve').  CHANGED non-nil: the file changed while the
+undo was written, and holds neither the merge nor what it held before
+\(`techo-sync--recover-intent').  Pure."
+  (let ((name (techo-sync--name record))
+        (revision (plist-get (plist-get record :base) :revision)))
+    (format "%s %s; nothing is sent till it is resolved on the server's revision %s: %s"
+            name
+            (if changed
+                "changed while Techo was undoing its merge, so it holds neither the merge \
+nor what it held before"
+              (format "holds again what it held before the merge of the server's revision %s"
+                      (plist-get (plist-get record :merge) :revision)))
+            revision techo-sync--review-ways-out)))
+
+(defun techo-sync-undone-review (record)
+  "Return the review RECORD's Note is in once its merge is undone.
+A review of the record, as a `restored' one is, with no `:reason': no
+step of the table ends it, only the person (`techo-sync-resolve').  It
+is `:undone', and rests on the base and its mark now: the version the
+Note last agreed with the server, the head while the merge's request
+is not answered, the merge once it is.  A newer revision the feed left
+waiting (`:behind') still waits, and the next poll reads it once the
+review is resolved.  Keeping the file sends it on top of the base;
+taking the server's version writes the base into the file.  Pure."
+  (let ((base (plist-get record :base)))
+    (list :undone t :revision (plist-get base :revision)
+          :words (techo-sync--undone-words record)
+          :node base :mark (plist-get record :base-mark))))
+
+(defun techo-sync-undo-problem (record read &optional modified)
+  "Return why the merge of RECORD's Note may not be undone now, or nil.
+READ is its file as `techo-note-read' gives it, nil when it cannot be
+read; MODIFIED is non-nil when a buffer visiting the file has unsaved
+edits.  In words for the person, the first of: no merge to undo, its
+undo record (`:merge') gone or never made; the Note stopped, or its ID
+in two files (`techo-sync--own-hold'); its node gone on the server
+\(`:gone'), so no version is left to resolve on; in review already; to settle
+since the feed started again; not at rest in `idle': a request of it
+out, owed or not settled, as a held Note's is; unsaved edits, which
+saved would change the file from the merge; a file that cannot be
+read, or that no longer holds the merge, changed since; what it held
+before the merge cannot be written into it.  Pure."
+  (let* ((name (techo-sync--name record))
+         (merge (plist-get record :merge))
+         (hold (techo-sync--own-hold record))
+         (text (plist-get read :text))
+         (value (and text (plist-get (techo-note-project text) :value))))
+    (cond ((null merge) (format "%s has no merge to undo" name))
+          (hold (format "%s's merge cannot be undone now: %s" name hold))
+          ((plist-get record :gone)
+           (format "%s is gone on the server, so its merge cannot be undone: %s"
+                   name (plist-get record :gone)))
+          ((plist-get record :review)
+           (format "%s is in review: resolve it first, with M-x techo-sync-resolve" name))
+          ((plist-get record :settle)
+           (format "%s is to be read again since the feed started again: undo once that read \
+settles it" name))
+          ((or (plist-get record :in-flight) (plist-get record :owed)
+               (not (eq (plist-get record :state) 'idle)))
+           (format "%s has a request out or not settled: wait for its answer, then undo" name))
+          (modified (format "%s has unsaved edits in a buffer: revert them, then undo" name))
+          ((null read) (format "%s cannot be read: make it readable, then undo" name))
+          ((not (equal value (plist-get merge :merged)))
+           (format "%s changed since the merge, so there is nothing to undo safely" name))
+          (t (let ((injected (techo-note-inject text (techo-sync--undone-value merge))))
+               (and (plist-get injected :refused)
+                    (format "what %s held before the merge cannot be written into it now (%s)"
+                            name (techo-sync--refusal-words injected))))))))
+
+;;;###autoload
+(defun techo-sync-undo-merge (file)
+  "Put back what FILE held before its Note's merge, and put the Note in review.
+A merge after a final 412 (`techo-sync--apply-merge') keeps an undo
+record while the file holds it, its request answered or not.  Undone,
+the file holds again its title, body and tags from before the merge,
+with the server's TECHO_AT, written as a feed write is, into an open
+buffer too (`techo-sync--write-undo'), and the Note is in review,
+`undone', on the version it last agreed with the server
+\(`techo-sync-undone-review').  Nothing is sent till the person
+resolves it (`techo-sync-resolve'): keeping the file sends it on top
+of that version; taking the server's version writes that version.
+Nothing is changed when the command refuses
+\(`techo-sync-undo-problem') or the write is held, and the person is
+told why.  When no store opens, return why (`techo-sync--command')."
+  (interactive (list (or (buffer-file-name)
+                         (user-error "Techo: this buffer visits no file"))))
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (if (null (techo-sync--record-of-file file))
+         (techo-sync--log 'user "%s is not synced: there is no merge to undo"
+                          (file-name-nondirectory file))
+       (techo-sync--undo file)))))
+
+(defun techo-sync--undo-hold-words (why)
+  "Return WHY, the words of a hold on a write into a Note, for an undo.
+They were a feed write's, which a poll tries again; a poll never makes
+an undo again, so they say to run the undo again.  Pure."
+  (replace-regexp-in-string
+   "the next poll tries again" "M-x techo-sync-undo-merge tries again"
+   (replace-regexp-in-string "then poll again" "then run M-x techo-sync-undo-merge again"
+                             why t t)
+   t t))
+
+(defun techo-sync--undo (file)
+  "Undo the merge in FILE, per `techo-sync-undo-merge', or tell why not.
+Judged on the record and the file as they are now: the undo's own
+refusals first (`techo-sync-undo-problem'), then what holds a
+person's take of the server's version (`techo-sync--file-problem',
+`techo-sync--write-problem'), in an undo's words
+\(`techo-sync--undo-hold-words')."
+  (let* ((record (techo-sync--conflict-settled (techo-sync--record-of-file file)))
+         (id (plist-get record :id))
+         (read (techo-sync--resolve-read file))
+         (problem (techo-sync-undo-problem record read (techo-sync--modified-p file)))
+         (held (and (not problem)
+                    (or (techo-sync--file-problem record t)
+                        (techo-sync--write-problem id record)))))
+    (cond (problem (techo-sync--log 'user "%s" problem))
+          (held (techo-sync--log 'user "%s: the merge was not undone: %s"
+                                 (techo-sync--name record) (techo-sync--undo-hold-words held)))
+          (t (techo-sync--write-undo id record read)))))
+
+(defun techo-sync--write-undo (id record read)
+  "Write what the file of RECORD, node ID's, held before its merge; acknowledge it.
+READ is the file as read just now, holding the merge.  The buffers are
+judged once more just before the change, and Emacs must not be in the
+middle of a command but the undo itself (`techo-sync--judge-buffers',
+`techo-sync--busy-p'): held, nothing changes.  Then, in one stretch
+\(`techo-note-replace-and-write'): the buffer visiting the file, if
+any, takes the text; the write intent, (:undo t :before :after), the
+file's hash as read and the text's, commits with the review
+\(`techo-sync-undone-review'), so from then on nothing is sent till the
+person resolves, whatever cuts the undo short; the worker's write;
+then the acknowledgement (`techo-sync--undone').  A write that fails
+before its rename leaves the file as it was, and its intent is decided
+at once (`techo-sync--recover-intent'): retired, with its review.  A
+directory sync that fails after it leaves the intent, and the next
+poll's recovery decides it.  The scope's lock is checked first."
+  (let* ((file (plist-get record :file)) (name (techo-sync--name record))
+         (text (plist-get (techo-note-inject
+                           (plist-get read :text)
+                           (techo-sync--undone-value (plist-get record :merge)))
+                          :text))
+         (intent (list :undo t :before (plist-get read :hash)
+                       :after (techo-sync--text-hash text)))
+         (buffers (techo-note-buffers file))
+         ;; The person's own undo under way is no command to wait for.
+         (why (techo-sync--judge-buffers file buffers (plist-get read :text)
+                                         (techo-sync--busy-p
+                                          (eq this-command 'techo-sync-undo-merge)))))
+    (cond
+     (why (techo-sync--log 'user "%s: the merge was not undone: %s" name
+                           (techo-sync--undo-hold-words why)))
+     ((techo-store-in-transaction-p techo-sync--store)
+      (error "Techo: a file write inside a store transaction"))
+     (t
+      (techo-sync--check-lock)
+      (let ((receipt
+             (condition-case problem
+                 (techo-note-replace-and-write
+                  (car buffers) file text (plist-get read :attributes)
+                  (lambda ()
+                    ;; The intent and the review, in a commit of their own
+                    ;; before the write.
+                    (let ((now (techo-sync-record id)))
+                      (techo-store-put-record
+                       techo-sync--store id
+                       (thread-first now
+                                     (plist-put :review (techo-sync-undone-review now))
+                                     (plist-put :intent intent))))))
+               (techo-note-buffer-refused
+                (techo-sync--log 'user "%s: the merge was not undone: its buffer would not \
+take the change: %s; M-x techo-sync-undo-merge tries again" name
+                                 (error-message-string (nth 2 problem)))
+                nil)
+               (techo-note-not-synced
+                (techo-sync--log 'user "%s holds again what it held before the merge, but its \
+sync failed: the next poll tries again, and the Note is in review meanwhile" name)
+                nil)
+               (techo-note-error
+                (techo-sync--log 'user "%s: the merge was not undone: its write failed (%s)"
+                                 name (error-message-string problem))
+                ;; Decided at once, by the file's bytes.
+                (let ((now (techo-sync-record id)))
+                  (when (plist-get now :intent) (techo-sync--recover-intent id now)))
+                nil))))
+        (when receipt
+          (techo-sync--undone id text (plist-get receipt :hash))))))))
+
+(defun techo-sync--undone (id text hash)
+  "Acknowledge the undo written in node ID's file: TEXT, its bytes hashing to HASH.
+A commit of its own: TEXT's projection is the latest save, HASH its
+hash, the write intent goes, and so does the merge's undo record: the
+merge is undone.  The review the intent committed with stays, and the
+person is told it, with its ways out (`techo-sync-resolve'); a Note
+whose review went meanwhile is told the undo is taken."
+  (let ((record (techo-sync-record id))
+        (value (plist-get (techo-note-project text) :value)))
+    (techo-store-put-record
+     techo-sync--store id
+     (thread-first record
+                   (plist-put :save value)
+                   (plist-put :hash hash)
+                   (plist-put :merge nil)
+                   (plist-put :intent nil)))
+    (if (plist-get record :review)
+        (techo-sync--log 'user "%s is in review: %s" (techo-sync--name record)
+                         (plist-get (plist-get record :review) :words))
+      (techo-sync--log 'user "%s holds again what it held before the merge"
+                       (techo-sync--name record)))))
 
 (defun techo-sync--recover-intents ()
   "Decide each write intent in the store, Note by Note.
@@ -5646,9 +5934,10 @@ the session (`techo-sync--check-lock')."
         (condition-case problem
             (techo-sync--recover-intent id record)
           (techo-sync-not-open (signal (car problem) (cdr problem)))
-          (error (techo-sync--log 'user "%s: the write of the server's version \
-into it was not decided: %s; the next poll tries again"
+          (error (techo-sync--log 'user "%s: the write of %s into it was not \
+decided: %s; the next poll tries again"
                                   (techo-sync--name record)
+                                  (techo-sync--intent-what (plist-get record :intent))
                                   (error-message-string problem))))))))
 
 (defun techo-sync--synced-again (file name what)
@@ -5675,24 +5964,37 @@ acknowledged as the feed does (`techo-sync--acknowledge'), and the
 Note is to settle again (`:settle') when that node was read under a
 mark no longer synced to; a merge's (`:apply', slice M2b3) is
 acknowledged as its write is (`techo-sync--applied'), and the Note
-takes `apply'.  A sync that fails keeps the intent, and is logged.
+takes `apply'; an undo's (`:undo', slice M2b4) too
+\(`techo-sync--undone'), and the Note stays in the review its intent
+committed with.  A sync that fails keeps the intent, and is logged.
 Anything else, a file gone, refused or holding other bytes: the
-intent is dropped, and the file named.  The scope's lock is checked
-before anything is synced or written."
+intent is dropped, and the file named; an undo's takes the merge's
+undo record with it, and the Note stays in review, for the file
+holds neither the merge nor what it replaced.  An undo never written
+ends its review too: the merge is as it was.  The scope's lock is
+checked before anything is synced or written."
   (let* ((non-essential t)
          (intent (plist-get record :intent))
          (file (plist-get record :file))
          (read (and (file-exists-p file) (techo-note-read file)))
          (hash (plist-get read :hash))
          (name (techo-sync--name record))
-         (what (if (plist-get intent :apply) "the merge"
-                 "the server's version")))
+         (what (techo-sync--intent-what intent)))
     (techo-sync--check-lock)
     (cond
      ((equal hash (plist-get intent :before))
-      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
-      (techo-sync--log 'step "%s: %s was never written into it; its write intent is \
-retired" name what))
+      ;; An undo never written leaves the merge as it was: no review.
+      (techo-store-put-record techo-sync--store id
+                              (plist-put (if (plist-get intent :undo)
+                                             (plist-put record :review nil)
+                                           record)
+                                         :intent nil))
+      (techo-sync--log (if (plist-get intent :undo) 'user 'step) "%s: %s was never \
+written into it; its write intent is retired" name what))
+     ((and (plist-get intent :undo) (equal hash (plist-get intent :after)))
+      ;; An undo written: acknowledged as its write would have been.
+      (when (techo-sync--synced-again file name what)
+        (techo-sync--undone id (plist-get read :text) hash)))
      ((and (plist-get intent :apply) (equal hash (plist-get intent :after)))
       ;; A merge written: acknowledged as its write would have been.
       (when (techo-sync--synced-again file name what)
@@ -5709,6 +6011,22 @@ retired" name what))
          intent (plist-get read :text) hash)
         (techo-sync--log 'step "%s: revision %s written from the server, \
 acknowledged" name (plist-get (plist-get intent :node) :revision))))
+     ((plist-get intent :undo)
+      ;; Neither the merge nor what it replaced: nothing to undo, and the
+      ;; review stays, in words that say so, so nothing is sent till the
+      ;; person resolves.
+      (let* ((review (plist-get record :review))
+             (review (if (plist-get review :undone)
+                         (plist-put (copy-sequence review) :words
+                                    (techo-sync--undone-words record t))
+                       review)))
+        (techo-store-put-record techo-sync--store id
+                                (thread-first record
+                                              (plist-put :intent nil)
+                                              (plist-put :merge nil)
+                                              (plist-put :review review)))
+        (techo-sync--log 'user "%s changed after Techo began to write %s into it: that \
+write is dropped, and the Note is in review: %s" name what (plist-get review :words))))
      (t
       (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
       (techo-sync--log 'user "%s changed after Techo began to write %s into it: that \

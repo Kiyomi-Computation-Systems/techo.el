@@ -309,8 +309,8 @@ The merge is by line, from the common base
 byte-compiled). It is made again from the file as it is when the
 file can take a write, by the open-buffer rules. The write commits
 an intent first; one commit then takes the apply, the save, and an
-undo record `:merge` (base, local, remote, merged, revision, hunks)
-for M2b4. A crash between is finished or retired at the next
+undo record `:merge` (base, local, remote, merged, revision, hunks).
+A crash between is finished or retired at the next
 session, by the file's hash. The merge takes the head's `TECHO_AT`.
 
 **What the server is told it agreed to is the head, never the
@@ -327,6 +327,34 @@ changed `TECHO_AT` or its content type. A review here keeps the
 head and its mark, and [resolve](#the-stops) is its way out. A
 restore learnt while a Note is in such a review ends the review:
 the hold decides afresh.
+
+**A merge can be undone** (M2b4) while the file still holds it.
+`M-x techo-sync-undo-merge` writes back the title, body and tags the
+file held before the merge, by the open-buffer rules, and puts the
+Note in review `undone`: nothing is sent until
+[resolve](#the-stops). The review rests on the version the Note
+last agreed with the server: the head before the merge is sent, the
+merge's revision after its `200`. So keeping the file sends the
+earlier text on top of it, and `C-u` takes it back.
+
+| Undo meets | What happens |
+|---|---|
+| no merge, a stop, a review, a Note to settle or gone | refused, with the reason |
+| a request out or not settled | refused: wait for it |
+| unsaved edits, or a file that no longer holds the merge | refused |
+| a file that cannot take a write | nothing changes; run the undo again |
+
+The undo keeps the server's `TECHO_AT`: upload never sends one, so
+the old value could never be resolved. Any save that changes the
+Note drops the undo record. A second merge straight after a first
+keeps the first's earlier text, so the undo reaches what the person
+saved. The write's intent commits with the review in one commit; at
+the next session a file still holding the merge ends the review and
+keeps the undo record, a file holding the earlier text is taken as
+undone, and any other text keeps the review and drops the record.
+No resolve goes while a write is not acknowledged. An undone review
+lasts across a start again: confirmed, it moves to the confirmed
+version; otherwise it becomes a review `restored`.
 
 **An op the guide does not list** is "this node changed", as the
 guide says: the item is taken as an update is (M2a1b). **A node that
@@ -649,7 +677,7 @@ decide each Note's step; around them:
   done: [machines.md](machines.md));
   starting again on a `410` (M2a2, done). Provisional landings, rollback
   proofs and a cache of heads are not built.
-- **The rest of the tables:** undoing a merge (M2b4), lookups after a
+- **The rest of the tables:** lookups after a
   `412` and recovery reads (M2b5); re-keying (M3e); the queue's order among Notes and
   its other steps (M3a).
 - **The rest of the Org contract:** local-only text and its anchors, a
@@ -699,10 +727,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 412 shell ERT specifications: the shell with a fake
+- `make test` runs 426 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 688 mutants: 686 killed, 2
+- [The mutation record](shell-mutations.md): 715 mutants: 713 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
@@ -748,7 +776,7 @@ decide each Note's step; around them:
   build left `unknown` taken as settled; `unknown_request`'s head
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
-- `make check-e2e` (host): the round trip with url.el and with curl, 295
+- `make check-e2e` (host): the round trip with url.el and with curl, 297
   checks each, four `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4; the last polled first, M2a2),
   a `410` to a 48-character cursor (what this build does, not the
@@ -756,7 +784,7 @@ decide each Note's step; around them:
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
 - `make check-e2e-kills` (host): the round trip killed after each of its 25
   commits and file writes, with each transport, and finished ([store.md](store.md)).
-- `make check-e2e-breakages` (host): twenty-eight deliberate breakages, each
+- `make check-e2e-breakages` (host): twenty-nine deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the

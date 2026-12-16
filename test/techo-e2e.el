@@ -45,6 +45,10 @@
 ;; race's save and a.org's, on the same lines, go to review, which the
 ;; person resolves after making the file hold both; a.org, archived by
 ;; the other device, is then a hand-off, which stops it.
+;;
+;; Undoing a merge (slice M2b4): m.org's merge, landed, is undone: the
+;; file holds the person's text again, in review, and nothing is sent
+;; till the person resolves, keeping the file, which one PUT sends.
 
 ;;; Code:
 
@@ -690,7 +694,10 @@ saves it, then resolves: one PUT, on top of the server's version."
   "Check a save over an unseen version that changed other lines: both are kept.
 The save's PUT meets a 412; the head is read; the file takes both
 sides' lines; the merge goes as a new request, `If-Match' the head's
-revision, and lands.  The Note is then forgotten."
+revision, and lands.  Then the person undoes it (M2b4): the file holds
+their text again, in review, and nothing is sent; resolved keeping the
+file, one PUT sends it, and the server holds their text.  The Note is
+then forgotten."
   (let* ((head (concat "#+title: Merge\n"))
          (lines (lambda (two five)
                   (concat "* one " techo-e2e-scripts "\n* " two "\n* three\n* four\n* " five
@@ -726,6 +733,29 @@ revision, and lands.  The Note is then forgotten."
                                                   (nth 2 l)))
                       techo-sync-log))
         record))
+    ;; M2b4: the person undoes the merge, then resolves keeping the file.
+    (let ((mine (funcall lines "TWO, mine" "five")))
+      (setq mark (techo-e2e-mark))
+      (techo-sync-undo-merge file)
+      (let ((record (techo-sync-record id)))
+        (techo-e2e-check "undo: the file holds the person's text again, in review; nothing sent"
+          (and (string-suffix-p (concat head mine) (techo-e2e-bytes file))
+               (eq (plist-get (techo-sync-review-of record) :kind) 'undone)
+               (eql (plist-get (plist-get (techo-sync-review-of record) :node) :revision)
+                    (1+ theirs))
+               (null (plist-get record :merge))
+               (string-search "techo-sync-resolve" (or (techo-sync-behind file) ""))
+               (null (techo-e2e-since mark)))
+          record (techo-e2e-bytes file) (techo-e2e-since mark)))
+      (techo-sync-resolve file)
+      (techo-e2e-wait)
+      (let ((node (techo-e2e-node id)) (record (techo-sync-record id)))
+        (techo-e2e-check "undo: resolved, keeping the file: one PUT; the server holds the person's text"
+          (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+               (equal (alist-get 'body node) mine) (eql (alist-get 'revision node) (+ 2 theirs))
+               (eq (plist-get record :state) 'idle) (null (plist-get record :review))
+               (not (techo-sync-pending-p record)))
+          (techo-e2e-since mark) record node)))
     (techo-sync-forget file)
     (techo-sync-poll)
     (techo-e2e-wait)))
