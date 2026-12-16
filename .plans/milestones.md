@@ -337,8 +337,8 @@ is first used.
 - **In five slices** (the owner, 2026-12-15): **M2b1, done
   2026-12-15,** an open, unmodified buffer takes the server's version,
   with the whole live-buffer write M2c held (view kept, undo list
-  emptied, marked saved); M2b2, one resolve command for every review,
-  `restored` included; M2b3, Decide and the line merge after a final
+  emptied, marked saved); **M2b2, done 2026-12-16,** one resolve
+  command for every review, `restored` included; M2b3, Decide and the line merge after a final
   `412`; M2b4, undoing a merge; M2b5, rule 9's lookups after a `412`.
   **Decided with the cut:** resolve stays outside the upload table;
   after a restore a hold "not as it was" goes to review `restored`,

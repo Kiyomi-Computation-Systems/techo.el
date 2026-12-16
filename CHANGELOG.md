@@ -22,14 +22,20 @@ Note round trip against a disposable server (`make check-e2e`).
   kept, the buffer's undo history is cleared, and nothing is sent. A
   buffer with unsaved edits still holds its Note back, and
   `techo-sync-behind` says to save or revert.
+- A Note in review has a way out: `M-x techo-sync-resolve`. It keeps
+  your file and sends it on top of the server's version the review
+  read. With `C-u` it takes that server's version into the file
+  instead and sends nothing. It refuses while a buffer has unsaved
+  edits, and it will not keep a file whose `TECHO_AT` or content
+  type you changed. `techo-sync-resume` on a stopped Note in review
+  clears the stop and keeps the review.
 - A `410` from the server's feed, or a restore of the server from a
   backup, no longer stops the feed. The client starts again: it reads
   each Note once. A Note the server holds as before carries on. A
   Note the server holds differently takes the server's version, and
   the message names the revision lost; if it has an edit of yours it
   goes into review instead, and nothing is sent or overwritten.
-  Forgetting the Note and enrolling it again is the way out of
-  review for now. `techo-sync-behind` names each.
+  `techo-sync-behind` names each.
 - A change of a kind this client does not know is taken as "this
   Note changed", as the server's guide says; it no longer stops the
   feed.

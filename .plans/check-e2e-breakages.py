@@ -43,8 +43,9 @@ BREAKAGES = (
     (SYNC, 'create-request-id-not-sent', '("Techo-Request-Id" . ,(plist-get record :rid)))',
      '("X-Not-Techo" . ,(plist-get record :rid)))'),
     (SYNC, 'race-not-redecided',
-     "     ((or (techo-sync-local-edit-p record)\n          (not (eql (plist-get record :generation)\n"
-     "                    (plist-get techo-sync--feed :generation))))",
+     "     ((and (not took)\n           (or (techo-sync-local-edit-p record)\n"
+     "               (not (eql (plist-get record :generation)\n"
+     "                         (plist-get techo-sync--feed :generation)))))",
      '     (nil'),
     (SYNC, 'edited-against-the-server-value',
      "  (let ((save (plist-get record :save)) (agreed (plist-get record :agreed)))",
@@ -83,6 +84,9 @@ BREAKAGES = (
     # M2b1: an open, unmodified buffer takes the server's version; without it the buffer is left stale.
     (SYNC, 'open-buffer-not-refreshed', '                     (car buffers) file text (plist-get read :attributes)',
      '                     nil file text (plist-get read :attributes)'),
+    # M2b2: keeping the file agrees what the review's node means for it; agreeing the file's own text sends nothing.
+    (SYNC, 'resolve-agrees-the-file', '(plist-put :agreed (plist-get agreed :value))',
+     '(plist-put :agreed (plist-get (techo-note-project text) :value))'),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.

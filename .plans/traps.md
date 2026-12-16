@@ -1302,3 +1302,17 @@ rule that avoids it.
   Seen once, 2026-12-16; the mutant was not named by the crash.
 - **Rule:** a runner that captures another program's output decodes
   it with `errors='replace'`.
+
+## `this-command` is set inside the command that asks
+
+- **Expected:** a test for "a command is under way" lets the
+  person's own command write.
+- **Happened:** `techo-sync--busy-p` reads `this-command`, which is
+  the command itself while it runs, so `C-u M-x techo-sync-resolve`
+  on a Note open in a buffer was always held.
+- **See it again:**
+  `python3 -B .plans/check-shell-mutations.py --only take-busy-by-its-own-command`
+  fails `techo-sync-test-take-theirs-writes-the-reviews-version`.
+  Reproduced 2026-12-16.
+- **Rule:** a check of `this-command` excepts the one command that
+  makes it, by name, and nothing else.

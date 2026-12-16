@@ -2627,9 +2627,10 @@ restore mark, which every Note waits for, is resumed first: its read
 goes again, with a new budget, and a Note stopped while holding its
 request after a restore keeps its own stop and reason.  A Note in a
 state this slice sends nothing from stays stopped, saying why.  A Note
-in review (`:review') stays so, its reason said again: forgetting it
-and enrolling it again is its way out.  One event, with what it
-sends.  When no store opens, return why (`techo-sync--command')."
+in review (`:review') stays so, its reason and its ways out said
+again (`techo-sync-resolve'); a stop or a wait it has goes, so a
+resolve can take it.  One event, with what it sends.  When no store
+opens, return why (`techo-sync--command')."
   (interactive (list (or (buffer-file-name)
                          (user-error "Techo: this buffer visits no file"))))
   (techo-sync--command
@@ -2649,6 +2650,10 @@ See `techo-sync-resume'."
     (cond
      (own (techo-sync--log 'user "%s stays stopped: %s" (techo-sync--name record) own))
      ((plist-get record :review)
+      ;; Its stop or wait goes, so a resolve can take it; the review stays.
+      (when (or (plist-get record :stopped) (plist-get record :waiting))
+        (techo-store-put-record techo-sync--store (plist-get record :id)
+                                (plist-put (plist-put record :stopped nil) :waiting nil)))
       (techo-sync--log 'user "%s stays in review: %s" (techo-sync--name record)
                        (plist-get (plist-get record :review) :words)))
      ((not (or (eq (plist-get record :state) 'stalled)
@@ -2675,6 +2680,91 @@ stall it, every dispatch after would wait again.  In the event open."
                    (plist-put :waiting nil)))
     (when stalled
       (techo-sync--step (plist-get record :id) 'resume))))
+
+;;;###autoload
+(defun techo-sync-resolve (file &optional theirs)
+  "Resolve the review of FILE's Note: keep the file, or, THEIRS, the server's.
+Keep it, as it is on disk: the Note rests on the server's version the
+review was decided on, and the file is a local edit to send on top
+of it (`techo-sync-resolved'), in one commit; then the next dispatch
+sends it.  With a prefix argument, THEIRS: that server version is
+written into the file, and an open buffer, as a feed write is
+\(`techo-sync--write-target'), and nothing is sent; what holds a feed
+write, such as unsaved edits, leaves the review as it was, saying
+why.  Either way nothing is changed when the command refuses
+\(`techo-sync-resolve-problem'), and the person is told why.  When no
+store opens, return why (`techo-sync--command')."
+  (interactive (list (or (buffer-file-name)
+                         (user-error "Techo: this buffer visits no file"))
+                     current-prefix-arg))
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (if (null (techo-sync--record-of-file file))
+         (techo-sync--log 'user "%s is not synced: there is nothing to resolve"
+                          (file-name-nondirectory file))
+       (if theirs (techo-sync--take-theirs file) (techo-sync--keep-mine file))))))
+
+(defun techo-sync--resolve-read (file)
+  "Return FILE as `techo-note-read' gives it, or nil when it cannot be read."
+  (and (file-readable-p file)
+       (condition-case nil (techo-note-read file) (error nil))))
+
+(defun techo-sync--modified-p (file)
+  "Return non-nil when a buffer visiting FILE has unsaved edits."
+  (and (cl-some #'buffer-modified-p (techo-note-buffers file)) t))
+
+(defun techo-sync--keep-mine (file)
+  "Resolve the review of FILE's Note by keeping the file: one event.
+The file is read once, judged (`techo-sync-resolve-problem') and the
+record resolved on that text (`techo-sync-resolved'); it commits with
+the dispatch it falls due, and the write goes once that commits.  The
+person is told once it committed, or why it was refused."
+  (let ((said (techo-sync--event
+               (lambda ()
+                 (let* ((record (techo-sync--conflict-settled
+                                 (techo-sync--record-of-file file)))
+                        (read (techo-sync--resolve-read file))
+                        (problem (techo-sync-resolve-problem record read nil
+                                                             (techo-sync--modified-p file))))
+                   (if problem
+                       problem
+                     (let ((resolved (techo-sync-resolved record (plist-get read :text)))
+                           (revision (plist-get (plist-get (techo-sync-review-of record) :node)
+                                                :revision)))
+                       (techo-store-put-record techo-sync--store (plist-get record :id) resolved)
+                       (techo-sync--pump)
+                       (format "%s is resolved, keeping the file: %s" (techo-sync--name record)
+                               (cond ((not (techo-sync-pending-p resolved))
+                                      (format "it holds the server's revision %s already, so \
+nothing is sent" revision))
+                                     ((plist-get resolved :settle)
+                                      (format "it is sent on top of the server's revision %s \
+once the Note's read since the feed started again settles it" revision))
+                                     (t (format "it is sent on top of the server's revision %s"
+                                                revision)))))))))))
+    (techo-sync--log 'user "%s" said)))
+
+(defun techo-sync--take-theirs (file)
+  "Resolve the review of FILE's Note by taking the server's version into the file.
+Written as a feed write is, outside any event (`techo-sync--write-target'):
+the write intent commits, then the file and an open buffer take it,
+then the acknowledgement ends the review.  Held, the review stays."
+  (let* ((record (techo-sync--conflict-settled (techo-sync--record-of-file file)))
+         (problem (techo-sync-resolve-problem record (techo-sync--resolve-read file) t)))
+    (if problem
+        (techo-sync--log 'user "%s" problem)
+      (let* ((review (techo-sync-review-of record))
+             (revision (plist-get (plist-get review :node) :revision)))
+        (techo-sync--write-target (plist-get record :id) (plist-get review :node) nil nil
+                                  (plist-get review :mark))
+        (let ((after (techo-sync-record (plist-get record :id))))
+          (if (plist-get after :review)
+              (techo-sync--log 'user "%s stays in review, the server's revision %s not \
+taken: %s.  C-u M-x techo-sync-resolve tries again" (techo-sync--name record) revision
+                               (plist-get (plist-get after :behind) :why))
+            (techo-sync--log 'user "%s is resolved, taking the server's revision %s into \
+the file; nothing is sent" (techo-sync--name record) revision)))))))
 
 ;;;; Login and the key
 
@@ -3791,6 +3881,11 @@ this slice" op)))
                             (or (null snapshot)
                                 (> snapshot (plist-get base :revision)))))))))
 
+(defconst techo-sync--review-ways-out
+  "M-x techo-sync-resolve keeps the file and sends it on top of the server's version; \
+C-u M-x techo-sync-resolve takes the server's version into the file"
+  "The two ways out of a review, in its words (`techo-sync-resolve').")
+
 (defun techo-sync-settle-outcome (record node mark &optional disk)
   "Return what NODE, a read of RECORD's node, settles: a Note to settle.
 MARK is the restore mark the read's answer showed, nil for none.  DISK
@@ -3807,7 +3902,10 @@ Pure.  One of:
   (review . R)      the base's revision is not the server's, and the
                     Note has a local edit (`techo-sync-local-edit-p'),
                     or DISK is not the hash last agreed: R is the
-                    record's `:review', (:revision N :words W).
+                    record's `:review', (:revision N :words W :node
+                    NODE :mark MARK), NODE and MARK what a resolve
+                    rests the Note on (`techo-sync-resolved'), W
+                    naming its two ways out.
   (taken . WORDS)   the same with neither: NODE is written; WORDS tell
                     the person the revision the Note held is lost."
   (let* ((base (plist-get record :base))
@@ -3823,16 +3921,155 @@ strip it), so it settles nothing; it is read again at the next poll" name)))
            (cons 'review
                  (list :revision now
                        :words (format "%s has a local edit made on revision %s, which the \
-server no longer holds (it holds revision %s); nothing is sent or written: forget \
-the Note, then enrol it again" name held now))))
+server no longer holds (it holds revision %s); nothing is sent or written: %s"
+                                      name held now techo-sync--review-ways-out)
+                       :node node :mark mark)))
           ((and disk (not (equal disk (plist-get record :agreed-hash))))
            (cons 'review
                  (list :revision now
                        :words (format "%s changed on disk since revision %s, which the \
-server no longer holds (it holds revision %s); nothing is sent or written: forget \
-the Note, then enrol it again" name held now))))
+server no longer holds (it holds revision %s); nothing is sent or written: %s"
+                                      name held now techo-sync--review-ways-out)
+                       :node node :mark mark)))
           (t (cons 'taken (format "%s: the server no longer holds revision %s, which the \
 Note held; its file now holds the server's revision %s" name held now))))))
+
+;;;; Resolving a review (slice M2b2)
+
+(defun techo-sync-review-of (record)
+  "Return RECORD's review, (:kind KIND :node NODE :mark MARK); or nil.
+KIND says why the Note is in review: `restored', its read after the
+feed started again showed another version than its base while it had
+a local edit or its file had changed (`techo-sync-settle-outcome').
+NODE is the server's version the review was decided on, and MARK the
+restore mark its read showed: a resolve rests the Note on them
+\(`techo-sync-resolved').  NODE is nil for a review an earlier build
+kept.  Nil for a Note not in review.  Pure."
+  (let ((review (plist-get record :review)))
+    (and review
+         (list :kind 'restored :node (plist-get review :node)
+               :mark (plist-get review :mark)))))
+
+(defun techo-sync--text-hash (text)
+  "Return the hash of the bytes TEXT is in a Note file: UTF-8, Unix line ends."
+  (secure-hash 'sha256 (encode-coding-string text 'utf-8-unix)))
+
+(defun techo-sync--agreed-for (node text)
+  "Return what NODE means for a Note file holding TEXT: (:text NEW :value V).
+NEW is TEXT with NODE written in (`techo-note-inject'), and V its
+projection: what the file would hold and agree, had it taken NODE, as
+a feed write's acknowledgement agrees it (`techo-sync--acknowledge').
+Or inject's refusal, (:refused RULE :detail DETAIL).  Pure."
+  (let ((injected (techo-note-inject text (techo-sync--node-value node))))
+    (if (plist-get injected :refused)
+        injected
+      (list :text (plist-get injected :text)
+            :value (plist-get (techo-note-project (plist-get injected :text)) :value)))))
+
+(defun techo-sync--review-ended (record)
+  "Return RECORD with its review ended: at rest in `idle', nothing of it held.
+The review goes (`:review'), and what the Note kept of the write the
+review held back: given-up IDs and their requests (`:given-up',
+`:kept'), a refusal and its code, the head read, the result, and a
+wait (`:waiting').  A revision the feed left waiting (`:behind') still
+waits, its words no longer the review's: the next poll reads it.  A
+key it does not hold is not added.  Pure."
+  (let ((record (plist-put (copy-sequence record) :state 'idle)))
+    (dolist (key '(:review :given-up :kept :refused :refusal-code :head :result :waiting))
+      (when (plist-get record key) (setq record (plist-put record key nil))))
+    (when (plist-get record :behind)
+      (setq record (plist-put record :behind
+                              (plist-put (copy-sequence (plist-get record :behind)) :why
+                                         "its review was resolved, and the next poll reads it"))))
+    record))
+
+(defun techo-sync-resolved (record text)
+  "Return RECORD, in review, resolved to keep its file, whose text is TEXT.
+The Note rests on the server's version the review was decided on, its
+base, under the restore mark its read showed, its base's mark
+\(`techo-sync-review-of'); its agreement is what that version means
+for this file (`techo-sync--agreed-for'), the hash of those bytes the
+hash agreed.  TEXT's projection is the latest save, and its bytes'
+hash the save's: so TEXT, which differs, is a local edit still to
+send, and the next dispatch sends it, `If-Match' that revision, under
+that mark.  Should the server have moved on since, that write meets a
+412 or a `restored' as any write does.  The review ends
+\(`techo-sync--review-ended').  A Note to settle stays so (`:settle'):
+a start again since the review put its node in doubt, so nothing is
+sent till the Note's read settles it.  A revision the feed left
+waiting past the review's node still waits; one the node holds waits
+no more (`techo-sync-behind-settled').  The file is not changed.  TEXT
+is one `techo-sync-resolve-problem' passes.  Pure."
+  (let* ((review (techo-sync-review-of record))
+         (agreed (techo-sync--agreed-for (plist-get review :node) text)))
+    (thread-first (techo-sync--review-ended record)
+                  (plist-put :base (plist-get review :node))
+                  (plist-put :base-mark (plist-get review :mark))
+                  (plist-put :agreed (plist-get agreed :value))
+                  (plist-put :agreed-hash (techo-sync--text-hash (plist-get agreed :text)))
+                  (plist-put :save (plist-get (techo-note-project text) :value))
+                  (plist-put :hash (techo-sync--text-hash text))
+                  (techo-sync-behind-settled))))
+
+(defun techo-sync-resolve-problem (record read &optional theirs modified)
+  "Return why RECORD's review may not be resolved now, or nil.
+READ is its file as `techo-note-read' gives it, nil when it cannot be
+read.  THEIRS non-nil takes the server's version; nil keeps the file.
+MODIFIED is non-nil when a buffer visiting the file has unsaved edits.
+In words for the person, the first of: the Note is not in review, or
+its review, an earlier build's, keeps no server version; it is
+stopped, or its ID is in two files (`techo-sync--own-hold'); a
+request of it is out or owed; keeping the file, a buffer has unsaved
+edits, for the saved text is what goes; the file cannot be read, is
+not valid text, or is no Note this slice syncs; keeping the file, its
+TECHO_AT or content type is not the server version's, which keeping
+would never send, as a save that changes either stops a Note; the
+server's version cannot be written into it.  Taking the server's
+version, a buffer's edits hold its write, as they hold a feed
+write's, and the server's TECHO_AT replaces the file's.  Pure."
+  (let* ((name (techo-sync--name record))
+         (review (techo-sync-review-of record))
+         (hold (techo-sync--own-hold record))
+         (text (plist-get read :text))
+         (projected (and text (techo-note-project text)))
+         (agreed (and (plist-get review :node) (plist-get projected :value)
+                      (techo-sync--agreed-for (plist-get review :node) text))))
+    (cond ((null review)
+           (format "%s is not in review: there is nothing to resolve" name))
+          ((null (plist-get review :node))
+           (format "%s's review was kept by an earlier build, with no server version to \
+rest on: forget the Note, then enrol it again" name))
+          (hold (format "%s cannot be resolved now: %s" name hold))
+          ((or (plist-get record :in-flight) (plist-get record :owed))
+           (format "%s has a request out: resolve it once its answer is in" name))
+          ((and modified (not theirs))
+           (format "%s has unsaved edits in a buffer: save first, then resolve, which \
+sends the saved file" name))
+          ((null read) (format "%s cannot be read: make it readable, then resolve" name))
+          ((plist-get read :refused)
+           (format "%s is not valid text (%s): fix it, then resolve" name
+                   (techo-sync--refusal-words read)))
+          ((plist-get projected :refused)
+           (format "%s is not a Note this slice can sync (%s): fix it, then resolve" name
+                   (techo-sync--refusal-words projected)))
+          ((and (not theirs)
+                (let ((value (plist-get projected :value)) (node (plist-get review :node)))
+                  (not (and (equal (plist-get value :props)
+                                   (plist-get (techo-sync--node-value node) :props))
+                            (member (plist-get value :content-type)
+                                    (list :keep (plist-get node :content-type)))))))
+           ;; As a save that changes either stops a Note (`techo-sync--save-events').
+           (format "%s: a change of TECHO_AT or the content type is not in this slice, \
+and keeping the file would never send it: put it back, or take the server's version \
+with C-u M-x techo-sync-resolve" name))
+          ((plist-get agreed :refused)
+           (format "the server's version cannot be written into %s (%s): forget the \
+Note, then enrol it again" name (techo-sync--refusal-words agreed))))))
+
+(defun techo-sync--refusal-words (refusal)
+  "Return REFUSAL, a (:refused RULE :detail DETAIL), as \"RULE DETAIL\"."
+  (string-trim (format "%s %s" (plist-get refusal :refused)
+                       (or (plist-get refusal :detail) ""))))
 
 (defun techo-sync-behind-p (record)
   "Return non-nil when RECORD's Note is behind the server, and not gone.
@@ -4317,13 +4554,15 @@ read-only, and its whole text, widened, with no properties."
                     (widen)
                     (buffer-substring-no-properties (point-min) (point-max)))))))
 
-(defun techo-sync--busy-p ()
+(defun techo-sync--busy-p (&optional own)
   "Return non-nil while Emacs is in the middle of a command.
 A command is under way (`this-command', which the command loop sets
 for each command and clears between them), or a recursive edit or a
 minibuffer is open: a buffer may be waiting in it, as `query-replace'
-at its prompt, on text that must not move under it."
-  (or (> (recursion-depth) 0) (> (minibuffer-depth) 0) (and this-command t)))
+at its prompt, on text that must not move under it.  OWN non-nil: the
+command under way is the one that writes, `techo-sync-resolve' run by
+the person, and only a recursive edit or a minibuffer counts."
+  (or (> (recursion-depth) 0) (> (minibuffer-depth) 0) (and (not own) this-command t)))
 
 (defun techo-sync--judge-buffers (file buffers text &optional busy)
   "Return why BUFFERS, those visiting FILE now, keep a server version out; or nil.
@@ -4346,11 +4585,13 @@ the read it sends is answered between commands."
                                (and buffers (file-readable-p file)
                                     (plist-get (techo-note-read file) :text)))))
 
-(defun techo-sync--file-problem (record)
+(defun techo-sync--file-problem (record &optional took)
   "Return why RECORD's file cannot take a server version now, or nil.
 It must exist, be open in no buffer but one that can take it too
 \(`techo-sync--open-buffer-problem'), hold no write not yet
-acknowledged, be readable, and hold the bytes last agreed."
+acknowledged, be readable, and hold the bytes last agreed.  TOOK
+non-nil: the person takes the server's version from a review
+\(`techo-sync-resolve'), and the bytes it holds are theirs to replace."
   (let ((file (plist-get record :file)))
     (cond ((not (file-exists-p file))
            (format "the file of an enrolled Note, %s, is gone: restore it, or \
@@ -4362,8 +4603,9 @@ yet: the next poll tries again" (file-name-nondirectory file)))
           ((not (file-readable-p file))
            (format "%s cannot be read: make it readable, then poll again"
                    (file-name-nondirectory file)))
-          ((not (equal (plist-get (techo-note-read file) :hash)
-                       (plist-get record :agreed-hash)))
+          ((and (not took)
+                (not (equal (plist-get (techo-note-read file) :hash)
+                            (plist-get record :agreed-hash))))
            (format "%s changed on disk since its last agreement with the \
 server; merging is not in this slice" (file-name-nondirectory file))))))
 
@@ -4551,11 +4793,17 @@ is written" (techo-sync--name record) (plist-get node :revision)))
                  (if (eq kind 'apply) (techo-sync--settled after)
                    (plist-put (techo-sync--settled after) :settle 'read))))))))))
 
-(defun techo-sync--write-target (id node &optional fresh settle)
+(defun techo-sync--write-target (id node &optional fresh settle took)
   "Write NODE, a newer version of node ID, into its file.
 FRESH is non-nil when NODE came from a read of the node; SETTLE when
 that read settles a Note read again since the feed started again: the
-acknowledgement settles it (`techo-sync--settled').  Decided
+acknowledgement settles it (`techo-sync--settled').  TOOK, the
+restore mark NODE was read under, when the person takes NODE from a
+review (`techo-sync-resolve'): the Note's local edit, its review and
+the bytes its file holds are the person's to replace, so none holds
+the write, nor does that command under way (`this-command'), though
+any other does; the rest does too, and the acknowledgement ends the
+review.  Decided
 again just before the write, from the record as it is now: not
 locally edited, no request out, the same save as when the item was
 decided, not stopped and in no second file (`techo-sync-note-hold'),
@@ -4588,22 +4836,23 @@ scope's lock is checked before the change and the intent
 The caller goes on with the feed."
   (let* ((record (techo-sync-record id)) (base (plist-get record :base))
          (file (plist-get record :file))
-         (problem (or (techo-sync--file-problem record)
+         (hold (if took (techo-sync--own-hold record) (techo-sync-note-hold record)))
+         (problem (or (techo-sync--file-problem record took)
                       (techo-sync--write-problem id record)))
          (read (and (not problem) (techo-note-read file)))
          (injected (and (plist-get read :text)
                         (techo-note-inject (plist-get read :text)
                                            (techo-sync--node-value node)))))
     (cond
-     ((or (techo-sync-local-edit-p record)
-          (not (eql (plist-get record :generation)
-                    (plist-get techo-sync--feed :generation))))
+     ((and (not took)
+           (or (techo-sync-local-edit-p record)
+               (not (eql (plist-get record :generation)
+                         (plist-get techo-sync--feed :generation)))))
       (techo-sync--fall-behind
        id (plist-get node :revision)
        (format "%s was saved while the server's version was read; merging is \
 not in this slice" (file-name-nondirectory file))))
-     ((techo-sync-note-hold record)
-      (techo-sync--fall-behind id (plist-get node :revision) (techo-sync-note-hold record)))
+     (hold (techo-sync--fall-behind id (plist-get node :revision) hold))
      (problem (techo-sync--fall-behind id (plist-get node :revision) problem))
      ((not (and (equal (plist-get node :state) (plist-get base :state))
                 (equal (plist-get node :parent) (plist-get base :parent))))
@@ -4627,15 +4876,18 @@ not in this slice"
                            :after (secure-hash 'sha256 (encode-coding-string
                                                         text 'utf-8-unix))
                            :node node
-                           ;; The mark NODE was read under.
-                           :mark (plist-get (techo-store-sync techo-sync--store)
-                                            :synced)))
+                           ;; The mark NODE was read under: a review's, or
+                           ;; the one synced to for the feed's read.
+                           :mark (or took (plist-get (techo-store-sync techo-sync--store)
+                                                     :synced))))
              (buffers (techo-note-buffers file))
+             ;; The person's own resolve under way is no command to wait for.
+             (own (and took (eq this-command 'techo-sync-resolve)))
              ;; Judged again, last, as the buffers are now, and whether
              ;; Emacs is in the middle of a command: nothing from here to
              ;; the change reads input, runs a timer or takes process output.
              (why (techo-sync--judge-buffers file buffers (plist-get read :text)
-                                             (techo-sync--busy-p)))
+                                             (techo-sync--busy-p own)))
              (receipt nil))
         (if why
             (techo-sync--fall-behind id (plist-get node :revision) why)
@@ -4680,8 +4932,11 @@ intent is cleared, and any block (`:blocked'): the write is done.  A
 revision that waited and the base now holds is settled
 \(`techo-sync-behind-settled').  SETTLED non-nil: the write settles a
 Note read again since the feed started again, in this same commit
-\(`techo-sync--settled').  A commit of its own, outside any
-transaction."
+\(`techo-sync--settled').  A Note in review took the server's version
+\(`techo-sync-resolve'): its review ends in this same commit
+\(`techo-sync--review-ended'), whether the write is acknowledged now
+or by its recovery; a mark to settle stays.  A commit of its own,
+outside any transaction."
   (let* ((agreed (plist-get (techo-note-project text) :value))
          (record (thread-first record
                                (plist-put :base (plist-get intent :node))
@@ -4696,7 +4951,9 @@ transaction."
                                (plist-put :agreed-hash hash)
                                (plist-put :intent nil))))
     (techo-store-put-record techo-sync--store id
-                            (if settled (techo-sync--settled record) record))))
+                            (cond (settled (techo-sync--settled record))
+                                  ((plist-get record :review) (techo-sync--review-ended record))
+                                  (t record)))))
 
 (defun techo-sync--recover-intents ()
   "Decide each write intent in the store, Note by Note.
