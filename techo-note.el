@@ -30,7 +30,10 @@
 ;;   as strict UTF-8 (`techo-note-read'), and the worker's write
 ;;   (`techo-note-write'): a temporary file, fsync, a re-check of the
 ;;   target, rename, a directory sync, and no hook.  What blocks that
-;;   write (`techo-note-blocked', slice M1c2).
+;;   write (`techo-note-blocked', slice M1c2).  A buffer visiting the
+;;   file takes the text first, in a change group, then the file is
+;;   written and the buffer marked saved from the write's receipt
+;;   (`techo-note-replace-and-write', slice M2b1).
 ;;
 ;; Each function says which prototype function it came from.  One has
 ;; none: a newer auto-save file (`techo-note-newer-auto-save', product
@@ -607,6 +610,9 @@ that already starts with a drawer."
 (define-error 'techo-note-not-synced
               "The file is replaced, but its directory sync failed"
               'techo-note-error)
+(define-error 'techo-note-buffer-refused
+              "The buffer visiting the file would not take the change"
+              'techo-note-error)
 
 (defun techo-note-decode (bytes)
   "Return BYTES, a Note file's, as text: (:text TEXT), or a refusal.
@@ -797,6 +803,75 @@ file may get.  A remote buffer is never looked at.  After
                                (techo-note--attributes name))
                               identity))))))
      (buffer-list))))
+
+(defun techo-note-replace-and-write (buffer file text &optional expected before)
+  "Write TEXT to FILE by the worker's write; BUFFER, visiting FILE, takes it first.
+EXPECTED is passed to `techo-note-write', and BEFORE, when given, is
+called just before the file is written.  BUFFER nil: only the write.
+Return the write's receipt.
+
+BUFFER is unmodified and holds the text FILE holds; the caller has
+checked.  Its text changes first, in an open change group, through
+`replace-region-contents', so point, the mark, narrowing and folding
+outside the changed text stay; the disk then still matches the buffer,
+so Emacs asks nothing, and no lock file is taken.  A buffer that will
+not take the change (read-only text, an Org source block being edited
+in its own buffer, a change hook that fails), or whose text is then not
+TEXT, signals `techo-note-buffer-refused' with (FILE CAUSE): the change
+is cancelled and nothing is written.  Only then is the file written.
+A failure before the rename cancels the change too, and signals.  Once
+the file holds TEXT the change is accepted, and BUFFER marked saved
+from the receipt: the modification time and file number of the
+worker's own file, taken before its rename, never a stat after, which
+could be another program's file, so Emacs asks before the person's next
+save goes over that (S1); its coding UTF-8 with Unix line ends, the
+bytes written; its saved size its size, so auto-saving goes on.  The
+change is no undo step: the undo list is emptied, so `undo' cannot put
+the old text back as a local edit, nor undo the person's earlier, saved
+edits (J1).  A directory sync that fails after the rename
+\(`techo-note-not-synced') keeps the change, marks BUFFER saved from
+the receipt the signal carries, and signals.  BEFORE, the change and
+the write follow each other with nothing between them that reads
+input, runs a timer or takes process output.  From
+`techo-lb-replace-and-write'."
+  (if (null buffer)
+      (progn (when before (funcall before))
+             (techo-note-write file text expected))
+    (with-current-buffer buffer
+      (let ((group (prepare-change-group)) (undo buffer-undo-list)
+            ;; No undo data is truncated while the group is open.
+            (undo-outer-limit nil) (undo-limit most-positive-fixnum)
+            (undo-strong-limit most-positive-fixnum)
+            (taken nil) (receipt nil) (unsynced nil))
+        (unwind-protect
+            (progn
+              (activate-change-group group)
+              (condition-case cause
+                  (save-restriction
+                    (widen)
+                    (let ((create-lockfiles nil))
+                      (replace-region-contents (point-min) (point-max) (lambda () text)))
+                    (unless (equal (buffer-substring-no-properties (point-min) (point-max))
+                                   text)
+                      (error "Its text after the change is not the text to write")))
+                (error (signal 'techo-note-buffer-refused (list file cause))))
+              (when before (funcall before))
+              (setq receipt (condition-case problem
+                                (techo-note-write file text expected)
+                              (techo-note-not-synced
+                               (setq unsynced problem)
+                               (nth 2 problem))))
+              (setq taken t))
+          (if taken (accept-change-group group) (cancel-change-group group)))
+        (let ((attributes (plist-get receipt :attributes)))
+          (set-visited-file-modtime (file-attribute-modification-time attributes))
+          (setq buffer-file-number (file-attribute-file-identifier attributes)))
+        (setq buffer-file-coding-system 'utf-8-unix)
+        (setq buffer-saved-size (buffer-size))
+        (set-buffer-modified-p nil)
+        (unless (eq undo t) (setq buffer-undo-list nil))
+        (when unsynced (signal (car unsynced) (cdr unsynced)))
+        receipt))))
 
 (provide 'techo-note)
 

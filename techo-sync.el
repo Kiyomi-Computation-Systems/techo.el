@@ -45,9 +45,14 @@
 ;;
 ;; The feed: `techo-sync-poll' pages `/v1/changes' from the stored
 ;; cursor and applies the one case this slice has, a newer revision of
-;; an enrolled Note that is closed and not locally edited: read the
-;; node, decide again just before the write, write the file by the
-;; worker's write.
+;; an enrolled Note that is not locally edited: read the node, decide
+;; again just before the write, write the file by the worker's write.
+;; Its file may be open in one buffer, unmodified and holding the
+;; file's text (slice M2b1, `techo-sync-buffer-problem'): that buffer
+;; takes the text first, its view kept, nothing to undo, then the file,
+;; and the buffer is marked saved (`techo-note-replace-and-write').  Any
+;; other buffer holds the Note, and so does a buffer that will not take
+;; the change, or one met while Emacs is in the middle of a command.
 ;;
 ;; A Note that cannot take its item holds only itself (slice M2a1a):
 ;; its record keeps the highest revision known to wait and why
@@ -4264,17 +4269,93 @@ gone (`techo-sync--gone'), and a node alive brings a gone Note back
   (when (plist-get techo-sync--feed :page)
     (techo-sync--feed-next)))
 
+(defun techo-sync-buffer-problem (file buffers text &optional busy)
+  "Return why the buffers visiting FILE keep a server version out of it, or nil.
+FILE is the file's truename and TEXT what it holds, nil when it cannot
+be read as text.  BUFFERS holds what each live buffer visiting FILE is
+now, as `techo-sync--buffer-facts' gives it: (:file TRUENAME :modified
+FLAG :multibyte FLAG :read-only FLAG :text TEXT).  BUSY is non-nil
+while Emacs is in the middle of a command (`techo-sync--busy-p'),
+which a buffer may be waiting in.  None, or exactly one that is
+unmodified, still names FILE, is text, is writable and holds TEXT,
+while Emacs is between commands, keeps nothing out: that one takes the
+server's version (`techo-note-replace-and-write').  Any other holds
+the Note, so no typing is lost and no buffer is left stale.  Pure."
+  (let ((name (file-name-nondirectory file)))
+    (cond ((null buffers) nil)
+          ((cl-some (lambda (buffer) (plist-get buffer :modified)) buffers)
+           (format "%s has unsaved edits in a buffer: save or revert them, then poll \
+again" name))
+          ((cl-some (lambda (buffer) (not (equal (plist-get buffer :file) file))) buffers)
+           (format "%s is open in a buffer under another name: close it, then poll \
+again" name))
+          ((cdr buffers)
+           (format "%s is open in %d buffers: close all but one, then poll again"
+                   name (length buffers)))
+          ((not (plist-get (car buffers) :multibyte))
+           (format "%s is open in a buffer that is not text, as `find-file-literally' \
+makes one: close it, then poll again" name))
+          ((plist-get (car buffers) :read-only)
+           (format "%s is open in a read-only buffer: make it writable, or close it, \
+then poll again" name))
+          ((not (equal (plist-get (car buffers) :text) text))
+           (format "%s is open in a buffer that does not hold the file's text: revert \
+it, then poll again" name))
+          (busy "Emacs is in the middle of a command: the next poll tries again"))))
+
+(defun techo-sync--buffer-facts (buffer)
+  "Return what `techo-sync-buffer-problem' judges of BUFFER, as it is now.
+Its file name's truename, whether it is modified, multibyte or
+read-only, and its whole text, widened, with no properties."
+  (with-current-buffer buffer
+    (let ((non-essential t))
+      (list :file (file-truename (file-name-unquote buffer-file-name))
+            :modified (buffer-modified-p)
+            :multibyte enable-multibyte-characters
+            :read-only buffer-read-only
+            :text (save-restriction
+                    (widen)
+                    (buffer-substring-no-properties (point-min) (point-max)))))))
+
+(defun techo-sync--busy-p ()
+  "Return non-nil while Emacs is in the middle of a command.
+A command is under way (`this-command', which the command loop sets
+for each command and clears between them), or a recursive edit or a
+minibuffer is open: a buffer may be waiting in it, as `query-replace'
+at its prompt, on text that must not move under it."
+  (or (> (recursion-depth) 0) (> (minibuffer-depth) 0) (and this-command t)))
+
+(defun techo-sync--judge-buffers (file buffers text &optional busy)
+  "Return why BUFFERS, those visiting FILE now, keep a server version out; or nil.
+TEXT is what FILE holds; BUSY whether Emacs is in the middle of a
+command.  Judged by `techo-sync-buffer-problem' on each buffer as it
+is now."
+  (and buffers
+       (techo-sync-buffer-problem (file-truename file)
+                                  (mapcar #'techo-sync--buffer-facts buffers)
+                                  text busy)))
+
+(defun techo-sync--open-buffer-problem (file)
+  "Return why the buffers visiting FILE keep a server version out of it, or nil.
+FILE's text is read only when a buffer visits it.  Whether Emacs is in
+the middle of a command is judged only just before the change
+\(`techo-sync--write-target'): a poll the person asks for is one, and
+the read it sends is answered between commands."
+  (let ((buffers (techo-note-buffers file)))
+    (techo-sync--judge-buffers file buffers
+                               (and buffers (file-readable-p file)
+                                    (plist-get (techo-note-read file) :text)))))
+
 (defun techo-sync--file-problem (record)
   "Return why RECORD's file cannot take a server version now, or nil.
-It must exist, be open in no buffer, hold no write not yet
+It must exist, be open in no buffer but one that can take it too
+\(`techo-sync--open-buffer-problem'), hold no write not yet
 acknowledged, be readable, and hold the bytes last agreed."
   (let ((file (plist-get record :file)))
     (cond ((not (file-exists-p file))
            (format "the file of an enrolled Note, %s, is gone: restore it, or \
 forget it" (file-name-nondirectory file)))
-          ((techo-note-buffers file)
-           (format "%s is open in a buffer: close it, then poll again"
-                   (file-name-nondirectory file)))
+          ((techo-sync--open-buffer-problem file))
           ((plist-get record :intent)
            (format "a write of the server's version into %s is not acknowledged \
 yet: the next poll tries again" (file-name-nondirectory file)))
@@ -4331,7 +4412,7 @@ with M-x recover-file, or delete the auto-save file, then poll again"
                    (abbreviate-file-name auto-save))))))
 
 (defun techo-sync--feed-apply (item fetch)
-  "Bring ITEM's newer version to its closed file; read the node first when FETCH.
+  "Bring ITEM's newer version to its file; read the node first when FETCH.
 Nothing is read or written while the file cannot take it
 \(`techo-sync--file-problem', `techo-sync--write-problem'): the Note
 falls behind instead.  Return non-nil when the node is read, whose
@@ -4478,24 +4559,31 @@ acknowledgement settles it (`techo-sync--settled').  Decided
 again just before the write, from the record as it is now: not
 locally edited, no request out, the same save as when the item was
 decided, not stopped and in no second file (`techo-sync-note-hold'),
-the file's bytes those last agreed, and nothing that blocks or defers
-the write (`techo-sync--write-problem').  Then the write
-intent commits alone: the file's hash as read, the hash of the bytes
-to be written, NODE and the mark it was read under.  Then the
-worker's write (`techo-note-write'),
-checked against the file as read just before; only then is NODE the
-base and the written text's projection agreed, in a commit of its own
-that clears the intent, the write's acknowledgement
+no buffer but one that can take NODE too, the file's bytes those last
+agreed, and nothing that blocks or defers the write
+\(`techo-sync--file-problem', `techo-sync--write-problem').  The
+buffers are judged once more just before the change, and Emacs must
+not be in the middle of a command (`techo-sync--busy-p').  Then, in
+one stretch (`techo-note-replace-and-write'): the buffer visiting the
+file, if any, takes the text in an open change group; the write intent
+commits alone: the file's hash as read, the hash of the bytes to be
+written, NODE and the mark it was read under; the worker's write
+\(`techo-note-write'), checked against the file as read just before;
+the buffer's change accepted, and the buffer marked saved.  Only then
+is NODE the base and the written text's projection agreed, in a commit
+of its own that clears the intent, the write's acknowledgement
 \(`techo-sync--acknowledge').  No store transaction is open across the
 write.  A Note that cannot take NODE falls behind, NODE's revision
 waiting (`techo-sync--fall-behind'); when only a read could show why,
 another state or parent or a value its file cannot hold, a FRESH read
-is kept so the poll does not read it again (`:tried').  A directory
-sync that fails after the rename leaves the file holding NODE, and
-nothing agreed: the intent stays, and the Note is behind till the
-next poll decides it
-\(`techo-sync--recover-intents').  So does a write that fails before
-its rename.  The scope's lock is checked just before the intent
+is kept so the poll does not read it again (`:tried').  A buffer that
+will not take the change writes nothing, and commits no intent: the
+Note falls behind, and the next poll tries again.  A directory sync
+that fails after the rename leaves the file, and its buffer, holding
+NODE, and nothing agreed: the intent stays, and the Note is behind till
+the next poll decides it (`techo-sync--recover-intents').  So does a
+write that fails before its rename, its buffer as it was.  The
+scope's lock is checked before the change and the intent
 \(`techo-sync--check-lock'): a writer that lost it writes no file.
 The caller goes on with the feed."
   (let* ((record (techo-sync-record id)) (base (plist-get record :base))
@@ -4542,29 +4630,46 @@ not in this slice"
                            ;; The mark NODE was read under.
                            :mark (plist-get (techo-store-sync techo-sync--store)
                                             :synced)))
+             (buffers (techo-note-buffers file))
+             ;; Judged again, last, as the buffers are now, and whether
+             ;; Emacs is in the middle of a command: nothing from here to
+             ;; the change reads input, runs a timer or takes process output.
+             (why (techo-sync--judge-buffers file buffers (plist-get read :text)
+                                             (techo-sync--busy-p)))
              (receipt nil))
-        ;; The write intent, in a commit of its own before the write.
-        (techo-store-put-record techo-sync--store id
-                                (plist-put (copy-sequence record) :intent intent))
-        (setq receipt
-              (condition-case problem
-                  (techo-note-write file text (plist-get read :attributes))
-                (techo-note-not-synced
-                 (techo-sync--fall-behind
-                  id (plist-get node :revision)
-                  (format "%s holds the server's version, but its sync failed: \
+        (if why
+            (techo-sync--fall-behind id (plist-get node :revision) why)
+          (setq receipt
+                (condition-case problem
+                    (techo-note-replace-and-write
+                     (car buffers) file text (plist-get read :attributes)
+                     (lambda ()
+                       ;; The write intent, in a commit of its own before the write.
+                       (techo-store-put-record techo-sync--store id
+                                               (plist-put (copy-sequence record)
+                                                          :intent intent))))
+                  (techo-note-buffer-refused
+                   (techo-sync--fall-behind
+                    id (plist-get node :revision)
+                    (format "%s: its buffer would not take the change: %s; the next poll \
+tries again" (file-name-nondirectory file) (error-message-string (nth 2 problem))))
+                   nil)
+                  (techo-note-not-synced
+                   (techo-sync--fall-behind
+                    id (plist-get node :revision)
+                    (format "%s holds the server's version, but its sync failed: \
 the next poll tries again" (file-name-nondirectory file)))
-                 nil)
-                (techo-note-error
-                 (techo-sync--fall-behind
-                  id (plist-get node :revision)
-                  (format "the write of %s failed: %S"
-                          (file-name-nondirectory file) problem))
-                 nil)))
-        (when receipt
-          (techo-sync--acknowledge id record intent text (plist-get receipt :hash) settle)
-          (techo-sync--log 'step "%s: revision %s written from the server"
-                           (techo-sync--name record) (plist-get node :revision))))))))
+                   nil)
+                  (techo-note-error
+                   (techo-sync--fall-behind
+                    id (plist-get node :revision)
+                    (format "the write of %s failed: %S"
+                            (file-name-nondirectory file) problem))
+                   nil)))
+          (when receipt
+            (techo-sync--acknowledge id record intent text (plist-get receipt :hash) settle)
+            (techo-sync--log 'step "%s: revision %s written from the server"
+                             (techo-sync--name record) (plist-get node :revision)))))))))
 
 (defun techo-sync--acknowledge (id record intent text hash &optional settled)
   "Acknowledge the worker's write of TEXT, of bytes hashing to HASH.

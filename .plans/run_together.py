@@ -31,7 +31,8 @@ def run_one(check, here):
     script, *rest = shlex.split(check)
     start = time.monotonic()
     done = subprocess.run([sys.executable, '-B', str(here / script), *rest], stdin=subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                          errors='replace')
     return check, done.returncode, time.monotonic() - start, done.stdout
 
 

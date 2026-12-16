@@ -34,8 +34,8 @@ BREAKAGES = (
      "                (content_type . ,(plist-get (plist-get record :base)"),
     (SYNC, 'cursor-not-advanced', '(if (> (length items) 0)', '(if nil'),
     (SYNC, 'remote-edit-to-the-wrong-file',
-     '(techo-note-write file text (plist-get read :attributes))',
-     '(techo-note-write (concat file ".remote") text nil)'),
+     '                     (car buffers) file text (plist-get read :attributes)',
+     '                     (car buffers) (concat file ".remote") text nil'),
     (SYNC, '412-taken-as-success', "'restored\n                      'precondition-failed))",
      "'restored\n                      'applied))"),
     (SYNC, 'request-id-not-sent', '("Techo-Request-Id" . ,(plist-get attempt :rid)))',
@@ -80,6 +80,9 @@ BREAKAGES = (
      '(url-request-extra-headers (plist-get request :headers))'),
     (HTTP, 'curl-reads-curlrc', '(list techo-http-curl-program "-q" "--silent"',
      '(list techo-http-curl-program "--silent"'),
+    # M2b1: an open, unmodified buffer takes the server's version; without it the buffer is left stale.
+    (SYNC, 'open-buffer-not-refreshed', '                     (car buffers) file text (plist-get read :attributes)',
+     '                     nil file text (plist-get read :attributes)'),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.

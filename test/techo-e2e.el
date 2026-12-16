@@ -10,9 +10,10 @@
 ;; it; a remote edit polled from `/v1/changes' is written into the
 ;; closed file, byte for byte; a server value that only normalises
 ;; differently sends nothing; then every stop, a Note held back while
-;; another's change is applied and caught up once freed (M2a1a), the
-;; race of a save against the feed's read, the feed's wire facts and
-;; the measurements.
+;; another's change is applied and caught up once freed (M2a1a), a
+;; Note open in an unmodified buffer that takes the server's version
+;; into it (M2b1), the race of a save against the feed's read, the
+;; feed's wire facts and the measurements.
 ;;
 ;; Every check is named.  The first that fails prints "E2E FAILED" and
 ;; Emacs exits 1.  At the end one line, "TECHO_E2E_RESULT {json}",
@@ -504,48 +505,91 @@ written in Org's form."
     (string-suffix-p "#+title: Errands\nfour\n" (techo-e2e-bytes (techo-e2e-file "a.org")))))
 
 (defun techo-e2e-open-buffer (id)
-  "Check the Note ID: with an open buffer, only that Note is held back.
-A second Note is made, and a poll passes its create.  The other device
-edits the open Note, then the second: in one page, the second Note's
-change, after the open Note's in it, is applied and the cursor moves
-on, while the open Note is behind.  Closed, it catches up at the next
-poll, read before the page."
+  "Check the Note ID open in a buffer: unmodified, it takes the server's version.
+The other device edits the Note: the poll writes its buffer and its
+file, the buffer's point kept, not modified, with nothing to undo,
+though an edit was undone and saved before, and marked saved (slice
+M2b1).  Then, with an unsaved edit in the
+buffer, a second Note is made, and the other device edits both: in one
+page, the second Note's change, after the open Note's in it, is
+applied and the cursor moves on, while the open Note is behind for its
+unsaved edits, its file and buffer as they were.  Reverted, the buffer
+is the file again, and the next poll reads the Note before the page
+and writes it into both."
   (let* ((file (techo-e2e-file "a.org")) (buffer (find-file-noselect file))
-         (two (techo-e2e-new-note "two.org" (concat "#+title: Two " techo-e2e-scripts
-                                                    "\n* one\n")))
-         (bytes (techo-e2e-bytes file)) (cursor nil) (mark nil))
+         (two nil) (bytes nil) (cursor nil) (mark nil) (point nil))
+    (with-current-buffer buffer
+      ;; Something to undo: an edit undone, and saved, the bytes the same.
+      (goto-char (point-max))
+      (insert "x")
+      (delete-char -1)
+      (let ((make-backup-files nil)) (save-buffer))
+      (techo-e2e-check "open buffer: an edit to undo before the poll"
+        (and buffer-undo-list (not (buffer-modified-p)))
+        buffer-undo-list)
+      ;; Before the change, which is the body's.
+      (goto-char (point-min))
+      (search-forward ":ID:")
+      (setq point (point)))
+    (techo-e2e-edit id "Errands" "five\n")
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "open buffer: a page, then the Note's read"
+      (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)))
+      (techo-e2e-since mark))
+    (with-current-buffer buffer
+      (techo-e2e-check "open buffer: the file and the unmodified buffer take the edit, its point kept"
+        (and (string-suffix-p "#+title: Errands\nfive\n" (techo-e2e-bytes file))
+             (equal (buffer-string) (techo-e2e-bytes file))
+             (eql (point) point))
+        (buffer-string) (techo-e2e-bytes file) (point) point)
+      (techo-e2e-check "open buffer: not modified, nothing to undo, marked saved"
+        (and (not (buffer-modified-p)) (null buffer-undo-list) (verify-visited-file-modtime))
+        (buffer-modified-p) buffer-undo-list)
+      (goto-char (point-max))
+      (insert "* unsaved\n"))
+    (setq two (techo-e2e-new-note "two.org" (concat "#+title: Two " techo-e2e-scripts
+                                                    "\n* one\n"))
+          bytes (techo-e2e-bytes file))
     ;; Past the second Note's create: an item shows the node as it is
     ;; now, so a create item still to come would carry its change
     ;; before the open Note's.
     (techo-sync-poll)
     (techo-e2e-wait)
     (setq cursor (techo-sync-field :cursor))
-    (techo-e2e-edit id "Errands" "five\n")
+    (techo-e2e-edit id "Errands" "five and more\n")
     (techo-e2e-edit two "Two" "* two\n")
     (setq mark (techo-e2e-mark))
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "open buffer: a page, then the second Note's read, and none for the open one"
+    (techo-e2e-check "unsaved edits: a page, then the second Note's read, and none for the open one"
       (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)))
       (techo-e2e-since mark))
-    (techo-e2e-check "open buffer: the second Note's change, later in the page, is applied"
+    (techo-e2e-check "unsaved edits: the second Note's change, later in the page, is applied"
       (string-suffix-p "#+title: Two\n* two\n" (techo-e2e-bytes (techo-e2e-file "two.org")))
       (techo-e2e-bytes (techo-e2e-file "two.org")))
-    (techo-e2e-check "open buffer: the open Note is behind, saying so"
-      (string-match-p "open in a buffer" (or (techo-e2e-behind id "open buffer") "")))
-    (techo-e2e-check "open buffer: its file stays, and the cursor moves on"
-      (and (equal (techo-e2e-bytes file) bytes) (not (equal (techo-sync-field :cursor) cursor))))
-    (kill-buffer buffer)
+    (techo-e2e-check "unsaved edits: the open Note is behind, saying so"
+      (string-match-p "unsaved edits" (or (techo-e2e-behind id "unsaved edits") "")))
+    (techo-e2e-check "unsaved edits: its file and its buffer stay, and the cursor moves on"
+      (and (equal (techo-e2e-bytes file) bytes)
+           (with-current-buffer buffer
+             (and (buffer-modified-p) (string-suffix-p "five\n* unsaved\n" (buffer-string))))
+           (not (equal (techo-sync-field :cursor) cursor))))
+    (with-current-buffer buffer (revert-buffer t t))
     (setq mark (techo-e2e-mark))
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "closed, it catches up: its read, then the page"
+    (techo-e2e-check "reverted, it catches up: its read, then the page"
       (equal (techo-e2e-since mark) '(("GET" "/v1/nodes/ID" 200) ("GET" "/v1/changes" 200)))
       (techo-e2e-since mark))
-    (techo-e2e-check "closed, the edit is applied, and the Note is no longer behind"
+    (techo-e2e-check "reverted, the edit is in the file and the buffer, and the Note is not behind"
       (and (null (techo-sync-feed-stop)) (null (plist-get (techo-sync-record id) :behind))
-           (string-suffix-p "five\n" (techo-e2e-bytes file)))
+           (string-suffix-p "five and more\n" (techo-e2e-bytes file))
+           (with-current-buffer buffer
+             (and (equal (buffer-string) (techo-e2e-bytes file)) (not (buffer-modified-p)))))
       (techo-sync-record id))
+    (kill-buffer buffer)
     (techo-sync-forget (techo-e2e-file "two.org"))))
 
 (defun techo-e2e-changed-on-disk (id)
