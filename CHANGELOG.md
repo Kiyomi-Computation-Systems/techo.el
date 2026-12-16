@@ -31,6 +31,16 @@ Note round trip against a disposable server (`make check-e2e`).
   `M-x techo-sync-resolve` is the way out. A buffer with unsaved
   edits holds the merge until it is saved. A Note archived, trashed
   or moved on the server meanwhile stops, saying so.
+- After a `412`, each of the Note's requests given up earlier is
+  looked up before the merge. One found to have landed after all
+  stops the Note, saying so. A lookup that gets no answer is asked
+  again; when its tries are spent the Note says to resume, and one
+  `techo-sync-resume` carries on.
+- After a restore of the server, a held edit whose Note the server
+  now holds differently puts the Note in review for `M-x
+  techo-sync-resolve`; it used to stop. A save made during that
+  review is kept, and the review says when the server's version
+  was archived, trashed or moved.
 - A merge can be undone: `M-x techo-sync-undo-merge` puts back what a
   Note's file held before a merge, while the file still holds the
   merge. The Note is then in review, and nothing is sent until you

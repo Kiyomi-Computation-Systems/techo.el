@@ -658,8 +658,8 @@ restores the server three times ([one-note.md](one-note.md#verification)).
   send that write (a Note at rest sends nothing until its read
   settles it), so the round trip no longer meets it. It does not come of M1r4's hold: the hold sends no write,
   and a base is stale only when a restore met the Note at rest.
-- **A merge after a restore** (a node not as it was): M2b. The Note
-  stops, nothing sent.
+- **A merge after a restore** (a node not as it was): never made.
+  The Note goes to review `restored` (M2b5), nothing sent.
 - **The incoming core's start again**: done in M2a2
   ([one-note.md](one-note.md#the-stops)). A Note at rest when a
   restore is learnt is read again before it sends anything. The upload
@@ -704,9 +704,16 @@ restores the server three times ([one-note.md](one-note.md#verification)).
   still stops the Note there.
 - **No dispatch while a sync is due or stalled.** The rows would send
   nothing; where a combination has no row, the Note would stop.
-- **`undecided`.** Where the models would merge or decide on a
-  head (a node not as it was), the shell
-  stops the Note before the step.
+- **A held head is for a person** (M2b5). Where the models would
+  merge on a head in a hold (a node not as it was), the shell puts
+  the Note in review `restored`; a save in that review is kept
+  outside the table, which has no row for it.
+- **The shell's own stops** (`techo-sync--shell-stops`):
+  `create-merge`, a create's head once its write is known landed,
+  and `head-not-past`, a head not past a given-up request's
+  revision. Nothing reaches either.
+- **A restore learnt in `looking` outside a hold** is taken as in
+  `checking` (`techo-sync--table-state`): the table has no row.
 - **Backoffs.** The sync's read goes again after the create's backoff,
   never while one is out; a request whose answer showed a mark left
   behind goes again after it too (the models resend at once).

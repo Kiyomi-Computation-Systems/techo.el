@@ -171,10 +171,11 @@ DIFFERENCE is (effects WANT GOT); VALUE a symbol, `base' or `outcome'."
 
 (defconst techo-create-trace-test-exceptions
   `((decide (facts state effects) "M2b"
-            "A head read with the outcome known is Decide.  Where the models \
-compute `life-changed', `meta-changed', `merge-conflict' or `merge-kept', the \
-shell computes `undecided' in their place and stops before the step \
-\(`techo-sync--take'); nor can it write the head as the base."
+            "A head read with the outcome known is a create's Decide, a merge \
+not in this slice.  Where the models compute `life-changed', `meta-changed', \
+`merge-conflict' or `merge-kept', the shell computes its own `create-merge' in \
+their place and stops before the step (`techo-sync--shell-stops'); nor can it \
+write the head as the base."
             ,(lambda (step difference)
                (and (techo-create-trace-test-event-p step "head")
                     (techo-create-trace-test-fact-p step "outcome-known")
@@ -182,8 +183,9 @@ shell computes `undecided' in their place and stops before the step \
                       ('facts (techo-create-trace-test-facts-but-p
                                difference '("life-changed" "meta-changed"
                                             "merge-conflict" "merge-kept")
-                               '("undecided")))
-                      ('state (techo-create-trace-test-stops-p difference "a merge decides it"))
+                               '("create-merge")))
+                      ('state (techo-create-trace-test-stops-p
+                               difference "merging into its node is not in this slice"))
                       ('effects (techo-create-trace-test-unwritten-p difference 'base))))))
     (late-answer (state effects) "M2b"
                  "A 201 or a replay that is not our latest request's own live \

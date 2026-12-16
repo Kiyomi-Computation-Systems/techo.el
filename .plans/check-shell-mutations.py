@@ -362,8 +362,9 @@ MUTANTS = (
     # M1r4: a hold met by anything but its own answers stays held and reads its node again. The shell's
     # own part (an upload's read with nothing out goes again as `recover'; a budget found spent after an
     # answer was taken says so), and the regenerated rows the hold's specs stand on.
-    (SYNC, 'hold-read-not-due-again', "(and (techo-sync--mark-read-p record) 'recover)",
-     "(and (techo-sync--mark-read-p record) nil)"),
+    # M2b5: re-pointed to the looking clause, now every upload's (a hold's read and rule 9's lookup alike).
+    (SYNC, 'hold-read-not-due-again', "         ('(upload . looking) 'recover))))",
+     "         ('(upload . looking) nil))))"),
     (SYNC, 'hold-budget-said-unanswered', '                           (not (or (plist-get answer :error)\n',
      '                           (and nil (or (plist-get answer :error)\n'),
     (MACHINE, 'hold-timeout-row-sends-nothing',
@@ -897,8 +898,8 @@ MUTANTS = (
     # M1d3b's review: a head with the outcome known reads as Decide; the set-aside judgement, taken out of the
     # answer's handler; a node as the shell keeps it, built from the answer.
     (SYNC, 'trace-create-decide-never-reached',
-     "(when (and frozen outcome) (add 'outcome-known) (add 'undecided)))",
-     "(when (and frozen nil) (add 'outcome-known) (add 'undecided)))"),
+     "(when (and frozen outcome) (add 'outcome-known) (add 'create-merge)))",
+     "(when (and frozen nil) (add 'outcome-known) (add 'create-merge)))"),
     (SYNC, 'trace-create-set-aside-by-the-sync-alone',
      "  (cl-intersection '(syncing mark-old mark-new)\n                   (techo-sync--note-mark-facts sync answer event)))",
      "  (plist-get sync :suspect))"),
@@ -927,8 +928,8 @@ MUTANTS = (
     (SYNC, 'trace-upload-recover-budget-ignored', "               (budget (add 'budget-spent))))\n        ('resume",
      "               (nil (add 'budget-spent))))\n        ('resume"),
     (SYNC, 'trace-upload-resume-settles-on-the-old-count',
-     '                          record (plist-get record :given-up) (plist-get record :head) 0))',
-     '                          record (plist-get record :given-up) (plist-get record :head)))'),
+     '                          record (plist-get record :given-up) (plist-get record :head) 0\n',
+     '                          record (plist-get record :given-up) (plist-get record :head) nil\n'),
     (SYNC, 'trace-upload-restore-budget-ignored',
      "         (when attempt (add 'frozen))\n         (when budget (add 'budget-spent)))\n        ('apply",
      "         (when attempt (add 'frozen)))\n        ('apply"),
@@ -971,8 +972,8 @@ MUTANTS = (
      "      (cond ((cl-some (lambda (g) (plist-get g :landed)) given-up)"),
     (SYNC, 'trace-upload-settle-held-open-never', "            ((and held (null outcome)) (add 'held-open))",
      "            ((and nil held (null outcome)) (add 'held-open))"),
-    (SYNC, 'trace-upload-held-never-of-any-outcome', "                           (equal outcome (cons (plist-get attempt :rid) 'never)))",
-     '                           outcome)'),
+    (SYNC, 'trace-upload-held-never-of-any-outcome', "                          (equal outcome (cons (plist-get attempt :rid) 'never)))",
+     '                          outcome)'),
     # The reads' facts: the head, a fault, a lookup.
     (SYNC, 'trace-upload-head-acknowledgment-unread',
      "      (when (and (eq event 'head) attempt\n                 (techo-sync--holds-tags-otherwise",
@@ -1027,8 +1028,6 @@ MUTANTS = (
     (SYNC, 'trace-upload-landing-never-in-doubt', "('set-may-have-landed (put :may-have-landed t))", "('set-may-have-landed nil)"),
     # M1d3c's review: a judgement the decide exception once excused, a value the landing exception once excused,
     # three guards held by direct specs now, and the drop of a given-up request's record with its ID.
-    (SYNC, 'trace-upload-as-it-was-undecided', "(add 'as-it-was)\n                        (add 'undecided)))",
-     "(progn (add 'as-it-was) (add 'undecided))\n                        (add 'undecided)))"),
     (SYNC, 'trace-upload-own-replay-past-r-outcome-unwritten',
      "    (cond ((and (memq event '(created applied replayed)) (memq 'own facts))\n           (cons sent (alist-get 'revision json)))",
      "    (cond ((and (memq event '(created applied replayed)) (memq 'own facts)\n"
@@ -1406,8 +1405,9 @@ MUTANTS = (
      "(not (memq (plist-get answer :status) '(nil)))"),
     (SYNC, 'unechoed-count-kept', "      (when (and (plist-get record :unechoed) (memq 'write-request-count effects)",
      "      (when (and nil (plist-get record :unechoed) (memq 'write-request-count effects)"),
-    (SYNC, 'unechoed-said-as-no-answer', '                      ((plist-get record :unechoed)\n',
-     '                      ((and nil (plist-get record :unechoed))\n'),
+    # M2b5 round 2: re-pointed to the clause's first test, now guarded for the reads after a 412.
+    (SYNC, 'unechoed-said-as-no-answer', '                      ((and (plist-get record :unechoed)\n',
+     '                      ((and nil (plist-get record :unechoed)\n'),
     # M2b1: an open, unmodified buffer takes the server's version.  The check, pure: no buffer, or exactly
     # one unmodified, still naming the file, writable and holding the file's text.
     (SYNC, 'buffer-none-judged', '    (cond ((null buffers) nil)\n', '    (cond\n'),
@@ -1572,20 +1572,16 @@ MUTANTS = (
      '             nil (natnump (plist-get (plist-get record :attempt) :if-match))\n             (not (techo-sync-head-past-p'),
     (SYNC, 'head-held-not-past-a-fault', "             (eq (plist-get record :state) 'checking)\n             (not (plist-get record :held))\n",
      "             (eq (plist-get record :state) 'checking)\n"),
-    (SYNC, 'held-head-decides', "                     ((or held (null decision)) (add 'undecided))",
-     "                     ((null decision) (add 'undecided))"),
-    (SYNC, 'head-never-decides', "                     ((or held (null decision)) (add 'undecided))",
-     "                     (t (add 'undecided))"),
     (SYNC, 'head-read-not-sent', "    ('send-get (and (or (eq (plist-get record :machine) 'upload)",
      "    ('send-get (and (or nil"),
     (SYNC, 'head-read-lost-not-due', "         ('(upload . checking) 'recover)",
      "         ('(upload . checking) nil)"),
-    (SYNC, 'checking-stops', '    (upload idle waiting refused checking merging review))',
-     '    (upload idle waiting refused merging review))'),
-    (SYNC, 'merging-stops', '    (upload idle waiting refused checking merging review))',
-     '    (upload idle waiting refused checking review))'),
-    (SYNC, 'review-stops', '    (upload idle waiting refused checking merging review))',
-     '    (upload idle waiting refused checking merging))'),
+    (SYNC, 'checking-stops', '    (upload idle waiting refused checking looking merging review))',
+     '    (upload idle waiting refused looking merging review))'),
+    (SYNC, 'merging-stops', '    (upload idle waiting refused checking looking merging review))',
+     '    (upload idle waiting refused checking looking review))'),
+    (SYNC, 'review-stops', '    (upload idle waiting refused checking looking merging review))',
+     '    (upload idle waiting refused checking looking merging))'),
     (SYNC, 'kept-refusal-ignored', "                '(refusal-stands))))",
      '                nil)))'),
     (SYNC, 'apply-refusal-ignored', '             (when (techo-sync--apply-refusal-stands-p record decision)\n',
@@ -1611,8 +1607,8 @@ MUTANTS = (
     # M2b4: re-pointed to the kind's first clause, which `undone' follows.
     (SYNC, 'review-reason-dropped', "         (list :kind (cond ((plist-get review :reason))\n",
      "         (list :kind (cond (nil)\n"),
-    (SYNC, 'review-result-is-the-event', "    (cond ((and (memq 'merge-conflict facts) (plist-get decision :reason)))\n",
-     "    (cond ((and nil (memq 'merge-conflict facts) (plist-get decision :reason)))\n"),
+    (SYNC, 'review-result-is-the-event', "    (cond ((and (memq 'merge-conflict facts)\n                (if (plist-get decision",
+     "    (cond ((and nil (memq 'merge-conflict facts)\n                (if (plist-get decision"),
     (SYNC, 'review-untold', '  (when (and (plist-get after :review) (not (plist-get before :review)))\n',
      '  (when nil\n'),
     (SYNC, 'review-ended-keeps-the-request', "(dolist (key '(:review :attempt :given-up",
@@ -1677,8 +1673,8 @@ MUTANTS = (
      '     ((and nil (techo-sync--head-lacks record event answer))\n      (techo-sync--stop id'),
     (SYNC, 'head-lacking-title-unchecked', '         (not (and (stringp (plist-get node :body)) (stringp (plist-get node :title))))',
      '         (not (stringp (plist-get node :body)))'),
-    (SYNC, 'head-read-spent-words-of-the-table', '        (list :stop (if (techo-sync--head-read-spent-p record event facts)',
-     '        (list :stop (if nil'),
+    (SYNC, 'head-read-spent-words-of-the-table', '        (list :stop (or (techo-sync--unanswered record event facts)',
+     '        (list :stop (or nil'),
     (SYNC, 'merge-hold-shows-the-signal', '               (techo-note-changed-underneath\n                (techo-sync--apply-held\n',
      '               (techo-note-not-a-signal\n                (techo-sync--apply-held\n'),
     # M2b4: undo a merge.  Each refusal of `techo-sync-undo-problem'; the undo writes the file's text from
@@ -1743,6 +1739,65 @@ MUTANTS = (
      '"then poll again" "then poll again"'),
     (SYNC, 'undo-changed-review-keeps-its-words', '(techo-sync--undone-words record t)',
      '(techo-sync--undone-words record)'),
+    # M2b5: rule 9 after a 412, and a hold not as it was.  An upload's lookup is sent, carried on from and due
+    # again outside a hold; after the lookups the head read before them is decided, from a revision past every
+    # request's, the file's text read for it; a hold is reviewed, `restored', never merged, and a restore
+    # learnt ends that review; the shell's own stops; a lookup unanswered, and a given-up write found landed,
+    # each in words of their own.
+    (SYNC, 'lookup-not-sent', "    ('send-lookup (and (or (eq (plist-get record :machine) 'upload)",
+     "    ('send-lookup (and (or nil"),
+    (SYNC, 'looking-stops', '    (upload idle waiting refused checking looking merging review))',
+     '    (upload idle waiting refused checking merging review))'),
+    (SYNC, 'lookup-lost-not-due', "         ('(upload . looking) 'recover))))",
+     "         ('(upload . looking) (and (techo-sync--mark-read-p record) 'recover)))))"),
+    (SYNC, 'lookup-never-decides', "                    ((or 'apply 'found 'not-so-far 'fault 'recover 'resume)",
+     "                    ((or 'apply 'found 'fault 'recover 'resume)"),
+    (SYNC, 'held-request-merged', "             (if (plist-get record :held)\n                 '(:fact merge-conflict :restored t)",
+     "             (if nil\n                 '(:fact merge-conflict :restored t)"),
+    (SYNC, 'expected-ignores-given-up', "         (mapcar (lambda (g) (or (plist-get g :if-match) 0)) (plist-get record :given-up))))",
+     "         nil))"),
+    (SYNC, 'head-not-past-decides-nothing', "    ('fault '(head-not-past))",
+     "    ('fault nil)"),
+    (SYNC, 'shell-stops-ignored', '         (beyond (seq-some (lambda (fact) (assq fact techo-sync--shell-stops)) facts))',
+     '         (beyond nil)'),
+    (SYNC, 'held-review-not-kept', '              (or (plist-get decision :reason) (plist-get decision :restored)))',
+     '              (plist-get decision :reason))'),
+    (SYNC, 'held-review-outlives-a-restore', "        ((and (eq before 'review) (not (eq (plist-get record :state) 'review)))",
+     "        ((and (eq before 'review) (not (eq (plist-get record :state) 'review))\n"
+     "              (plist-get (plist-get record :review) :reason))"),
+    (SYNC, 'held-review-result-unsaid', "(if (plist-get decision :restored) 'restored (plist-get decision :reason))",
+     "(plist-get decision :reason)"),
+    (SYNC, 'lookup-text-unread', "(and (memq event '(head not-so-far))",
+     "(and (eq event 'head)"),
+    (SYNC, 'lookup-unanswered-words-of-the-table', "         ('looking (techo-sync--unlooked record (memq 'budget-spent facts))))))",
+     "         ('looking nil))))"),
+    (SYNC, 'lookup-stall-words-generic', "                      ((and (eq (plist-get record :stage) 'looking) (not (plist-get record :held)))",
+     "                      ((and nil (eq (plist-get record :stage) 'looking) (not (plist-get record :held)))"),
+    (SYNC, 'given-up-landing-said-as-own', "    (and outcome attempt (not (equal (car outcome) (plist-get attempt :rid))))))",
+     "    nil))"),
+    # M2b5 round 2: a restore learnt while looking outside a hold is taken as in `checking'; a save in a held
+    # request's review is kept, an acknowledgment of its tags with it; a lookup's stall says how many are left
+    # when answered; a PUT's missing echoes are not a read's cause; one resume reads again after a stop past
+    # the budget; Decide's merge only once no given-up ID is left to ask; a held lookup's fault keeps the
+    # table's words; a held review says a change of life.
+    (SYNC, 'looking-restore-not-taken-as-checking', "    (if (and (eq event 'restore-learned) (eq state 'looking)",
+     "    (if (and nil (eq event 'restore-learned) (eq state 'looking)"),
+    (SYNC, 'held-review-save-stops', '     ((and events (techo-sync--held-review-p record))',
+     '     ((and nil events (techo-sync--held-review-p record))'),
+    (SYNC, 'held-review-save-keeps-any-ack', '                             (and ack (techo-sync--same-raw (plist-get value :tags)',
+     '                             (and ack (or t (plist-get value :tags)'),
+    (SYNC, 'lookup-stall-left-unsaid', "  (if (memq (plist-get record :result) '(found not-so-far))",
+     "  (if nil"),
+    (SYNC, 'unechoed-said-at-a-read-stall', "                            (not (memq (plist-get record :stage) '(checking looking))))",
+     "                            t)"),
+    (SYNC, 'read-stop-resumed-on-the-spent-budget', "                                (memq (plist-get record :state) '(checking looking))))",
+     "                                nil))"),
+    (SYNC, 'decision-made-while-ids-pending',
+     "(<= (seq-count #'techo-sync--unsettled-p (plist-get record :given-up))\n                 (if (eq event 'not-so-far) 1 0))",
+     "t"),
+    (SYNC, 'unanswered-for-a-held-lookup', "       (not (plist-get record :held))\n       (pcase (plist-get record :state)",
+     "       (pcase (plist-get record :state)"),
+    (SYNC, 'life-change-unsaid', '    (if change\n', '    (if nil\n'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')
