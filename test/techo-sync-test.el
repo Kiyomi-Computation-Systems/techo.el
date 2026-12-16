@@ -5118,7 +5118,8 @@ Note rests on the merge with nothing to send."
                          (list 1 "* APPLES\n* pears\n* plums\n* figs\n* limes\n" "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"
                                "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n" 2 '((local 0 1) (remote 2 3)))))))
       (should (= 1 (techo-sync-test-told "\\`n\\.org: the server's revision 2 is merged into \
-the file, which goes to the server as a new edit\\'")))
+the file, which goes to the server as a new edit; M-x techo-sync-undo-merge puts back what \
+the file held before the merge\\'")))
       (techo-sync-test-reply (techo-sync-test-echoed
                               200 (techo-sync-test-node techo-sync-test-id 3
                                                         '((body . "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")))))
@@ -5838,6 +5839,514 @@ The merge is then made again from the file as it is."
 into it: that write is dropped\\'")))
     (should (equal (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
                    "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n* other\n"))))
+
+;;;; Undoing a merge (M2b4)
+
+(defconst techo-sync-test-mine "* APPLES\n* pears\n* plums\n* figs\n* limes\n"
+  "The body of n.org's save that meets a 412 in the undo specs.")
+
+(defconst techo-sync-test-theirs "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"
+  "The head's body, revision 2, in the undo specs.")
+
+(defconst techo-sync-test-both "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n"
+  "The merge of `techo-sync-test-mine' and `techo-sync-test-theirs'.")
+
+(defconst techo-sync-test-first-id "019ae000-0000-7000-8000-000000000000"
+  "A Note's ID before `techo-sync-test-id' in the store's order.")
+
+(defun techo-sync-test-first-text (&optional body)
+  "Return the text of a.org, whose ID is `techo-sync-test-first-id', with BODY."
+  (string-replace techo-sync-test-id techo-sync-test-first-id (techo-sync-test-text nil body)))
+
+(defun techo-sync-test-merged (&optional land)
+  "Merge n.org after a 412: its save `techo-sync-test-mine', the head's revision 2.
+The file takes the merge, `techo-sync-test-both', which goes on the
+wire; LAND answers it, revision 3.  Return the file's text before the
+merge."
+  (techo-sync-test-created-with techo-sync-test-fruit)
+  (techo-sync-test-refused-412 techo-sync-test-mine)
+  (let ((mine (techo-sync-test-bytes "n.org")))
+    (techo-sync-test-head-read 2 `((body . ,techo-sync-test-theirs)))
+    (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-text nil techo-sync-test-both)))
+    (when land
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 3
+                                                        `((body . ,techo-sync-test-both)))))
+      (should (equal (list (plist-get (techo-sync-test-record) :state) techo-sync-test-wire)
+                     '(idle nil))))
+    mine))
+
+(defun techo-sync-test-merged-behind-another ()
+  "Merge n.org after a 412 while a.org, first in the store's order, is due a PUT.
+a.org's save, made while n.org's head read is out, takes the wire once
+the merge is in n.org's file, so the merge is not sent.  Return n.org's
+text before the merge."
+  (techo-sync-test-created-with techo-sync-test-fruit)
+  (techo-sync-test-save (techo-sync-test-first-text) "a.org")
+  (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                      techo-sync-test-first-id 1)))
+  (techo-sync-test-refused-412 techo-sync-test-mine)
+  (let ((mine (techo-sync-test-bytes "n.org")))
+    (techo-sync-test-save (techo-sync-test-first-text "* mine\n") "a.org")
+    (techo-sync-test-head-read 2 `((body . ,techo-sync-test-theirs)))
+    (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-urls)
+                         (plist-get (techo-sync-test-record) :state)
+                         (techo-sync-pending-p (techo-sync-test-record)))
+                   (list (techo-sync-test-text nil techo-sync-test-both)
+                         (list (concat "http://techo.test/v1/nodes/" techo-sync-test-first-id))
+                         'idle t)))
+    mine))
+
+(ert-deftest techo-sync-test-what-an-undo-refuses ()
+  "An undo is refused, saying why: the first cause, in plain words.
+No merge to undo; the Note stopped; in review; to settle since the
+feed started again; not at rest, a request of it out or not settled; a
+buffer's unsaved edits; a file that cannot be read, or that no longer
+holds the merge.  A Note at rest whose file holds its merge is not
+refused."
+  (techo-sync-test-session
+    (techo-sync-test-merged t)
+    (let ((record (techo-sync-test-record)) (read (techo-note-read "n.org"))
+          (other (list :text (techo-sync-test-text nil (concat techo-sync-test-both "* more\n"))
+                       :hash "h")))
+      (should-not (techo-sync-undo-problem record read))
+      (dolist (case `((,(plist-put (copy-sequence record) :merge nil) ,read nil
+                       "\\`n\\.org has no merge to undo\\'")
+                      (,(plist-put (copy-sequence record) :stopped "a stand-in stop") ,read nil
+                       "\\`n\\.org's merge cannot be undone now: the Note is stopped\\'")
+                      (,(plist-put (copy-sequence record) :review '(:revision 3 :words "w")) ,read nil
+                       "\\`n\\.org is in review: resolve it first, with M-x techo-sync-resolve\\'")
+                      (,(plist-put (copy-sequence record) :settle t) ,read nil
+                       "\\`n\\.org is to be read again since the feed started again: undo once \
+that read settles it\\'")
+                      (,(plist-put (copy-sequence record) :state 'waiting) ,read nil
+                       "\\`n\\.org has a request out or not settled: wait for its answer, then \
+undo\\'")
+                      (,(plist-put (copy-sequence record) :in-flight 7) ,read nil
+                       "\\`n\\.org has a request out or not settled")
+                      (,record ,read t
+                       "\\`n\\.org has unsaved edits in a buffer: revert them, then undo\\'")
+                      (,record nil nil "\\`n\\.org cannot be read: make it readable, then undo\\'")
+                      (,record ,other nil
+                       "\\`n\\.org changed since the merge, so there is nothing to undo safely\\'")))
+        (should (equal (list (nth 3 case)
+                             (and (techo-sync-test-said (nth 3 case)
+                                                        (techo-sync-undo-problem
+                                                         (nth 0 case) (nth 1 case) (nth 2 case)))
+                                  t))
+                       (list (nth 3 case) t)))))))
+
+(ert-deftest techo-sync-test-an-undo-before-the-merge-is-sent ()
+  "An undo before the merge's request goes: the file as before, in review.
+The file holds what it held before the merge, the record keeps no
+undo, and the review rests on the head, revision 2, under the mark its
+read showed.  Nothing is sent, now or once the wire is free.  The
+person is told, naming resolve, and so does `techo-sync-behind'.
+Resolved keeping the file, the file goes on top of the head; taking
+the server's version writes the head into the file, and sends nothing."
+  (dolist (theirs '(nil t))
+    (techo-sync-test-session
+      (let ((mine (techo-sync-test-merged-behind-another)))
+        (techo-sync-undo-merge "n.org")
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list theirs (techo-sync-test-bytes "n.org") (plist-get record :merge)
+                               (techo-sync-review-of record) (plist-get record :intent)
+                               (plist-get record :state) (length techo-sync-test-wire))
+                         (list theirs mine nil
+                               (list :kind 'undone
+                                     :node (techo-sync-test-parsed-node 2 techo-sync-test-theirs)
+                                     :mark techo-sync-test-m0)
+                               nil 'idle 1))))
+        (should (= 1 (techo-sync-test-told "\\`n\\.org is in review: n\\.org holds again what it \
+held before the merge of the server's revision 2; nothing is sent till it is resolved on the \
+server's revision 2: M-x techo-sync-resolve keeps the file")))
+        (should (techo-sync-test-said "\\`in review, revision 2: .*C-u M-x techo-sync-resolve"
+                                      (techo-sync-behind "n.org")))
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                200 (techo-sync-test-node techo-sync-test-first-id 2
+                                                          '((body . "* mine\n")))))
+        (techo-sync-push)
+        (should-not techo-sync-test-wire)
+        (if theirs
+            (progn
+              (let ((this-command 'techo-sync-resolve)) (techo-sync-resolve "n.org" t))
+              (should (equal (list (string-suffix-p techo-sync-test-theirs
+                                                    (techo-sync-test-bytes "n.org"))
+                                   techo-sync-test-wire (plist-get (techo-sync-test-record) :review)
+                                   (techo-sync-pending-p (techo-sync-test-record)))
+                             '(t nil nil nil))))
+          (techo-sync-resolve "n.org")
+          (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                         (list "\"2\"" techo-sync-test-m0 techo-sync-test-mine))))))))
+
+(ert-deftest techo-sync-test-an-undo-after-the-merge-landed ()
+  "An undo after the merge landed: the file as before, the review on the merge.
+The merge's request answered, revision 3, the record still keeps its
+undo.  Undone: the file holds what it held before the merge, the
+review rests on revision 3, the merge as the server holds it, and
+nothing is sent.  Resolved keeping the file, the file goes on top of
+revision 3."
+  (techo-sync-test-session
+    (let ((mine (techo-sync-test-merged t)))
+      (should (eql (plist-get (plist-get (techo-sync-test-record) :merge) :revision) 2))
+      (techo-sync-undo-merge "n.org")
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (techo-sync-test-bytes "n.org") (plist-get record :merge)
+                             (plist-get (plist-get (techo-sync-review-of record) :node) :revision)
+                             (plist-get (techo-sync-review-of record) :kind) techo-sync-test-wire)
+                       (list mine nil 3 'undone nil))))
+      (techo-sync-push)
+      (should-not techo-sync-test-wire)
+      (techo-sync-resolve "n.org")
+      (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                     (list "\"3\"" techo-sync-test-m0 techo-sync-test-mine))))))
+
+(ert-deftest techo-sync-test-an-open-buffer-takes-the-undo ()
+  "The Note's one unmodified buffer takes the undo, run as the command.
+It holds what the file holds, not modified, marked saved, nothing to
+undo.  Called inside another command, the undo is held: neither the
+buffer nor the file changes, and the person is told why."
+  (techo-sync-test-session
+    (let* ((mine (techo-sync-test-merged t)) (merged (techo-sync-test-bytes "n.org"))
+           (buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn
+            (let ((this-command 'query-replace)) (techo-sync-undo-merge "n.org"))
+            (should (equal (list (with-current-buffer buffer (buffer-string))
+                                 (techo-sync-test-bytes "n.org")
+                                 (plist-get (techo-sync-test-record) :review))
+                           (list merged merged nil)))
+            (should (= 1 (techo-sync-test-told "\\`n\\.org: the merge was not undone: Emacs is in \
+the middle of a command: M-x techo-sync-undo-merge tries again\\'")))
+            (let ((this-command 'techo-sync-undo-merge)) (techo-sync-undo-merge "n.org"))
+            (should (equal (techo-sync-test-bytes "n.org") mine))
+            (with-current-buffer buffer
+              (should (equal (techo-sync-test-buffer-state techo-sync-test-mine)
+                             '(t t nil t nil))))
+            (should (eq (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind) 'undone)))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-an-undo-refused-changes-nothing ()
+  "An undo refused changes nothing, sends nothing, and says why.
+Unsaved edits in its buffer; the merge's request on the wire; the file
+changed by another program since the merge; a Note with no merge; a
+file not synced."
+  (dolist (case '(unsaved out changed none not-synced))
+    (techo-sync-test-session
+      (let ((buffer nil) (file "n.org"))
+        (pcase case
+          ('out (techo-sync-test-merged))
+          ('none (techo-sync-test-created))
+          (_ (techo-sync-test-merged t)))
+        (pcase case
+          ('unsaved (setq buffer (techo-sync-test-edited "n.org")))
+          ('changed (with-temp-file "m.org"
+                      (insert (techo-sync-test-text nil (concat techo-sync-test-both "* more\n"))))
+                    (rename-file "m.org" "n.org" t))
+          ('not-synced (setq file "m.org")
+                       (write-region "#+title: M\n" nil file nil 'silent)))
+        (unwind-protect
+            (let ((record (techo-sync-test-record)) (bytes (techo-sync-test-bytes "n.org"))
+                  (wire techo-sync-test-wire) (log techo-sync-log))
+              (techo-sync-undo-merge file)
+              (should (equal (list case (techo-sync-test-record) (techo-sync-test-bytes "n.org")
+                                   techo-sync-test-wire)
+                             (list case record bytes wire)))
+              (should (equal (list case
+                                   (and
+                                    (techo-sync-test-said
+                                     (pcase case
+                                       ('unsaved "\\`n\\.org has unsaved edits in a buffer: revert \
+them, then undo\\'")
+                                       ('out "\\`n\\.org has a request out or not settled")
+                                       ('changed "\\`n\\.org changed since the merge")
+                                       ('none "\\`n\\.org has no merge to undo\\'")
+                                       ('not-synced "\\`m\\.org is not synced: there is no merge to \
+undo\\'"))
+                                     (nth 2 (car techo-sync-log)))
+                                    t)
+                                   (length techo-sync-log))
+                             (list case t (1+ (length log))))))
+          (when buffer (techo-sync-test-kill buffer)))))))
+
+(ert-deftest techo-sync-test-a-save-that-changes-the-body-drops-the-undo ()
+  "A save whose Note is not the merge's drops its undo: none is left.
+Another body, another title or other tags; the same bytes keep it, and
+the undo is then made: a kept undo record can always be undone."
+  (dolist (case '(body title tags same))
+    (techo-sync-test-session
+      (techo-sync-test-merged t)
+      (techo-sync-test-save (pcase case
+                              ('body (techo-sync-test-text nil (concat techo-sync-test-both
+                                                                       "* more\n")))
+                              ('title (techo-sync-test-text "Other" techo-sync-test-both))
+                              ('tags (techo-sync-test-text nil techo-sync-test-both "[\"x\"]"))
+                              ('same (techo-sync-test-text nil techo-sync-test-both))))
+      (should (equal (list case (and (plist-get (techo-sync-test-record) :merge) t))
+                     (list case (eq case 'same))))
+      (if (eq case 'same)
+          (progn (techo-sync-undo-merge "n.org")
+                 (should (eq (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind)
+                             'undone)))
+        (techo-sync-undo-merge "n.org")
+        (should (techo-sync-test-said "\\`n\\.org has no merge to undo"
+                                      (nth 2 (car techo-sync-log))))))))
+
+(ert-deftest techo-sync-test-an-undo-cut-before-its-write-keeps-the-merge ()
+  "An undo cut after its intent, before its write, leaves the merge in the file.
+Meanwhile the Note is in review, and sends nothing.  The next poll
+finds the file as it was: the intent and the review go, the undo
+record stays, and the undo can be made again.  The file changed by
+another program meanwhile: the write is dropped, and the undo record
+with it, and the Note stays in review."
+  (dolist (changed '(nil t))
+    (techo-sync-test-session
+      (let ((mine (techo-sync-test-merged t)) (merged (techo-sync-test-bytes "n.org")))
+        (catch 'cut
+          (cl-letf (((symbol-function 'techo-note-write) (lambda (&rest _) (throw 'cut nil))))
+            (techo-sync-undo-merge "n.org")))
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list changed (techo-sync-test-bytes "n.org")
+                               (plist-get (plist-get record :intent) :undo)
+                               (plist-get (techo-sync-review-of record) :kind)
+                               (and (plist-get record :merge) t))
+                         (list changed merged t 'undone t))))
+        (techo-sync-push)
+        (should-not techo-sync-test-wire)
+        (when changed
+          (with-temp-file "m.org"
+            (insert (techo-sync-test-text nil (concat techo-sync-test-both "* more\n"))))
+          (rename-file "m.org" "n.org" t))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-empty-page 0))
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list changed (plist-get record :intent) (and (plist-get record :review) t)
+                               (and (plist-get record :merge) t) techo-sync-test-wire)
+                         (list changed nil changed (not changed) nil))))
+        (when changed
+          (should (techo-sync-test-said "\\`in review, revision 3: n\\.org changed while Techo was \
+undoing its merge, so it holds neither the merge nor what it held before; nothing is sent till it \
+is resolved on the server's revision 3: M-x techo-sync-resolve"
+                                        (techo-sync-behind "n.org"))))
+        (unless changed
+          (techo-sync-undo-merge "n.org")
+          (should (equal (techo-sync-test-bytes "n.org") mine)))))))
+
+(ert-deftest techo-sync-test-an-undo-cut-after-its-write-is-taken-at-the-poll ()
+  "An undo cut after its write, before its acknowledgement, is taken at the poll.
+Meanwhile the Note is in review and sends nothing, though its record
+still holds the merge as its latest save.  The next poll finds the
+file as the write left it: the undo is acknowledged, its record
+dropped, the file's text the latest save, and the Note stays in
+review; resolved keeping the file, that text goes.  So it is when the
+write's directory sync fails."
+  (dolist (how '(cut unsynced))
+    (techo-sync-test-session
+      (let ((mine (techo-sync-test-merged t)) (write (symbol-function 'techo-note-write)))
+        (pcase how
+          ('cut (catch 'cut
+                  (cl-letf (((symbol-function 'techo-note-write)
+                             (lambda (&rest args) (apply write args) (throw 'cut nil))))
+                    (techo-sync-undo-merge "n.org"))))
+          ('unsynced (let ((techo-note-sync-function (lambda (_) (error "A stand-in failure"))))
+                       (techo-sync-undo-merge "n.org"))))
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list how (techo-sync-test-bytes "n.org") (and (plist-get record :intent) t)
+                               (plist-get (techo-sync-review-of record) :kind)
+                               (plist-get (plist-get record :save) :body))
+                         (list how mine t 'undone techo-sync-test-both))))
+        (techo-sync-push)
+        (should-not techo-sync-test-wire)
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-empty-page 0))
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list how (plist-get record :intent) (plist-get record :merge)
+                               (plist-get (plist-get record :save) :body) (plist-get record :hash)
+                               (plist-get (techo-sync-review-of record) :kind) techo-sync-test-wire)
+                         (list how nil nil techo-sync-test-mine (techo-sync-test-hash mine) 'undone
+                               nil))))
+        (techo-sync-resolve "n.org")
+        (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                       (list "\"3\"" techo-sync-test-m0 techo-sync-test-mine)))))))
+
+(ert-deftest techo-sync-test-an-undone-review-meets-a-later-restore ()
+  "An undone merge's review stays through a later restore; resolved after it.
+The Note is to settle, its review kept.  Resolved before its read,
+keeping the file is not refused: it waits for the read, which confirms
+the base, and the file then goes under the new mark.  Not resolved,
+the read confirms the base and the review stays, on the new mark:
+nothing is sent till it is resolved, then the file goes under it."
+  (dolist (before-read '(t nil))
+    (techo-sync-test-session
+      (let ((m2 "00000000000000a2"))
+        (techo-sync-test-merged t)
+        (techo-sync-undo-merge "n.org")
+        (techo-store-put-sync techo-sync--store
+                              (thread-first (techo-store-sync techo-sync--store)
+                                            (plist-put :suspect m2) (plist-put :round 1)))
+        (techo-sync-push)
+        (techo-sync-test-read-mark m2)
+        (should (equal (list before-read (plist-get (techo-sync-test-record) :settle)
+                             (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind))
+                       (list before-read t 'undone)))
+        (when before-read
+          (techo-sync-resolve "n.org")
+          (should (equal (list (plist-get (techo-sync-test-record) :review) techo-sync-test-wire)
+                         '(nil nil))))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-marked m2 (techo-sync-test-latest-answer "c7" 7)))
+        (techo-sync-test-reply (techo-sync-test-marked
+                                m2 (techo-sync-test-answer
+                                    200 (techo-sync-test-node techo-sync-test-id 3
+                                                              `((body . ,techo-sync-test-both))))))
+        (unless before-read
+          (let ((record (techo-sync-test-record)))
+            (should (equal (list (plist-get record :settle) (techo-sync-review-of record)
+                                 (techo-sync-test-puts))
+                           (list nil (list :kind 'undone
+                                           :node (techo-sync-test-parsed-node 3 techo-sync-test-both)
+                                           :mark m2)
+                                 nil))))
+          (techo-sync-test-reply (techo-sync-test-marked m2 (techo-sync-test-empty-page 7)))
+          (techo-sync-resolve "n.org"))
+        (should (equal (list before-read (mapcar (lambda (e) (techo-sync-test-put-of (car e)))
+                                                 (techo-sync-test-puts)))
+                       (list before-read (list (list "\"3\"" m2 techo-sync-test-mine)))))))))
+
+;; Round 2 of M2b4 (the review): a resolve waits for an undo's
+;; acknowledgement; a gone Note; two merges in a row; the server's
+;; TECHO_AT; a blocked undo.
+
+(ert-deftest techo-sync-test-a-resolve-waits-for-an-undo-not-acknowledged ()
+  "An undo whose sync failed is not resolved till the poll acknowledges it.
+Either way out is refused, nothing is sent or written, and the person
+is told why, in words of the undo.  The poll acknowledges the undo,
+the Note still in review, and says so; keeping the file then sends it."
+  (techo-sync-test-session
+    (let ((mine (techo-sync-test-merged t)))
+      (let ((techo-note-sync-function (lambda (_) (error "A stand-in failure"))))
+        (techo-sync-undo-merge "n.org"))
+      (dolist (theirs '(nil t))
+        (let ((record (techo-sync-test-record)))
+          (let ((this-command (and theirs 'techo-sync-resolve)))
+            (techo-sync-resolve "n.org" theirs))
+          (should (equal (list theirs (techo-sync-test-record) (techo-sync-test-bytes "n.org")
+                               techo-sync-test-wire)
+                         (list theirs record mine nil)))
+          (should (equal (list theirs (and (techo-sync-test-said "\
+\\`the undo of n\\.org's merge is not acknowledged yet: the next poll decides it\\'"
+                                                                 (nth 2 (car techo-sync-log)))
+                                           t))
+                         (list theirs t)))))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 0))
+      (should (equal (list (plist-get (techo-sync-test-record) :intent)
+                           (techo-sync-test-told "\\`n\\.org is in review: n\\.org holds again"))
+                     '(nil 1)))
+      (techo-sync-resolve "n.org")
+      (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                     (list "\"3\"" techo-sync-test-m0 techo-sync-test-mine))))))
+
+(defun techo-sync-test-gone ()
+  "Answer a poll's page that deletes n.org's node: the Note is gone."
+  (techo-sync-poll)
+  (techo-sync-test-reply (techo-sync-test-items
+                          (techo-sync-test-item 1 techo-sync-test-id 4 "delete" :null)))
+  (should (plist-get (techo-sync-test-record) :gone)))
+
+(ert-deftest techo-sync-test-a-gone-note-is-not-undone-nor-taken ()
+  "A Note whose node is gone on the server: its merge is not undone.
+Undone before the node went, its review does not take the server's
+version, which the server no longer holds.  Either way nothing changes,
+nothing is sent, and the person is told why."
+  (dolist (undone '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-merged t)
+      (when undone (techo-sync-undo-merge "n.org"))
+      (techo-sync-test-gone)
+      (let ((record (techo-sync-test-record)) (bytes (techo-sync-test-bytes "n.org")))
+        (if undone
+            (let ((this-command 'techo-sync-resolve)) (techo-sync-resolve "n.org" t))
+          (techo-sync-undo-merge "n.org"))
+        (should (equal (list undone (techo-sync-test-record) (techo-sync-test-bytes "n.org")
+                             techo-sync-test-wire)
+                       (list undone record bytes nil)))
+        (should (equal (list undone
+                             (and (techo-sync-test-said
+                                   (if undone
+                                       "\\`n\\.org is gone on the server, so there is no server \
+version to take: its node was deleted on the server (delete)\\'"
+                                     "\\`n\\.org is gone on the server, so its merge cannot be \
+undone: its node was deleted on the server (delete)\\'")
+                                   (nth 2 (car techo-sync-log)))
+                                  t))
+                       (list undone t)))))))
+
+(ert-deftest techo-sync-test-an-undo-after-two-merges-reaches-the-saved-text ()
+  "The merge's request meets a 412 again and merges again: the undo reaches both.
+The second merge's local side is the first merge, so its undo record
+keeps the first's: the text saved and the base it was made on.  It
+carries the second head and merge, their revision and the second
+merge's hunks.  Undone, the file holds the text saved; kept, it goes on
+top of the merge the server holds."
+  (techo-sync-test-session
+    (let ((mine (techo-sync-test-merged)) (both "* APPLES\n* pears\n* PLUMS\n* figs\n* LIMES\n"))
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-head-read 3 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* LIMES\n")))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 4 `((body . ,both)))))
+      (let ((undo (plist-get (techo-sync-test-record) :merge)))
+        (should (equal (list (plist-get (plist-get undo :base) :revision)
+                             (plist-get (plist-get undo :local) :body)
+                             (plist-get (plist-get undo :remote) :revision)
+                             (plist-get (plist-get undo :merged) :body)
+                             (plist-get undo :revision) (plist-get undo :hunks))
+                       (list 1 techo-sync-test-mine 3 both 3 '((local 0 1) (remote 4 5))))))
+      (techo-sync-undo-merge "n.org")
+      (should (equal (techo-sync-test-bytes "n.org") mine))
+      (techo-sync-resolve "n.org")
+      (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                     (list "\"4\"" techo-sync-test-m0 techo-sync-test-mine))))))
+
+(ert-deftest techo-sync-test-an-undo-keeps-the-servers-techo-at ()
+  "The head's TECHO_AT, which the merge brought, stays through the undo.
+So keeping the file is not refused: it sends the text saved on top of
+the merge the server holds."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 techo-sync-test-mine)
+    (techo-sync-test-head-read 2 `((body . ,techo-sync-test-theirs)
+                                   (props . ((at . "2026-12-01")))))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 3
+                                                      `((body . ,techo-sync-test-both)
+                                                        (props . ((at . "2026-12-01")))))))
+    (techo-sync-undo-merge "n.org")
+    (should (equal (list (and (string-search ":TECHO_AT: 2026-12-01\n" (techo-sync-test-bytes "n.org"))
+                              t)
+                         (string-suffix-p techo-sync-test-mine (techo-sync-test-bytes "n.org")))
+                   '(t t)))
+    (techo-sync-resolve "n.org")
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"3\"" techo-sync-test-m0 techo-sync-test-mine)))))
+
+(ert-deftest techo-sync-test-a-blocked-undo-changes-nothing ()
+  "A read-only file holds the undo as it holds a feed write: nothing is replaced.
+The file keeps the merge, the Note is in no review and keeps its undo
+record, nothing is sent, and the person is told to run the undo again
+once the file is writable; a poll never does."
+  (techo-sync-test-session
+    (techo-sync-test-merged t)
+    (let ((merged (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-blocking 'file-unwritable (lambda () (techo-sync-undo-merge "n.org")))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (techo-sync-test-bytes "n.org") (plist-get record :review)
+                             (and (plist-get record :merge) t) (plist-get record :intent)
+                             techo-sync-test-wire)
+                       (list merged nil t nil nil))))
+      (should (techo-sync-test-said "\\`n\\.org: the merge was not undone: n\\.org is read-only, \
+and Techo's write would replace it all the same \\[file-unwritable\\]: make it writable, then run \
+M-x techo-sync-undo-merge again\\'" (nth 2 (car techo-sync-log)))))))
 
 ;;;; Blocked writes (M1c2)
 

@@ -708,16 +708,18 @@ MUTANTS = (
      "(let ((real file))\n        (funcall"),
     (SYNC, 'leftovers-beside-the-link',
      '(if (file-remote-p file) file (file-truename file))', 'file'),
+    # M2b4: re-pointed past the words of what the intent writes, the same check.
     (SYNC, 'recovery-without-the-lock',
-     '                 "the server\'s version")))\n    (techo-sync--check-lock)\n',
-     '                 "the server\'s version")))\n'),
+     '         (what (techo-sync--intent-what intent)))\n    (techo-sync--check-lock)\n',
+     '         (what (techo-sync--intent-what intent)))\n'),
+    # M2b4: both re-pointed to the words that name what the intent writes.
     (SYNC, 'recovery-takes-a-lost-lock-as-a-failure',
      "          (techo-sync-not-open (signal (car problem) (cdr problem)))\n"
-     "          (error (techo-sync--log 'user \"%s: the write of the server's version \\\n",
-     "          (error (techo-sync--log 'user \"%s: the write of the server's version \\\n"),
+     "          (error (techo-sync--log 'user \"%s: the write of %s into it was not \\\n",
+     "          (error (techo-sync--log 'user \"%s: the write of %s into it was not \\\n"),
     (SYNC, 'recovery-stops-at-a-failure',
-     "          (error (techo-sync--log 'user \"%s: the write of the server's version \\\n",
-     "          (wrong-number-of-arguments (techo-sync--log 'user \"%s: the write of the server's version \\\n"),
+     "          (error (techo-sync--log 'user \"%s: the write of %s into it was not \\\n",
+     "          (wrong-number-of-arguments (techo-sync--log 'user \"%s: the write of %s into it was not \\\n"),
     (SYNC, 'recovery-drops-silently',
      "      (techo-sync--log 'user \"%s changed after Techo began to write %s into it: that \\\n"
      "write is dropped\" name what)",
@@ -727,9 +729,10 @@ MUTANTS = (
      "      (techo-sync--log 'user \"%s changed after",
      "      (techo-sync--log 'user \"%s changed after"),
     (SYNC, 'restart-names-an-intended-file', '         (not (plist-get record :intent))\n', ''),
+    # M2b4: re-pointed to the clause that now names what the intent writes.
     (SYNC, 'intent-told-as-a-change',
-     "          ((plist-get record :intent)\n           (format \"a write of the server's version",
-     "          ((and nil (plist-get record :intent))\n           (format \"a write of the server's version"),
+     "          ((techo-sync--open-buffer-problem file))\n          ((plist-get record :intent) (techo-sync--intent-words record))",
+     "          ((techo-sync--open-buffer-problem file))\n          ((and nil (plist-get record :intent)) (techo-sync--intent-words record))"),
     (SYNC, 'leftovers-not-removed', '               (techo-sync--remove-leftovers)\n', ''),
     (SYNC, 'leftovers-of-any-type',
      '(when (string-prefix-p "-" (file-attribute-modes (file-attributes file)))', '(when t'),
@@ -1349,7 +1352,8 @@ MUTANTS = (
     (SYNC, 'settle-not-read-at-a-poll', '    (or (and (plist-get record :settle) t)\n', '    (or (and nil (plist-get record :settle) t)\n'),
     (SYNC, 'settle-read-held-as-any', '  (if (plist-get record :settle)\n      (or (techo-sync--own-hold record)',
      '  (if nil\n      (or (techo-sync--own-hold record)'),
-    (SYNC, 'settled-keeps-gone', "  (dolist (key '(:settle :gone :review) record)", "  (dolist (key '(:settle :review) record)"),
+    # M2b4: re-pointed into the loop that now keeps an undone merge's review.
+    (SYNC, 'settled-keeps-gone', "    (dolist (key '(:settle :gone :review))\n", "    (dolist (key '(:settle :review))\n"),
     (SYNC, 'latest-no-cursor-still-wanted',
      '            (setq techo-sync--feed nil)\n            (techo-sync--log \'user "the feed\'s start got no cursor',
      '            (techo-sync--log \'user "the feed\'s start got no cursor'),
@@ -1499,8 +1503,9 @@ MUTANTS = (
     (SYNC, 'take-held-by-the-disk',
      '          ((and (not took)\n                (not (equal (plist-get (techo-note-read file) :hash)',
      '          ((and t\n                (not (equal (plist-get (techo-note-read file) :hash)'),
-    (SYNC, 'confirmation-keeps-the-review', "  (dolist (key '(:settle :gone :review) record)",
-     "  (dolist (key '(:settle :gone) record)"),
+    # M2b4: re-pointed into the loop that now keeps an undone merge's review.
+    (SYNC, 'confirmation-keeps-the-review', "    (dolist (key '(:settle :gone :review))\n",
+     "    (dolist (key '(:settle :gone))\n"),
     # M2b2, round two (the review): a revision waiting past the review's node still waits after a resolve, in
     # fresh words, and one the node holds no longer; keeping the file keeps the Note to settle and ends a wait;
     # it refuses a TECHO_AT or content type it would never send; a resume clears a review's stop; a take is held
@@ -1603,8 +1608,9 @@ MUTANTS = (
      "  (cond ((and nil (eq (plist-get record :state) 'review) (not (eq before 'review))"),
     (SYNC, 'review-keeps-no-mark-after-a-412', '                         :node head :mark mark)))',
      '                         :node head)))'),
-    (SYNC, 'review-reason-dropped', "         (list :kind (or (plist-get review :reason) 'restored)",
-     "         (list :kind 'restored"),
+    # M2b4: re-pointed to the kind's first clause, which `undone' follows.
+    (SYNC, 'review-reason-dropped', "         (list :kind (cond ((plist-get review :reason))\n",
+     "         (list :kind (cond (nil)\n"),
     (SYNC, 'review-result-is-the-event', "    (cond ((and (memq 'merge-conflict facts) (plist-get decision :reason)))\n",
      "    (cond ((and nil (memq 'merge-conflict facts) (plist-get decision :reason)))\n"),
     (SYNC, 'review-untold', '  (when (and (plist-get after :review) (not (plist-get before :review)))\n',
@@ -1631,8 +1637,9 @@ MUTANTS = (
      '                    nil))'),
     (SYNC, 'apply-taken-outside-an-event', '  (techo-sync--event\n   (lambda ()\n     (let* ((record (techo-sync-record id))\n            (value (plist-get (techo-note-project text) :value))',
      '  (funcall\n   (lambda ()\n     (let* ((record (techo-sync-record id))\n            (value (plist-get (techo-note-project text) :value))'),
-    (SYNC, 'apply-undo-not-kept', '                (plist-put :apply-held nil)\n                (plist-put :merge (list :base (plist-get before :base)',
-     '                (plist-put :apply-held nil)\n                (plist-put :merge-not (list :base (plist-get before :base)'),
+    # M2b4: re-pointed into the record that now reaches back past an earlier merge.
+    (SYNC, 'apply-undo-not-kept', '                  (plist-put :apply-held nil)\n                  (plist-put :merge (list',
+     '                  (plist-put :apply-held nil)\n                  (plist-put :merge-not (list'),
     (SYNC, 'apply-recovered-as-a-feed-write', '     ((and (plist-get intent :apply) (equal hash (plist-get intent :after)))\n',
      '     ((and nil (equal hash (plist-get intent :after)))\n'),
     (SYNC, 'merging-save-waits-for-a-poll', "            (run-at-time 0 nil #'techo-sync--pump-timer))",
@@ -1647,8 +1654,9 @@ MUTANTS = (
      '                    nil))'),
     (SYNC, 'review-412-resolved-while-held', '                (or (plist-get record :held)\n',
      '                (or nil\n'),
-    (SYNC, 'review-restored-refused-under-another-mark', "          ((and (not (eq (plist-get review :kind) 'restored))",
-     '          ((and t'),
+    # M2b4: re-pointed to the test that now lets an undone merge's review keep its mark too, and narrowed to
+    # `restored', so it and `undone-review-refused-under-another-mark' each hold one kind to the mark.
+    (SYNC, 'review-restored-refused-under-another-mark', "'(restored undone)))", "'(undone)))"),
     (SYNC, 'resolve-keeps-without-the-synced-mark', '                                  record read nil (techo-sync--modified-p file)\n                                  (plist-get (techo-store-sync techo-sync--store) :synced))))',
      '                                  record read nil (techo-sync--modified-p file))))'),
     (SYNC, 'resolve-takes-without-the-synced-mark', '                   record (techo-sync--resolve-read file) t nil\n                   (plist-get (techo-store-sync techo-sync--store) :synced))))',
@@ -1673,6 +1681,68 @@ MUTANTS = (
      '        (list :stop (if nil'),
     (SYNC, 'merge-hold-shows-the-signal', '               (techo-note-changed-underneath\n                (techo-sync--apply-held\n',
      '               (techo-note-not-a-signal\n                (techo-sync--apply-held\n'),
+    # M2b4: undo a merge.  Each refusal of `techo-sync-undo-problem'; the undo writes the file's text from
+    # before the merge; its intent commits with the review, so nothing is sent till the person resolves; the
+    # acknowledgement drops the undo record; the review rests on the base, not the merged head; a save that
+    # changes the body drops the undo record; recovery of an undo cut short; the undo's own command is no
+    # command to wait for; an undone merge's review survives a confirmation and keeps an older mark.
+    (SYNC, 'undo-no-merge-unchecked', '    (cond ((null merge) (format "%s has no merge to undo" name))',
+     '    (cond ((and nil (null merge)) (format "%s has no merge to undo" name))'),
+    (SYNC, 'undo-stopped-unchecked', '          (hold (format "%s\'s merge cannot be undone now: %s" name hold))',
+     '          ((and nil hold) (format "%s\'s merge cannot be undone now: %s" name hold))'),
+    (SYNC, 'undo-review-unchecked', '          ((plist-get record :review)\n           (format "%s is in review: resolve it first',
+     '          ((and nil (plist-get record :review))\n           (format "%s is in review: resolve it first'),
+    (SYNC, 'undo-settle-unchecked', '          ((plist-get record :settle)\n           (format "%s is to be read again since',
+     '          ((and nil (plist-get record :settle))\n           (format "%s is to be read again since'),
+    (SYNC, 'undo-request-out-unchecked', "          ((or (plist-get record :in-flight) (plist-get record :owed)\n               (not (eq (plist-get record :state) 'idle)))\n",
+     "          ((and nil (or (plist-get record :in-flight) (plist-get record :owed)\n               (not (eq (plist-get record :state) 'idle))))\n"),
+    (SYNC, 'undo-unsaved-edits-unchecked', '          (modified (format "%s has unsaved edits in a buffer: revert them',
+     '          ((and nil modified) (format "%s has unsaved edits in a buffer: revert them'),
+    (SYNC, 'undo-changed-file-unchecked', '          ((not (equal value (plist-get merge :merged)))\n',
+     '          ((and nil (not (equal value (plist-get merge :merged))))\n'),
+    (SYNC, 'undo-writes-the-merge', '  (plist-put (copy-sequence (plist-get merge :local)) :props',
+     '  (plist-put (copy-sequence (plist-get merge :merged)) :props'),
+    (SYNC, 'undo-not-reviewed', '                                     (plist-put :review (techo-sync-undone-review now))\n',
+     ''),
+    (SYNC, 'undo-keeps-the-undo-record', '                   (plist-put :hash hash)\n                   (plist-put :merge nil)\n',
+     '                   (plist-put :hash hash)\n'),
+    (SYNC, 'undo-review-on-the-remote', '          :node base :mark (plist-get record :base-mark))))',
+     '          :node (plist-get (plist-get record :merge) :remote) :mark (plist-get record :base-mark))))'),
+    (SYNC, 'undo-busy-by-its-own-command', "(eq this-command 'techo-sync-undo-merge)",
+     'nil'),
+    (SYNC, 'save-keeps-the-undo-record', '                     (plist-put record :merge nil)\n',
+     '                     record\n'),
+    (SYNC, 'undo-recovery-keeps-the-review', '                                             (plist-put record :review nil)\n',
+     '                                             record\n'),
+    (SYNC, 'undo-recovered-as-a-feed-write', '     ((and (plist-get intent :undo) (equal hash (plist-get intent :after)))\n',
+     '     ((and nil (plist-get intent :undo) (equal hash (plist-get intent :after)))\n'),
+    (SYNC, 'undo-changed-recovery-keeps-the-undo', '     ((plist-get intent :undo)\n      ;; Neither the merge',
+     '     ((and nil (plist-get intent :undo))\n      ;; Neither the merge'),
+    (SYNC, 'settled-lifts-an-undone-review', '    (if (plist-get review :undone)\n        (plist-put record :review',
+     '    (if nil\n        (plist-put record :review'),
+    (SYNC, 'undone-review-refused-under-another-mark', "'(restored undone)))",
+     "'(restored)))"),
+    # M2b4 round 2 (the review): a resolve waits for an undo's acknowledgement; a gone Note is neither undone
+    # nor taken; one test for a file holding the merge; an undo after two merges reaches the text saved; the
+    # merge's TECHO_AT kept; a blocked undo; an undo's words.
+    (SYNC, 'resolve-intent-unchecked', '          ((plist-get record :intent) (techo-sync--intent-words record))\n          ((and theirs',
+     '          ((and nil (plist-get record :intent)) (techo-sync--intent-words record))\n          ((and theirs'),
+    (SYNC, 'take-gone-unchecked', '          ((and theirs (plist-get record :gone))',
+     '          ((and nil theirs (plist-get record :gone))'),
+    (SYNC, 'undo-gone-unchecked', '          ((plist-get record :gone)\n           (format "%s is gone on the server, so its merge',
+     '          ((and nil (plist-get record :gone))\n           (format "%s is gone on the server, so its merge'),
+    (SYNC, 'save-drops-the-undo-on-the-body-only', '(and merged (not (equal value merged)))',
+     '(and merged (not (equal (plist-get value :body) (plist-get merged :body))))'),
+    (SYNC, 'merge-undo-not-chained', '(chained (and earlier (equal (plist-get intent :local) (plist-get earlier :merged)))))',
+     '(chained nil))'),
+    (SYNC, 'undo-puts-back-the-old-props', '  (plist-put (copy-sequence (plist-get merge :local)) :props\n             (plist-get (plist-get merge :merged) :props)))',
+     '  (copy-sequence (plist-get merge :local)))'),
+    (SYNC, 'undo-write-unblocked', '                    (or (techo-sync--file-problem record t)\n                        (techo-sync--write-problem id record)))))',
+     '                    (techo-sync--file-problem record t))))'),
+    (SYNC, 'undo-hold-says-poll-again', '"then poll again" "then run M-x techo-sync-undo-merge again"',
+     '"then poll again" "then poll again"'),
+    (SYNC, 'undo-changed-review-keeps-its-words', '(techo-sync--undone-words record t)',
+     '(techo-sync--undone-words record)'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

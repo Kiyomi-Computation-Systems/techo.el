@@ -1316,3 +1316,19 @@ rule that avoids it.
   Reproduced 2026-12-16.
 - **Rule:** a check of `this-command` excepts the one command that
   makes it, by name, and nothing else.
+
+## A mutant's site matches a more deeply indented copy of its line
+
+- **Expected:** a new line of code leaves every older mutant with
+  its one site.
+- **Happened:** a mutant's site is a substring. A new line that
+  repeats an older mutant's line at a deeper indent contains that
+  site, so the mutant has two and the suite stops at it.
+- **See it again:** append the line the mutant
+  `resolve-save-not-the-file` replaces to `techo-sync.el`, with more
+  leading spaces (a comment will do), and run
+  `python3 -B .plans/check-shell-mutations.py --only resolve-save-not-the-file`:
+  "expected one mutation site in techo-sync.el, found 2". Reproduced
+  2026-12-16.
+- **Rule:** after adding code, run the quick pass: it counts every
+  mutant's sites.

@@ -90,6 +90,10 @@ BREAKAGES = (
      "             (list :base head :agreed (cons (plist-get context :value) nil))))"),
     (SYNC, 'resolve-agrees-the-file', '(plist-put :agreed (plist-get agreed :value))',
      '(plist-put :agreed (plist-get (techo-note-project text) :value))'),
+    # M2b4: undoing a merge puts back the file's text from before it, which keeping the file then sends;
+    # an undo that writes the merge again leaves the server holding the merge.
+    (SYNC, 'undo-writes-the-merge', '  (plist-put (copy-sequence (plist-get merge :local)) :props',
+     '  (plist-put (copy-sequence (plist-get merge :merged)) :props'),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.
