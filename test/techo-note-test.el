@@ -33,6 +33,7 @@
 (declare-function techo-body-project "body-contract" (text &optional config))
 (declare-function techo-body-inject "body-contract"
                   (text value &optional config))
+(declare-function techo-body-merge "body-contract" (base local remote))
 
 (defconst techo-note-test-text
   (concat "# -*- mode: org -*-\n"
@@ -606,6 +607,93 @@ questioned (S1)."
                                   (file-attribute-file-identifier
                                    (plist-get receipt :attributes))))
                      (list techo-note-test-new nil nil t))))))
+
+;;;; The line merge (slice M2b3)
+
+(defconst techo-note-test-merges
+  '(;; Separate lines, one changed on each side.
+    ("a\nb\nc\nd\ne\n" "a\nB\nc\nd\ne\n" "a\nb\nc\nD\ne\n")
+    ("a\nb\nc\n" "x\na\nb\nc\n" "a\nb\nc\ny\n")
+    ("a\nb\nc\nd\n" "a\nc\nd\n" "a\nb\nc\nD\n")
+    ("a\nb\nc\n" "a\nb\nc\n" "a\nX\nb\nc\n")
+    ("a\nb\nc\n" "a\nY\nb\nc\n" "a\nb\nc\n")
+    ;; The same change on both sides, or one side unchanged.
+    ("a\nb\nc\n" "a\nB\nc\n" "a\nB\nc\n")
+    ("a\nb\n" "a\nb\n" "a\nB\n")
+    ("a\nb\n" "a\nB\n" "a\nb\n")
+    ;; Changes that overlap: no line neither side changed between them.
+    ("a\nb\nc\nd\n" "a\nB\nc\nd\n" "a\nb\nC\nd\n")
+    ("a\nb\nc\n" "a\nB\nc\n" "a\nb2\nc\n")
+    ("a\nb\n" "a\nx\nb\n" "a\ny\nb\n")
+    ("a\nb\nc\n" "a\nc\n" "a\nB\nc\n")
+    ;; The last newline: a body is compared as it ends in one.
+    ("a\nb" "a\nb\n" "a\nb\n")
+    ("a\nb" "a\nb" "a\nB")
+    ("a\nb\n" "a\nB" "a\nb")
+    ("" "x\n" "")
+    ("" "x\n" "y\n")
+    ("a\n" "" "a\nb\n")
+    ;; Duplicate lines.
+    ("x\nx\nx\n" "x\ny\nx\nx\n" "x\nx\nz\nx\n"))
+  "Line merges, each (BASE LOCAL REMOTE), for the port and the prototype.")
+
+(ert-deftest techo-note-test-merge-takes-separate-lines ()
+  "Changes to separate lines are both taken, each hunk named by its side."
+  (should (equal (techo-note-merge-body "a\nb\nc\nd\ne\n" "a\nB\nc\nd\ne\n" "a\nb\nc\nD\ne\n")
+                 '(:merged "a\nB\nc\nD\ne\n" :hunks ((local 1 2) (remote 3 4)))))
+  (should (equal (techo-note-merge-body "a\nb\nc\n" "x\na\nb\nc\n" "a\nb\nc\ny\n")
+                 '(:merged "x\na\nb\nc\ny\n" :hunks ((local 0 0) (remote 3 3))))))
+
+(ert-deftest techo-note-test-merge-the-same-change-or-one-side ()
+  "The same change on both sides is taken once; an unchanged side takes the other."
+  (should (equal (techo-note-merge-body "a\nb\nc\n" "a\nB\nc\n" "a\nB\nc\n")
+                 '(:merged "a\nB\nc\n" :hunks ((both 1 2)))))
+  (should (equal (techo-note-merge-body "a\nb\n" "a\nb\n" "a\nB\n")
+                 '(:merged "a\nB\n" :hunks ((remote 1 2)))))
+  (should (equal (techo-note-merge-body "a\nb\n" "a\nB\n" "a\nb\n")
+                 '(:merged "a\nB\n" :hunks ((local 1 2))))))
+
+(ert-deftest techo-note-test-merge-conflicting-lines ()
+  "Changes that touch the same lines, or neighbouring ones, conflict."
+  (should (equal (techo-note-merge-body "a\nb\nc\nd\n" "a\nB\nc\nd\n" "a\nb\nC\nd\n")
+                 '(:conflict ((conflict 1 3)))))
+  (should (equal (techo-note-merge-body "a\nb\n" "a\nx\nb\n" "a\ny\nb\n")
+                 '(:conflict ((conflict 1 1))))))
+
+(ert-deftest techo-note-test-merge-ends-in-a-newline ()
+  "Each side is compared as it ends in a newline, and so is the merge."
+  (should (equal (techo-note-merge-body "a\nb" "a\nb\n" "a\nb\n") '(:merged "a\nb\n" :hunks nil)))
+  (should (equal (techo-note-merge-body "a\nb" "a\nb" "a\nB") '(:merged "a\nB\n" :hunks ((remote 1 2)))))
+  (should (equal (techo-note-merge-body "" "x\n" "") '(:merged "x\n" :hunks ((local 0 0)))))
+  (should (equal (techo-note-merge-body "a\n" "" "a\nb\n") '(:conflict ((conflict 0 1))))))
+
+(ert-deftest techo-note-test-merge-is-the-prototypes ()
+  "The port merges as the prototype, `techo-body-merge', does."
+  (dolist (case techo-note-test-merges)
+    (should (equal (cons case (apply #'techo-note-merge-body case))
+                   (cons case (apply #'techo-body-merge case))))))
+
+(ert-deftest techo-note-test-merge-past-its-cells-is-too-large ()
+  "A merge whose line match needs more cells than the bound is too large.
+The cells are those of the lines between the common start and end,
+each side against the base: up to the bound the merge is made, past
+it the result is `:too-large', with the cells it would need."
+  (let* ((base (mapconcat (lambda (n) (format "b%d\n" n)) (number-sequence 1 9) ""))
+         (local (concat "first\n" base))
+         ;; Nine base lines, nine of theirs: (9 + 1) * (9 + 1) cells.
+         (remote (mapconcat (lambda (n) (format "r%d\n" n)) (number-sequence 1 9) "")))
+    (let ((techo-note-merge-cells 100))
+      (should (equal (techo-note-merge-body base local remote)
+                     (techo-body-merge base local remote))))
+    (let ((techo-note-merge-cells 99))
+      (should (equal (techo-note-merge-body base local remote) '(:too-large 100)))
+      ;; Common lines at either end cost nothing.
+      (should (equal (plist-get (techo-note-merge-body (concat "s\n" base "e\n")
+                                                       (concat "s\n" local "e\n")
+                                                       (concat "s\n" remote "e\n"))
+                                :too-large)
+                     100))))
+  (should (= techo-note-merge-cells 1000000)))
 
 (provide 'techo-note-test)
 

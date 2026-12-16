@@ -918,6 +918,196 @@ server's version into the file\\'"
                    '(:kind restored :node nil :mark nil)))
     (should-not (techo-sync-review-of (techo-sync-test-settling)))))
 
+;;;; Decide after a final 412 (M2b3): the pure parts
+
+(defconst techo-sync-test-decide-base
+  '(:id "a" :kind "note" :state "active" :parent nil :title "t" :body "a\nb\nc\nd\ne\n"
+        :content-type "text/org" :props nil :tags ["x"] :revision 3)
+  "The base a 412's Decide merges from: revision 3, the revision expected.")
+
+(defun techo-sync-test-decide-save (&rest changes)
+  "Return the latest save: the base's text, title and tags.
+The plist CHANGES change it."
+  (let ((save (list :id "a" :kind "note" :title "t" :body "a\nb\nc\nd\ne\n"
+                    :content-type "text/org" :tags ["x"] :props nil)))
+    (cl-loop for (key value) on changes by #'cddr do (setq save (plist-put save key value)))
+    save))
+
+(defun techo-sync-test-decide-head (&rest changes)
+  "Return the head: the base at revision 4.
+The plist CHANGES change it."
+  (let ((head (plist-put (copy-sequence techo-sync-test-decide-base) :revision 4)))
+    (cl-loop for (key value) on changes by #'cddr do (setq head (plist-put head key value)))
+    head))
+
+(defun techo-sync-test-decide (save head &optional ack)
+  "Return Decide's judgement of SAVE against HEAD from the base, with ACK."
+  (techo-sync-decide techo-sync-test-decide-base save head ack))
+
+(ert-deftest techo-sync-test-decide-a-head-not-past-the-base-is-a-fault ()
+  "A head at or below the revision expected is no answer to decide on: a fault.
+A 412 says the server held a revision past it."
+  (dolist (revision '(3 2))
+    (should (equal (techo-sync-test-decide (techo-sync-test-decide-save :body "mine\n")
+                                           (techo-sync-test-decide-head :revision revision
+                                                                        :body "theirs\n"))
+                   '(:fact fault))))
+  (should-not (eq (plist-get (techo-sync-test-decide (techo-sync-test-decide-save)
+                                                     (techo-sync-test-decide-head))
+                             :fact)
+                  'fault)))
+
+(ert-deftest techo-sync-test-decide-a-change-of-life-is-handed-off ()
+  "A head of another state or parent is `life-changed', whatever the content."
+  (dolist (head (list (techo-sync-test-decide-head :state "archived")
+                      (techo-sync-test-decide-head :state "trashed" :body "theirs\n")
+                      (techo-sync-test-decide-head
+                       :parent "019ae000-0000-7000-8000-0000000000f0")))
+    (should (equal (techo-sync-test-decide (techo-sync-test-decide-save :body "mine\n") head)
+                   '(:fact life-changed)))))
+
+(ert-deftest techo-sync-test-decide-what-the-server-holds-already-is-kept ()
+  "A head holding what was sent, or nothing new, keeps the save: `merge-kept'.
+The same change on both sides; a head that changed nothing but its
+revision; a save that omits its tags while the head's changed."
+  (let ((mine (techo-sync-test-decide-save :body "a\nB\nc\nd\ne\n" :title "T2" :tags ["x" "y"])))
+    (dolist (head (list (techo-sync-test-decide-head :body "a\nB\nc\nd\ne\n" :title "T2"
+                                                     :tags ["y" "x"])
+                        (techo-sync-test-decide-head)))
+      (should (equal (techo-sync-test-decide mine head) (list :fact 'merge-kept :merged mine)))))
+  (let ((omitted (techo-sync-test-decide-save :body "mine\n" :tags :keep)))
+    (should (equal (techo-sync-test-decide omitted (techo-sync-test-decide-head :tags ["z"]))
+                   (list :fact 'merge-kept :merged omitted)))))
+
+(ert-deftest techo-sync-test-decide-separate-lines-merge ()
+  "Separate lines changed on each side merge: `merge-changes', the merged save.
+The merged save is the latest save with the merged body, title and
+tags; its hunks name each side's change.  A title or tags changed on
+one side only are taken from that side: the head's stored tags, or the
+save's raw ones."
+  (let ((merged (techo-sync-test-decide (techo-sync-test-decide-save :body "a\nB\nc\nd\ne\n")
+                                        (techo-sync-test-decide-head :body "a\nb\nc\nD\ne\n"
+                                                                     :title "Theirs"
+                                                                     :tags ["x" "z"]))))
+    (should (equal merged
+                   (list :fact 'merge-changes
+                         :merged (techo-sync-test-decide-save :body "a\nB\nc\nD\ne\n"
+                                                              :title "Theirs" :tags ["x" "z"])
+                         :hunks '((local 1 2) (remote 3 4))))))
+  ;; Only the head changed the body; the save changed the title and its tags.
+  (should (equal (techo-sync-test-decide (techo-sync-test-decide-save :title "Mine" :tags ["w"])
+                                         (techo-sync-test-decide-head :body "theirs\n"))
+                 (list :fact 'merge-changes
+                       :merged (techo-sync-test-decide-save :body "theirs\n" :title "Mine"
+                                                            :tags ["w"])
+                       :hunks nil)))
+  ;; Raw tags an acknowledgment names are the stored ones: not a change of the save's.
+  (should (equal (plist-get (plist-get (techo-sync-test-decide
+                                        (techo-sync-test-decide-save :body "a\nB\nc\nd\ne\n"
+                                                                     :tags ["X"])
+                                        (techo-sync-test-decide-head :tags ["x" "z"])
+                                        '(["X"] . ["x"]))
+                                       :merged)
+                            :tags)
+                 ["x" "z"])))
+
+(ert-deftest techo-sync-test-decide-what-both-sides-changed-is-reviewed ()
+  "Both sides changing the same lines, the title or the tags: `merge-conflict'.
+Its reason names what: `prose', `title' or `tags', in that order.  A
+body whose merge is too large to make is reviewed as `prose'."
+  (cl-flet ((reason (save head) (let ((d (techo-sync-test-decide save head)))
+                                  (list (plist-get d :fact) (plist-get d :reason)))))
+    (should (equal (reason (techo-sync-test-decide-save :body "a\nB\nc\nd\ne\n")
+                           (techo-sync-test-decide-head :body "a\nb2\nc\nd\ne\n"))
+                   '(merge-conflict prose)))
+    (should (equal (reason (techo-sync-test-decide-save :title "Mine")
+                           (techo-sync-test-decide-head :title "Theirs"))
+                   '(merge-conflict title)))
+    (should (equal (reason (techo-sync-test-decide-save :tags ["x" "m"])
+                           (techo-sync-test-decide-head :tags ["x" "t"]))
+                   '(merge-conflict tags)))
+    (should (equal (reason (techo-sync-test-decide-save :tags ["x" "m"] :title "Mine")
+                           (techo-sync-test-decide-head :tags ["t"] :title "Theirs"))
+                   '(merge-conflict tags)))
+    (should (equal (reason (techo-sync-test-decide-save :body "mine\n" :tags ["m"])
+                           (techo-sync-test-decide-head :body "theirs\n" :tags ["t"]))
+                   '(merge-conflict prose)))
+    (let ((techo-note-merge-cells 3))
+      (should (equal (techo-sync-test-decide (techo-sync-test-decide-save :body "a\nB\nc\nd\ne\n")
+                                             (techo-sync-test-decide-head
+                                              :body "a\nb\nc\nD\ne\n"))
+                     '(:fact merge-conflict :reason prose :too-large 4))))))
+
+(ert-deftest techo-sync-test-a-resolved-412-review-drops-its-request ()
+  "Resolving a review a 412's Decide made drops the request the 412 refused.
+At rest in `idle', no request is held: the next dispatch freezes a new
+one.  The review's reason is its kind."
+  (let* ((record (techo-sync-test-in-review
+                  :state 'review :attempt '(:rid "r1" :if-match 2) :outcome '("r1" . never)
+                  :review (list :reason 'prose :revision 1 :words "w"
+                                :node (techo-sync-test-parsed-node 1) :mark "m1")))
+         (resolved (techo-sync-resolved record (techo-sync-test-text nil "* mine\n"))))
+    (should (eq (plist-get (techo-sync-review-of record) :kind) 'prose))
+    (should (equal (list (plist-get resolved :state) (plist-get resolved :attempt)
+                         (plist-get resolved :review))
+                   '(idle nil nil)))))
+
+(defun techo-sync-test-checking-412 (&rest changes)
+  "Return an upload record in `checking' after its PUT's 412, its head unread.
+Its base is `techo-sync-test-decide-base'; its request sent the base's
+text with \"sent\" as body, and its save has \"mine\".  The plist
+CHANGES change it."
+  (let ((record (list :id "a" :file "/n/n.org" :machine 'upload :state 'checking
+                      :base techo-sync-test-decide-base :base-mark techo-sync-test-m0
+                      :save (techo-sync-test-decide-save :body "mine\n")
+                      :attempt (list :value (techo-sync-test-decide-save :body "sent\n")
+                                     :rid "r1" :if-match 3 :mark techo-sync-test-m0
+                                     :was techo-sync-test-decide-base)
+                      :outcome '("r1" . never) :sends 2 :live 7)))
+    (cl-loop for (key value) on changes by #'cddr
+             do (setq record (plist-put record key value)))
+    record))
+
+(defun techo-sync-test-head-context (head)
+  "Return the context of HEAD's read, answered live, the mark synced to m0."
+  (list :answer (techo-sync-test-answer 200 head) :token 7 :kind 'get
+        :sync (list :synced techo-sync-test-m0 :left nil)))
+
+(ert-deftest techo-sync-test-decide-keeps-a-refusal-that-stands ()
+  "Decide keeping the save keeps a refusal the save still holds: `refused'.
+The refused request, which did not land, is still the save, and not
+the head: it stands, and the Note rests in `refused' on the head, the
+refusal as it was.  A save that is not the refused request frees it."
+  (let* ((refused (list :value (techo-sync-test-decide-save :body "mine\n") :rid "r0"))
+         (head (techo-sync-test-node "a" 4 '((body . "a\nb\nc\nd\ne\n") (title . "t")
+                                             (tags . ["x"]))))
+         (record (techo-sync-test-checking-412 :refused refused))
+         (context (techo-sync-test-head-context head)))
+    (should (equal (seq-filter (lambda (f) (memq f '(merge-kept refusal-stands)))
+                               (techo-sync-facts record 'head context))
+                   '(merge-kept refusal-stands)))
+    (let ((taken (plist-get (techo-sync--take record 'head context) :record)))
+      (should (equal (list (plist-get taken :state) (plist-get taken :refused)
+                           (plist-get (plist-get taken :base) :revision))
+                     (list 'refused refused 4))))
+    (should-not (memq 'refusal-stands
+                      (techo-sync-facts (techo-sync-test-checking-412
+                                         :refused (plist-put (copy-sequence refused) :value
+                                                             (techo-sync-test-decide-save
+                                                              :body "other\n")))
+                                        'head context)))))
+
+(ert-deftest techo-sync-test-a-held-head-is-not-decided-here ()
+  "A held request's head, its request settled some other way, decides nothing.
+Rule 9's judgement of a hold that a given-up write of ours settled is
+M2b5's: `undecided', which stops the Note before the step."
+  (let* ((head (techo-sync-test-node "a" 4 '((body . "theirs\n") (title . "t") (tags . ["x"]))))
+         (facts (techo-sync-facts (techo-sync-test-checking-412 :held t :outcome '("g" . 4))
+                                  'head (techo-sync-test-head-context head))))
+    (should (memq 'undecided facts))
+    (should-not (seq-intersection facts '(merge-kept merge-changes merge-conflict
+                                                       life-changed)))))
+
 (defun techo-sync-test-parsed-node (revision &optional body)
   "Return the Note's node at REVISION, with BODY, parsed as the shell does."
   (techo-sync--node (techo-sync--json (techo-sync-test-answer
@@ -1060,8 +1250,9 @@ n\\.org (identity-mismatch")))
     (upload save save-title save-tags dispatch recover resume restore-learned
             applied replayed precondition-failed refused too-large
             request-id-reused fault unauthorized not-found head found not-so-far
-            restored))
-  "Every event the shell feeds each machine.")
+            restored apply))
+  "Every event the shell feeds each machine.
+An upload's `apply' since M2b3: a merge written into its file.")
 
 (ert-deftest techo-sync-test-every-reachable-row-is-handled ()
   "Every row the shell can take is one it can work out.
@@ -1150,25 +1341,22 @@ synced to."
         (should-not (techo-sync-pending-p record))
         (should-not techo-sync-test-wire)))))
 
-(ert-deftest techo-sync-test-a-412-stops-and-reads-nothing ()
-  "A final 412 takes the step to checking, sends no read, and stops.
-The stop says why."
+(ert-deftest techo-sync-test-a-412-reads-the-head ()
+  "A final 412 takes the step to checking and reads the head; nothing stops.
+The request is known never to land.  A save while the read is out is
+kept, and sends nothing."
   (techo-sync-test-session
     (techo-sync-test-created)
     (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
     (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
     (let ((record (techo-sync-test-record)))
-      (should (eq (plist-get record :state) 'checking))
-      (should (techo-sync-test-said "\\`412 precondition_failed"
-                                    (plist-get record :stopped)))
-      (should-not techo-sync-test-wire)
-      (techo-sync-test-save (techo-sync-test-text nil "* more\n"))
-      (should-not techo-sync-test-wire)
-      ;; A resume sends nothing from here, and says why again, truly.
-      (techo-sync-resume "n.org")
-      (should (techo-sync-test-said "\\`the server holds a version"
-                                    (plist-get (techo-sync-test-record) :stopped)))
-      (should-not techo-sync-test-wire))))
+      (should (equal (list (plist-get record :state) (plist-get record :stopped)
+                           (plist-get record :outcome) (techo-sync-test-urls)
+                           (plist-get (techo-sync-test-request) :method))
+                     (list 'checking nil (cons (plist-get (plist-get record :attempt) :rid) 'never)
+                           (list (techo-sync-test-node-url)) "GET"))))
+    (techo-sync-test-save (techo-sync-test-text nil "* more\n"))
+    (should (= 1 (length techo-sync-test-wire)))))
 
 (ert-deftest techo-sync-test-a-refusal-waits-for-a-save-that-differs ()
   "A 400 rests the Note in refused, its ID given up.
@@ -2661,12 +2849,17 @@ Its resume reads the node, not the PUT again."
     (should (equal (plist-get (techo-sync-test-request) :method) "GET"))))
 
 (ert-deftest techo-sync-test-a-stopped-note-takes-the-restore-and-sends-nothing ()
-  "A stopped Note takes the restore: held, its node's read owed till resumed."
+  "A stopped Note takes the restore: held, its node's read owed till resumed.
+Stopped while its PUT is out, it takes the PUT's 412 and sends
+nothing: in `checking', its head unread."
   (techo-sync-test-session
     (techo-sync-test-synced techo-sync-test-m0)
     (techo-sync-test-created)
     (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+    (techo-sync-test-stand-in-stop)
     (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'checking))
+    (should-not techo-sync-test-wire)
     (should (plist-get (techo-sync-test-record) :stopped))
     (techo-sync-poll)
     (techo-sync-test-reply (techo-sync-test-marked
@@ -4841,6 +5034,810 @@ stays, and the person is told why."
             (should (= 1 (techo-sync-test-told "\\`n\\.org stays in review, the server's \
 revision 1 not taken: Emacs is in the middle of a command"))))
         (techo-sync-test-kill buffer)))))
+
+;;;; Decide and merge after a final 412 (M2b3): the shell
+
+(defconst techo-sync-test-fruit "* apples\n* pears\n* plums\n* figs\n* limes\n"
+  "A body of five lines: the Note's revision 1 in the merge specs.")
+
+(defun techo-sync-test-created-with (body &optional tags)
+  "Save a new Note with BODY and TAGS, a JSON array's text; answer its create.
+Revision 1 holds BODY, and TAGS as stored.  Return the create."
+  (techo-sync-test-save (techo-sync-test-text nil body tags))
+  (techo-sync-test-reply
+   (techo-sync-test-echoed 201 (techo-sync-test-node
+                                techo-sync-test-id 1
+                                `((body . ,body)
+                                  ,@(and tags `((tags . ,(json-parse-string tags)))))))))
+
+(defun techo-sync-test-refused-412 (body &optional title tags)
+  "Save n.org with BODY, TITLE and TAGS; answer the PUT it sends 412.
+Return that PUT."
+  (techo-sync-test-save (techo-sync-test-text title body tags))
+  (let ((put (techo-sync-test-reply
+              (techo-sync-test-echoed 412 '((code . "precondition_failed"))))))
+    (should (equal (plist-get put :method) "PUT"))
+    put))
+
+(defun techo-sync-test-head-read (revision fields)
+  "Answer the head's read, the oldest request, with the node at REVISION.
+Its body is `techo-sync-test-fruit' and FIELDS, an alist, change it;
+the answer shows the mark synced to.
+Return the read."
+  (let ((read (techo-sync-test-reply
+               (techo-sync-test-marked
+                techo-sync-test-m0
+                (techo-sync-test-answer
+                 200 (techo-sync-test-node techo-sync-test-id revision
+                                           (cons (cons 'body techo-sync-test-fruit) fields)))))))
+    (should (equal (list (plist-get read :method) (plist-get read :url))
+                   (list "GET" (techo-sync-test-node-url))))
+    read))
+
+(defun techo-sync-test-put-of (request)
+  "Return REQUEST, a PUT, as (IF-MATCH MARK BODY): what it sends on top of what."
+  (list (techo-sync-test-header request "If-Match") (techo-sync-test-header request "Techo-Mark")
+        (alist-get 'body (techo-sync-test-body request))))
+
+(ert-deftest techo-sync-test-separate-lines-merge-and-go-as-a-new-edit ()
+  "A 412's head changed other lines: the merge goes to the file, then the server.
+The head is read; the file takes both sides' lines; the merge is sent
+as a new request, with a new ID, `If-Match' the head's revision, under
+the mark its read showed.  Until the server takes it the Note rests on
+the head: its agreement is the head's, never the merge's, nor what the
+412 refused.  The record keeps the merge's undo record.  Answered, the
+Note rests on the merge with nothing to send."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (let* ((refused (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n"))
+           (merged (techo-sync-test-text nil "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")))
+      (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+      (should (equal (techo-sync-test-bytes "n.org") merged))
+      (let ((put (techo-sync-test-request)) (record (techo-sync-test-record)))
+        (should (equal (list (length techo-sync-test-wire) (plist-get put :method)
+                             (techo-sync-test-put-of put))
+                       (list 1 "PUT" (list "\"2\"" techo-sync-test-m0
+                                           "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n"))))
+        (should-not (member (techo-sync-test-header put "Techo-Request-Id")
+                            (list (techo-sync-test-header refused "Techo-Request-Id"))))
+        (should (equal (list (plist-get record :state) (plist-get (plist-get record :base) :revision)
+                             (plist-get record :base-mark)
+                             (plist-get (plist-get record :agreed) :body)
+                             (plist-get (plist-get record :save) :body) (plist-get record :hash)
+                             (plist-get record :intent) (plist-get record :head)
+                             (plist-get record :review))
+                       (list 'waiting 2 techo-sync-test-m0 "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"
+                             "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n" (techo-sync-test-hash merged)
+                             nil nil nil)))
+        (let ((undo (plist-get record :merge)))
+          (should (equal (list (plist-get (plist-get undo :base) :revision)
+                               (plist-get (plist-get undo :local) :body)
+                               (plist-get (plist-get undo :remote) :body)
+                               (plist-get (plist-get undo :merged) :body)
+                               (plist-get undo :revision) (plist-get undo :hunks))
+                         (list 1 "* APPLES\n* pears\n* plums\n* figs\n* limes\n" "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"
+                               "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n" 2 '((local 0 1) (remote 2 3)))))))
+      (should (= 1 (techo-sync-test-told "\\`n\\.org: the server's revision 2 is merged into \
+the file, which goes to the server as a new edit\\'")))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 3
+                                                        '((body . "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (plist-get (plist-get record :base) :revision)
+                             (techo-sync-pending-p record) (plist-get record :agreed-hash)
+                             techo-sync-test-wire)
+                       (list 'idle 3 nil (techo-sync-test-hash merged) nil)))))))
+
+(ert-deftest techo-sync-test-a-merge-lost-on-the-wire-goes-again ()
+  "The merge's request whose answer is lost goes again, the same, till answered.
+The merge is never taken as agreed on the way: the same ID and body,
+`If-Match' the head's revision."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+    (let ((put (techo-sync-test-reply '(:error timeout))))
+      (should (techo-sync-pending-p (techo-sync-test-record)))
+      (techo-sync-push)
+      (let ((again (techo-sync-test-request)))
+        (should (equal (list (techo-sync-test-header again "Techo-Request-Id")
+                             (techo-sync-test-put-of again))
+                       (list (techo-sync-test-header put "Techo-Request-Id")
+                             (techo-sync-test-put-of put))))
+        (should (equal (techo-sync-test-put-of again)
+                       (list "\"2\"" techo-sync-test-m0 "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")))))))
+
+(ert-deftest techo-sync-test-a-save-the-merge-keeps-goes-on-top-of-the-head ()
+  "A head that changed nothing the save holds keeps the save: it goes on top.
+The head changed only the tags, which the file omits: the save is the
+merge, the file is not written, and the save goes as a new request,
+`If-Match' the head's revision.  The Note rests on the head, so the
+save is a local edit still to send: never agreed as what was sent."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (let* ((refused (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n"))
+           (mine (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-head-read 2 '((tags . ["errands"])))
+      (let ((put (techo-sync-test-request)) (record (techo-sync-test-record)))
+        (should (equal (list (techo-sync-test-bytes "n.org") (length techo-sync-test-wire)
+                             (techo-sync-test-put-of put)
+                             (assq 'tags (techo-sync-test-body put)))
+                       (list mine 1 (list "\"2\"" techo-sync-test-m0 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+                             nil)))
+        (should-not (equal (techo-sync-test-header put "Techo-Request-Id")
+                           (techo-sync-test-header refused "Techo-Request-Id")))
+        (should (equal (list (plist-get record :state) (plist-get (plist-get record :base) :revision)
+                             (plist-get (plist-get record :agreed) :body) (plist-get record :merge))
+                       (list 'waiting 2 techo-sync-test-fruit nil)))))))
+
+(ert-deftest techo-sync-test-the-same-change-on-both-sides-sends-nothing ()
+  "A head that holds what was sent: the Note rests on it, with nothing to send.
+The file is not written; its bytes are the head's, agreed."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (let ((mine (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-head-read 2 '((body . "* APPLES\n* pears\n* plums\n* figs\n* limes\n")))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (plist-get (plist-get record :base) :revision)
+                             (techo-sync-pending-p record) (plist-get record :agreed-hash)
+                             (techo-sync-test-bytes "n.org") techo-sync-test-wire
+                             (plist-get record :merge))
+                       (list 'idle 2 nil (techo-sync-test-hash mine) mine nil nil)))))))
+
+(ert-deftest techo-sync-test-a-second-412-decides-again ()
+  "The merge's request meeting a 412 reads the head again, and merges again.
+From the head it was made on: each side's line, then the next
+request `If-Match' the newer head."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 3 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* LIMES\n")))
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"3\"" techo-sync-test-m0 "* APPLES\n* pears\n* PLUMS\n* figs\n* LIMES\n")))
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (techo-sync-test-text nil "* APPLES\n* pears\n* PLUMS\n* figs\n* LIMES\n")))
+    (should (equal (plist-get (plist-get (techo-sync-test-record) :merge) :hunks)
+                   '((local 0 1) (remote 4 5))))))
+
+(ert-deftest techo-sync-test-the-same-lines-changed-go-to-review ()
+  "Both sides changing the same lines put the Note in review: nothing goes.
+The review keeps its reason, the head and the mark its read showed;
+the person is told once, and a resume repeats it.  Resolving it keeps
+the file and sends it on top of the head, as a new request."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (let* ((refused (techo-sync-test-refused-412 "* MINE\n* pears\n* plums\n* figs\n* limes\n"))
+           (mine (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-head-read 2 '((body . "* THEIRS\n* pears\n* plums\n* figs\n* limes\n")))
+      (let* ((record (techo-sync-test-record)) (review (plist-get record :review)))
+        (should (equal (list (plist-get record :state) (plist-get record :stopped)
+                             (plist-get record :result) (techo-sync-test-bytes "n.org")
+                             techo-sync-test-wire)
+                       (list 'review nil 'prose mine nil)))
+        (should (equal (techo-sync-review-of record)
+                       (list :kind 'prose :node (techo-sync-test-parsed-node
+                                                 2 "* THEIRS\n* pears\n* plums\n* figs\n* limes\n")
+                             :mark techo-sync-test-m0)))
+        (should (eql (plist-get review :revision) 2))
+        (should (techo-sync-test-said "\\`n\\.org and the server's revision 2 changed the same \
+lines of revision 1; nothing is sent or written: M-x techo-sync-resolve" (plist-get review :words))))
+      (should (= 1 (techo-sync-test-told "\\`n\\.org is in review: ")))
+      (techo-sync-resume "n.org")
+      (should (= 1 (techo-sync-test-told "\\`n\\.org stays in review: ")))
+      (should-not techo-sync-test-wire)
+      (techo-sync-resolve "n.org")
+      (let ((put (techo-sync-test-request)))
+        (should (equal (list (length techo-sync-test-wire) (techo-sync-test-put-of put))
+                       (list 1 (list "\"2\"" techo-sync-test-m0 "* MINE\n* pears\n* plums\n* figs\n* limes\n"))))
+        (should-not (equal (techo-sync-test-header put "Techo-Request-Id")
+                           (techo-sync-test-header refused "Techo-Request-Id"))))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 3
+                                                        '((body . "* MINE\n* pears\n* plums\n* figs\n* limes\n")))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (plist-get record :review)
+                             (plist-get record :attempt) (techo-sync-pending-p record))
+                       '(idle nil nil nil)))))))
+
+(ert-deftest techo-sync-test-a-title-or-tags-changed-on-both-sides-go-to-review ()
+  "A title, or tags, changed on both sides: in review, saying which."
+  (dolist (case `(("title" "Mine" nil ((title . "Theirs") (tags . ["fruit"])))
+                  ("tags" nil "[\"mine\"]" ((tags . ["theirs"])))))
+    (techo-sync-test-session
+      (techo-sync-test-created-with techo-sync-test-fruit "[\"fruit\"]")
+      (techo-sync-test-refused-412 techo-sync-test-fruit (nth 1 case) (or (nth 2 case) "[\"fruit\"]"))
+      (techo-sync-test-head-read 2 (nth 3 case))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (car case) (plist-get record :state)
+                             (plist-get (techo-sync-review-of record) :kind) techo-sync-test-wire)
+                       (list (car case) 'review (intern (car case)) nil)))
+        (should (techo-sync-test-said (format "both changed the %s of revision 1" (car case))
+                                      (plist-get (plist-get record :review) :words)))))))
+
+(ert-deftest techo-sync-test-a-merge-the-file-cannot-hold-goes-to-review ()
+  "A merge the file cannot hold, a title line in the head's body: in review.
+Nothing is written; keeping the file sends it on top of the head."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (let ((mine (progn (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+                       (techo-sync-test-bytes "n.org"))))
+      (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* plums\n* figs\n* limes\n#+title: x\n")))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state)
+                             (plist-get (techo-sync-review-of record) :kind)
+                             (techo-sync-test-bytes "n.org") (plist-get record :intent)
+                             techo-sync-test-wire)
+                       (list 'review 'prose mine nil nil)))))))
+
+(ert-deftest techo-sync-test-a-head-archived-or-moved-is-a-hand-off-that-stops ()
+  "A head in another state or under another parent: a hand-off, which stops.
+Nothing is written or sent, and the stop says why; a resume, again."
+  (dolist (change '(((state . "archived")) ((parent . "019ae000-0000-7000-8000-0000000000f0"))))
+    (techo-sync-test-session
+      (techo-sync-test-created-with techo-sync-test-fruit)
+      (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+      (let ((mine (techo-sync-test-bytes "n.org")))
+        (techo-sync-test-head-read 2 change)
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list change (plist-get record :state) (techo-sync-test-bytes "n.org")
+                               techo-sync-test-wire)
+                         (list change 'handoff mine nil)))
+          (should (techo-sync-test-said "archived, trashed or moved on the server while its \
+edit was out" (plist-get record :stopped))))
+        ;; A resume says so again, with no answer to name.
+        (techo-sync-resume "n.org")
+        (should (techo-sync-test-said "\\`the Note was archived, trashed or moved"
+                                      (plist-get (techo-sync-test-record) :stopped)))
+        (should-not techo-sync-test-wire)))))
+
+(ert-deftest techo-sync-test-a-head-not-past-the-revision-expected-is-read-again ()
+  "A head read at or below the revision the 412 refused is a fault: read again.
+Nothing is decided on it, and the next read, past it, merges."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (techo-sync-test-head-read 1 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get record :sends)
+                           (plist-get record :merge) (techo-sync-test-urls))
+                     (list 'checking 3 nil (list (techo-sync-test-node-url))))))
+    (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"2\"" techo-sync-test-m0 "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")))))
+
+(ert-deftest techo-sync-test-a-head-read-lost-is-read-again ()
+  "The head's read whose answer is lost goes again: `recover'."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (techo-sync-test-reply '(:error timeout))
+    (should (equal (list (plist-get (techo-sync-test-record) :state)
+                         (plist-get (techo-sync-test-record) :may-have-landed))
+                   '(checking t)))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+    (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))))
+
+(ert-deftest techo-sync-test-an-open-unmodified-buffer-takes-the-merge ()
+  "The Note's one unmodified buffer takes the merge, as it takes a feed write.
+Not modified, marked saved, nothing to undo; the merge goes."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+            (with-current-buffer buffer
+              (should (equal (techo-sync-test-buffer-state "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")
+                             '(t t nil t nil))))
+            (should (equal (plist-get (techo-sync-test-request) :method) "PUT")))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-unsaved-edits-hold-the-merge-till-saved ()
+  "A buffer's unsaved edits hold the merge: nothing goes, the person is told.
+Saved, the merge is made again from the file as it is then, the
+saved line in it, and goes."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (let ((mine (techo-sync-test-bytes "n.org")) (buffer (techo-sync-test-edited "n.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+            (let ((record (techo-sync-test-record)))
+              (should (equal (list (plist-get record :state) (techo-sync-test-bytes "n.org")
+                                   (plist-get record :intent) techo-sync-test-wire)
+                             (list 'merging mine nil nil))))
+            (should (= 1 (techo-sync-test-told "\\`n\\.org: the merge of the server's revision 2 \
+waits: n\\.org has unsaved edits in a buffer")))
+            (techo-sync-push)
+            (should-not techo-sync-test-wire)
+            (should (= 1 (techo-sync-test-told "the merge of the server's revision 2 waits")))
+            (with-current-buffer buffer
+              (let ((after-save-hook nil) (make-backup-files nil)) (save-buffer)))
+            (let ((pumps (lambda () (seq-count (lambda (timer)
+                                                  (eq (timer--function timer)
+                                                      #'techo-sync--pump-timer))
+                                                timer-list)))
+                  (before nil))
+              (setq before (funcall pumps))
+              (techo-sync-saved "n.org")
+              ;; The save asks for a pump once its command is over.
+              (should (= (funcall pumps) (1+ before))))
+            (should (eq (plist-get (techo-sync-test-record) :state) 'merging))
+            (techo-sync-push)
+            (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                           (list "\"2\"" techo-sync-test-m0
+                                 "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n* unsaved\n")))
+            (with-current-buffer buffer
+              (should (equal (techo-sync-test-buffer-state "* limes\n* unsaved\n")
+                             '(t t nil t nil))))
+            (should-not (plist-get (techo-sync-test-record) :apply-held)))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-a-merge-made-again-that-conflicts-goes-to-review ()
+  "A save while the merge waits that changes the head's lines: in review.
+The merge is made again from the file as saved; nothing is written or
+sent."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (let ((buffer (techo-sync-test-edited "n.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+            (techo-sync-test-kill buffer)
+            (techo-sync-test-save (techo-sync-test-text nil "* APPLES\n* pears\n* MY PLUMS\n* figs\n* limes\n"))
+            (techo-sync-push)
+            (let ((record (techo-sync-test-record)))
+              (should (equal (list (plist-get record :state)
+                                   (plist-get (techo-sync-review-of record) :kind)
+                                   (plist-get (plist-get record :review) :revision)
+                                   (techo-sync-test-bytes "n.org") techo-sync-test-wire)
+                             (list 'review 'prose 2
+                                   (techo-sync-test-text nil "* APPLES\n* pears\n* MY PLUMS\n* figs\n* limes\n")
+                                   nil))))
+            (should (= 1 (techo-sync-test-told "\\`n\\.org is in review: "))))
+        (when (buffer-live-p buffer) (techo-sync-test-kill buffer))))))
+
+(ert-deftest techo-sync-test-a-file-that-cannot-take-the-merge-holds-it ()
+  "A file blocked, or changed outside Emacs in what a merge cannot take, holds it.
+Another TECHO_AT, another ID, no content type: the upload sends none.
+Nothing is written or sent, the person is told why; put right, the
+merge goes at the next push."
+  (dolist (case '(read-only techo-at other-id content-type))
+    (techo-sync-test-session
+      (techo-sync-test-created-with techo-sync-test-fruit)
+      (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+      (let* ((mine (techo-sync-test-bytes "n.org"))
+             (held (pcase case
+                     ('read-only (set-file-modes "n.org" #o444) mine)
+                     (_ (let ((other (pcase case
+                                       ('techo-at (string-replace ":END:"
+                                                                  ":TECHO_AT: 2026-12-01\n:END:"
+                                                                  mine))
+                                       ('other-id (string-replace
+                                                   techo-sync-test-id
+                                                   "019ae000-0000-7000-8000-0000000000ff" mine))
+                                       ('content-type (string-replace
+                                                       ":TECHO_CONTENT_TYPE: text/org\n" ""
+                                                       mine)))))
+                          (with-temp-file "m.org" (insert other))
+                          (rename-file "m.org" "n.org" t)
+                          other)))))
+        (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+        (should (equal (list case (techo-sync-test-bytes "n.org") techo-sync-test-wire
+                             (plist-get (techo-sync-test-record) :state))
+                       (list case held nil 'merging)))
+        (should (techo-sync-test-said (pcase case ('read-only "is read-only")
+                                        ('other-id "holds another ID")
+                                        (_ "a change of TECHO_AT or the content type"))
+                                      (plist-get (techo-sync-test-record) :apply-held)))
+        (pcase case
+          ('read-only (set-file-modes "n.org" #o644))
+          (_ (with-temp-file "m.org" (insert mine)) (rename-file "m.org" "n.org" t)))
+        (techo-sync-push)
+        (should (equal (list case (techo-sync-test-put-of (techo-sync-test-request)))
+                       (list case (list "\"2\"" techo-sync-test-m0
+                                        "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n"))))))))
+
+(ert-deftest techo-sync-test-a-merge-is-made-from-the-file-as-it-is ()
+  "The merge is made from the file as it is when written, not the last save.
+A line another program added since the save is kept, and sent."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (with-temp-file "m.org"
+      (insert (techo-sync-test-text nil "* APPLES\n* pears\n* plums\n* figs\n* limes\n\
+* another program's\n")))
+    (rename-file "m.org" "n.org" t)
+    (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+    (let ((body "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n* another program's\n"))
+      (should (equal (list (techo-sync-test-bytes "n.org")
+                           (techo-sync-test-put-of (techo-sync-test-request)))
+                     (list (techo-sync-test-text nil body)
+                           (list "\"2\"" techo-sync-test-m0 body)))))))
+
+(ert-deftest techo-sync-test-a-command-under-way-holds-the-merge ()
+  "A merge due while a command is under way waits, its file open in a buffer.
+Between commands it goes."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (let ((buffer (find-file-noselect "n.org")) (mine (techo-sync-test-bytes "n.org")))
+      (unwind-protect
+          (progn
+            (let ((this-command 'self-insert-command))
+              (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n\
+* limes\n"))))
+            (should (equal (list (techo-sync-test-bytes "n.org") techo-sync-test-wire)
+                           (list mine nil)))
+            (should (techo-sync-test-said "in the middle of a command"
+                                          (plist-get (techo-sync-test-record) :apply-held)))
+            (techo-sync-push)
+            (should (equal (plist-get (techo-sync-test-request) :method) "PUT")))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-a-stopped-412-reads-the-head-once-resumed ()
+  "A Note stopped in `checking', its head unread, reads it once resumed."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-save (techo-sync-test-text nil "* APPLES\n* pears\n* plums\n* figs\n\
+* limes\n"))
+    (techo-sync-test-stand-in-stop)
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (should (equal (list (plist-get (techo-sync-test-record) :state) techo-sync-test-wire)
+                   '(checking nil)))
+    (techo-sync-resume "n.org")
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+    (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))))
+
+(ert-deftest techo-sync-test-a-merge-whose-sync-failed-is-acknowledged-at-the-poll ()
+  "A merge whose directory sync fails keeps its intent; the poll acknowledges it.
+The file holds the merge, the Note still merging and nothing sent,
+the intent kept; the next poll syncs again, takes `apply' and sends
+the merge."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (let ((merged (techo-sync-test-text nil "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")))
+      (let ((techo-note-sync-function (lambda (_) (error "A stand-in failure"))))
+        (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (techo-sync-test-bytes "n.org") (plist-get record :state)
+                             (plist-get (plist-get record :intent) :apply)
+                             (plist-get (plist-get record :intent) :after)
+                             (plist-get record :merge) techo-sync-test-wire)
+                       (list merged 'merging t (techo-sync-test-hash merged) nil nil))))
+      (should (techo-sync-test-said "its sync failed"
+                                    (plist-get (techo-sync-test-record) :apply-held)))
+      (techo-sync-poll)
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (plist-get record :intent)
+                             (plist-get (plist-get (plist-get record :merge) :merged) :body)
+                             (plist-get (plist-get record :agreed) :body))
+                       (list 'waiting nil "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n"
+                             "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"))))
+      (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                     (list "\"2\"" techo-sync-test-m0 "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n"))))))
+
+(ert-deftest techo-sync-test-a-merge-never-written-is-made-again ()
+  "A merge's write that fails before its rename leaves the file: it is made again.
+Its intent, committed before the write, is retired at the poll, and
+the merge is made again and goes."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (let ((mine (techo-sync-test-bytes "n.org")))
+      (cl-letf (((symbol-function 'techo-note-write)
+                 (lambda (&rest _) (signal 'techo-note-write-failed '(stand-in)))))
+        (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (techo-sync-test-bytes "n.org") (plist-get record :state)
+                             (plist-get (plist-get record :intent) :before) techo-sync-test-wire)
+                       (list mine 'merging (techo-sync-test-hash mine) nil))))
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                     (list "\"2\"" techo-sync-test-m0 "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")))
+      (should-not (plist-get (techo-sync-test-record) :intent)))))
+
+(ert-deftest techo-sync-test-a-merge-is-taken-in-one-commit ()
+  "Taking the merge is one commit: the step, the save, the undo, the intent gone.
+An error after it in the same event leaves the Note merging, its
+intent kept and its merge not taken, and stops it; the poll then takes
+the merge whole, and a resume sends it."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (let ((after-step (symbol-function 'techo-sync--after-step)))
+      (cl-letf (((symbol-function 'techo-sync--after-step)
+                 (lambda (id state sends context)
+                   (if (eq state 'idle) (error "A stand-in failure")
+                     (funcall after-step id state sends context)))))
+        (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get (plist-get record :save) :body)
+                           (plist-get (plist-get record :intent) :apply) (plist-get record :merge)
+                           (plist-get (plist-get record :base) :revision) techo-sync-test-wire)
+                     (list 'merging "* APPLES\n* pears\n* plums\n* figs\n* limes\n" t nil 1 nil)))
+      (should (techo-sync-test-said "A stand-in failure" (plist-get record :stopped))))
+    (techo-sync-poll)
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get record :intent)
+                           (plist-get (plist-get record :merge) :revision)
+                           (plist-get (plist-get record :save) :body))
+                     (list 'idle nil 2 "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n"))))
+    ;; The poll's page goes, the Note being stopped.
+    (techo-sync-test-reply (techo-sync-test-empty-page 0))
+    (should-not techo-sync-test-wire)
+    (techo-sync-resume "n.org")
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"2\"" techo-sync-test-m0 "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")))))
+
+;;;; Decide after a 412, round two (M2b3): restores, props, odd heads, words
+
+(defun techo-sync-test-restore-by-poll ()
+  "Learn a restore by a poll: its page and then the sync's own read show m1.
+The client learns a restore."
+  (techo-sync-poll)
+  (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-empty-page 0)))
+  (techo-sync-test-read-mark techo-sync-test-m1))
+
+(defun techo-sync-test-in-412-review ()
+  "Put n.org in review after a 412: both sides changed its first line.
+Return the file's text."
+  (techo-sync-test-created-with techo-sync-test-fruit)
+  (techo-sync-test-refused-412 "* MINE\n* pears\n* plums\n* figs\n* limes\n")
+  (techo-sync-test-head-read 2 '((body . "* THEIRS\n* pears\n* plums\n* figs\n* limes\n")))
+  (should (eq (plist-get (techo-sync-test-record) :state) 'review))
+  (techo-sync-test-bytes "n.org"))
+
+(defun techo-sync-test-restore-missed ()
+  "Learn a restore whose fan-out fails for n.org: the Note stops, not held."
+  (let ((step (symbol-function 'techo-sync--step)))
+    (cl-letf (((symbol-function 'techo-sync--step)
+               (lambda (id event &rest more)
+                 (if (eq event 'restore-learned) (error "A stand-in failure")
+                   (apply step id event more)))))
+      (techo-sync-test-restore-by-poll)))
+  (should (techo-sync-test-said "A stand-in failure" (plist-get (techo-sync-test-record) :stopped))))
+
+(ert-deftest techo-sync-test-a-412-review-ends-at-a-restore ()
+  "A restore learnt in a 412's review ends the review: its hold decides afresh.
+Its node read as it was and its request never landed, the request
+goes again under the new mark and lands; the Note is at rest, in no
+review, and a resolve says so."
+  (techo-sync-test-session
+    (techo-sync-test-in-412-review)
+    (techo-sync-test-restore-by-poll)
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get record :held)
+                           (plist-get record :review) (techo-sync-test-urls))
+                     (list 'checking t nil (list (techo-sync-test-node-url))))))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1
+                            (techo-sync-test-answer 200 (techo-sync-test-node
+                                                         techo-sync-test-id 1
+                                                         `((body . ,techo-sync-test-fruit))))))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1
+                            (techo-sync-test-answer 404 '((code . "unknown_request")))))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (techo-sync-test-put-of put)
+                     (list "\"1\"" techo-sync-test-m1 "* MINE\n* pears\n* plums\n* figs\n* limes\n")))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1
+                              (techo-sync-test-echoed
+                               200 (techo-sync-test-node
+                                    techo-sync-test-id 2
+                                    '((body . "* MINE\n* pears\n* plums\n* figs\n* limes\n")))))))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get record :review)
+                           (plist-get record :held) (plist-get record :base-mark)
+                           (techo-sync-pending-p record))
+                     (list 'idle nil nil techo-sync-test-m1 nil))))
+    (techo-sync-resolve "n.org")
+    (should (= 1 (techo-sync-test-told "\\`n\\.org is not in review: there is nothing to resolve")))))
+
+(ert-deftest techo-sync-test-a-412-review-that-missed-a-restore-is-not-resolved ()
+  "A 412's review decided before a restore the Note did not take is not resolved.
+Neither keeping the file nor taking the server's version: nothing is
+sent or written, and the person is told why."
+  (techo-sync-test-session
+    (let ((mine (techo-sync-test-in-412-review)))
+      (techo-sync-test-restore-missed)
+      (techo-sync-resume "n.org")
+      (while techo-sync-test-wire (techo-sync-test-reply (techo-sync-test-marked
+                                                          techo-sync-test-m1
+                                                          (techo-sync-test-empty-page 0))))
+      (should (eq (plist-get (techo-sync-test-record) :state) 'review))
+      (dolist (theirs '(nil t))
+        (let ((this-command (and theirs 'techo-sync-resolve)))
+          (techo-sync-resolve "n.org" theirs))
+        (should (equal (list theirs techo-sync-test-wire (techo-sync-test-bytes "n.org")
+                             (plist-get (plist-get (techo-sync-test-record) :review) :reason))
+                       (list theirs nil mine 'prose))))
+      (should (= 2 (techo-sync-test-told "\\`n\\.org's review was decided on a version read \
+before the server was restored"))))))
+
+(ert-deftest techo-sync-test-what-a-412-review-refuses ()
+  "A 412's review is not resolved under another mark than its read's, nor held.
+A review after a start again (`restored') keeps M2b2's rule: its mark
+may be an older one, for the Note stays to settle."
+  (let* ((review (list :reason 'prose :revision 2 :words "w" :node (techo-sync-test-parsed-node 2)
+                       :mark techo-sync-test-m0))
+         (record (techo-sync-test-in-review :state 'review :review review))
+         (read (list :text (techo-sync-test-text nil "* mine\n") :hash "h")))
+    (should-not (techo-sync-resolve-problem record read nil nil techo-sync-test-m0))
+    (dolist (case (list (list record techo-sync-test-m1)
+                        (list (plist-put (copy-sequence record) :held t) techo-sync-test-m0)))
+      (dolist (theirs '(nil t))
+        (should (techo-sync-test-said "\\`n\\.org's review was decided on a version read before \
+the server was restored"
+                                      (techo-sync-resolve-problem (car case) read theirs nil
+                                                                  (cadr case))))))
+    (should-not (techo-sync-resolve-problem (techo-sync-test-in-review) read nil nil
+                                            techo-sync-test-m0))))
+
+(ert-deftest techo-sync-test-a-merge-that-missed-a-restore-stops ()
+  "A merge decided before a restore the Note did not take is not made: it stops.
+Its head was read under the old mark; nothing is written or sent."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (let ((mine (techo-sync-test-bytes "n.org")) (buffer (techo-sync-test-edited "n.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+            (techo-sync-test-restore-missed)
+            (techo-sync-test-kill buffer)
+            (techo-sync-resume "n.org")
+            (while techo-sync-test-wire (techo-sync-test-reply (techo-sync-test-marked
+                                                                techo-sync-test-m1
+                                                                (techo-sync-test-empty-page 0))))
+            (techo-sync-push)
+            (let ((record (techo-sync-test-record)))
+              (should (equal (list (plist-get record :state) (techo-sync-test-bytes "n.org")
+                                   techo-sync-test-wire (plist-get record :base-mark))
+                             (list 'merging mine nil techo-sync-test-m0)))
+              (should (techo-sync-test-said "\\`the server's version the merge was decided on was \
+read before the server was restored" (plist-get record :stopped)))))
+        (when (buffer-live-p buffer) (techo-sync-test-kill buffer))))))
+
+(ert-deftest techo-sync-test-decide-takes-the-heads-props ()
+  "The merge takes the head's props, TECHO_AT: the upload never sends the save's.
+A head that changed nothing but its props is a merge to write, not one
+that keeps the save."
+  (let ((at '((at . "2026-12-01"))))
+    (should (equal (plist-get (plist-get (techo-sync-test-decide
+                                          (techo-sync-test-decide-save :body "a\nB\nc\nd\ne\n")
+                                          (techo-sync-test-decide-head :body "a\nb\nc\nD\ne\n"
+                                                                       :props at))
+                                         :merged)
+                              :props)
+                   at))
+    (should (equal (techo-sync-test-decide (techo-sync-test-decide-save :body "mine\n")
+                                           (techo-sync-test-decide-head :props at))
+                   (list :fact 'merge-changes
+                         :merged (techo-sync-test-decide-save :body "mine\n" :props at)
+                         :hunks nil)))))
+
+(ert-deftest techo-sync-test-a-merge-brings-the-servers-techo-at ()
+  "The head's TECHO_AT goes into the file with the merge, with lines or alone.
+The merge's request then lands, and nothing is left to send."
+  (dolist (body (list "* apples\n* pears\n* PLUMS\n* figs\n* limes\n" techo-sync-test-fruit))
+    (techo-sync-test-session
+      (techo-sync-test-created-with techo-sync-test-fruit)
+      (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+      (techo-sync-test-head-read 2 `((body . ,body) (props . ((at . "2026-12-01")))))
+      (should (string-search ":TECHO_AT: 2026-12-01\n" (techo-sync-test-bytes "n.org")))
+      (let ((merged (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))))
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                200 (techo-sync-test-node techo-sync-test-id 3
+                                                          `((body . ,merged)
+                                                            (props . ((at . "2026-12-01"))))))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (techo-sync-pending-p record)
+                             (plist-get (plist-get record :save) :props) techo-sync-test-wire)
+                       (list 'idle nil '((at . "2026-12-01")) nil)))))))
+
+(ert-deftest techo-sync-test-a-head-read-with-no-revision-is-read-again ()
+  "A head read whose node shows no revision is no answer to decide on: read again."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (techo-sync-test-reply (techo-sync-test-answer
+                            200 (assq-delete-all 'revision (techo-sync-test-node
+                                                            techo-sync-test-id 2))))
+    (should (equal (list (plist-get (techo-sync-test-record) :state)
+                         (plist-get (techo-sync-test-record) :stopped) (techo-sync-test-urls))
+                   (list 'checking nil (list (techo-sync-test-node-url)))))))
+
+(ert-deftest techo-sync-test-a-head-read-with-no-body-stops-saying-so ()
+  "A head read that shows no node, or one with no body or title, stops the Note.
+In plain words; nothing is written or sent, and a resume reads it again."
+  (dolist (answer (list (techo-sync-test-answer 200)
+                        (techo-sync-test-answer 200 (assq-delete-all 'body (techo-sync-test-node
+                                                                            techo-sync-test-id 2)))
+                        (techo-sync-test-answer 200 (assq-delete-all 'title (techo-sync-test-node
+                                                                             techo-sync-test-id 2)))))
+    (techo-sync-test-session
+      (techo-sync-test-created-with techo-sync-test-fruit)
+      (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+      (let ((mine (techo-sync-test-bytes "n.org")))
+        (techo-sync-test-reply answer)
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list (plist-get record :state) techo-sync-test-wire
+                               (techo-sync-test-bytes "n.org"))
+                         (list 'checking nil mine)))
+          (should (techo-sync-test-said "\\`the server's version read after the 412 came \
+without its node, its body or its title: it cannot be merged; nothing was written or sent\\.  \
+Resume to read it again\\'" (plist-get record :stopped))))
+        (techo-sync-resume "n.org")
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))))))
+
+(ert-deftest techo-sync-test-a-create-s-final-412-reads-nothing ()
+  "A create's final 412 sends no read: merging a create is not in this slice.
+Only a create held after a restore reads its node; an upload reads its
+head after a 412."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (should-not techo-sync-test-wire)
+    (should (plist-get (techo-sync-test-record) :stopped)))
+  (should-not (techo-sync--sendable '(:machine create) 'send-get))
+  (should (eq (techo-sync--sendable '(:machine create :held t) 'send-get) 'get))
+  (should (eq (techo-sync--sendable '(:machine upload) 'send-get) 'get))
+  (should-not (techo-sync--sendable '(:machine upload) 'send-lookup)))
+
+(ert-deftest techo-sync-test-the-head-reads-budget-spent-says-to-resume ()
+  "The head's read failing till its budget is spent stops the Note: resume.
+As a stall does: no answer after the budget's requests."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (dotimes (_ 3) (techo-sync-test-reply (techo-sync-test-answer 503 '((code . "unavailable")))))
+    (should (equal (list (plist-get (techo-sync-test-record) :stopped) techo-sync-test-wire)
+                   (list "the server's version was not read: no answer after 4 requests; \
+resume to try again" nil)))))
+
+(ert-deftest techo-sync-test-a-merge-s-write-held-says-why-in-words ()
+  "A merge whose file changed under its write waits, in words, not a signal.
+The next poll retires its intent and makes the merge again."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (cl-letf (((symbol-function 'techo-note-write)
+               (lambda (file &rest _) (signal 'techo-note-changed-underneath (list file)))))
+      (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"))))
+    (let ((held (plist-get (techo-sync-test-record) :apply-held)))
+      (should (equal held "n.org changed while the merge was written: the next poll makes it \
+again")))
+    (techo-sync-poll)
+    (should (equal (plist-get (techo-sync-test-request) :method) "PUT"))))
+
+(ert-deftest techo-sync-test-a-dropped-merge-intent-says-the-merge ()
+  "A merge's intent whose file changed since is dropped, its words the merge's.
+The merge is then made again from the file as it is."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (let ((techo-note-sync-function (lambda (_) (error "A stand-in failure"))))
+      (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"))))
+    (should (plist-get (techo-sync-test-record) :intent))
+    (with-temp-file "m.org"
+      (insert (techo-sync-test-text nil "* APPLES\n* pears\n* plums\n* figs\n* limes\n* other\n")))
+    (rename-file "m.org" "n.org" t)
+    (techo-sync-poll)
+    (should (= 1 (techo-sync-test-told "\\`n\\.org changed after Techo began to write the merge \
+into it: that write is dropped\\'")))
+    (should (equal (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                   "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n* other\n"))))
 
 ;;;; Blocked writes (M1c2)
 

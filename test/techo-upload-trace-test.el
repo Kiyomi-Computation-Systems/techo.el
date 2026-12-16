@@ -203,25 +203,56 @@ the node, which is not as it was."
        (techo-upload-trace-test-fact-p step "live")))
 
 (defconst techo-upload-trace-test-exceptions
-  `((decide (facts state effects) "M2b"
-            "A head read, or a lookup or a fault that settles on the head read \
-before it, with every given-up ID settled (`given-up-none'), is rule 9's \
-judgement: Decide, or a review.  Where the models compute `life-changed', \
-`merge-conflict', `merge-kept', `merge-changes' or `refusal-stands', or none \
-of them for a review, the shell computes `undecided' and stops before the step \
-\(`techo-sync--take'); nor can it write the head, or the node the request was \
-made from, as the base."
+  `((decide (facts state) "M2b5"
+            "A lookup or a fault that settles on the head read before it, a resume \
+in `looking', or a held request's head, with every given-up ID settled \
+(`given-up-none'), is rule 9's judgement: Decide, or a review.  Where the models \
+compute `life-changed', `merge-conflict', `merge-kept', `merge-changes' or \
+`refusal-stands', or none of them for a review, the shell computes `undecided' and \
+stops before the step (`techo-sync--take').  A head read after a final 412, held \
+back by no restore, decides (M2b3)."
             ,(lambda (step difference)
                (and (techo-upload-trace-test-fact-p step "given-up-none")
                     (techo-upload-trace-test-decides-p step)
+                    (not (and (techo-upload-trace-test-event-p step "head")
+                              (not (techo-upload-trace-test-get (plist-get step :before)
+                                                                :held nil))))
                     (pcase (car difference)
                       ('facts (techo-upload-trace-test-facts-but-p
                                difference techo-upload-trace-test-decisions '("undecided")))
-                      ('state (techo-upload-trace-test-stops-p difference "a merge decides it"))
-                      ('effects (and (seq-intersection (plist-get step :facts)
-                                                       techo-upload-trace-test-decisions)
-                                     (techo-upload-trace-test-unwritten-p
-                                      difference 'base)))))))
+                      ('state (techo-upload-trace-test-stops-p difference "a merge decides it"))))))
+    (tags-merged (facts state) "M4a"
+                 "Tags changed on both sides are for a person to decide until M4a (the \
+owner's decision 5, 2026-12-15): where the models merge them as sets, or prove by \
+their preview that a raw word is stored as the head's, the shell's Decide reviews \
+them (`merge-conflict', reason `tags').  It proves a raw word's stored form only by \
+an acknowledgment: a needless review, never a loss."
+                 ,(lambda (step difference)
+                    (let ((record (techo-upload-trace-test-record (plist-get step :before))))
+                      (and (techo-upload-trace-test-event-p step "head")
+                           (eq (plist-get (techo-sync--decision
+                                           record 'head (techo-upload-trace-test-context step))
+                                          :reason)
+                               'tags)
+                           (pcase (car difference)
+                             ('facts (techo-upload-trace-test-facts-but-p
+                                      difference '("merge-changes" "merge-kept")
+                                      '("merge-conflict")))
+                             ('state (techo-upload-trace-test-ends-in-p
+                                      difference "review")))))))
+    (tags-raw (:save taken:save) "M4a"
+              "An apply writes the save's raw tags where the save alone changed them; \
+the models write the stored form their preview proves.  The merged request sends \
+the raw ones, and the server stores them so; writing the stored form back into \
+the file is M4a's (`canonical-write')."
+              ,(lambda (step difference)
+                 (let ((want (nth 1 difference)) (got (nth 2 difference))
+                       (before (techo-upload-trace-test-record (plist-get step :before))))
+                   (and (techo-upload-trace-test-event-p step "apply")
+                        (equal (plist-get got :tags) (plist-get (plist-get before :save) :tags))
+                        (not (equal (plist-get want :tags) (plist-get got :tags)))
+                        (equal (plist-put (copy-sequence want) :tags nil)
+                               (plist-put (copy-sequence got) :tags nil))))))
     (late-answer (state effects) "M2b"
                  "A 200 or a replay that is not our latest request's own live \
 answer (an older copy's, a given-up ID's), that its mark does not set aside and that names a node, gives a base, an outcome, given-up IDs or \
@@ -291,17 +322,6 @@ write its base, nor its acknowledgment."
                         ('state (techo-upload-trace-test-writes-p difference 'base))
                         ('effects (techo-upload-trace-test-unwritten-p
                                    difference 'base 'tag-ack))))))
-    (apply (facts state effects) "M2b"
-           "Applying a merge is M2b's: the shell computes no `refusal-stands' for \
-it and cannot write its base, nor the refused request the merge rewrites."
-           ,(lambda (step difference)
-              (and (techo-upload-trace-test-event-p step "apply")
-                   (pcase (car difference)
-                     ('facts (techo-upload-trace-test-facts-but-p
-                              difference '("refusal-stands")))
-                     ('state (techo-upload-trace-test-writes-p difference 'base))
-                     ('effects (techo-upload-trace-test-unwritten-p
-                                difference 'base 'refused))))))
     (canonical-write (facts effects taken:save taken:tag-ack) "M4a"
                      "Writing the acknowledged tags back into the file is M4a's: \
 the shell raises no `canonical-write' and computes no `acknowledged' for it, so \

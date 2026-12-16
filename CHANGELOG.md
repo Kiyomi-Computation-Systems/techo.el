@@ -22,6 +22,15 @@ Note round trip against a disposable server (`make check-e2e`).
   kept, the buffer's undo history is cleared, and nothing is sent. A
   buffer with unsaved edits still holds its Note back, and
   `techo-sync-behind` says to save or revert.
+- A save that meets a newer version on the server (a `412`) no longer
+  stops the Note. The client reads the server's version and merges by
+  line. Lines changed on each side are both kept: first in the file,
+  and in an open buffer with no unsaved edits, then on the server as
+  a new edit. If both sides changed the same lines, the title or the
+  tags, the Note goes to review: nothing is written or sent, and
+  `M-x techo-sync-resolve` is the way out. A buffer with unsaved
+  edits holds the merge until it is saved. A Note archived, trashed
+  or moved on the server meanwhile stops, saying so.
 - A Note in review has a way out: `M-x techo-sync-resolve`. It keeps
   your file and sends it on top of the server's version the review
   read. With `C-u` it takes that server's version into the file

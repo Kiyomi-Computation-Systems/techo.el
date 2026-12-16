@@ -18,7 +18,10 @@ A Note file goes to the server and back:
 - **A save creates it**; a later save replaces it.
 - **Poll** `/v1/changes`; a newer version is written into the file, if
   the file is closed and has no local edit.
-- **Stop with a message** on a 412, a refusal, or anything else this
+- **Merge after a `412`** (M2b3): read the server's version, merge by
+  line, send the result as a new request; review when the merge
+  cannot decide ([below](#after-a-412)).
+- **Stop with a message** on a refusal, or anything else this
   slice does not handle.
 - **Wait**, sending nothing, when no row takes an event the client
   raises itself; it is tried again when its facts change ([below](#waiting)).
@@ -127,8 +130,12 @@ carries it on):
 |---|---|
 | No row for an answer, a save or a restore learned | `techo-machine-no-transition`; the message names machine, state, event and facts. For an event the client raises itself the Note [waits](#waiting) instead (M1a4) |
 | A row whose value the slice cannot work out | a base, an outcome, a tag acknowledgment, given-up IDs or a refusal from any answer but our latest request's own |
-| A row asking for a read this slice does not send | a final `412` → `checking` and `send-get`: the step is taken, the read is not sent |
-| A state the slice does not carry on from | `stalled` (a `401`, or a budget of 4 requests spent), `dead`, `stopped`, `review`, `handoff`, `merging`, `fetching`; `checking` and `looking` but for the restore mark's reads |
+| A create's final `412` | merging a create is not in this slice; nothing is read |
+| After a `412`, a head archived, trashed or moved | the hand-off is M3a's: the Note stops, saying so |
+| After a `412`, a head read that shows no node, body or title | it cannot be merged; resume reads it again |
+| After a `412`, no head read answered within the budget | resume to try again |
+| A merge decided before a restore the Note missed | nothing is written or sent; forget and enrol |
+| A state the slice does not carry on from | `stalled` (a `401`, or a budget of 4 requests spent), `dead`, `stopped`, `handoff`, `fetching`; `looking` but for the restore mark's reads |
 | After a restore, a node not as it was | the merge is M2b's: the step is not taken, nothing is sent ("not as it was") |
 | An answer no event names | e.g. `415`, `428`, `502` |
 | A `413` with no request-ID echo | the server's size limit, or a proxy's before it: nothing is given up, nothing is sent again, and the words say so. A resume sends the same request; forget and enrol the Note to send a smaller one |
@@ -282,6 +289,44 @@ lookup: a review follows a start again, and a copy from before it
 cannot land (reasoned, not run). **A `410` to the cursor `latest`
 just gave,** under the same mark, stops the feed, and stays stopped
 at each poll without another start: no loop.
+
+<a id="after-a-412"></a>**After a final `412`** (M2b3) the Note's
+head is read, and a pure Decide (`techo-sync-decide`) compares the
+base, the save and the head:
+
+| The head shows | The Note |
+|---|---|
+| a revision not past the one sent | a fault: read again, within the budget |
+| another state or parent | hands off: a stop until M3a |
+| nothing the save changed | rests on the head; the save goes as a new request |
+| other lines changed than the save's | merges: the file is written, then the merge goes as a new request |
+| the same lines changed, or a merge past 1,000,000 table cells | review `prose` |
+| the title changed on both sides | review `title` |
+| the tags changed on both sides | review `tags`, until M4a |
+
+The merge is by line, from the common base
+(`techo-note-merge-body`, the prototype's; 0.19 s at the bound,
+byte-compiled). It is made again from the file as it is when the
+file can take a write, by the open-buffer rules. The write commits
+an intent first; one commit then takes the apply, the save, and an
+undo record `:merge` (base, local, remote, merged, revision, hunks)
+for M2b4. A crash between is finished or retired at the next
+session, by the file's hash. The merge takes the head's `TECHO_AT`.
+
+**What the server is told it agreed to is the head, never the
+merge.** After a keep or an apply the Note rests on the head, and
+the save or the merge is an ordinary local edit: a new request ID,
+`If-Match` the head's revision, the mark of the answer that showed
+it. A second `412` decides again; each round needs the server to
+have moved, so the client alone never loops. A proxy answering
+`412` falsely while revisions rise is not capped.
+
+A merge is held, and says why once, by unsaved edits, a command
+under way, a file that is not valid Note text, holds another ID, or
+changed `TECHO_AT` or its content type. A review here keeps the
+head and its mark, and [resolve](#the-stops) is its way out. A
+restore learnt while a Note is in such a review ends the review:
+the hold decides afresh.
 
 **An op the guide does not list** is "this node changed", as the
 guide says: the item is taken as an update is (M2a1b). **A node that
@@ -604,8 +649,8 @@ decide each Note's step; around them:
   done: [machines.md](machines.md));
   starting again on a `410` (M2a2, done). Provisional landings, rollback
   proofs and a cache of heads are not built.
-- **The rest of the tables:** the head read and Decide after a `412`, and
-  recovery reads (M2b); re-keying (M3e); the queue's order among Notes and
+- **The rest of the tables:** undoing a merge (M2b4), lookups after a
+  `412` and recovery reads (M2b5); re-keying (M3e); the queue's order among Notes and
   its other steps (M3a).
 - **The rest of the Org contract:** local-only text and its anchors, a
   title after body text, parents, links, `TECHO_ID`, bodies that are not
@@ -654,10 +699,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 365 shell ERT specifications: the shell with a fake
+- `make test` runs 412 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 617 mutants: 615 killed, 2
+- [The mutation record](shell-mutations.md): 688 mutants: 686 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
@@ -703,7 +748,7 @@ decide each Note's step; around them:
   build left `unknown` taken as settled; `unknown_request`'s head
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
-- `make check-e2e` (host): the round trip with url.el and with curl, 286
+- `make check-e2e` (host): the round trip with url.el and with curl, 295
   checks each, four `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4; the last polled first, M2a2),
   a `410` to a 48-character cursor (what this build does, not the
@@ -711,7 +756,7 @@ decide each Note's step; around them:
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
 - `make check-e2e-kills` (host): the round trip killed after each of its 25
   commits and file writes, with each transport, and finished ([store.md](store.md)).
-- `make check-e2e-breakages` (host): twenty-seven deliberate breakages, each
+- `make check-e2e-breakages` (host): twenty-eight deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the

@@ -85,6 +85,9 @@ BREAKAGES = (
     (SYNC, 'open-buffer-not-refreshed', '                     (car buffers) file text (plist-get read :attributes)',
      '                     nil file text (plist-get read :attributes)'),
     # M2b2: keeping the file agrees what the review's node means for it; agreeing the file's own text sends nothing.
+    # M2b3: a merge rests the Note on the head, the merge a local edit to send; agreeing the merge sends nothing.
+    (SYNC, 'merge-agreed-unsent', "             (list :base head :agreed (techo-sync--agreed-on head text nil))))",
+     "             (list :base head :agreed (cons (plist-get context :value) nil))))"),
     (SYNC, 'resolve-agrees-the-file', '(plist-put :agreed (plist-get agreed :value))',
      '(plist-put :agreed (plist-get (techo-note-project text) :value))'),
 )

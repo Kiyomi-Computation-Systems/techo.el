@@ -597,6 +597,120 @@ that already starts with a drawer."
               "\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"
               (apply #'concat lines)))))
 
+;;;; The line merge
+
+(defconst techo-note-merge-cells 1000000
+  "The most cells a line merge's table may hold, each side against the base.
+A table has a row for each base line and a column for each line of a
+side, once the lines common to both at the start and the end are
+matched, plus one of each.  A merge that needs more is too large to
+make (`techo-note-merge-body').  Measured on Emacs 30.2, a merge
+needing two tables at the bound took 0.19 s byte-compiled, 1.4 s
+interpreted, each table a vector of a million numbers.")
+
+(defun techo-note--line-codes (vectors)
+  "Return VECTORS of lines with each line replaced by a number.
+Equal lines get the same number, so lines compare with `eq'."
+  (let ((codes (make-hash-table :test #'equal)))
+    (mapcar (lambda (lines)
+              (cl-map 'vector (lambda (line)
+                                (or (gethash line codes)
+                                    (puthash line (hash-table-count codes) codes)))
+                      lines))
+            vectors)))
+
+(defun techo-note--ends (a b)
+  "Return (PREFIX . SUFFIX): how many elements A and B share at each end."
+  (let ((n (length a)) (m (length b)) (pre 0) (suf 0))
+    (while (and (< pre n) (< pre m) (eq (aref a pre) (aref b pre)))
+      (setq pre (1+ pre)))
+    (while (and (< suf (- n pre)) (< suf (- m pre))
+                (eq (aref a (- n suf 1)) (aref b (- m suf 1))))
+      (setq suf (1+ suf)))
+    (cons pre suf)))
+
+(defun techo-note--cells (a b)
+  "Return the number of cells in the table that matches vectors A and B."
+  (pcase-let ((`(,pre . ,suf) (techo-note--ends a b)))
+    (* (1+ (- (length a) pre suf)) (1+ (- (length b) pre suf)))))
+
+(defun techo-note--lcs (a b)
+  "Match equal elements of A and B, vectors of numbers, keeping their order.
+Return a vector holding, for each index of A, the index in B matched
+to it, or nil.  Common ends are matched first; on a tie the matcher
+skips A's element, so it prefers B's early lines for A's later ones.
+From `techo-body--lcs', with the table in one vector."
+  (pcase-let* ((n (length a)) (m (length b)) (map (make-vector n nil))
+               (`(,pre . ,suf) (techo-note--ends a b))
+               (rows (- n pre suf)) (cols (- m pre suf))
+               (width (1+ cols))
+               (table (make-vector (* (1+ rows) width) 0)))
+    (dotimes (i pre) (aset map i i))
+    (dotimes (k suf) (aset map (- n k 1) (- m k 1)))
+    (cl-flet ((cell (i j) (aref table (+ (* i width) j))))
+      (cl-loop for i from (1- rows) downto 0 do
+               (cl-loop for j from (1- cols) downto 0 do
+                        (aset table (+ (* i width) j)
+                              (if (eq (aref a (+ pre i)) (aref b (+ pre j)))
+                                  (1+ (cell (1+ i) (1+ j)))
+                                (max (cell (1+ i) j) (cell i (1+ j)))))))
+      (let ((i 0) (j 0))
+        (while (and (< i rows) (< j cols))
+          (cond ((eq (aref a (+ pre i)) (aref b (+ pre j)))
+                 (aset map (+ pre i) (+ pre j))
+                 (setq i (1+ i) j (1+ j)))
+                ((>= (cell (1+ i) j) (cell i (1+ j))) (setq i (1+ i)))
+                (t (setq j (1+ j)))))))
+    map))
+
+(defun techo-note-merge-body (base local remote)
+  "Merge LOCAL and REMOTE, two edits of the body BASE, line by line.
+Each is taken as it ends in a newline.  Return (:merged TEXT :hunks
+HUNKS) when no two changes overlap; HUNKS lists each change taken as
+\(SIDE START END), SIDE being `local', `remote' or `both' and START and
+END the BASE lines it replaced.  Return (:conflict HUNKS) otherwise,
+each hunk (conflict START END).  Two changes overlap unless a BASE
+line that neither side changed lies between them.  Return (:too-large
+CELLS) when matching a side's lines against BASE's needs more than
+`techo-note-merge-cells' cells, CELLS the most either needs.  Pure.
+From `techo-body-merge'."
+  (pcase-let* ((lines (mapcar (lambda (body)
+                                (vconcat (techo-note--lines (techo-note--normal-body body))))
+                              (list base local remote)))
+               (`(,o ,a ,b) (techo-note--line-codes lines))
+               (cells (max (techo-note--cells o a) (techo-note--cells o b))))
+    (if (> cells techo-note-merge-cells)
+        (list :too-large cells)
+      (let ((text (nth 0 lines)) (ma (techo-note--lcs o a)) (mb (techo-note--lcs o b))
+            (n (length o)) (i 0) (ia 0) (ib 0) (done nil) out hunks conflicts)
+        (while (not done)
+          (let ((k (cl-loop for k from i below n when (and (aref ma k) (aref mb k)) return k)))
+            (if (and k (= k i) (= (aref ma k) ia) (= (aref mb k) ib))
+                (progn (push (aref text k) out)
+                       (setq i (1+ i) ia (1+ ia) ib (1+ ib)))
+              (let* ((oe (or k n)) (ae (if k (aref ma k) (length a)))
+                     (be (if k (aref mb k) (length b)))
+                     (op (append (seq-subseq o i oe) nil))
+                     (ap (append (seq-subseq a ia ae) nil))
+                     (bp (append (seq-subseq b ib be) nil)))
+                (cond ((equal ap op)
+                       (setq out (append (reverse (append (seq-subseq (nth 2 lines) ib be) nil))
+                                         out))
+                       (unless (equal bp op) (push (list 'remote i oe) hunks)))
+                      ((equal bp op)
+                       (setq out (append (reverse (append (seq-subseq (nth 1 lines) ia ae) nil))
+                                         out))
+                       (push (list 'local i oe) hunks))
+                      ((equal ap bp)
+                       (setq out (append (reverse (append (seq-subseq (nth 1 lines) ia ae) nil))
+                                         out))
+                       (push (list 'both i oe) hunks))
+                      (t (push (list 'conflict i oe) conflicts)))
+                (setq i oe ia ae ib be done (null k))))))
+        (if conflicts
+            (list :conflict (nreverse conflicts))
+          (list :merged (apply #'concat (nreverse out)) :hunks (nreverse hunks)))))))
+
 ;;;; The file's bytes
 
 (define-error 'techo-note-error "Techo Note file")
