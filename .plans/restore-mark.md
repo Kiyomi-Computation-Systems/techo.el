@@ -279,8 +279,9 @@ round 4):
    sync read's route. **M1r3: a proxy that drops `Techo-Mark` from every
    answer of that route, across the second restore.**
 5. A restore that rolls back the keys table: a 401 everywhere, no mark on a
-   401. **M1r3: met; no sync. The write, from a base read before the last
-   sync, stops: no model met its `401` there (a known gap, below). After
+   401. **M1r3: met; no sync. Since M2a2 the edit, from a base read before
+   the last sync, waits for its Note's read, and the feed's `latest`
+   meets the `401`. After
    the login a new create meets the third restore and is held, read,
    looked up and made again with the new mark.**
 6. Two restores in a row, and a hand-copied file after a restore. **M1r3:
@@ -653,12 +654,17 @@ restores the server three times ([one-note.md](one-note.md#verification)).
   `base-mark-stale` have no upload row: no model met them, so the Note
   stops where it should stall to log in again. The upload model would
   need a restore run that rolls the key back while a base is stale (a
-  `401` to its write, then a resume). The round trip prints it as a
-  known gap. It does not come of M1r4's hold: the hold sends no write,
+  `401` to its write, then a resume). Since M2a2 the shell cannot
+  send that write (a Note at rest sends nothing until its read
+  settles it), so the round trip no longer meets it. It does not come of M1r4's hold: the hold sends no write,
   and a base is stale only when a restore met the Note at rest.
 - **A merge after a restore** (a node not as it was): M2b. The Note
   stops, nothing sent.
-- **The incoming core's start again**: M2a2. The feed stops at the `410`.
+- **The incoming core's start again**: done in M2a2
+  ([one-note.md](one-note.md#the-stops)). A Note at rest when a
+  restore is learnt is read again before it sends anything. The upload
+  model's traces `test_upload_reorder_*_after_a_restore_learnt` hold
+  rows the shell no longer reaches.
 - **The queue's rows** (`took-landing`, `sent-mark-stale`, its holds and
   the mark on links, unlinks and tag commands): M3a.
 - **A hold met by anything but its own answers** (the M1r3 review's F1):

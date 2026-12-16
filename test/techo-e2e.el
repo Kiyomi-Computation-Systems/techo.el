@@ -26,6 +26,14 @@
 ;; proxy runs them (`techo-e2e-control').  A known gap, a right end not
 ;; reached yet, is printed "E2E KNOWN GAP" and counted apart, never as
 ;; a pass; once reached, it fails the run until it is made a check.
+;;
+;; Starting again (slice M2a2): a slice-8 cursor's 410 (what this build
+;; does, not the guide's promise) starts the feed again, `latest' then a
+;; read of each Note at rest then the page, and so does every restore
+;; the sync learns; an edit of a Note at rest waits for that read.  A
+;; fourth restore, which the feed's page shows first, leaves each Note
+;; confirmed, taken, in review or gone.  The kill sweep plants a
+;; slice-8 cursor once.
 
 ;;; Code:
 
@@ -752,18 +760,53 @@ It stops; nothing is read or written."
       (techo-e2e-check "412: the server keeps theirs" (equal (techo-e2e-node id) theirs))
       (kill-buffer))))
 
+(defconst techo-e2e-old-cursor "000000000000000100000000000000010000000000000000"
+  "A slice-8 cursor, 48 digits: this build answers it with a 410.
+What the server at the pin does, not the guide's promise: the guide
+after the pin no longer says such a cursor gets one.  The 410 the
+guide promises is the one to a cursor kept from before a restore.")
+
 (defun techo-e2e-expired ()
-  "Check that a slice-8 cursor (48 digits) gets a 410: the feed stops."
-  ;; And the cursor stays.
-  (let ((old "000000000000000100000000000000010000000000000000")
-        (kept (techo-sync-field :cursor)))
-    (techo-store-set-field techo-sync--store :cursor old)
+  "Check that a slice-8 cursor (48 digits) gets a 410: the feed begins again.
+That 410 is what this build does, not the guide's promise
+\(`techo-e2e-old-cursor').  The mark is the one synced to: no sync.
+The feed asks `latest', reads each Note at rest once, a Note made for
+it here, and asks the page; the Note is confirmed, its file
+unchanged, and the cursor is a new one of 64 characters.  The Note
+made here is then forgotten."
+  (let* ((id (techo-e2e-new-note "rest.org" (concat "#+title: Rest " techo-e2e-scripts
+                                                    "\n* one\n")))
+         (file (techo-e2e-file "rest.org")) (bytes (techo-e2e-bytes file))
+         (synced (techo-e2e-sync :synced)) (mark nil))
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "410: the stop says so"
-      (string-match-p "\\`410" (or (techo-e2e-feed-stop "410") "")))
-    (techo-e2e-check "410: the cursor stays" (equal (techo-sync-field :cursor) old))
-    (techo-store-set-field techo-sync--store :cursor kept)))
+    (techo-store-set-field techo-sync--store :cursor techo-e2e-old-cursor)
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "410 (what this build does to a 48-character cursor, not the guide's \
+promise): the feed starts again: latest, the Note at rest read once, the page"
+      (equal (techo-e2e-since mark)
+             '(("GET" "/v1/changes" 410) ("GET" "/v1/changes/latest" 200)
+               ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/changes" 200)))
+      (techo-e2e-since mark) (techo-sync-feed-stop))
+    (techo-e2e-check "410: the feed is not stopped, and its cursor is a new one of 64 characters"
+      (and (null (techo-sync-feed-stop))
+           (stringp (techo-sync-field :cursor)) (= 64 (length (techo-sync-field :cursor)))
+           (equal (techo-e2e-sync :synced) synced))
+      (techo-sync-feed-stop) (techo-sync-field :cursor))
+    (let ((record (techo-sync-record id)))
+      (techo-e2e-check "410: the Note at rest is confirmed, its file unchanged"
+        (and (null (plist-get record :settle)) (null (plist-get record :review))
+             (equal (plist-get record :base-mark) synced)
+             (eq (plist-get record :state) 'idle)
+             (equal (techo-e2e-bytes file) bytes))
+        record))
+    (techo-e2e-check "410: no Note is left to settle"
+      (cl-notany (lambda (other) (plist-get (techo-sync-record other) :settle))
+                 (techo-store-ids techo-sync--store))
+      (mapcar (lambda (other) (techo-sync-record other)) (techo-store-ids techo-sync--store)))
+    (techo-sync-forget file)))
 
 (defun techo-e2e-store-bytes ()
   "Return the bytes of the store's files, its write-ahead log included."
@@ -809,25 +852,22 @@ It stops; nothing is read or written."
   "Return the status of node ID's read by the other device."
   (plist-get (techo-e2e-other "GET" (concat "/v1/nodes/" id)) :status))
 
-(defun techo-e2e-resync-feed ()
-  "Take the feed's end from the server now, as starting again after a 410 would.
-That restart is M2a's; the round trip needs a cursor that is good."
-  (let ((latest (techo-http-json (techo-e2e-other "GET" "/v1/changes/latest"))))
-    (techo-store-set-field techo-sync--store :cursor (alist-get 'cursor latest))
-    (techo-store-set-field techo-sync--store :seq (alist-get 'seq latest))))
-
 (defun techo-e2e-restore (stopped)
   "A real `techo restore' mid-run: one sync for every Note, by its own read.
-A write whose node is as it was goes again with the new mark, even when
-its hold's read fails once; one the restore lost is not sent blind; a
-Note at rest goes on; STOPPED, a Note stopped before, takes the restore
+twice.org's write learns it: a write whose node is as it was goes
+again with the new mark, even when its hold's read fails once.  The
+Notes at rest are then to settle (M2a2): each edit waits for its
+Note's read, and the next poll reads them.  same.org, as it was, is
+confirmed and its edit goes with the new mark; keep.org, which the
+restore took back, is in review, sending nothing; late.org, made after
+the backup, is gone.  STOPPED, a Note stopped before, takes the restore
 and owes its read till resumed.  Return the IDs of the Notes made:
 \(KEEP SAME LATE AFTER)."
   (let* ((m0 (techo-e2e-sync :synced))
          (keep (techo-e2e-new-note "keep.org" "#+title: Keep\n* one\n"))
          (same (techo-e2e-new-note "same.org" "#+title: Same\n* one\n"))
          (twice (techo-e2e-new-note "twice.org" "#+title: Twice\n* one\n"))
-         late after mark sent)
+         late after mark sent old pages)
     (techo-e2e-control "backup" '((name . "b1")))
     ;; After the backup: keep.org goes to revision 2, late.org is made.
     (techo-e2e-append "keep.org" "* two")
@@ -836,72 +876,36 @@ and owes its read till resumed.  Return the IDs of the Notes made:
     (setq late (techo-e2e-new-note "late.org" "#+title: Late\n* one\n"))
     (techo-e2e-check "restore: late.org made by the database the restore replaces"
       (eq (plist-get (techo-sync-record late) :machine) 'upload))
+    (setq old (techo-sync-field :cursor) pages (length techo-e2e-pages))
     (techo-e2e-control "restore" '((name . "b1")))
     (techo-e2e-check "restore: the server holds keep.org at revision 1 again, and no late.org"
       (and (eql (alist-get 'revision (techo-e2e-node keep)) 1)
            (eql (techo-e2e-status late) 404)))
-    ;; The first answer after the restore shows the new mark.
+    ;; twice.org (M1r4): the first answer after the restore, its PUT's
+    ;; refusal, shows the new mark.  The proxy fails its hold's node read
+    ;; once: the Note stays held and reads its node again; the hold has
+    ;; spent the request's budget, so it stalls, saying so, and a resume
+    ;; sends the request again.
+    (techo-e2e-control "fail" '((method . "GET") (prefix . "/v1/nodes/")))
     (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
-    (techo-e2e-append "keep.org" "* three")
+    (techo-e2e-append "twice.org" "* two")
     (let ((m1 (techo-e2e-sync :synced)))
-      (techo-e2e-check "restore: the refusal brings one sync, then the node read again and its lookup"
-        (equal (techo-e2e-since mark)
-               '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/changes/latest" 200)
-                 ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/requests/ID" 404)))
-        (techo-e2e-since mark))
+      (techo-e2e-check "restore: the refusal brings one sync; the hold's failed read is read again, \
+then the lookup"
+        (and (equal (techo-e2e-since mark)
+                    '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/changes/latest" 200)
+                      ("GET" "/v1/nodes/ID" 503) ("GET" "/v1/nodes/ID" 200)
+                      ("GET" "/v1/requests/ID" 404)))
+             (eq (plist-get (techo-sync-record twice) :state) 'stalled)
+             (string-match-p "budget of [0-9]+ requests is spent; resume"
+                             (or (plist-get (techo-sync-record twice) :stopped) "")))
+        (techo-e2e-since mark) (techo-sync-record twice))
       (techo-e2e-check "restore: the PUT carried the old mark"
         (equal (nth 2 (car (techo-e2e-marks-sent sent))) m0)
         (techo-e2e-marks-sent sent))
       (techo-e2e-check "restore: the sync's own read gives the new mark, the old one left"
         (and (stringp m1) (not (equal m1 m0)) (equal (techo-e2e-sync :left) (list m0)))
         (techo-store-sync techo-sync--store))
-      (techo-e2e-check "restore: keep.org, lost to the restore, stops for a merge, sent nothing"
-        (and (string-match-p "not as it was"
-                             (or (plist-get (techo-sync-record keep) :stopped) ""))
-             (eql (alist-get 'revision (techo-e2e-node keep)) 1))
-        (techo-sync-record keep))
-      (techo-e2e-check "restore: a Note at rest takes it unchanged, its base now stale"
-        (and (eq (plist-get (techo-sync-record same) :state) 'idle)
-             (equal (plist-get (techo-sync-record same) :base-mark) m0)))
-      (techo-e2e-check "restore: a stopped Note is held, its read owed till resumed"
-        (let ((record (techo-sync-record stopped)))
-          (and (plist-get record :held) (eq (plist-get record :owed) 'get)
-               (plist-get record :stopped)))
-        (techo-sync-record stopped))
-      ;; same.org: its base was read before the sync; the node is as it was.
-      (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
-      (techo-e2e-append "same.org" "* two")
-      (techo-e2e-check "restore: a base read before the sync: refused, read, looked up, sent again"
-        (equal (techo-e2e-since mark)
-               '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
-                 ("GET" "/v1/requests/ID" 404) ("PUT" "/v1/nodes/ID" 200)))
-        (techo-e2e-since mark))
-      (techo-e2e-check "restore: the same request, the old mark, then the new"
-        (let ((puts (seq-filter (lambda (s) (equal (car s) "PUT"))
-                                (techo-e2e-marks-sent sent))))
-          (equal (mapcar (lambda (s) (nth 2 s)) puts) (list m0 m1)))
-        (techo-e2e-marks-sent sent))
-      (techo-e2e-check "restore: same.org at revision 2 on the server, its base marked anew"
-        (and (eql (alist-get 'revision (techo-e2e-node same)) 2)
-             (string-search "* two" (alist-get 'body (techo-e2e-node same)))
-             (equal (plist-get (techo-sync-record same) :base-mark) m1)
-             (eq (plist-get (techo-sync-record same) :state) 'idle))
-        (techo-sync-record same))
-      ;; twice.org (M1r4): the same, but the proxy fails its hold's node
-      ;; read once.  The Note stays held and reads its node again; the
-      ;; hold has spent the request's budget, so it stalls, saying so,
-      ;; and a resume sends the request again.
-      (techo-e2e-control "fail" '((method . "GET") (prefix . "/v1/nodes/")))
-      (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
-      (techo-e2e-append "twice.org" "* two")
-      (techo-e2e-check "interrupted hold: a failed read is read again, the Note held"
-        (and (equal (techo-e2e-since mark)
-                    '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 503)
-                      ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/requests/ID" 404)))
-             (eq (plist-get (techo-sync-record twice) :state) 'stalled)
-             (string-match-p "budget of [0-9]+ requests is spent; resume"
-                             (or (plist-get (techo-sync-record twice) :stopped) "")))
-        (techo-e2e-since mark) (techo-sync-record twice))
       (setq mark (techo-e2e-mark))
       (techo-sync-resume (techo-e2e-file "twice.org"))
       (techo-e2e-wait)
@@ -915,19 +919,25 @@ and owes its read till resumed.  Return the IDs of the Notes made:
              (eq (plist-get (techo-sync-record twice) :state) 'idle)
              (not (plist-get (techo-sync-record twice) :stopped)))
         (techo-e2e-since mark) (techo-sync-record twice))
-      ;; late.org: made by the replaced database before any sign of the restore.
-      (setq mark (techo-e2e-mark))
+      (techo-e2e-check "restore: a Note at rest takes it unchanged, its base now stale, to settle"
+        (let ((record (techo-sync-record same)))
+          (and (eq (plist-get record :state) 'idle) (equal (plist-get record :base-mark) m0)
+               (eq (plist-get record :settle) t)))
+        (techo-sync-record same))
+      (techo-e2e-check "restore: a stopped Note is held, its read owed till resumed"
+        (let ((record (techo-sync-record stopped)))
+          (and (plist-get record :held) (eq (plist-get record :owed) 'get)
+               (plist-get record :stopped)))
+        (techo-sync-record stopped))
+      ;; keep.org, same.org and late.org: their bases were read before
+      ;; the sync, so their edits wait for their reads.
+      (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+      (techo-e2e-append "keep.org" "* three")
+      (techo-e2e-append "same.org" "* two")
       (techo-e2e-append "late.org" "* two")
-      (techo-e2e-check "restore: late.org is refused, read again, and sent nothing more"
-        (and (equal (techo-e2e-since mark)
-                    '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 404)))
-             (eql (techo-e2e-status late) 404))
+      (techo-e2e-check "restore: a Note to settle sends no edit before its read"
+        (null (techo-e2e-since mark))
         (techo-e2e-since mark))
-      (techo-e2e-known-gap "a create the replaced database established ends dead in upload; \
-it should be reviewed (restore-mark.md, \"One end is not yet right\")"
-        (eq (plist-get (techo-sync-record late) :state) 'review)
-        (plist-get (techo-sync-record late) :state)
-        (plist-get (techo-sync-record late) :stopped))
       ;; A create after the restore carries the new mark.
       (setq sent (length techo-e2e-sent))
       (setq after (techo-e2e-new-note "after.org" "#+title: After\n* one\n"))
@@ -935,12 +945,66 @@ it should be reviewed (restore-mark.md, \"One end is not yet right\")"
         (and (equal (techo-e2e-marks-sent sent) (list (list "PUT" "/v1/nodes/ID" m1)))
              (eql (alist-get 'revision (techo-e2e-node after)) 1))
         (techo-e2e-marks-sent sent))
-      ;; The feed: its cursor is from before the restore.
+      ;; The feed started again when the sync learnt the restore: its
+      ;; cursor from before the restore is never sent again.  The poll
+      ;; reads each Note to settle.
+      (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
       (techo-sync-poll)
       (techo-e2e-wait)
-      (techo-e2e-check "restore: the feed's cursor from before it gets a 410"
-        (string-match-p "\\`410" (or (techo-e2e-feed-stop "restore") "")))
-      (techo-e2e-resync-feed))
+      (let ((since (techo-e2e-since mark)))
+        ;; In the store's order: keep.org read (review), same.org read
+        ;; (confirmed) and its edit sent, late.org read (404: gone); then
+        ;; late.org's edit, from its base before the restore, is refused
+        ;; and its hold reads 404; then the page.
+        (techo-e2e-check "restore: the feed starts again: latest, the Notes at rest read, the page"
+          (and (equal since '(("GET" "/v1/changes/latest" 200) ("GET" "/v1/nodes/ID" 200)
+                              ("GET" "/v1/nodes/ID" 200) ("PUT" "/v1/nodes/ID" 200)
+                              ("GET" "/v1/nodes/ID" 404) ("PUT" "/v1/nodes/ID" 412)
+                              ("GET" "/v1/nodes/ID" 404) ("GET" "/v1/changes" 200)))
+               (null (techo-sync-feed-stop)))
+          since (techo-sync-feed-stop)))
+      (techo-e2e-check "restore: the cursor from before it is never sent again"
+        (and (stringp old)
+             (not (member old (mapcar (lambda (p) (plist-get p :after))
+                                      (seq-take techo-e2e-pages
+                                                (- (length techo-e2e-pages) pages))))))
+        old techo-e2e--after)
+      (techo-e2e-check "restore: same.org, as it was, is confirmed; its edit then goes, new mark only"
+        (let ((record (techo-sync-record same)) (node (techo-e2e-node same)))
+          (and (null (plist-get record :settle)) (equal (plist-get record :base-mark) m1)
+               (eq (plist-get record :state) 'idle)
+               (eql (alist-get 'revision node) 2)
+               (string-search "* two" (alist-get 'body node))
+               ;; same.org's PUT, then late.org's, gone, from its old base.
+               (equal (mapcar (lambda (s) (nth 2 s))
+                              (seq-filter (lambda (s) (equal (car s) "PUT"))
+                                          (techo-e2e-marks-sent sent)))
+                      (list m1 m0))))
+        (techo-sync-record same) (techo-e2e-marks-sent sent))
+      (techo-e2e-check "restore: keep.org, lost to the restore, is in review: its edit kept, nothing sent"
+        (let ((record (techo-sync-record keep)))
+          (and (eql (plist-get (plist-get record :review) :revision) 1)
+               (null (plist-get record :settle))
+               (string-suffix-p "* three\n" (techo-e2e-bytes (techo-e2e-file "keep.org")))
+               (eql (alist-get 'revision (techo-e2e-node keep)) 1)))
+        (techo-sync-record keep))
+      (techo-e2e-check "restore: twice.org, its write landed under the new mark, is not to settle"
+        (let ((record (techo-sync-record twice)))
+          (and (null (plist-get record :settle)) (equal (plist-get record :base-mark) m1)
+               (eq (plist-get record :state) 'idle)))
+        (techo-sync-record twice))
+      ;; late.org: made by the replaced database before any sign of the
+      ;; restore.  Its read answers 404: gone, its edit kept.
+      (techo-e2e-check "restore: late.org, made after the backup, is gone; its file keeps its edit"
+        (and (string-match-p "404" (or (plist-get (techo-sync-record late) :gone) ""))
+             (string-suffix-p "* two\n" (techo-e2e-bytes (techo-e2e-file "late.org")))
+             (eql (techo-e2e-status late) 404))
+        (techo-sync-record late))
+      (techo-e2e-known-gap "a create the replaced database established ends gone, and its edit \
+dead in upload; it should be reviewed (restore-mark.md, \"One end is not yet right\")"
+        (eq (plist-get (techo-sync-record late) :state) 'review)
+        (plist-get (techo-sync-record late) :state)
+        (plist-get (techo-sync-record late) :stopped)))
     (list keep same late after)))
 
 (defun techo-e2e-restore-stripped (same)
@@ -994,33 +1058,33 @@ learnt."
              (string-match-p "not as it was"
                              (or (plist-get (techo-sync-record same) :stopped) ""))
              (eql (alist-get 'revision (techo-e2e-node same)) 2))
-        (techo-e2e-since mark) (techo-sync-record same))
-      (techo-e2e-resync-feed))))
+        (techo-e2e-since mark) (techo-sync-record same)))))
 
 (defun techo-e2e-restore-keys (after)
   "A restore from a backup made before any key: a 401 everywhere.
-A 401 shows no mark, so no sync falls due: AFTER's write, from a base
-read before the last sync, stops.  After a login with a new key, a new
-Note's create meets the third restore: its refusal brings the sync,
-the create is held, its node read and its ID looked up, and it is made
-again with the new mark."
+A 401 shows no mark, so no sync falls due.  The feed, started again by
+the second restore, asks `latest' and meets the 401: the key is ended,
+and nothing more is sent.  AFTER's edit, its base in doubt since that
+restore, waits for its read and sends nothing.  After a login with a
+new key, a new Note's create meets the third restore: its refusal
+brings the sync, the create is held, its node read and its ID looked
+up, and it is made again with the new mark."
   (let ((m2 (techo-e2e-sync :synced)) (mark nil) (sent nil) (made nil))
     (techo-e2e-control "restore" '((name . "b0")))
     (setq mark (techo-e2e-mark))
     (techo-e2e-append "after.org" "* two")
-    (techo-e2e-check "keys rolled back: the PUT meets a 401, which shows no mark: no sync"
-      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 401)))
+    (techo-e2e-check "keys rolled back: after.org, to settle, sends no edit before its read"
+      (and (null (techo-e2e-since mark)) (eq (plist-get (techo-sync-record after) :settle) t))
+      (techo-e2e-since mark) (techo-sync-record after))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "keys rolled back: the feed's latest meets a 401, which shows no mark: no sync"
+      (and (equal (techo-e2e-since mark) '(("GET" "/v1/changes/latest" 401)))
            (null (techo-e2e-sync :suspect)) (equal (techo-e2e-sync :synced) m2))
       (techo-e2e-since mark) (techo-store-sync techo-sync--store))
-    (techo-e2e-check "keys rolled back: the Note stops, and sends nothing more"
-      (and (plist-get (techo-sync-record after) :stopped) (not (techo-sync-busy-p)))
-      (techo-sync-record after))
-    (techo-e2e-known-gap "after a restore, a write whose base was read before the last \
-sync: a 401 should stall it to log in again, and a resume send it again; no model met \
-either (no upload row for waiting unauthorized or dispatch with base-mark-stale), and \
-the Note stops"
-      (eq (plist-get (techo-sync-record after) :state) 'stalled)
-      (plist-get (techo-sync-record after) :stopped))
+    (techo-e2e-check "keys rolled back: the key is ended, and nothing more is sent"
+      (and (null techo-sync--key) (not (techo-sync-busy-p)))
+      techo-sync--key)
     (techo-e2e-check "keys rolled back: a login makes a new key"
       (eq (techo-sync-login (techo-e2e-getenv "EMAIL") (techo-e2e-password)) 'signed-in)
       techo-sync-log)
@@ -1058,8 +1122,116 @@ the Note stops"
         (and (eql (alist-get 'revision (techo-e2e-node made)) 1)
              (eq (plist-get (techo-sync-record made) :machine) 'upload)
              (equal (plist-get (techo-sync-record made) :base-mark) m3))
-        (techo-sync-record made)))
-    (techo-e2e-resync-feed)))
+        (techo-sync-record made)))))
+
+(defun techo-e2e-status-of (record synced)
+  "Return what RECORD's Note is, the restore mark SYNCED synced to.
+`review', `gone', `stopped', `settle' (read again, not yet settled),
+`synced' (at rest on a base read under SYNCED: confirmed or taken),
+or its state."
+  (cond ((plist-get record :review) 'review)
+        ((plist-get record :gone) 'gone)
+        ((plist-get record :stopped) 'stopped)
+        ((plist-get record :settle) 'settle)
+        ((and (eq (plist-get record :state) 'idle)
+              (equal (plist-get record :base-mark) synced))
+         'synced)
+        (t (plist-get record :state))))
+
+(defun techo-e2e-restore-polled ()
+  "A fourth restore, the feed's page the first to show it: every Note read again.
+First a poll ends the start again the third restore left.  Then R1,
+R2 and R3 are made, and a backup taken; R2 is edited after it, R3
+edited and then changed on disk, and R4 made.  Once restored, a poll
+meets the page's 410 with the new mark: one sync, then the feed
+starts again, `latest', each Note at rest read, then the page.  R1 is
+confirmed; R2 takes the backup's version; R3 is in review, and nothing
+is sent; R4 is gone.  Every Note is then as listed: confirmed or
+taken, in review, gone, or stopped."
+  (techo-sync-poll)
+  (techo-e2e-wait)
+  (let* ((r1 (techo-e2e-new-note "r1.org" "#+title: R1\n* one\n"))
+         (r2 (techo-e2e-new-note "r2.org" "#+title: R2\n* one\n"))
+         (r3 (techo-e2e-new-note "r3.org" "#+title: R3\n* one\n"))
+         (m3 (techo-e2e-sync :synced)) (r1-bytes nil) (r3-bytes nil) (r4 nil) (mark nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-control "backup" '((name . "b3")))
+    (techo-e2e-append "r2.org" "* two")
+    (techo-e2e-append "r3.org" "* two")
+    (techo-e2e-check "polled restore: r2.org and r3.org at revision 2 before it"
+      (and (eql (alist-get 'revision (techo-e2e-node r2)) 2)
+           (eql (alist-get 'revision (techo-e2e-node r3)) 2)))
+    (setq r3-bytes (concat (techo-e2e-bytes (techo-e2e-file "r3.org"))
+                           "a line from another program\n"))
+    (techo-e2e-replace-externally (techo-e2e-file "r3.org") r3-bytes)
+    (setq r4 (techo-e2e-new-note "r4.org" "#+title: R4\n* one\n")
+          r1-bytes (techo-e2e-bytes (techo-e2e-file "r1.org")))
+    (techo-e2e-control "restore" '((name . "b3")))
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (let ((m4 (techo-e2e-sync :synced)) (since (techo-e2e-since mark)))
+      (techo-e2e-check "polled restore: the page's 410, one sync, latest, the reads, the page"
+        (and (equal (seq-take since 3) '(("GET" "/v1/changes" 410)
+                                         ("GET" "/v1/changes/latest" 200)
+                                         ("GET" "/v1/changes/latest" 200)))
+             (equal (car (last since)) '("GET" "/v1/changes" 200))
+             (cl-every (lambda (r) (equal (seq-take r 2) '("GET" "/v1/nodes/ID")))
+                       (butlast (nthcdr 3 since)))
+             (= 2 (seq-count (lambda (r) (equal (seq-take r 2) '("GET" "/v1/changes/latest")))
+                             since))
+             (null (techo-sync-feed-stop)))
+        since (techo-sync-feed-stop))
+      (techo-e2e-check "polled restore: the sync's read gives the new mark"
+        (and (stringp m4) (not (equal m4 m3)) (member m3 (techo-e2e-sync :left)))
+        (techo-store-sync techo-sync--store))
+      (let ((record (techo-sync-record r1)))
+        (techo-e2e-check "polled restore: r1.org, untouched since the backup, is confirmed"
+          (and (eq (techo-e2e-status-of record m4) 'synced)
+               (eql (plist-get (plist-get record :base) :revision) 1)
+               (equal (techo-e2e-bytes (techo-e2e-file "r1.org")) r1-bytes))
+          record))
+      (let ((record (techo-sync-record r2)) (bytes (techo-e2e-bytes (techo-e2e-file "r2.org"))))
+        (techo-e2e-check "polled restore: r2.org, edited after the backup, takes its version"
+          (and (eq (techo-e2e-status-of record m4) 'synced)
+               (eql (plist-get (plist-get record :base) :revision) 1)
+               (string-suffix-p "#+title: R2\n* one\n" bytes)
+               (not (techo-sync-pending-p record))
+               (cl-some (lambda (l) (string-prefix-p "r2.org: the server no longer holds revision 2"
+                                                     (nth 2 l)))
+                        techo-sync-log))
+          record bytes))
+      (let ((record (techo-sync-record r3)))
+        (techo-e2e-check "polled restore: r3.org, changed on disk, is in review, its file kept"
+          (and (eq (techo-e2e-status-of record m4) 'review)
+               (eql (plist-get (plist-get record :review) :revision) 1)
+               (equal (techo-e2e-bytes (techo-e2e-file "r3.org")) r3-bytes)
+               (string-prefix-p "in review, revision 1: "
+                                (or (techo-sync-behind (techo-e2e-file "r3.org")) "")))
+          record))
+      (techo-e2e-check "polled restore: nothing was sent but reads"
+        (cl-every (lambda (r) (equal (car r) "GET")) since)
+        since)
+      (techo-e2e-check "polled restore: r4.org, made after the backup, is gone"
+        (and (eq (techo-e2e-status-of (techo-sync-record r4) m4) 'gone)
+             (null (plist-get (techo-sync-record r4) :settle)))
+        (techo-sync-record r4))
+      (let ((listed (sort (mapcar (lambda (id)
+                                    (let ((record (techo-sync-record id)))
+                                      (cons (techo-sync--name record)
+                                            (techo-e2e-status-of record m4))))
+                                  (techo-store-ids techo-sync--store))
+                          (lambda (a b) (string< (car a) (car b))))))
+        (techo-e2e-check "polled restore: every Note is confirmed, taken, in review, gone or stopped"
+          ;; a.org and same.org stopped with a write out; keep.org in
+          ;; review since the first restore; after.org, late.org and
+          ;; twice.org gone, read after a restore that holds no node.
+          (equal listed '(("a.org" . stopped) ("after.org" . gone) ("held.org" . synced)
+                          ("keep.org" . review) ("late.org" . gone) ("r1.org" . synced)
+                          ("r2.org" . synced) ("r3.org" . review) ("r4.org" . gone)
+                          ("same.org" . stopped) ("twice.org" . gone)))
+          listed)))))
 
 ;;;; Measurements
 
@@ -1221,6 +1393,7 @@ the Note stops"
     (let ((made (techo-e2e-restore id)))
       (techo-e2e-restore-stripped (nth 1 made))
       (techo-e2e-restore-keys (nth 3 made)))
+    (techo-e2e-restore-polled)
     (techo-e2e-measurements)
     (techo-e2e-no-secret-logged)))
 
@@ -1318,8 +1491,12 @@ whose request was out at the kill waits one."
 (defun techo-e2e-kills-trip ()
   "The round trip of slice 0k, each step done again unless it is done.
 Log in; enrol kill.org and save it, which creates it; add a line and
-save, which replaces it; the other device edits it, once; a poll."
-  (let ((file (techo-e2e-file "kill.org")) (id nil))
+save, which replaces it; plant a slice-8 cursor, once (M2a2), and
+poll: the feed starts again, on the 410 this build gives such a cursor
+\(what this build does, not the guide's promise); the other device
+edits it, once; a poll."
+  (let ((file (techo-e2e-file "kill.org")) (id nil)
+        (planted (expand-file-name "planted" (techo-e2e-getenv "DIR"))))
     (techo-e2e-check "kills: signed in"
       (eq (techo-sync-login (techo-e2e-getenv "EMAIL") (techo-e2e-password)) 'signed-in)
       techo-sync-log)
@@ -1341,6 +1518,13 @@ save, which replaces it; the other device edits it, once; a poll."
                              (unless (search-backward "* pears\n" nil t)
                                (insert "* pears\n"))))
     (techo-e2e-kills-wait)
+    ;; Once: a kill right after the plant's commit plants it again.  Its
+    ;; 410 is what this build does, not the guide's promise.
+    (unless (file-exists-p planted)
+      (techo-store-set-field techo-sync--store :cursor techo-e2e-old-cursor)
+      (with-temp-file planted (insert "planted\n")))
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)
     (setq id (techo-e2e-kills-id))
     (unless (equal (alist-get 'title (techo-e2e-node id)) (car techo-e2e-kills-remote))
       (techo-e2e-edit id (car techo-e2e-kills-remote) (cdr techo-e2e-kills-remote)))
@@ -1350,7 +1534,8 @@ save, which replaces it; the other device edits it, once; a poll."
 (defun techo-e2e-kills-end ()
   "Check the end: one node, its final text on the server and in the file.
 The remote edit is in the file, the record at rest, nothing stopped,
-the cursor at the feed's end."
+nothing still to settle since the feed started again, the cursor at
+the feed's end."
   (let* ((id (techo-e2e-kills-id))
          (node (techo-e2e-node id))
          (items (append (alist-get 'items (techo-http-json
@@ -1378,7 +1563,8 @@ the cursor at the feed's end."
            (eql (plist-get (plist-get record :base) :revision) (alist-get 'revision node))
            (not (techo-sync-pending-p record))
            (not (or (plist-get record :in-flight) (plist-get record :owed)
-                    (plist-get record :given-up) (plist-get record :stopped))))
+                    (plist-get record :given-up) (plist-get record :stopped)
+                    (plist-get record :settle) (plist-get record :review))))
       record)
     (techo-e2e-check "kills: the feed is not stopped, its cursor at the feed's end"
       (and (null (techo-sync-feed-stop))

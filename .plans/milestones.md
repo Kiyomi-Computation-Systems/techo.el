@@ -298,8 +298,10 @@ is first used.
     ([one-note.md](one-note.md#the-stops)); **M2a1b, done 2026-12-15,** the model's named
     specs replayed: 25 of the 39 for pages, heads and purges, the
     other 14 excused by name ([machines.md](machines.md)).
-  - **M2a2, starting again.** On a `410`, and after a restore's sync, the
-    feed replays from no `after` and each Note is read again: as it was,
+  - **M2a2, starting again, done 2026-12-15.** On a `410`, and after a
+    restore's sync, the feed takes a new cursor from
+    `/v1/changes/latest` (the owner, 2026-12-15: not a replay from no
+    `after`) and each Note is read again: as it was,
     its base stands; changed with no local edit, the read is taken;
     changed with a local edit, review `restored`. A Note with a request
     out stays with the hold M1r built.

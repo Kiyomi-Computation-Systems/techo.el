@@ -2006,8 +2006,11 @@ FEED_REASONS = {
               'page to replay, and a link item without its link member is not refused'),
     'rollback': 'a rollback proof: not built, by the owner (2026-12-13); a hand-swapped database goes unseen',
     'landings': 'our own writes on the feed, provisional landings: not built, by the owner (2026-12-13)',
-    'restart': "a rebuild and the reads that follow it, with no page to replay: starting again is M2a2's",
-    'settle': 'settling a node after a restart: no merge after a restore, by the owner (2026-12-13); M2a2',
+    'restart': ("a rebuild and the reads that follow it, with no page to replay: the shell starts again (M2a2) from "
+                "`latest' and one read of each Note at rest, held by techo-sync-test.el, with no cache to drop"),
+    'settle': ("settling a node after a restart: the shell's settle (M2a2) is one read of each Note and a pure "
+               'decision, techo-sync-settle-outcome, held by techo-sync-test.el; it keeps no settle set, and no '
+               'lookups, copies or merge after a restore, by the owner (2026-12-13)'),
     'scan': "the scan and its listing: M5a's",
     'mark': "the restore mark's functions: the shell's sync table, held by techo-sync-trace-test.el",
     'heads': ('a node read folded into a head, or the body need asked of a hand-made client: no page to replay, '
@@ -2015,8 +2018,9 @@ FEED_REASONS = {
     'one-gone': ("the shell's one gone mark (M2a1a): a read's 404 marks the Note gone at once, so the purge row that "
                  "confirms it tells the shell nothing, where the model's tombstone waits for it; and a feed "
                  "tombstone the model keeps apart has no second mark to be demoted to"),
-    'stale': ('a stale answer, from another epoch or after a cursor no longer stored: the shell asks one page at a '
-              'time, after its stored cursor, and keeps no epoch until M2a2'),
+    'stale': ('a stale answer, from another epoch or after a cursor no longer stored: the shell keeps no epoch; it '
+              'asks one request at a time, a page after its stored cursor, drops an answer to a request no longer '
+              'out, and starting again (M2a2) clears the cursor in the commit that marks each Note to settle'),
 }
 FEED_OUT = {}   # spec name -> reason key
 # Excused specs whose every call projects, but whose replay differs from the shell by design: each with the
