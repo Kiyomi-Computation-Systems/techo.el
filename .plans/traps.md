@@ -1271,3 +1271,34 @@ rule that avoids it.
 - **Rule:** a suite's `FILES` lists every file its checks load,
   through every import; a check that starts loading a new file adds
   it there in the same change.
+
+## A mutant loses its site when another slice moves its line
+
+- **Expected:** a slice that runs only the mutation suite of the file
+  it changed leaves the other suites able to run.
+- **Happened:** M2a2 added a line after `(techo-sync--restore-learned)`
+  in `techo-sync.el`. The store suite's mutant `holds-after-the-sync`
+  matched that call with its closing parentheses, so it had no site,
+  and the store suite would stop at it. Only the shell suite ran for
+  M2a2.
+- **See it again:** at commit `c5aa60a`,
+  `python3 -B .plans/check-store-mutations.py --only holds-after-the-sync`
+  stops with "expected one mutation site". Reproduced 2026-12-15 (the
+  site counted 0).
+- **Rule:** a slice that changes a file runs a quick pass (`--quick`)
+  of every mutation suite that mutates that file, not only its own.
+
+## A mutant's output need not be UTF-8
+
+- **Expected:** the mutation runner judges every mutant, whatever its
+  check prints.
+- **Happened:** a whole shell run died after 8421 s with
+  `UnicodeDecodeError: 'utf-8' codec can't decode byte 0xf5`, and wrote
+  no record. A mutant made a spec print raw bytes, and the runner read
+  the check's output as strict UTF-8. The quick runs passed: they run
+  only the specs the record names for each mutant.
+- **See it again:** take `errors='replace'` out of `run_check` in
+  [mutation_runner.py](mutation_runner.py) and make the whole run.
+  Seen once, 2026-12-16; the mutant was not named by the crash.
+- **Rule:** a runner that captures another program's output decodes
+  it with `errors='replace'`.

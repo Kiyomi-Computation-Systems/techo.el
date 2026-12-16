@@ -16,6 +16,12 @@ Note round trip against a disposable server (`make check-e2e`).
 - An answer to a write that does not carry the request ID back is
   treated as a failed request and sent again, never as the server's
   word. A `413` of that kind stops the Note.
+- A Note open in a buffer no longer has to be closed to take a change
+  from the server. If the buffer has no unsaved edits, the change goes
+  into the file and the buffer together: your place in the buffer is
+  kept, the buffer's undo history is cleared, and nothing is sent. A
+  buffer with unsaved edits still holds its Note back, and
+  `techo-sync-behind` says to save or revert.
 - A `410` from the server's feed, or a restore of the server from a
   backup, no longer stops the feed. The client starts again: it reads
   each Note once. A Note the server holds as before carries on. A

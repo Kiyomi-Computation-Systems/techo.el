@@ -334,6 +334,19 @@ is first used.
 
 ### M2b. Decide and merge after a 412
 
+- **In five slices** (the owner, 2026-12-15): **M2b1, done
+  2026-12-15,** an open, unmodified buffer takes the server's version,
+  with the whole live-buffer write M2c held (view kept, undo list
+  emptied, marked saved); M2b2, one resolve command for every review,
+  `restored` included; M2b3, Decide and the line merge after a final
+  `412`; M2b4, undoing a merge; M2b5, rule 9's lookups after a `412`.
+  **Decided with the cut:** resolve stays outside the upload table;
+  after a restore a hold "not as it was" goes to review `restored`,
+  not a merge; the line merge is the prototype's, with a size bound,
+  and Myers only if a measured case needs it; tags changed on both
+  sides go to review until M4a; the undo record is the Note's record;
+  the Ediff session is M4c's; a Note archived or moved during a
+  conflict stays a stop until M3a.
 - **Delivers:** first, a remote change written into an open, unmodified
   buffer (moved from M2c on 2026-12-13: a `412` mostly follows a save,
   when the file is open, and a merge that cannot be written waits). Then
@@ -354,8 +367,8 @@ is first used.
 
 - **Delivers:** the rest of the live buffers
   ([local-boundary.md](local-boundary.md#l9-l11-l14-live-buffers); the
-  write into an open, unmodified buffer is M2b's first step): view kept,
-  no undo step, marked saved from the write's receipt. A poll scheduler
+  write into an open, unmodified buffer, view kept, undo list emptied
+  and marked saved, was done in M2b1). A poll scheduler
   with back-off and `Retry-After`. While the server answers 5xx the
   client as a whole backs off, not each Note by itself (the owner,
   2026-12-13).

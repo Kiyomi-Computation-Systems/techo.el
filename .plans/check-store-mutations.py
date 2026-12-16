@@ -114,8 +114,8 @@ MUTANTS = (
     (SYNC, 'an-answer-not-one-event',
      '(techo-sync--event\n                         (lambda () (techo-sync--note-answer id kind rid answer token))))',
      '(techo-sync--note-answer id kind rid answer token))', 'each-event-is-one-transaction-and-sends-after-it'),
-    (SYNC, 'holds-after-the-sync', '             (techo-sync--restore-learned)))',
-     "             (run-at-time 0 nil #'techo-sync--restore-learned)))",
+    (SYNC, 'holds-after-the-sync', '             (techo-sync--restore-learned)\n',
+     "             (run-at-time 0 nil #'techo-sync--restore-learned)\n",
      'a-restore-commits-the-sync-and-every-hold-together'),
     # Restart, the cursor, the key.
     (SYNC, 'in-flight-kept-across-a-restart',

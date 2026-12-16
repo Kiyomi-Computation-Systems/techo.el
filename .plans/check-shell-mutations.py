@@ -219,16 +219,19 @@ MUTANTS = (
      '     (nil'),
     (SYNC, 'sync-agreed-is-the-server-value', "  (let* ((agreed (plist-get (techo-note-project text) :value))\n",
      '  (let* ((agreed (techo-sync--node-value (plist-get intent :node)))\n'),
-    (SYNC, 'sync-open-buffer-unchecked', '          ((techo-note-buffers file)\n',
-     '          ((and nil (techo-note-buffers file))\n'),
+    # M2b1: re-pointed from any open buffer to the check that one can take the server's version.
+    (SYNC, 'sync-open-buffer-unchecked', '          ((techo-sync--open-buffer-problem file))\n',
+     '          ((and nil (techo-sync--open-buffer-problem file)))\n'),
     (SYNC, 'sync-disk-hash-unchecked', '          ((not (equal (plist-get (techo-note-read file) :hash)',
      '          ((and nil (equal (plist-get (techo-note-read file) :hash)'),
     (SYNC, 'sync-gone-file-unnamed', '    (cond ((not (file-exists-p file))', '    (cond ((and nil (not (file-exists-p file)))'),
     (SYNC, 'sync-feed-error-swallowed', "     (error (techo-sync--feed-stop\n             (format \"an error while applying the feed: %s\"",
      "     (error (ignore\n             (format \"an error while applying the feed: %s\""),
     # Since M1c1 the record's first write before the file's is the intent's commit, so the base moves there.
-    (SYNC, 'base-before-write', '(plist-put (copy-sequence record) :intent intent))',
-     '(plist-put (plist-put (copy-sequence record) :base node) :intent intent))'),
+    (SYNC, 'base-before-write',
+     '(plist-put (copy-sequence record)\n                                                          :intent intent))',
+     '(plist-put (plist-put (copy-sequence record) :base node)\n'
+     '                                                          :intent intent))'),
     (SYNC, 'sync-unsynced-write-told-as-failed', "                (techo-note-not-synced\n",
      "                (techo-note-never-signalled\n"),
     (SYNC, 'sync-poll-wipes-the-page', '  (if (plist-get techo-sync--feed :page)\n      (setq techo-sync--feed (plist-put techo-sync--feed :again t))',
@@ -660,15 +663,17 @@ MUTANTS = (
     # M1c1: the worker's write intended in a commit before it, acknowledged only after its sync, and decided at
     # the open and at each poll; the restart leaves an intended file to that recovery; leftover temporaries.
     (SYNC, 'intent-not-committed',
-     '        (techo-store-put-record techo-sync--store id\n'
-     '                                (plist-put (copy-sequence record) :intent intent))\n', ''),
+     '                       (techo-store-put-record techo-sync--store id\n'
+     '                                               (plist-put (copy-sequence record)\n'
+     '                                                          :intent intent))))',
+     '                       nil))'),
     (SYNC, 'intent-before-and-after-swapped',
      "(list :before (plist-get read :hash)\n                           :after (secure-hash",
      "(list :after (plist-get read :hash)\n                           :before (secure-hash"),
     (SYNC, 'intent-without-its-mark',
      "                           :mark (plist-get (techo-store-sync techo-sync--store)\n"
-     "                                            :synced)))\n             (receipt nil))",
-     "                           :mark nil))\n             (receipt nil))"),
+     "                                            :synced)))\n             (buffers (techo-note-buffers file))",
+     "                           :mark nil))\n             (buffers (techo-note-buffers file))"),
     (SYNC, 'recovery-labels-the-base-with-the-mark-now',
      '                   (plist-put :base-mark (plist-get intent :mark))',
      '                   (plist-put :base-mark\n'
@@ -677,8 +682,8 @@ MUTANTS = (
      '                               (plist-put :agreed-hash hash)\n                               (plist-put :intent nil))))\n',
      '                               (plist-put :agreed-hash hash))))\n'),
     (SYNC, 'unsynced-write-agreed',
-     'the next poll tries again" (file-name-nondirectory file)))\n                 nil)',
-     'the next poll tries again" (file-name-nondirectory file)))\n                 (nth 2 problem))'),
+     'the next poll tries again" (file-name-nondirectory file)))\n                   nil)',
+     'the next poll tries again" (file-name-nondirectory file)))\n                   (nth 2 problem))'),
     (SYNC, 'recovery-not-at-open',
      '        (progn (techo-sync--restarted)\n               (techo-sync--recover-intents)\n',
      '        (progn (techo-sync--restarted)\n'),
@@ -1391,6 +1396,57 @@ MUTANTS = (
      "      (when (and nil (plist-get record :unechoed) (memq 'write-request-count effects)"),
     (SYNC, 'unechoed-said-as-no-answer', '                      ((plist-get record :unechoed)\n',
      '                      ((and nil (plist-get record :unechoed))\n'),
+    # M2b1: an open, unmodified buffer takes the server's version.  The check, pure: no buffer, or exactly
+    # one unmodified, still naming the file, writable and holding the file's text.
+    (SYNC, 'buffer-none-judged', '    (cond ((null buffers) nil)\n', '    (cond\n'),
+    (SYNC, 'buffer-modified-unchecked', '((cl-some (lambda (buffer) (plist-get buffer :modified)) buffers)',
+     '((cl-some (lambda (buffer) (and nil (plist-get buffer :modified))) buffers)'),
+    (SYNC, 'buffer-renamed-unchecked', '(not (equal (plist-get buffer :file) file))', 'nil'),
+    (SYNC, 'buffer-two-taken', '          ((cdr buffers)\n', '          ((and nil (cdr buffers))\n'),
+    (SYNC, 'buffer-read-only-unchecked', '          ((plist-get (car buffers) :read-only)\n',
+     '          ((and nil (plist-get (car buffers) :read-only))\n'),
+    (SYNC, 'buffer-stale-unchecked', '          ((not (equal (plist-get (car buffers) :text) text))\n',
+     '          ((and nil (not (equal (plist-get (car buffers) :text) text)))\n'),
+    (SYNC, 'buffer-text-by-identity', '((not (equal (plist-get (car buffers) :text) text))',
+     '((not (eq (plist-get (car buffers) :text) text))'),
+    # Round 2: a unibyte buffer, and a command under way, hold the Note too.
+    (SYNC, 'buffer-unibyte-unchecked', '((not (plist-get (car buffers) :multibyte))',
+     '((and nil (plist-get (car buffers) :multibyte))'),
+    (SYNC, 'buffer-busy-unchecked', '          (busy "Emacs is in the middle', '          (nil "Emacs is in the middle'),
+    (SYNC, 'buffer-busy-command-ignored', '(> (minibuffer-depth) 0) (and this-command t))',
+     '(> (minibuffer-depth) 0) nil)'),
+    # The shell: the buffer judged again just before its change; a refusal holds the Note.
+    (SYNC, 'refresh-skipped', '                     (car buffers) file text (plist-get read :attributes)',
+     '                     nil file text (plist-get read :attributes)'),
+    (SYNC, 'refresh-not-judged-again', '             (why (techo-sync--judge-buffers file buffers (plist-get read :text)',
+     '             (why (and nil buffers (plist-get read :text)'),
+    (SYNC, 'refresh-refusal-not-held', '                  (techo-note-buffer-refused\n                   (techo-sync--fall-behind',
+     '                  (techo-note-buffer-refused\n                   (ignore'),
+    # The buffer's change (techo-note.el), in the prototype's order: the buffer takes the text in an open
+    # change group, checked, then the file is written, then the change is accepted and the buffer marked
+    # saved from the receipt; a refusal or a write that fails before its rename cancels it.
+    (NOTE, 'refresh-accepted-before-the-write', '              (when before (funcall before))\n',
+     '              (setq taken t)\n              (when before (funcall before))\n'),
+    (NOTE, 'refresh-refusal-not-cancelled', '(if taken (accept-change-group group) (cancel-change-group group))',
+     '(accept-change-group group)'),
+    (NOTE, 'refresh-equality-unchecked', '(unless (equal (buffer-substring-no-properties (point-min) (point-max))',
+     '(unless (or t (buffer-substring-no-properties (point-min) (point-max))'),
+    (NOTE, 'refresh-skipped-on-failed-sync',
+     '                              (techo-note-not-synced\n                               (setq unsynced problem)\n'
+     '                               (nth 2 problem))))', '                              (techo-note-never-signalled nil)))'),
+    (NOTE, 'refresh-by-erase-insert', '(replace-region-contents (point-min) (point-max) (lambda () text))',
+     '(progn (erase-buffer) (insert text))'),
+    (NOTE, 'refresh-keeps-undo', '(unless (eq undo t) (setq buffer-undo-list nil))', '(ignore undo)'),
+    (NOTE, 'refresh-modtime-unset',
+     '          (set-visited-file-modtime (file-attribute-modification-time attributes))\n', ''),
+    (NOTE, 'refresh-modtime-from-a-stat', '(set-visited-file-modtime (file-attribute-modification-time attributes))',
+     '(set-visited-file-modtime)'),
+    (NOTE, 'refresh-number-unset', '(setq buffer-file-number (file-attribute-file-identifier attributes))',
+     '(ignore attributes)'),
+    (NOTE, 'refresh-coding-kept', "        (setq buffer-file-coding-system 'utf-8-unix)\n", ''),
+    (NOTE, 'refresh-saved-size-kept', '        (setq buffer-saved-size (buffer-size))\n', ''),
+    (NOTE, 'refresh-left-modified', '        (set-buffer-modified-p nil)\n        (unless (eq undo t)',
+     '        (unless (eq undo t)'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

@@ -519,6 +519,94 @@ match is on the file the buffer's name holds now."
        (kill-buffer hard)
        (kill-buffer gone)))))
 
+;;;; A buffer takes the server's version (M2b1)
+
+(defmacro techo-note-test-visiting (text &rest body)
+  "Run BODY in a buffer visiting n.org, its text TEXT; kill the buffer after.
+In a new temporary directory; the worker's directory sync does nothing.
+The file's time is ten seconds back, so a write after it has another."
+  (declare (indent 1) (debug t))
+  `(techo-note-test-in-directory
+     (let ((techo-note-sync-function #'ignore))
+       (write-region ,text nil "n.org" nil 'silent)
+       (set-file-times "n.org" (time-subtract nil 10))
+       (let ((buffer (find-file-noselect "n.org")))
+         (unwind-protect (with-current-buffer buffer ,@body)
+           (with-current-buffer buffer (set-buffer-modified-p nil))
+           (kill-buffer buffer))))))
+
+(defconst techo-note-test-old "#+title: A\n* one\n* two\n* three\n"
+  "A Note's text, as a buffer holds it before the server's version.")
+
+(defconst techo-note-test-new "#+title: A\n* one\n* two\n* THREE 日本\n"
+  "The server's version of `techo-note-test-old': only its last line differs.")
+
+(ert-deftest techo-note-test-refresh-keeps-point-and-narrowing ()
+  "The server's version goes into the buffer, then the file; the view stays.
+Only the line that differs is replaced in the buffer, after the
+narrowed lines point is on."
+  (techo-note-test-visiting techo-note-test-old
+    (goto-char (point-min))
+    (forward-line 2)
+    (narrow-to-region (line-beginning-position 0) (line-end-position))
+    (forward-char 2)
+    (let ((before (list (point) (point-min) (point-max) (buffer-string))))
+      (should (equal before (list 20 12 23 "* one\n* two")))
+      (techo-note-replace-and-write (current-buffer) "n.org" techo-note-test-new)
+      (should (equal (list (point) (point-min) (point-max) (buffer-string)) before))
+      (should (equal (list (save-restriction (widen) (buffer-string))
+                           (plist-get (techo-note-read "n.org") :text))
+                     (list techo-note-test-new techo-note-test-new))))))
+
+(ert-deftest techo-note-test-refresh-is-no-undo-step ()
+  "The server's version is no undo step: the undo list is empty after.
+`undo' cannot put the old text back as a local edit; the person's
+earlier edits, saved, cannot be undone either (J1)."
+  (techo-note-test-visiting techo-note-test-old
+    (let ((after-save-hook nil) (before-save-hook nil) (make-backup-files nil))
+      (goto-char (point-max))
+      (insert "* four\n")
+      (save-buffer))
+    (should buffer-undo-list)
+    (let ((new (concat techo-note-test-new "* four\n")))
+      (techo-note-replace-and-write (current-buffer) "n.org" new)
+      (should (equal (list (buffer-string) buffer-undo-list) (list new nil))))))
+
+(ert-deftest techo-note-test-refresh-marks-the-buffer-saved ()
+  "The buffer is marked saved from the write's receipt, never from a stat after.
+Not modified, its file's time and number the receipt's, its coding
+UTF-8 with Unix line ends (a buffer of ASCII text had none), and its
+saved size its size, so auto-saving goes on after a Note shrinks.
+When another program replaces the file after the worker's rename, the
+buffer still names the worker's file, so the person's next save is
+questioned (S1)."
+  (techo-note-test-visiting techo-note-test-old
+    (should (eq buffer-file-coding-system 'undecided-unix))
+    (should-not (= buffer-saved-size (length techo-note-test-new)))
+    (let ((receipt (techo-note-replace-and-write (current-buffer) "n.org"
+                                                 techo-note-test-new)))
+      (should (equal (list (buffer-modified-p) (verify-visited-file-modtime)
+                           buffer-file-coding-system buffer-saved-size)
+                     (list nil t 'utf-8-unix (buffer-size))))
+      (should (equal buffer-file-number
+                     (file-attribute-file-identifier (plist-get receipt :attributes))))))
+  (techo-note-test-visiting techo-note-test-old
+    (let* ((techo-note-sync-function
+            ;; Another program's file, renamed over it after the worker's
+            ;; rename, as the directory is synced.
+            (lambda (_)
+              (write-region "theirs\n" nil "theirs.org" nil 'silent)
+              (set-file-times "theirs.org" (time-add nil 10))
+              (rename-file "theirs.org" "n.org" t)))
+           (receipt (techo-note-replace-and-write (current-buffer) "n.org"
+                                                  techo-note-test-new)))
+      (should (equal (list (buffer-string) (buffer-modified-p)
+                           (verify-visited-file-modtime)
+                           (equal buffer-file-number
+                                  (file-attribute-file-identifier
+                                   (plist-get receipt :attributes))))
+                     (list techo-note-test-new nil nil t))))))
+
 (provide 'techo-note-test)
 
 ;;; techo-note-test.el ends here

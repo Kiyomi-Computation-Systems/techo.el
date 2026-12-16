@@ -99,7 +99,7 @@ def run_check(check, directory, verbose=False):
         argv.append('-v')
     try:
         done = subprocess.run(argv, cwd=directory, capture_output=True, text=True,
-                              timeout=check.timeout, stdin=subprocess.DEVNULL,
+                              errors='replace', timeout=check.timeout, stdin=subprocess.DEVNULL,
                               env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
     except subprocess.TimeoutExpired:
         return Result('invalid', output=f'timed out after {check.timeout} seconds')

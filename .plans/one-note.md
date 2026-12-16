@@ -168,7 +168,10 @@ cursor. `techo-sync-behind FILE` gives the words.
 | What holds the Note | |
 |---|---|
 | The Note was saved while the server's version was read | its save is then sent, and meets a `412` |
-| The Note is open in a buffer | close it, then poll |
+| The Note's buffer has unsaved edits | save or revert them, then poll |
+| Two buffers hold the file, or its buffer is read-only, is not text (`find-file-literally`), goes by another name, or holds other text than the file | close it, then poll |
+| The buffer will not take the change (an `org-edit-special` session, read-only text, a change hook that fails) | nothing is written; the next poll tries again |
+| A command is under way in Emacs when the write comes due, and the file is open | the next poll tries again |
 | The file changed on disk since its last agreement | 0i's detection and the merge are M5b's and M2b's |
 | The file of an enrolled Note is gone, or cannot be read | restore it, make it readable, or forget it |
 | A local edit not yet agreed, or a request not settled | 0c's Decide is M2b's |
@@ -592,8 +595,15 @@ decide each Note's step; around them:
 ## Decisions to revisit
 
 - **Enrol sends nothing**; the next save does.
-- **An open buffer holds its Note behind** even when it is unmodified
-  (M2c). One stop no longer halts the whole feed (M2a1a).
+- **One unmodified buffer takes the server's version** (M2b1): the
+  buffer changes first, inside a change group, and must then hold
+  the new text; then the write intent commits and the file is
+  written; then the buffer is marked saved from the write's receipt.
+  A refusal cancels the change and writes nothing. The view is kept,
+  the undo list emptied, no save runs and nothing is sent. Not
+  judged: a clone of the buffer apart from its base, and another
+  program changing the file in the instant between the read and the
+  change. One stop no longer halts the whole feed (M2a1a).
 - **The attempt budget is the model's, 4,** for every write and read,
   a create being sent included (decided by the owner, 2026-12-12, M1d2:
   the shell's own cap of 6 resends is gone). The budget counts every
@@ -622,10 +632,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 326 shell ERT specifications: the shell with a fake
+- `make test` runs 348 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 565 mutants: 563 killed, 2
+- [The mutation record](shell-mutations.md): 590 mutants: 588 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
@@ -671,7 +681,7 @@ decide each Note's step; around them:
   build left `unknown` taken as settled; `unknown_request`'s head
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
-- `make check-e2e` (host): the round trip with url.el and with curl, 279
+- `make check-e2e` (host): the round trip with url.el and with curl, 284
   checks each, four `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4; the last polled first, M2a2),
   a `410` to a 48-character cursor (what this build does, not the
@@ -679,7 +689,7 @@ decide each Note's step; around them:
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
 - `make check-e2e-kills` (host): the round trip killed after each of its 25
   commits and file writes, with each transport, and finished ([store.md](store.md)).
-- `make check-e2e-breakages` (host): twenty-five deliberate breakages, each
+- `make check-e2e-breakages` (host): twenty-six deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the
