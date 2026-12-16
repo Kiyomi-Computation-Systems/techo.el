@@ -27,9 +27,23 @@
 ;; A step is taken whole or not at all.  When the tables have no row
 ;; for an answer, or a row asks for a value this slice cannot work out,
 ;; the Note stops with a message and its record is as it was.  When a
-;; row asks for a read this slice does not send (a merge, a recovery),
-;; the step is taken, the read is not sent, and the Note stops with a
-;; message.  `techo-sync-resume' carries a stopped Note on.
+;; row asks for a read this slice does not send (a lookup of a request
+;; given up, a recovery's copy), the step is taken, the read is not
+;; sent, and the Note stops with a message.  `techo-sync-resume'
+;; carries a stopped Note on.
+;;
+;; Decide (slice M2b3).  After a final 412 the head is read, and judged
+;; against the latest save from the revision the request expected
+;; (`techo-sync-decide'): a head no further on is a fault, read again;
+;; another state or parent is a hand-off, which stops; the same lines,
+;; the title or the tags changed on both sides put the Note in review,
+;; for `techo-sync-resolve'; a save the merge keeps goes on top of the
+;; head; else the merge, its body merged line by line
+;; (`techo-note-merge-body'), goes into the file, outside any event, as
+;; a feed write does, its write intent first (`techo-sync--apply-merge').
+;; The Note then rests on the head: its agreement is the head's, never
+;; what was sent nor the merge, which the next dispatch sends as a new
+;; request, with a new ID, `If-Match' the head's revision.
 ;;
 ;; Waiting (slice M1a4).  When no row takes an event the client raises
 ;; itself (a send falling due, a read due again, a lost answer, a
@@ -196,11 +210,14 @@ At most a minute.  The waits count the requests of the create's budget
 
 (defconst techo-sync--continues
   '((create empty queued creating refused established)
-    (upload idle waiting refused))
-  "For each machine, the states this slice carries a Note on from.")
+    (upload idle waiting refused checking merging review))
+  "For each machine, the states this slice carries a Note on from.
+An upload's `checking' reads the head after a final 412 (M2b3), its
+`merging' is due `apply' once the file can take the merge
+\(`techo-sync--apply-due'), and its `review' waits for a resolve.")
 
 (defconst techo-sync--mark-reads
-  '((create checking looking) (upload checking looking))
+  '((create checking looking) (upload looking))
   "For each machine, the states of the restore mark's reads.
 The shell carries a Note on from these only while its record holds a
 request back after a restore (`:held'): the node read again, then the
@@ -865,6 +882,106 @@ state, parent, tags and props (the guide, rule 5)."
                  '(:revision :kind :title :body :content-type :state :parent
                              :tags :props))))
 
+;;;; Decide: after a final 412, the head against the save (slice M2b3)
+
+(defun techo-sync--merge-scalar (base local remote)
+  "Return (VALUE) for one value merged three ways, or nil when both changed it.
+BASE, LOCAL and REMOTE are compared with `equal': a side unchanged
+takes the other; the same change on both sides is taken once."
+  (cond ((equal local base) (list remote))
+        ((or (equal remote base) (equal local remote)) (list local))))
+
+(defun techo-sync--merge-tags (base local remote ack)
+  "Return (TAGS) for the tags merged three ways, or nil when both changed them.
+BASE and REMOTE are stored tags, LOCAL the save's raw ones, or `:keep'
+when the file has none: then the server keeps its own, and so does the
+merge.  ACK is the tag acknowledgment, which names raw tags the server
+stores in another form (`techo-sync--effective-tags').  Unchanged
+locally, the merge takes REMOTE's stored tags; else, REMOTE unchanged
+or changed alike, LOCAL's raw ones.  Each compared as a set."
+  (let ((effective (techo-sync--effective-tags local base ack)))
+    (cond ((eq local :keep) (list :keep))
+          ((techo-sync--same-raw effective base) (list remote))
+          ((or (techo-sync--same-raw remote base) (techo-sync--same-raw effective remote))
+           (list local)))))
+
+(defun techo-sync--merge-body (base local remote)
+  "Return the body LOCAL and REMOTE make from BASE, as `techo-note-merge-body'.
+A side unchanged takes the other, and the same change on both sides
+is taken once, with no hunks; else the lines merge."
+  (let ((one (techo-sync--merge-scalar base local remote)))
+    (if one (list :merged (car one) :hunks nil)
+      (techo-note-merge-body base local remote))))
+
+(defun techo-sync-decide (base save head ack &optional expected)
+  "Return Decide's judgement of the latest SAVE against HEAD, a 412's node read.
+BASE is the node to merge from: the one the request was made from,
+its revision the one expected, or a write of ours found landed and
+read back.  EXPECTED is the revision the 412 refused, BASE's by
+default.  ACK is the tag acknowledgment.  The upload table's exclusive
+facts of a decision, as the models' `decide', with what goes with
+each, as a plist (`techo-sync-head-past-p' the first):
+
+  (:fact fault)          HEAD is at or below EXPECTED: no answer to
+                         decide on, for a 412 said the server held a
+                         revision past it.
+  (:fact life-changed)   HEAD is in another state or under another
+                         parent: a hand-off.
+  (:fact merge-conflict :reason R ...)
+                         both sides changed the same body lines
+                         (`prose', with the merge's :hunks, or
+                         :too-large and the cells it needed), the tags
+                         (`tags') or the title (`title'), first found in
+                         that order.
+  (:fact merge-kept :merged SAVE)
+                         the merge is SAVE as it is: the server holds
+                         nothing the save lacks.
+  (:fact merge-changes :merged V :hunks H)
+                         V is SAVE with the merged body, title and
+                         tags, and HEAD's props (TECHO_AT), which the
+                         upload never sends, so only HEAD changes; H
+                         the body's hunks, nil when one side alone
+                         changed it.
+
+The body merges line by line (`techo-note-merge-body') when both
+sides changed it; the title as one value; the tags as a set, a change
+on both sides being for a person to decide (`techo-sync--merge-tags').
+Pure."
+  (if (not (techo-sync-head-past-p (or expected (plist-get base :revision)) head))
+      '(:fact fault)
+    (let ((body (techo-sync--merge-body (plist-get base :body) (plist-get save :body)
+                                        (plist-get head :body)))
+          (tags (techo-sync--merge-tags (plist-get base :tags) (plist-get save :tags)
+                                        (plist-get head :tags) ack))
+          (title (techo-sync--merge-scalar (plist-get base :title) (plist-get save :title)
+                                           (plist-get head :title))))
+      (cond
+       ((not (and (equal (plist-get head :state) (plist-get base :state))
+                  (equal (plist-get head :parent) (plist-get base :parent))))
+        '(:fact life-changed))
+       ((plist-get body :too-large)
+        (list :fact 'merge-conflict :reason 'prose :too-large (plist-get body :too-large)))
+       ((plist-get body :conflict)
+        (list :fact 'merge-conflict :reason 'prose :hunks (plist-get body :conflict)))
+       ((null tags) '(:fact merge-conflict :reason tags))
+       ((null title) '(:fact merge-conflict :reason title))
+       ((and (equal (plist-get body :merged) (plist-get save :body))
+             (equal (car title) (plist-get save :title))
+             (equal (plist-get (techo-sync--node-value head) :props) (plist-get save :props))
+             (techo-sync--same-raw
+              (techo-sync--effective-tags (car tags) (plist-get head :tags) ack)
+              (techo-sync--effective-tags (plist-get save :tags) (plist-get head :tags) ack)))
+        (list :fact 'merge-kept :merged save))
+       (t (list :fact 'merge-changes
+                :merged (thread-first (copy-sequence save)
+                                      (plist-put :body (plist-get body :merged))
+                                      (plist-put :title (car title))
+                                      (plist-put :tags (car tags))
+                                      ;; The upload never sends props: the server's.
+                                      (plist-put :props (plist-get (techo-sync--node-value head)
+                                                                   :props)))
+                :hunks (plist-get body :hunks)))))))
+
 ;;;; Facts
 
 (defconst techo-sync-computed-facts
@@ -884,12 +1001,14 @@ state, parent, tags and props (the guide, rule 5)."
             base-mark-stale held as-it-was asked-held given-up-none
             life-changed merge-conflict merge-kept merge-changes))
   "The facts the shell computes, by machine, named as the tables name them.
-The facts of a merge (`life-changed', `meta-changed', `merge-conflict',
-`merge-kept', `merge-changes', and `refusal-stands' after a merge) are
-never computed as holding: where the models would compute them the
-shell adds `undecided' instead, and stops the Note before the step
-\(`techo-sync--take'), since a merge is M2b's.  Everywhere else they do
-not hold, and a row's negation of them is true.")
+The facts of a merge (`life-changed', `merge-conflict', `merge-kept',
+`merge-changes', and `refusal-stands' after a merge) are the upload's
+Decide on a head read after a final 412, and its `apply' (slice M2b3,
+`techo-sync-decide').  Where the models would compute them elsewhere
+\(a create's, a lookup's, a held request's head) the shell adds
+`undecided' instead, and stops the Note before the step
+\(`techo-sync--take').  Everywhere else they do not hold, and a row's
+negation of them is true.")
 
 (defun techo-sync--echo-p (answer rid)
   "Return non-nil when ANSWER carries RID back as `Techo-Request-Id'."
@@ -1096,13 +1215,17 @@ with no mark: such an ID is asked again."
   "Return the first of GIVEN-UP not yet asked about: rule 9 asks it next."
   (cl-find-if #'techo-sync--unsettled-p given-up))
 
-(defun techo-sync--settle-facts (record given-up head &optional sends)
+(defun techo-sync--settle-facts (record given-up head &optional sends decision)
   "Return the facts of rule 9's settle on RECORD, with GIVEN-UP and HEAD.
 The models' `upload_settle_facts': a given-up ID landed, one still to
 ask, the held request's own lookup next, none; then, with a HEAD, the
 held request's end (as it was, or decided), or the decision on the
-true base.  SENDS counts the requests against the budget, the
-record's by default.  Where the models would merge, `undecided'."
+true base, DECISION, Decide's judgement of HEAD
+\(`techo-sync--decision-facts').  SENDS counts the requests against
+the budget, the record's by default.  Where the models would merge
+and no DECISION is given, `undecided': a lookup or a fault that
+settles on the head read before it, and a held request's head, which
+are M2b5's."
   (let* ((attempt (plist-get record :attempt))
          (sends (or sends (plist-get record :sends) 0))
          (outcome (plist-get record :outcome))
@@ -1122,8 +1245,63 @@ record's by default.  Where the models would merge, `undecided'."
                       (if (techo-sync--as-it-was-p (plist-get attempt :was) head)
                           (add 'as-it-was)
                         (add 'undecided)))
-                     (t (add 'undecided))))))
+                     ((or held (null decision)) (add 'undecided))
+                     (t (dolist (fact (techo-sync--decision-facts record head decision))
+                          (add fact)))))))
     (nreverse facts)))
+
+(defun techo-sync--decision-facts (record head decision)
+  "Return the facts of DECISION, Decide's judgement of HEAD for RECORD.
+Its exclusive fact, and with `merge-kept' whether a refusal stands on
+HEAD as the base (`techo-sync--held-p').  A head not past the base is
+no head to decide on: `undecided', which a live answer never meets,
+for the shell takes it as a fault (`techo-sync-head-past-p')."
+  (pcase (plist-get decision :fact)
+    ('fault '(undecided))
+    ('merge-kept
+     (cons 'merge-kept
+           (and (techo-sync--held-p record head (plist-get record :outcome)
+                                    (plist-get record :tag-ack))
+                '(refusal-stands))))
+    (fact (list fact))))
+
+(defun techo-sync--decision (record event context)
+  "Return Decide's judgement for EVENT on RECORD, with CONTEXT; or nil.
+The upload's `head', its answer's node judged against the latest save
+from the base, which rule 9's settle takes only for a request not
+held back after a restore (`techo-sync--settle-facts'); and `apply',
+the head recorded judged again against the latest save
+\(`techo-sync-decide').  The revision expected is the one
+the request out refused.  CONTEXT's `:decision', when it has
+one, is the judgement already made."
+  (or (plist-get context :decision)
+      (let ((head (pcase event
+                    ('apply (plist-get record :head))
+                    ('head (techo-sync--answer-node
+                            'head (techo-sync--json (plist-get context :answer)))))))
+        (and head (eq (plist-get record :machine) 'upload) (plist-get record :base)
+             (techo-sync-decide (plist-get record :base) (plist-get record :save) head
+                                (plist-get record :tag-ack)
+                                ;; No request out: none was refused, and a
+                                ;; late head is judged as the models judge it.
+                                (or (plist-get (plist-get record :attempt) :if-match) 0))))))
+
+(defun techo-sync--apply-refusal-stands-p (record decision)
+  "Return non-nil when RECORD's refusal stands once DECISION's merge is applied.
+The models' `apply': a refused request the latest save still holds
+takes the merge too, so nothing is sent until a save that differs;
+then the refusal stands unless it landed or the merge is the head."
+  (let* ((merged (plist-get decision :merged))
+         (refused (plist-get record :refused))
+         (taken (and refused
+                     (if (techo-sync--holds (plist-get record :save) (plist-get refused :value))
+                         (plist-put (copy-sequence refused) :value merged)
+                       refused))))
+    (and taken
+         (techo-sync--held-p (thread-first (copy-sequence record)
+                                           (plist-put :save merged)
+                                           (plist-put :refused taken))
+                             (plist-get record :head) (plist-get record :outcome) nil))))
 
 (defun techo-sync--upload-read-facts (record event context)
   "Return the upload facts of an answer EVENT that is not a 200 or a replay.
@@ -1149,7 +1327,11 @@ rule 9's settle where they lead.  RECORD and CONTEXT as
       (cond
        ((and (eq event 'fault) (eq state 'looking))
         (settle given-up (plist-get record :head)))
-       ((eq event 'head) (settle given-up (techo-sync--node json)))
+       ((eq event 'head)
+        ;; Decide (M2b3): the head read after a final 412.
+        (dolist (fact (techo-sync--settle-facts record given-up (techo-sync--node json) nil
+                                                (techo-sync--decision record event context)))
+          (push fact facts)))
        ((and (memq event '(found not-so-far)) (eq state 'looking)
              (plist-get record :held) (null (plist-get record :outcome))
              (null (techo-sync--pending given-up)))
@@ -1236,6 +1418,13 @@ facts of a revision's copy are not computed: this slice reads none."
         ('restore-learned
          (when attempt (add 'frozen))
          (when budget (add 'budget-spent)))
+        ('apply
+         ;; The merge made again, against the latest save (M2b3).
+         (let ((decision (techo-sync--decision record event context)))
+           (if (eq (plist-get decision :fact) 'merge-conflict)
+               (add 'merge-conflict)
+             (when (techo-sync--apply-refusal-stands-p record decision)
+               (add 'refusal-stands)))))
         ((guard answer)
          (setq facts (append (reverse (techo-sync--upload-answer-facts
                                        record event context))
@@ -1272,7 +1461,10 @@ as the models' export does."
 Some write a value only in the cases this slice knows, and signal
 `techo-sync-outside-slice' in any other: `set-base', `write-base',
 `set-outcome', `set-tag-ack', `write-given-up',
-`write-given-up-requests' and `set-refused' (see their branches).  The
+`write-given-up-requests' and `set-refused' (see their branches).
+Decide's (slice M2b3): the head as the base, or the node the request
+was made from (`techo-sync--decided-base'); a refusal kept, or taking
+the merge; the decision's reason as the result (`techo-sync--result').  The
 restore mark's write the base's mark (`write-base-mark', the mark
 synced to) and the hold (`set-held', `clear-held').")
 
@@ -1317,6 +1509,65 @@ move: the node is the one the file last agreed with."
     (and (eq (plist-get context :event) 'not-so-far)
          (memq 'as-it-was facts) (memq 'live facts)
          (plist-get record :head))))
+
+(defun techo-sync--agreed-on (node text ack)
+  "Return (VALUE . HASH): what a Note file holding TEXT agrees with NODE.
+A file whose projection is NODE's on every field the upload sends
+\(`techo-sync--at-base-p', ACK the tag acknowledgment) agrees as it is:
+its projection and the hash of its bytes.  Else VALUE is TEXT with
+NODE written in, projected, and HASH the hash of those bytes
+\(`techo-sync--agreed-for').  With no TEXT, or one NODE cannot be
+written into, VALUE is NODE as the file would project it and HASH
+nil: no bytes of the file ever agreed, so a write of the server's
+into it is held as for a file changed on disk.  NODE with no title or
+body agrees with nothing: nil."
+  (let* ((value (and text (plist-get (techo-note-project text) :value)))
+         (agreed (and text (not (and value (techo-sync--at-base-p value node ack)))
+                      (techo-sync--agreed-for node text))))
+    (cond ((and value (techo-sync--at-base-p value node ack))
+           (cons value (techo-sync--text-hash text)))
+          ((plist-get agreed :text)
+           (cons (plist-get agreed :value) (techo-sync--text-hash (plist-get agreed :text))))
+          ((and (stringp (plist-get node :title)) (stringp (plist-get node :body)))
+           (cons (techo-note-normal (techo-sync--node-value node)) nil)))))
+
+(defun techo-sync--decided-base (record context json)
+  "Return the base a decision gives RECORD, by CONTEXT's event; or nil.
+A plist: `:base', and `:agreed' (VALUE . HASH) when the agreement moves.
+JSON is the event's answer, whose node a head read shows.
+An apply, or Decide keeping the save (`merge-kept'), rests the Note on
+the head: never on what was sent nor on the merge, which the server
+has not acknowledged, so the save, or the merge in the file, is a
+local edit on top of the head, to send as a new request.  Its
+agreement is what the head means for the file, CONTEXT's `:text'
+\(`techo-sync--agreed-on').  A request held back after a restore that
+never landed, its node not as it was, decides from the node it was
+made from (`techo-sync--settle-facts'), whose agreement stands."
+  (let ((event (plist-get context :event)) (facts (plist-get context :facts))
+        (text (plist-get context :text)))
+    (cond ((not (eq (plist-get record :machine) 'upload)) nil)
+          ((eq event 'apply)
+           (let ((head (plist-get record :head)))
+             ;; The merge cleared the acknowledgment (`clear-tag-ack').
+             (list :base head :agreed (techo-sync--agreed-on head text nil))))
+          ((memq 'merge-kept facts)
+           (let ((head (if (eq event 'head) (techo-sync--answer-node event json)
+                         (plist-get record :head))))
+             (list :base head
+                   :agreed (techo-sync--agreed-on head text (plist-get record :tag-ack)))))
+          ((and (memq 'held-never facts) (not (memq 'as-it-was facts)))
+           (list :base (plist-get (plist-get record :attempt) :was))))))
+
+(defun techo-sync--result (record context)
+  "Return what a step's `set-result' writes on RECORD, by CONTEXT's event.
+A decision's: a review its reason (`prose', `title' or `tags'), a
+merge `merge'.  Any other step, a stall's among them, its event."
+  (let ((decision (and (memq (plist-get context :event) '(head apply))
+                       (techo-sync--decision record (plist-get context :event) context)))
+        (facts (plist-get context :facts)))
+    (cond ((and (memq 'merge-conflict facts) (plist-get decision :reason)))
+          ((memq 'merge-changes facts) 'merge)
+          (t (plist-get context :event)))))
 
 (defun techo-sync--outcome (record context json)
   "Return the outcome in an answer JSON: (REQUEST-ID . REVISION or `never').
@@ -1416,6 +1667,10 @@ slice cannot work out signals `techo-sync-outside-slice'."
          (synced (plist-get (techo-sync--context-sync context) :synced))
          (old (copy-sequence record))
          (record (copy-sequence record))
+         ;; An apply writes the merge: the latest save, merged again.
+         (merged (and (eq event 'apply) (not (plist-member context :value))
+                      (plist-get (techo-sync--decision old event context) :merged)))
+         (context (if merged (append (list :value merged) context) context))
          (sends nil))
     ;; Every value is worked out from OLD, the record before the step, as
     ;; the models do; the effects are in name order, not the model's.
@@ -1453,13 +1708,21 @@ slice cannot work out signals `techo-sync-outside-slice'."
           ('clear-may-have-landed (put :may-have-landed nil))
           ('write-request-count nil)
           ((or 'set-base 'write-base)
-           (let ((read (techo-sync--read-base old context)))
-             (if read
-                 (put :base read)
+           (let ((read (techo-sync--read-base old context))
+                 (decided (techo-sync--decided-base old context json)))
+             (cond
+              (read (put :base read))
+              (decided
+               (put :base (plist-get decided :base))
+               (when (plist-member decided :agreed)
+                 (put :agreed (car (plist-get decided :agreed)))
+                 (put :agreed-hash (cdr (plist-get decided :agreed)))))
+              (t
                (put :base (techo-sync--answer-base old context json))
-               ;; What the file held when it was sent is now agreed.
+               ;; What the file held when it was sent is now agreed: the
+               ;; server's own answer to it says so.
                (put :agreed (techo-sync--sent old))
-               (put :agreed-hash (techo-sync--sent-hash old)))))
+               (put :agreed-hash (techo-sync--sent-hash old))))))
           ;; The base is a revision read under the mark synced to (rule 1).
           ('write-base-mark (put :base-mark synced))
           ('set-held (put :held t))
@@ -1486,17 +1749,27 @@ slice cannot work out signals `techo-sync-outside-slice'."
           ;; A parent is outside this slice: every Note is at the top level.
           ('write-maker-parent (put :maker-parent nil))
           ('set-refused
-           (unless (and (memq event '(refused too-large)) (memq 'live facts))
-             (signal 'techo-sync-outside-slice '(refused)))
-           (put :refused (list :value (techo-sync--sent old)
-                               :rid (plist-get context :rid-sent))))
+           (cond ((and (memq event '(refused too-large)) (memq 'live facts))
+                  (put :refused (list :value (techo-sync--sent old)
+                                      :rid (plist-get context :rid-sent))))
+                 ;; Decide keeping the save: the refusal stands as it was.
+                 ((memq 'merge-kept facts) (put :refused (plist-get old :refused)))
+                 ;; An apply: a refused request the save holds takes the merge.
+                 ((eq event 'apply)
+                  (let ((refused (plist-get old :refused)))
+                    (put :refused
+                         (if (techo-sync--holds (plist-get old :save) (plist-get refused :value))
+                             (plist-put (copy-sequence refused) :value
+                                        (techo-sync--need context :value))
+                           refused))))
+                 (t (signal 'techo-sync-outside-slice '(refused)))))
           ('clear-refused (put :refused nil))
           ('set-refusal-code
            (put :refusal-code
                 (or (alist-get 'code json)
                     (plist-get (plist-get context :answer) :status))))
           ('clear-refusal-code (put :refusal-code nil))
-          ('set-result (put :result event))
+          ('set-result (put :result (techo-sync--result old context)))
           ('clear-result (put :result nil))
           ('set-stage (put :stage (techo-sync--stage old event
                                                      (plist-get context :state)
@@ -1571,6 +1844,9 @@ record the facts are judged with, the store's own when it has none."
   (let* ((machine (techo-sync--machine record))
          (state (plist-get record :state))
          (context (techo-sync--with-sync context))
+         ;; Decide's judgement, made once for the facts and the effects.
+         (decision (techo-sync--decision record event context))
+         (context (if decision (append (list :decision decision) context) context))
          (facts (techo-sync-facts record event context))
          (known (techo-sync--event-facts machine event))
          (stray (and (listp known)
@@ -1596,7 +1872,11 @@ and nothing was changed" event state)))
      ((not step)
       (let ((why (format "the %s table has no row for state `%s' and event `%s' %S"
                          (plist-get machine :name) state event facts)))
-        (list :stop (concat why "; nothing was changed") :no-row why :facts facts)))
+        (list :stop (if (techo-sync--head-read-spent-p record event facts)
+                        (format "the server's version was not read: no answer after %d \
+requests; resume to try again" techo-sync-attempt-budget)
+                      (concat why "; nothing was changed"))
+              :no-row why :facts facts)))
      (t
       (condition-case problem
           (let ((result (techo-sync-apply-effects
@@ -1606,12 +1886,23 @@ and nothing was changed" event state)))
             (techo-sync--log 'step "%s: %s, %s %S -> %s %S"
                              (techo-sync--name record) state event facts
                              (car step) (cdr step))
-            (list :record (plist-put (nth 0 result) :state (car step))
+            (list :record (techo-sync--reviewed
+                           (plist-put (nth 0 result) :state (car step)) state decision
+                           (plist-get (plist-get context :sync) :synced))
                   :sends (nth 1 result) :next (car step)))
         (techo-sync-outside-slice
          (list :stop (format "the step `%s' -> `%s' on `%s' writes %S, which \
 this slice cannot compute; nothing was changed"
                              state (car step) event (cdr problem)))))))))
+
+(defun techo-sync--head-read-spent-p (record event facts)
+  "Return non-nil when EVENT, with FACTS, is a fault past RECORD's budget.
+The upload's read of the head after a 412 (`checking', held by no
+restore) failed with its budget spent.  No table row takes it where
+no answer was lost, so the Note stops; its words are a stall's."
+  (and (eq event 'fault) (eq (plist-get record :machine) 'upload)
+       (eq (plist-get record :state) 'checking) (not (plist-get record :held))
+       (memq 'budget-spent facts)))
 
 (defun techo-sync--commit (id taken)
   "Keep TAKEN, a step of node ID's record that `techo-sync--take' gave.
@@ -1656,8 +1947,15 @@ Note takes ends the wait."
         (setq taken (plist-put taken :record
                                (plist-put (plist-get taken :record) :waiting nil))))
       (techo-sync--commit id taken)
+      (techo-sync--told-review record (plist-get taken :record))
       (techo-sync--after-step id (plist-get taken :next)
                               (plist-get taken :sends) context)))))
+
+(defun techo-sync--told-review (before after)
+  "Tell the person a step from record BEFORE to AFTER put its Note in review."
+  (when (and (plist-get after :review) (not (plist-get before :review)))
+    (techo-sync--log 'user "%s is in review: %s" (techo-sync--name after)
+                     (plist-get (plist-get after :review) :words))))
 
 (defun techo-sync--wait (id event context taken)
   "Make node ID wait: no row takes EVENT, which the client raised, with CONTEXT.
@@ -1702,9 +2000,14 @@ CONTEXT may hold no answer: a dispatch, a restore or a resume."
          (said (if answer (format "%s %s: " status code) "")))
     (pcase state
       ('checking
+       ;; A create's: an upload reads the head after its 412 (M2b3).
        (format "%sthe server holds a version this Note has not seen.  \
-Merging is not in this slice: nothing was written, and the server's version \
+Merging a create is not in this slice: nothing was written, and the server's version \
 was not read" said))
+      ('handoff
+       (format "%sthe Note was archived, trashed or moved on the server while its edit \
+was out; handing the edit to it is not in this slice: nothing was written, and nothing \
+more is sent" said))
       ('stalled (cond ((eq (plist-get record :result) 'unauthorized)
                        "the server refused the key (401): log in again")
                       ((plist-get record :unechoed)
@@ -1736,6 +2039,9 @@ resume to try again" (or (plist-get record :sends) 0)))
                       (t (format "no answer after %d requests"
                                  techo-sync-attempt-budget))))
       ('fetching (techo-sync--landed record))
+      ('looking
+       (format "%sa request given up is to be looked up before the server's version is \
+merged, and that lookup is not in this slice: nothing was written" said))
       ('dead (format "%sthe node is gone on the server; re-keying is not in this \
 slice" said))
       ('stopped (format "%sa request ID was used for another request, a client bug"
@@ -1760,12 +2066,16 @@ A request held back after a restore (rule 5)."
 
 (defun techo-sync--sendable (record send)
   "Return the kind of request the send effect SEND is, if the shell sends it.
-A create and a PUT always; a read of the node and a lookup only as
-the restore mark's reads of RECORD: any other is M2b's."
+A create and a PUT always; an upload's read of the node, the head
+after a final 412 (M2b3) or the restore mark's; a create's read and
+a lookup only as the restore mark's reads of RECORD: any other is
+M2b's."
   (pcase send
     ('send-create 'create)
     ('send-put 'put)
-    ('send-get (and (techo-sync--mark-read-p record) 'get))
+    ('send-get (and (or (eq (plist-get record :machine) 'upload)
+                        (techo-sync--mark-read-p record))
+                    'get))
     ('send-lookup (and (techo-sync--mark-read-p record) 'lookup))))
 
 (defun techo-sync--owe (id kind)
@@ -1971,9 +2281,12 @@ and clears the request: the person can resume."
 (defun techo-sync--pump ()
   "Put the next request on the wire, when it is free and the session signed in.
 One event (`techo-sync--pump-1').  Before a sign-in nothing is asked
-of the store, so a timer left by an ended session opens none."
+of the store, so a timer left by an ended session opens none.  Outside
+an event, a merge due goes into its file first (`techo-sync--apply-due'),
+so the merge's request is among those due."
   (techo-sync--address-changed)
   (when (and techo-sync--key (not techo-sync--out) (not techo-sync--hold))
+    (unless techo-sync--in-event (techo-sync--apply-due))
     (techo-sync--event #'techo-sync--pump-1)))
 
 (defun techo-sync--pump-timer ()
@@ -2094,8 +2407,9 @@ event it waits on goes again only on new facts (`techo-sync--tried-again')."
          ;; the same request again.
          ('(upload . waiting) 'dispatch)
          ('(upload . idle) (and (techo-sync-pending-p record) 'dispatch))
-         ((or '(upload . checking) '(upload . looking))
-          (and (techo-sync--mark-read-p record) 'recover)))))
+         ;; The head read after a 412, its answer lost (M2b3), or the mark's.
+         ('(upload . checking) 'recover)
+         ('(upload . looking) (and (techo-sync--mark-read-p record) 'recover)))))
 
 (defun techo-sync--due-p (record)
   "Return non-nil when RECORD is due a send now."
@@ -2165,10 +2479,16 @@ settled; when no row takes it, it is kept in the record's :late for
 the next start.  An answer showing a mark left behind settles nothing,
 and the request goes again after the shell's backoff."
   (let* ((record (plist-put (techo-sync-record id) :in-flight nil))
-         (event (techo-sync-answer-event (plist-get record :machine) kind answer rid))
+         (event (techo-sync--head-event
+                 record (techo-sync-answer-event (plist-get record :machine) kind answer rid)
+                 answer))
          (sync (techo-store-sync techo-sync--store))
-         (context (list :answer answer :token token :rid-sent rid :kind kind
-                        :sync sync)))
+         (context (append (list :answer answer :token token :rid-sent rid :kind kind
+                                :sync sync)
+                          ;; What the file holds: a decision may rest the
+                          ;; Note on the head, agreed as the file holds it.
+                          (and (eq event 'head) (eq (plist-get record :machine) 'upload)
+                               (list :text (techo-sync--file-text record))))))
     (when (techo-sync--unechoed-p event answer kind)
       ;; Not part of the machine's facts: only the stall's words read it.
       (setq record (plist-put record :unechoed (1+ (or (plist-get record :unechoed) 0)))))
@@ -2196,6 +2516,8 @@ it was not taken" (plist-get answer :status))))
       (techo-sync--stop id "the server, or a proxy before it, refused the request as \
 too large (413), with no request-ID echo: nothing was given up, and nothing was \
 sent again"))
+     ((techo-sync--head-lacks record event answer)
+      (techo-sync--stop id (techo-sync--head-lacks record event answer)))
      ((null event)
       (techo-sync--stop
        id (format "an answer this slice has no event for: %s %s"
@@ -2213,6 +2535,48 @@ sent again"))
           (techo-sync--log 'step "%s: an answer to a stopped Note settled: %s"
                            (techo-sync--name record) event))))
      (t (techo-sync--step id event context)))))
+
+(defun techo-sync-head-past-p (expected head)
+  "Return non-nil when HEAD, a node read, is past the revision EXPECTED.
+After a 412 to `If-Match' EXPECTED the server held a revision past
+it; a read that shows none is no answer to decide on."
+  (let ((revision (plist-get head :revision)))
+    (and (natnump revision) (> revision expected))))
+
+(defun techo-sync--head-event (record event answer)
+  "Return the event ANSWER, EVENT to RECORD's request, is for its table.
+A head read after an upload's final 412, not held back after a
+restore, that is not past the revision its request expected
+\(`techo-sync-head-past-p') is a `fault': read again, within the
+budget.  Any other: EVENT."
+  (let ((node (and (eq event 'head) (techo-sync--node (techo-sync--json answer)))))
+    (if (and node (eq (plist-get record :machine) 'upload)
+             (eq (plist-get record :state) 'checking)
+             (not (plist-get record :held))
+             (natnump (plist-get (plist-get record :attempt) :if-match))
+             (not (techo-sync-head-past-p (plist-get (plist-get record :attempt) :if-match)
+                                          node)))
+        'fault
+      event)))
+
+(defun techo-sync--head-lacks (record event answer)
+  "Return why ANSWER, EVENT to RECORD's head read after its 412, cannot be merged.
+Nil unless it is such a read, the upload's in `checking', held by no
+restore, and it shows no node, or one with no body or no title: the
+guide promises the whole node (guide gap).  The Note then stops, in
+plain words, and a resume reads it again."
+  (let ((node (techo-sync--node (techo-sync--json answer))))
+    (and (eq event 'head) (eq (plist-get record :machine) 'upload)
+         (eq (plist-get record :state) 'checking) (not (plist-get record :held))
+         (not (and (stringp (plist-get node :body)) (stringp (plist-get node :title))))
+         "the server's version read after the 412 came without its node, its body or \
+its title: it cannot be merged; nothing was written or sent.  Resume to read it again")))
+
+(defun techo-sync--file-text (record)
+  "Return the text in RECORD's file now, or nil when it cannot be read as one."
+  (let ((file (plist-get record :file)))
+    (and file (file-readable-p file)
+         (condition-case nil (plist-get (techo-note-read file) :text) (error nil)))))
 
 (defun techo-sync--later (id delay)
   "Make node ID due again only after DELAY seconds, and pump then."
@@ -2588,7 +2952,11 @@ in this slice" :hash hash))
                 (setq stop (plist-get taken :stop))
               (setq record (plist-get taken :record)))))
         (if stop (techo-sync--stop id stop)
-          (techo-store-put-record techo-sync--store id record)))))))
+          (techo-store-put-record techo-sync--store id record)
+          ;; A save while merging may free the merge's write: tried once
+          ;; the command that saved is over (`techo-sync--apply-due').
+          (when (eq (plist-get record :state) 'merging)
+            (run-at-time 0 nil #'techo-sync--pump-timer))))))))
 
 ;;;###autoload
 (defun techo-sync-push ()
@@ -2725,8 +3093,9 @@ person is told once it committed, or why it was refused."
                  (let* ((record (techo-sync--conflict-settled
                                  (techo-sync--record-of-file file)))
                         (read (techo-sync--resolve-read file))
-                        (problem (techo-sync-resolve-problem record read nil
-                                                             (techo-sync--modified-p file))))
+                        (problem (techo-sync-resolve-problem
+                                  record read nil (techo-sync--modified-p file)
+                                  (plist-get (techo-store-sync techo-sync--store) :synced))))
                    (if problem
                        problem
                      (let ((resolved (techo-sync-resolved record (plist-get read :text)))
@@ -2751,7 +3120,9 @@ Written as a feed write is, outside any event (`techo-sync--write-target'):
 the write intent commits, then the file and an open buffer take it,
 then the acknowledgement ends the review.  Held, the review stays."
   (let* ((record (techo-sync--conflict-settled (techo-sync--record-of-file file)))
-         (problem (techo-sync-resolve-problem record (techo-sync--resolve-read file) t)))
+         (problem (techo-sync-resolve-problem
+                   record (techo-sync--resolve-read file) t nil
+                   (plist-get (techo-store-sync techo-sync--store) :synced))))
     (if problem
         (techo-sync--log 'user "%s" problem)
       (let* ((review (techo-sync-review-of record))
@@ -3886,6 +4257,55 @@ this slice" op)))
 C-u M-x techo-sync-resolve takes the server's version into the file"
   "The two ways out of a review, in its words (`techo-sync-resolve').")
 
+(defun techo-sync--review-words (record decision)
+  "Return the words of RECORD's review for DECISION, Decide's conflict.
+What both sides changed, from which revision to which, and the two
+ways out (`techo-sync-resolve')."
+  (let ((name (techo-sync--name record))
+        (since (plist-get (plist-get record :base) :revision))
+        (now (plist-get (plist-get record :head) :revision)))
+    (format "%s %s; nothing is sent or written: %s"
+            name
+            (pcase (plist-get decision :reason)
+              ('title (format "and the server's revision %s both changed the title of \
+revision %s" now since))
+              ('tags (format "and the server's revision %s both changed the tags of \
+revision %s" now since))
+              ((guard (plist-get decision :refused))
+               (format "and the server's revision %s merge into what the file cannot hold \
+\(%s)" now (plist-get decision :refused)))
+              (_ (if (plist-get decision :too-large)
+                     (format "and the server's revision %s both changed the body of revision \
+%s, and merging them would take %d cells, more than %d" now since
+                             (plist-get decision :too-large) techo-note-merge-cells)
+                   (format "and the server's revision %s changed the same lines of revision %s"
+                           now since))))
+            techo-sync--review-ways-out)))
+
+(defun techo-sync--reviewed (record before decision mark)
+  "Return RECORD, its step from state BEFORE taken, with the review it is in.
+A step into the upload's `review' from another state, on DECISION, a
+conflict Decide found: the record keeps its `:review', what a resolve
+needs (`techo-sync-review-of'): the reason, `prose', `title' or `tags';
+the head's revision and the words; the head, the server's version the
+review was decided on; MARK, the restore mark that read was judged
+under, the mark synced to.  A step out of `review', a restore learnt,
+ends such a review: its hold reads the node again and decides afresh.
+A review after a start again (`restored', no reason) is not the
+table's, and stays.  Any other step: RECORD.  Pure."
+  (cond ((and (eq (plist-get record :state) 'review) (not (eq before 'review))
+              (plist-get decision :reason))
+         (let ((head (plist-get record :head)))
+           (plist-put record :review
+                      (list :reason (plist-get decision :reason)
+                            :revision (plist-get head :revision)
+                            :words (techo-sync--review-words record decision)
+                            :node head :mark mark))))
+        ((and (eq before 'review) (not (eq (plist-get record :state) 'review))
+              (plist-get (plist-get record :review) :reason))
+         (plist-put record :review nil))
+        (t record)))
+
 (defun techo-sync-settle-outcome (record node mark &optional disk)
   "Return what NODE, a read of RECORD's node, settles: a Note to settle.
 MARK is the restore mark the read's answer showed, nil for none.  DISK
@@ -3940,15 +4360,17 @@ Note held; its file now holds the server's revision %s" name held now))))))
   "Return RECORD's review, (:kind KIND :node NODE :mark MARK); or nil.
 KIND says why the Note is in review: `restored', its read after the
 feed started again showed another version than its base while it had
-a local edit or its file had changed (`techo-sync-settle-outcome').
-NODE is the server's version the review was decided on, and MARK the
-restore mark its read showed: a resolve rests the Note on them
-\(`techo-sync-resolved').  NODE is nil for a review an earlier build
-kept.  Nil for a Note not in review.  Pure."
+a local edit or its file had changed (`techo-sync-settle-outcome');
+`prose', `title' or `tags', both sides changed it after a final 412
+\(`techo-sync-decide', the review's `:reason').  NODE is the server's
+version the review was decided on, and MARK the restore mark its read
+showed: a resolve rests the Note on them (`techo-sync-resolved').
+NODE is nil for a review an earlier build kept.  Nil for a Note not in
+review.  Pure."
   (let ((review (plist-get record :review)))
     (and review
-         (list :kind 'restored :node (plist-get review :node)
-               :mark (plist-get review :mark)))))
+         (list :kind (or (plist-get review :reason) 'restored)
+               :node (plist-get review :node) :mark (plist-get review :mark)))))
 
 (defun techo-sync--text-hash (text)
   "Return the hash of the bytes TEXT is in a Note file: UTF-8, Unix line ends."
@@ -3969,13 +4391,15 @@ Or inject's refusal, (:refused RULE :detail DETAIL).  Pure."
 (defun techo-sync--review-ended (record)
   "Return RECORD with its review ended: at rest in `idle', nothing of it held.
 The review goes (`:review'), and what the Note kept of the write the
-review held back: given-up IDs and their requests (`:given-up',
-`:kept'), a refusal and its code, the head read, the result, and a
-wait (`:waiting').  A revision the feed left waiting (`:behind') still
-waits, its words no longer the review's: the next poll reads it.  A
-key it does not hold is not added.  Pure."
+review held back: the request a 412 refused (`:attempt'), given-up IDs
+and their requests (`:given-up', `:kept'), a refusal and its code, the
+head read, the result, and a wait (`:waiting').  A revision the feed
+left waiting (`:behind') still waits, its words no longer the
+review's: the next poll reads it.  A key it does not hold is not
+added.  Pure."
   (let ((record (plist-put (copy-sequence record) :state 'idle)))
-    (dolist (key '(:review :given-up :kept :refused :refusal-code :head :result :waiting))
+    (dolist (key '(:review :attempt :given-up :kept :refused :refusal-code :head :result
+                           :waiting))
       (when (plist-get record key) (setq record (plist-put record key nil))))
     (when (plist-get record :behind)
       (setq record (plist-put record :behind
@@ -4011,16 +4435,19 @@ is one `techo-sync-resolve-problem' passes.  Pure."
                   (plist-put :hash (techo-sync--text-hash text))
                   (techo-sync-behind-settled))))
 
-(defun techo-sync-resolve-problem (record read &optional theirs modified)
+(defun techo-sync-resolve-problem (record read &optional theirs modified synced)
   "Return why RECORD's review may not be resolved now, or nil.
 READ is its file as `techo-note-read' gives it, nil when it cannot be
 read.  THEIRS non-nil takes the server's version; nil keeps the file.
 MODIFIED is non-nil when a buffer visiting the file has unsaved edits.
-In words for the person, the first of: the Note is not in review, or
-its review, an earlier build's, keeps no server version; it is
-stopped, or its ID is in two files (`techo-sync--own-hold'); a
-request of it is out or owed; keeping the file, a buffer has unsaved
-edits, for the saved text is what goes; the file cannot be read, is
+SYNCED is the restore mark synced to.  In words for the person, the
+first of: the Note is not in review, or its review, an earlier
+build's, keeps no server version; it is stopped, or its ID is in two
+files (`techo-sync--own-hold'); a 412's review (slice M2b3) whose read
+showed another mark than SYNCED, or whose Note is held: a restore came
+that the Note did not take; a request of it is out or owed; keeping
+the file, a buffer has unsaved edits, for the saved text is what
+goes; the file cannot be read, is
 not valid text, or is no Note this slice syncs; keeping the file, its
 TECHO_AT or content type is not the server version's, which keeping
 would never send, as a save that changes either stops a Note; the
@@ -4040,6 +4467,12 @@ write's, and the server's TECHO_AT replaces the file's.  Pure."
            (format "%s's review was kept by an earlier build, with no server version to \
 rest on: forget the Note, then enrol it again" name))
           (hold (format "%s cannot be resolved now: %s" name hold))
+          ((and (not (eq (plist-get review :kind) 'restored))
+                (or (plist-get record :held)
+                    (and synced (not (equal (plist-get review :mark) synced)))))
+           (format "%s's review was decided on a version read before the server was \
+restored, and the Note did not take that restore: nothing is sent or written.  Forget the \
+Note, then enrol it again" name))
           ((or (plist-get record :in-flight) (plist-get record :owed))
            (format "%s has a request out: resolve it once its answer is in" name))
           ((and modified (not theirs))
@@ -4955,6 +5388,251 @@ outside any transaction."
                                   ((plist-get record :review) (techo-sync--review-ended record))
                                   (t record)))))
 
+;;;; Applying a merge (slice M2b3)
+
+(defun techo-sync--apply-due-p (record)
+  "Return non-nil when RECORD's merge is due to go into its file.
+An upload in `merging', its head recorded, that may step
+\(`techo-sync--may-step-p'), is not waiting, and holds no write not
+yet acknowledged, which its recovery decides first."
+  (and (eq (plist-get record :machine) 'upload)
+       (eq (plist-get record :state) 'merging)
+       (plist-get record :head)
+       (not (plist-get record :intent)) (not (plist-get record :waiting))
+       (techo-sync--may-step-p record)))
+
+(defun techo-sync--apply-due ()
+  "Put each merge that is due into its file (`techo-sync--apply-merge').
+Outside any event and any transaction, as the feed's writes are.  An
+error stops that Note, and the others go on; no store open still goes
+up."
+  (techo-sync--open)
+  (dolist (id (techo-store-ids techo-sync--store))
+    (when (techo-sync--apply-due-p (techo-sync-record id))
+      (condition-case problem
+          (techo-sync--apply-merge id)
+        (techo-sync-not-open (signal (car problem) (cdr problem)))
+        (error (let ((why (format "an error in the shell: %s" (error-message-string problem))))
+                 (techo-sync--event (lambda () (techo-sync--stop id why)))))))))
+
+(defun techo-sync--apply-held (id why)
+  "Keep on node ID's record that its merge waits, and WHY; tell the person.
+The record keeps the words (`:apply-held'), in a commit of its own,
+outside any event, the scope's lock checked first, made only when they
+change: the person is told then, once.  The merge is tried again at
+the next pump: an answer, a poll, a push."
+  (let ((record (techo-sync-record id)))
+    (if (equal why (plist-get record :apply-held))
+        (techo-sync--log 'step "%s: the merge waits: %s" (techo-sync--name record) why)
+      (techo-sync--check-lock)
+      (techo-store-put-record techo-sync--store id (plist-put record :apply-held why))
+      (techo-sync--log 'user "%s: the merge of the server's revision %s waits: %s"
+                       (techo-sync--name record)
+                       (plist-get (plist-get record :head) :revision) why))))
+
+(defun techo-sync--merge-problem (record read local)
+  "Return why RECORD's file cannot take a merge now, or nil.
+READ is the file as `techo-note-read' gives it, and LOCAL the Note
+value it projects to, nil when it projects to none.  The file is not
+valid text, is no Note this slice syncs, names another ID, or changed
+its TECHO_AT or content type, which the upload never sends
+\(`techo-sync--save-events')."
+  (let ((name (techo-sync--name record)) (save (plist-get record :save)))
+    (cond ((plist-get read :refused)
+           (format "%s is not valid text (%s): fix it, then poll again" name
+                   (techo-sync--refusal-words read)))
+          ((null local)
+           (format "%s is not a Note this slice can sync (%s): fix it, then poll again" name
+                   (techo-sync--refusal-words (techo-note-project (plist-get read :text)))))
+          ((not (equal (plist-get local :id) (plist-get record :id)))
+           (format "%s holds another ID: put it back, then poll again" name))
+          ((not (and (equal (plist-get local :props) (plist-get save :props))
+                     (equal (plist-get local :content-type) (plist-get save :content-type))))
+           (format "%s: a change of TECHO_AT or the content type is not in this slice: put \
+it back, then poll again" name)))))
+
+(defun techo-sync--apply-merge (id)
+  "Merge node ID's head into its file again, and write it: the models' `apply'.
+The file as it is now is the local side, whatever it holds since the
+head was read: its projection is the latest save the merge is made
+again from (`techo-sync-decide'), against the head recorded, from the
+base.  A head read before a restore this Note did not take (its base's
+mark not the one synced to) stops the Note: its merge would go under
+a mark it was not read under (rule 2).  Held, the merge waits
+\(`techo-sync--apply-held'): what holds a
+feed write but the file's bytes holds it (`techo-sync--file-problem',
+`techo-sync--write-problem'), and a file it cannot be made from
+\(`techo-sync--merge-problem').  Both sides now changing the same
+lines, the title or the tags is a conflict, and so is a merge the file
+cannot hold: the Note goes to review, in one event
+\(`techo-sync--apply-step').  Else the merge is written
+\(`techo-sync--write-merge')."
+  (let* ((record (techo-sync-record id))
+         (synced (plist-get (techo-store-sync techo-sync--store) :synced))
+         (problem (and (equal (plist-get record :base-mark) synced)
+                       (or (techo-sync--file-problem record t)
+                           (techo-sync--write-problem id record))))
+         (read (and (not problem) (techo-note-read (plist-get record :file))))
+         (local (and (plist-get read :text)
+                     (plist-get (techo-note-project (plist-get read :text)) :value)))
+         (why (or problem (techo-sync--merge-problem record read local))))
+    (cond
+     ((not (equal (plist-get record :base-mark) synced))
+      ;; Rule 2: a write carries the mark its base was read under.  A
+      ;; restore this Note did not take leaves its head under the old.
+      (techo-sync--event
+       (lambda ()
+         (techo-sync--stop id "the server's version the merge was decided on was read \
+before the server was restored, and the Note did not take that restore: nothing was \
+written or sent.  Forget the Note, then enrol it again"))))
+     (why (techo-sync--apply-held id why))
+     (t
+      (let* ((merging (plist-put (copy-sequence record) :save local))
+             (decision (techo-sync--decision merging 'apply nil))
+             (injected (and (memq (plist-get decision :fact) '(merge-kept merge-changes))
+                            (techo-note-inject (plist-get read :text)
+                                               (plist-get decision :merged)))))
+        (pcase (plist-get decision :fact)
+          ('merge-conflict (techo-sync--apply-step id merging decision (plist-get read :hash)))
+          ((guard (plist-get injected :refused))
+           ;; The merge is not what the file can hold: a person decides.
+           (techo-sync--apply-step id merging
+                                   (list :fact 'merge-conflict :reason 'prose
+                                         :refused (plist-get injected :refused))
+                                   (plist-get read :hash)))
+          ((guard (plist-get injected :text))
+           (techo-sync--write-merge id merging read decision (plist-get injected :text)))
+          (fact (error "Techo: a merge decided `%s' on the head it merged" fact))))))))
+
+(defun techo-sync--apply-step (id merging decision hash)
+  "Take `apply' on node ID's record MERGING, on DECISION, writing no file.
+MERGING is the record with its file's projection as the latest save,
+HASH that file's bytes'.  One event: the table's step, a conflict
+into review, and the person told."
+  (techo-sync--event
+   (lambda ()
+     (let* ((record (techo-sync-record id))
+            (taken (techo-sync--take merging 'apply (list :decision decision))))
+       (if (plist-get taken :stop)
+           (techo-sync--stop id (plist-get taken :stop))
+         (techo-sync--commit id (plist-put taken :record
+                                           (thread-first (plist-get taken :record)
+                                                         (plist-put :hash hash)
+                                                         (plist-put :apply-held nil))))
+         (techo-sync--told-review record (plist-get taken :record))
+         (techo-sync--after-step id (plist-get taken :next) (plist-get taken :sends) nil))))))
+
+(defun techo-sync--write-merge (id merging read decision text)
+  "Write TEXT, DECISION's merge in node ID's file, as a feed write is.
+MERGING is the record, its file's projection the latest save; READ the
+file as read just now.  The buffers are judged once more just before
+the change, and Emacs must not be in the middle of a command
+\(`techo-sync--judge-buffers'): held, the merge waits.  Then, in one
+stretch (`techo-note-replace-and-write'): the buffer visiting the
+file, if any, takes TEXT; the write intent commits alone, (:apply t
+:before :after :node :merged :local :hunks :mark): the file's hash as
+read, TEXT's, the head, the merge, the file's projection before it,
+the body's hunks and the mark synced to; the worker's write; then the
+acknowledgement (`techo-sync--applied').  A write that fails before
+its rename leaves the file and the buffer as they were; a directory
+sync that fails after it leaves the intent, and its recovery decides
+it (`techo-sync--recover-intent').  The scope's lock is checked first."
+  (let* ((file (plist-get merging :file))
+         (intent (list :apply t :before (plist-get read :hash)
+                       :after (techo-sync--text-hash text)
+                       :node (plist-get merging :head) :merged (plist-get decision :merged)
+                       :local (plist-get merging :save) :hunks (plist-get decision :hunks)
+                       :mark (plist-get (techo-store-sync techo-sync--store) :synced)))
+         (buffers (techo-note-buffers file))
+         (why (techo-sync--judge-buffers file buffers (plist-get read :text)
+                                         (techo-sync--busy-p))))
+    (cond
+     (why (techo-sync--apply-held id why))
+     ((techo-store-in-transaction-p techo-sync--store)
+      (error "Techo: a file write inside a store transaction"))
+     (t
+      (techo-sync--check-lock)
+      (let ((receipt
+             (condition-case problem
+                 (techo-note-replace-and-write
+                  (car buffers) file text (plist-get read :attributes)
+                  (lambda ()
+                    ;; The write intent, in a commit of its own before the write.
+                    (techo-store-put-record techo-sync--store id
+                                            (plist-put (techo-sync-record id) :intent intent))))
+               (techo-note-buffer-refused
+                (techo-sync--apply-held
+                 id (format "its buffer would not take the merge: %s; the next poll tries again"
+                            (error-message-string (nth 2 problem))))
+                nil)
+               (techo-note-not-synced
+                (techo-sync--apply-held
+                 id "the file holds the merge, but its sync failed: the next poll tries again")
+                nil)
+               (techo-note-changed-underneath
+                (techo-sync--apply-held
+                 id (format "%s changed while the merge was written: the next poll makes it again"
+                            (techo-sync--name merging)))
+                nil)
+               (techo-note-error
+                (techo-sync--apply-held
+                 id (format "the write of the merge failed (%s): the next poll tries again"
+                            (error-message-string problem)))
+                nil))))
+        (when receipt
+          (techo-sync--applied id intent text (plist-get receipt :hash))))))))
+
+(defun techo-sync--merged (record before intent value hash)
+  "Return RECORD, the step `apply' took, with the merge in the file.
+BEFORE is the record before the step; INTENT the write's; VALUE the
+projection of the file's bytes, hashing to HASH.  The latest save is
+VALUE, the write intent and any hold of the merge go, and the merge's
+undo record is kept (`:merge'): the base and the head it merged, the
+file's projection before it, the merge, the head's revision and the
+body's hunks.  Pure."
+  (thread-first record
+                (plist-put :save value)
+                (plist-put :hash hash)
+                (plist-put :intent nil)
+                (plist-put :apply-held nil)
+                (plist-put :merge (list :base (plist-get before :base)
+                                        :local (plist-get intent :local)
+                                        :remote (plist-get intent :node)
+                                        :merged value
+                                        :revision (plist-get (plist-get intent :node) :revision)
+                                        :hunks (plist-get intent :hunks)))))
+
+(defun techo-sync--applied (id intent text hash)
+  "Acknowledge the merge TEXT, its bytes hashing to HASH, in node ID's file.
+INTENT is the write's.  One event, one commit: the table's `apply' on
+the record whose latest save is the file's projection before the
+merge, written with TEXT's projection, the merge; the merge's undo
+record (`techo-sync--merged'); the intent cleared.  The Note rests on
+the head, and the merge in the file is a local edit on top of it,
+which the next dispatch sends, a new request with a new ID, `If-Match'
+the head's revision.  A step the table has no row for stops the Note,
+its intent cleared: the file holds the merge, the record does not."
+  (techo-sync--event
+   (lambda ()
+     (let* ((record (techo-sync-record id))
+            (value (plist-get (techo-note-project text) :value))
+            (context (list :value value :text text
+                           :decision (list :fact 'merge-changes :merged value
+                                           :hunks (plist-get intent :hunks))))
+            (taken (techo-sync--take (plist-put (copy-sequence record) :save
+                                                (plist-get intent :local))
+                                     'apply context)))
+       (if (plist-get taken :stop)
+           (techo-sync--stop id (plist-get taken :stop) :intent nil)
+         (techo-sync--commit id (plist-put taken :record
+                                           (techo-sync--merged (plist-get taken :record)
+                                                               record intent value hash)))
+         (techo-sync--log 'user "%s: the server's revision %s is merged into the file, \
+which goes to the server as a new edit" (techo-sync--name record)
+                          (plist-get (plist-get intent :node) :revision))
+         (techo-sync--after-step id (plist-get taken :next) (plist-get taken :sends)
+                                 context))))))
+
 (defun techo-sync--recover-intents ()
   "Decide each write intent in the store, Note by Note.
 A worker's write not acknowledged: a kill cut it, or its sync failed.
@@ -4973,6 +5651,19 @@ into it was not decided: %s; the next poll tries again"
                                   (techo-sync--name record)
                                   (error-message-string problem))))))))
 
+(defun techo-sync--synced-again (file name what)
+  "Sync FILE, NAME's, and its directory again, WHAT being written in it.
+Where the write renamed it: through a link, as `techo-note-write'
+goes.  Return non-nil once synced; a sync that fails is logged."
+  (condition-case problem
+      (let ((real (file-truename file)))
+        (funcall techo-note-sync-function
+                 (list real (file-name-directory real)))
+        t)
+    (error (techo-sync--log 'user "%s holds %s, but its sync failed again \
+\(%s): the next poll tries again" name what (error-message-string problem))
+           nil)))
+
 (defun techo-sync--recover-intent (id record)
   "Decide the write intent of RECORD, node ID's, by its file's bytes now.
 Still those it held before the write: the write never happened, and
@@ -4982,34 +5673,32 @@ is behind and the poll reads it again.  Those the write meant: the
 file a link names and its directory are synced, then the write is
 acknowledged as the feed does (`techo-sync--acknowledge'), and the
 Note is to settle again (`:settle') when that node was read under a
-mark no longer synced to; a sync that fails keeps the intent, and is
-logged.  Anything else, a file gone, refused or holding other bytes:
-the intent is dropped, and the file named.  The scope's lock is
-checked before anything is synced or written."
+mark no longer synced to; a merge's (`:apply', slice M2b3) is
+acknowledged as its write is (`techo-sync--applied'), and the Note
+takes `apply'.  A sync that fails keeps the intent, and is logged.
+Anything else, a file gone, refused or holding other bytes: the
+intent is dropped, and the file named.  The scope's lock is checked
+before anything is synced or written."
   (let* ((non-essential t)
          (intent (plist-get record :intent))
          (file (plist-get record :file))
          (read (and (file-exists-p file) (techo-note-read file)))
          (hash (plist-get read :hash))
-         (name (techo-sync--name record)))
+         (name (techo-sync--name record))
+         (what (if (plist-get intent :apply) "the merge"
+                 "the server's version")))
     (techo-sync--check-lock)
     (cond
      ((equal hash (plist-get intent :before))
       (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
-      (techo-sync--log 'step "%s: the server's version was never written into \
-it; its write intent is retired" name))
+      (techo-sync--log 'step "%s: %s was never written into it; its write intent is \
+retired" name what))
+     ((and (plist-get intent :apply) (equal hash (plist-get intent :after)))
+      ;; A merge written: acknowledged as its write would have been.
+      (when (techo-sync--synced-again file name what)
+        (techo-sync--applied id intent (plist-get read :text) hash)))
      ((equal hash (plist-get intent :after))
-      (when (condition-case problem
-                ;; Where the write renamed it: through a link, as
-                ;; `techo-note-write' goes.
-                (let ((real (file-truename file)))
-                  (funcall techo-note-sync-function
-                           (list real (file-name-directory real)))
-                  t)
-              (error (techo-sync--log 'user "%s holds the server's version, but \
-its sync failed again (%s): the next poll tries again"
-                                      name (error-message-string problem))
-                     nil))
+      (when (techo-sync--synced-again file name what)
         (techo-sync--acknowledge
          id (if (equal (plist-get intent :mark)
                        (plist-get (techo-store-sync techo-sync--store) :synced))
@@ -5022,8 +5711,8 @@ its sync failed again (%s): the next poll tries again"
 acknowledged" name (plist-get (plist-get intent :node) :revision))))
      (t
       (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
-      (techo-sync--log 'user "%s changed after Techo began to write the server's \
-version into it: that write is dropped" name)))))
+      (techo-sync--log 'user "%s changed after Techo began to write %s into it: that \
+write is dropped" name what)))))
 
 (defun techo-sync--remove-leftovers ()
   "Delete the temporary files a worker's write cut short left.

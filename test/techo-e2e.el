@@ -39,6 +39,12 @@
 ;; Resolving a review (slice M2b2): keep.org, in review after the first
 ;; restore, keeps its file, which one PUT sends; r3.org, in review
 ;; after the fourth, takes the server's version, and nothing is sent.
+;;
+;; Decide after a final 412 (slice M2b3): m.org's save and the other
+;; device's change, on separate lines, merge, and the merge lands; the
+;; race's save and a.org's, on the same lines, go to review, which the
+;; person resolves after making the file hold both; a.org, archived by
+;; the other device, is then a hand-off, which stops it.
 
 ;;; Code:
 
@@ -620,7 +626,9 @@ and writes it into both."
 (defun techo-e2e-race ()
   "Check a save made during the feed's node read: nothing is lost.
 The file keeps it, the Note is behind, the save is sent and meets a
-412."
+412.  The head it reads changed the lines the save changed: the Note
+is in review, nothing sent.  The person makes the file hold both and
+saves it, then resolves: one PUT, on top of the server's version."
   (let* ((id (techo-e2e-new-note "d.org" (concat "#+title: Race\n* " techo-e2e-scripts "\n")))
          (file (techo-e2e-file "d.org")) (done nil) (mark nil))
     (techo-sync-poll)
@@ -644,14 +652,80 @@ The file keeps it, the Note is behind, the save is sent and meets a
       (string-match-p "saved while" (or (techo-e2e-behind id "race") "")))
     (techo-e2e-check "race: the file keeps the local line"
       (string-search "MY LOCAL LINE" (techo-e2e-bytes file)))
-    (techo-e2e-check "race: the save is sent, and meets the server's newer version"
+    (techo-e2e-check "race: the save is sent, meets the server's newer version, and reads it"
       (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)
-                                      ("PUT" "/v1/nodes/ID" 412)))
+                                      ("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)))
       (techo-e2e-since mark))
     (techo-e2e-check "race: the server keeps the other device's line"
       (string-search "the other device's line" (alist-get 'body (techo-e2e-node id))))
-    (techo-e2e-check "race: the Note stops at the 412"
-      (string-match-p "\\`412" (or (plist-get (techo-sync-record id) :stopped) "")))
+    (let ((record (techo-sync-record id)))
+      (techo-e2e-check "race: both changed the same line: in review, nothing sent, the file kept"
+        (and (eq (plist-get record :state) 'review) (null (plist-get record :stopped))
+             (eq (plist-get (techo-sync-review-of record) :kind) 'prose)
+             (string-search "MY LOCAL LINE" (techo-e2e-bytes file)))
+        record))
+    ;; The person makes the file hold both lines, saves, and resolves.
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-max))
+      (insert "* the other device's line\n")
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (setq mark (techo-e2e-mark))
+    (techo-sync-resolve file)
+    (techo-e2e-wait)
+    (let ((node (techo-e2e-node id)) (record (techo-sync-record id)))
+      (techo-e2e-check "race: resolved, keeping the file: one PUT; the server holds both lines"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+             (string-search "MY LOCAL LINE" (alist-get 'body node))
+             (string-search "the other device's line" (alist-get 'body node))
+             (eq (plist-get record :state) 'idle) (null (plist-get record :review))
+             (not (techo-sync-pending-p record)))
+        (techo-e2e-since mark) record node))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)))
+
+(defun techo-e2e-merge ()
+  "Check a save over an unseen version that changed other lines: both are kept.
+The save's PUT meets a 412; the head is read; the file takes both
+sides' lines; the merge goes as a new request, `If-Match' the head's
+revision, and lands.  The Note is then forgotten."
+  (let* ((head (concat "#+title: Merge\n"))
+         (lines (lambda (two five)
+                  (concat "* one " techo-e2e-scripts "\n* " two "\n* three\n* four\n* " five
+                          "\n")))
+         (id (techo-e2e-new-note "m.org" (concat head (funcall lines "two" "five"))))
+         (file (techo-e2e-file "m.org")) (mark nil) (theirs nil))
+    (setq theirs (techo-e2e-edit id "Merge" (funcall lines "two" "FIVE, theirs")))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-min))
+      (search-forward "* two\n")
+      (replace-match "* TWO, mine\n")
+      (setq mark (techo-e2e-mark))
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (let ((body (funcall lines "TWO, mine" "FIVE, theirs")) (node (techo-e2e-node id))
+          (record (techo-sync-record id)))
+      (techo-e2e-check "merge: the PUT meets a 412, the head is read, the merge is sent and lands"
+        (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+                                        ("PUT" "/v1/nodes/ID" 200)))
+        (techo-e2e-since mark) record)
+      (techo-e2e-check "merge: both sides' lines are on the server, one revision past theirs"
+        (and (equal (alist-get 'body node) body) (eql (alist-get 'revision node) (1+ theirs)))
+        node)
+      (techo-e2e-check "merge: both sides' lines are in the file"
+        (string-suffix-p (concat head body) (techo-e2e-bytes file))
+        (techo-e2e-bytes file))
+      (techo-e2e-check "merge: the Note rests on the server's revision, its undo record kept"
+        (and (eq (plist-get record :state) 'idle) (not (techo-sync-pending-p record))
+             (eql (plist-get (plist-get record :base) :revision) (1+ theirs))
+             (eql (plist-get (plist-get record :merge) :revision) theirs)
+             (cl-some (lambda (l) (string-match-p "m\\.org: the server's revision [0-9]+ is merged"
+                                                  (nth 2 l)))
+                      techo-sync-log))
+        record))
     (techo-sync-forget file)
     (techo-sync-poll)
     (techo-e2e-wait)))
@@ -785,7 +859,12 @@ Return its buffer."
 
 (defun techo-e2e-precondition-failed (id buffer)
   "Check the Note ID in BUFFER: a save over an unseen version meets a 412.
-It stops; nothing is read or written."
+The head is read: the other device replaced the lines the save
+changed, so the Note is in review, nothing written or sent.  The
+person makes the file hold both and saves, then resolves: one PUT, on
+top of the server's version.  Then the other device archives the Note
+and an edit meets a 412 again: its head is in another state, a
+hand-off, which stops the Note (M3a's), nothing written."
   (let ((mark nil) (theirs nil))
     (techo-e2e-edit id "Theirs" "their body\n")
     (setq theirs (techo-e2e-node id))
@@ -795,17 +874,59 @@ It stops; nothing is read or written."
       (setq mark (techo-e2e-mark))
       (save-buffer)
       (techo-e2e-wait)
-      (techo-e2e-check "412: one PUT, answered 412, and no read after it"
-        (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412)))
+      (techo-e2e-check "412: one PUT, answered 412, then the head read"
+        (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)))
         (techo-e2e-since mark))
       (let ((record (techo-sync-record id)))
-        (techo-e2e-check "412: the Note stops, saying so"
-          (and (string-match-p "\\`412 precondition_failed" (or (plist-get record :stopped) ""))
-               (eq (plist-get record :state) 'checking))
+        (techo-e2e-check "412: both changed the same lines: the Note is in review, saying so"
+          (and (eq (plist-get record :state) 'review) (null (plist-get record :stopped))
+               (eq (plist-get (techo-sync-review-of record) :kind) 'prose)
+               (eql (plist-get (plist-get record :review) :revision) (alist-get 'revision theirs))
+               (string-match-p "techo-sync-resolve"
+                               (or (techo-sync-behind (buffer-file-name)) "")))
           record))
       (techo-e2e-check "412: the file keeps the local save"
         (string-suffix-p "* mine\n" (techo-e2e-bytes (buffer-file-name))))
       (techo-e2e-check "412: the server keeps theirs" (equal (techo-e2e-node id) theirs))
+      ;; The person makes the file hold both, saves, and resolves.
+      (goto-char (point-min))
+      (re-search-forward "^#\\+title: .*\n")
+      (delete-region (point) (point-max))
+      (insert "their body\n* mine\n")
+      (save-buffer)
+      (techo-e2e-wait)
+      (setq mark (techo-e2e-mark))
+      (techo-sync-resolve (buffer-file-name))
+      (techo-e2e-wait)
+      (let ((record (techo-sync-record id)) (node (techo-e2e-node id)))
+        (techo-e2e-check "412: resolved, keeping the file: one PUT on the server's version"
+          (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+               (equal (alist-get 'body node) "their body\n* mine\n")
+               (eql (alist-get 'revision node) (1+ (alist-get 'revision theirs)))
+               (eq (plist-get record :state) 'idle) (null (plist-get record :review))
+               (not (techo-sync-pending-p record)))
+          (techo-e2e-since mark) record node))
+      ;; Archived by the other device while an edit is made: a hand-off.
+      (let ((now (alist-get 'revision (techo-e2e-node id))))
+        (techo-e2e-check "412: the other device archives the Note"
+          (eql (plist-get (techo-e2e-other "POST" (concat "/v1/nodes/" id "/archive") nil
+                                           (list (cons "If-Match" (format "\"%d\"" now))))
+                          :status)
+               200)))
+      (goto-char (point-max))
+      (insert "* after the archive\n")
+      (setq mark (techo-e2e-mark))
+      (save-buffer)
+      (techo-e2e-wait)
+      (let ((record (techo-sync-record id)))
+        (techo-e2e-check "412 on an archived Note: the head is read; a hand-off, which stops"
+          (and (equal (techo-e2e-since mark)
+                      '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)))
+               (eq (plist-get record :state) 'handoff)
+               (string-match-p "archived, trashed or moved on the server"
+                               (or (plist-get record :stopped) ""))
+               (string-suffix-p "* after the archive\n" (techo-e2e-bytes (buffer-file-name))))
+          (techo-e2e-since mark) record))
       (kill-buffer))))
 
 (defconst techo-e2e-old-cursor "000000000000000100000000000000010000000000000000"
@@ -1313,7 +1434,7 @@ file holds it, nothing is sent"
                                   (techo-store-ids techo-sync--store))
                           (lambda (a b) (string< (car a) (car b))))))
         (techo-e2e-check "polled restore: every Note is confirmed, taken, gone or stopped"
-          ;; a.org and same.org stopped with a write out; r3.org resolved
+          ;; a.org (handed off) and same.org stopped with a write out; r3.org resolved
           ;; by taking the server's version; after.org, keep.org (resolved
           ;; at the first restore), late.org and twice.org gone, read
           ;; after a restore that holds no node.
@@ -1474,6 +1595,7 @@ file holds it, nothing is sent"
     (techo-e2e-open-buffer id)
     (techo-e2e-changed-on-disk id)
     (techo-e2e-race)
+    (techo-e2e-merge)
     (techo-e2e-pending-edit)
     (techo-e2e-unknown-op)
     (techo-e2e-purge)
@@ -1625,7 +1747,7 @@ edits it, once; a poll."
   "Check the end: one node, its final text on the server and in the file.
 The remote edit is in the file, the record at rest, nothing stopped,
 nothing still to settle since the feed started again, the cursor at
-the feed's end."
+the feed's end; and no write of this session met a 412."
   (let* ((id (techo-e2e-kills-id))
          (node (techo-e2e-node id))
          (items (append (alist-get 'items (techo-http-json
@@ -1659,7 +1781,12 @@ the feed's end."
     (techo-e2e-check "kills: the feed is not stopped, its cursor at the feed's end"
       (and (null (techo-sync-feed-stop))
            (eql (techo-sync-field :seq) (alist-get 'seq latest)))
-      (techo-sync-feed-stop) (techo-sync-field :seq) latest)))
+      (techo-sync-feed-stop) (techo-sync-field :seq) latest)
+    ;; Since M2b3 a write against an old base meets a 412 and is merged,
+    ;; so the end alone would not show it: none goes.
+    (techo-e2e-check "kills: no write went against an old base: none met a 412"
+      (cl-notany (lambda (r) (eql (plist-get r :status) 412)) techo-sync-requests)
+      (techo-e2e-since 0))))
 
 (defun techo-e2e-kills-batch ()
   "Run the kill sweep's round trip in batch, to be killed at TECHO_E2E_KILL_AT.
