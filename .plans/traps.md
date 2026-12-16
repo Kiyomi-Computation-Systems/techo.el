@@ -1332,3 +1332,17 @@ rule that avoids it.
   2026-12-16.
 - **Rule:** after adding code, run the quick pass: it counts every
   mutant's sites.
+
+## A Note that no longer stops joins a later trip's exact wire list
+
+- **Expected:** ending a Note's hold in a review, not a stop,
+  changes only the trip that Note is made in.
+- **Happened:** a stopped Note sends nothing at a restore; one in
+  review is stepped. Its node read landed inside another Note's
+  exact wire list, in a later trip of the round trip.
+- **See it again:** in `test/techo-e2e.el`, drop the
+  `("GET" "/v1/nodes/ID" 404)` of same.org from the `restore-keys`
+  trip's wire list and run `make check-e2e` on the host: it fails
+  right after "same.org: 404 not_found". Reproduced 2026-12-16.
+- **Rule:** when a change ends a stop, look for that Note in the
+  later trips' exact wire lists.

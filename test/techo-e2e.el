@@ -760,6 +760,68 @@ then forgotten."
     (techo-sync-poll)
     (techo-e2e-wait)))
 
+(defun techo-e2e-rule-9 ()
+  "Check rule 9 after a final 412: a request given up is looked up first.
+A save the server refuses (400) gives its request up.  The other
+device changes another line; the person puts the title back and
+changes a line of their own, and that save's PUT meets a 412.  The
+head is read, then the request given up is looked up, and only once
+the server says `unknown_request' does the merge go, `If-Match' the
+head's revision, with both sides' lines.  The Note is then forgotten."
+  (let* ((head "#+title: Rule nine\n")
+         (lines (lambda (two five)
+                  (concat "* one " techo-e2e-scripts "\n* " two "\n* three\n* four\n* " five
+                          "\n")))
+         (id (techo-e2e-new-note "g.org" (concat head (funcall lines "two" "five"))))
+         (file (techo-e2e-file "g.org")) (mark nil) (given nil) (theirs nil))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-min))
+      (re-search-forward "^#\\+title: .*$")
+      (replace-match (concat "#+title: " (make-string 1001 ?x)))
+      (setq mark (techo-e2e-mark))
+      (save-buffer)
+      (techo-e2e-wait)
+      (let ((record (techo-sync-record id)))
+        (setq given (plist-get (car (plist-get record :given-up)) :rid))
+        (techo-e2e-check "rule 9: the refused save's request is given up"
+          (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 400)))
+               (eq (plist-get record :state) 'refused) (stringp given))
+          (techo-e2e-since mark) record))
+      (setq theirs (techo-e2e-edit id "Rule nine" (funcall lines "two" "FIVE, theirs")))
+      (goto-char (point-min))
+      (re-search-forward "^#\\+title: .*$")
+      (replace-match "#+title: Rule nine")
+      (search-forward "* two\n")
+      (replace-match "* TWO, mine\n")
+      (setq mark (techo-e2e-mark))
+      (save-buffer)
+      (techo-e2e-wait)
+      (kill-buffer))
+    (let ((node (techo-e2e-node id)) (record (techo-sync-record id))
+          (asked (seq-take techo-sync-requests (- (length techo-sync-requests) mark))))
+      (techo-e2e-check "rule 9: the PUT meets a 412; the head is read, then the request given up \
+is looked up; then the merge lands"
+        (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+                                        ("GET" "/v1/requests/ID" 404) ("PUT" "/v1/nodes/ID" 200)))
+        (techo-e2e-since mark) record)
+      (techo-e2e-check "rule 9: the lookup asked the request given up"
+        (cl-some (lambda (r) (equal (plist-get r :path) (concat "/v1/requests/" given))) asked)
+        given (mapcar (lambda (r) (plist-get r :path)) asked))
+      (techo-e2e-check "rule 9: both sides' lines are on the server, one revision past theirs"
+        (and (equal (alist-get 'body node) (funcall lines "TWO, mine" "FIVE, theirs"))
+             (equal (alist-get 'title node) "Rule nine")
+             (eql (alist-get 'revision node) (1+ theirs)))
+        node)
+      (techo-e2e-check "rule 9: at rest on the merge, nothing given up any more"
+        (and (eq (plist-get record :state) 'idle) (null (plist-get record :given-up))
+             (not (techo-sync-pending-p record))
+             (string-suffix-p (concat head (funcall lines "TWO, mine" "FIVE, theirs"))
+                              (techo-e2e-bytes file)))
+        record (techo-e2e-bytes file)))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)))
+
 (defun techo-e2e-pending-edit ()
   "A refused local save is a local edit: the Note is behind a newer version."
   (let* ((id (techo-e2e-new-note "e.org" "#+title: Pending\n* body\n"))
@@ -1233,7 +1295,8 @@ dead in upload; it should be reviewed (restore-mark.md, \"One end is not yet rig
 The refusal of SAME's write brings a sync whose reads show no mark:
 four, then it stalls for the person, and nothing else is sent.  Once
 the proxy is fixed, a resume reads again and the second restore is
-learnt."
+learnt.  SAME's node is not as it was: the Note is in review,
+`restored', for the person (M2b5)."
   (let ((m0 (car (techo-e2e-sync :left))) (m1 (techo-e2e-sync :synced))
         (techo-sync-backoff 0.1) (mark nil))
     (techo-e2e-control "backup" '((name . "b2")))
@@ -1272,13 +1335,16 @@ learnt."
              (equal (techo-e2e-sync :left) (sort (list m0 m1) #'string<))
              (null (techo-e2e-sync :stalled)))
         (techo-store-sync techo-sync--store))
-      (techo-e2e-check "resumed: same.org's node read again and looked up, then it stops"
-        (and (equal (techo-e2e-since mark)
-                    '(("GET" "/v1/changes/latest" 200) ("GET" "/v1/nodes/ID" 200)
-                      ("GET" "/v1/requests/ID" 404)))
-             (string-match-p "not as it was"
-                             (or (plist-get (techo-sync-record same) :stopped) ""))
-             (eql (alist-get 'revision (techo-e2e-node same)) 2))
+      (techo-e2e-check "resumed: same.org's node read again and looked up; not as it was, \
+it is in review, nothing sent"
+        (let ((record (techo-sync-record same)))
+          (and (equal (techo-e2e-since mark)
+                      '(("GET" "/v1/changes/latest" 200) ("GET" "/v1/nodes/ID" 200)
+                        ("GET" "/v1/requests/ID" 404)))
+               (eq (plist-get (techo-sync-review-of record) :kind) 'restored)
+               (equal (plist-get (techo-sync-review-of record) :mark) m2)
+               (null (plist-get record :stopped))
+               (eql (alist-get 'revision (techo-e2e-node same)) 2)))
         (techo-e2e-since mark) (techo-sync-record same)))))
 
 (defun techo-e2e-restore-keys (after)
@@ -1289,7 +1355,9 @@ and nothing more is sent.  AFTER's edit, its base in doubt since that
 restore, waits for its read and sends nothing.  After a login with a
 new key, a new Note's create meets the third restore: its refusal
 brings the sync, the create is held, its node read and its ID looked
-up, and it is made again with the new mark."
+up, and it is made again with the new mark.  The restore ends
+same.org's review: its hold reads its node, which the backup never
+held, so it is dead (M2b5)."
   (let ((m2 (techo-e2e-sync :synced)) (mark nil) (sent nil) (made nil))
     (techo-e2e-control "restore" '((name . "b0")))
     (setq mark (techo-e2e-mark))
@@ -1328,12 +1396,18 @@ up, and it is made again with the new mark."
       (techo-e2e-check "keys rolled back: the create's refusal brings the sync to a third mark"
         (and (stringp m3) (not (equal m3 m2)) (member m2 (techo-e2e-sync :left)))
         (techo-store-sync techo-sync--store))
+      ;; same.org's read first, in the store's order.
       (techo-e2e-check "keys rolled back: the create is held, its node read, its ID looked up"
         (equal (techo-e2e-since mark)
                '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/changes/latest" 200)
-                 ("GET" "/v1/nodes/ID" 404) ("GET" "/v1/requests/ID" 404)
-                 ("PUT" "/v1/nodes/ID" 201)))
+                 ("GET" "/v1/nodes/ID" 404) ("GET" "/v1/nodes/ID" 404)
+                 ("GET" "/v1/requests/ID" 404) ("PUT" "/v1/nodes/ID" 201)))
         (techo-e2e-since mark))
+      (let ((same (techo-sync--record-of-file (techo-e2e-file "same.org"))))
+        (techo-e2e-check "keys rolled back: same.org's review ended; its node is gone: dead"
+          (and (null (plist-get same :review)) (eq (plist-get same :state) 'dead)
+               (plist-get same :stopped))
+          same))
       (techo-e2e-check "keys rolled back: the same create again, with the new mark"
         (let ((puts (seq-filter (lambda (s) (equal (car s) "PUT"))
                                 (techo-e2e-marks-sent sent))))
@@ -1464,7 +1538,8 @@ file holds it, nothing is sent"
                                   (techo-store-ids techo-sync--store))
                           (lambda (a b) (string< (car a) (car b))))))
         (techo-e2e-check "polled restore: every Note is confirmed, taken, gone or stopped"
-          ;; a.org (handed off) and same.org stopped with a write out; r3.org resolved
+          ;; a.org (handed off) stopped with a write out, same.org dead (its
+          ;; node gone at the third restore, which ended its review); r3.org resolved
           ;; by taking the server's version; after.org, keep.org (resolved
           ;; at the first restore), late.org and twice.org gone, read
           ;; after a restore that holds no node.
@@ -1626,6 +1701,7 @@ file holds it, nothing is sent"
     (techo-e2e-changed-on-disk id)
     (techo-e2e-race)
     (techo-e2e-merge)
+    (techo-e2e-rule-9)
     (techo-e2e-pending-edit)
     (techo-e2e-unknown-op)
     (techo-e2e-purge)

@@ -94,6 +94,10 @@ BREAKAGES = (
     # an undo that writes the merge again leaves the server holding the merge.
     (SYNC, 'undo-writes-the-merge', '  (plist-put (copy-sequence (plist-get merge :local)) :props',
      '  (plist-put (copy-sequence (plist-get merge :merged)) :props'),
+    # M2b5: after a 412 every request given up is looked up before the merge goes (rule 9); a merge sent
+    # unasked could land beside a given-up copy that landed after all.
+    (SYNC, 'given-up-never-looked-up', "            ((techo-sync--pending given-up) (add 'given-up-open))",
+     "            ((and nil (techo-sync--pending given-up)) (add 'given-up-open))"),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.

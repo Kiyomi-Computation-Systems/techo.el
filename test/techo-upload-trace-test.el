@@ -184,43 +184,32 @@ of VALUES, which the shell cannot compute (`techo-sync--take')."
                difference (regexp-quote (format "writes (%s)" value))))
             values))
 
-(defconst techo-upload-trace-test-decisions
-  '("life-changed" "merge-conflict" "merge-kept" "merge-changes" "refusal-stands")
-  "The facts of rule 9's judgement on a head.
-Decide's, and whether a refusal stands after it.")
-
-(defun techo-upload-trace-test-decides-p (step)
-  "Return non-nil when the model's judgement on a head decides at STEP.
-One of `techo-upload-trace-test-decisions' holds, or the step reviews
-the node, which is not as it was."
-  (or (seq-intersection (plist-get step :facts) techo-upload-trace-test-decisions)
-      (and (equal (plist-get step :next) "review")
-           (not (techo-upload-trace-test-fact-p step "as-it-was")))))
-
 (defun techo-upload-trace-test-own-live-p (step)
   "Return non-nil when STEP's answer is our latest request's own live answer."
   (and (techo-upload-trace-test-fact-p step "own")
        (techo-upload-trace-test-fact-p step "live")))
 
 (defconst techo-upload-trace-test-exceptions
-  `((decide (facts state) "M2b5"
-            "A lookup or a fault that settles on the head read before it, a resume \
-in `looking', or a held request's head, with every given-up ID settled \
-(`given-up-none'), is rule 9's judgement: Decide, or a review.  Where the models \
-compute `life-changed', `merge-conflict', `merge-kept', `merge-changes' or \
-`refusal-stands', or none of them for a review, the shell computes `undecided' and \
-stops before the step (`techo-sync--take').  A head read after a final 412, held \
-back by no restore, decides (M2b3)."
-            ,(lambda (step difference)
-               (and (techo-upload-trace-test-fact-p step "given-up-none")
-                    (techo-upload-trace-test-decides-p step)
-                    (not (and (techo-upload-trace-test-event-p step "head")
-                              (not (techo-upload-trace-test-get (plist-get step :before)
-                                                                :held nil))))
-                    (pcase (car difference)
-                      ('facts (techo-upload-trace-test-facts-but-p
-                               difference techo-upload-trace-test-decisions '("undecided")))
-                      ('state (techo-upload-trace-test-stops-p difference "a merge decides it"))))))
+  `((restored-review (facts state) "none: the owner's decision 3"
+                     "After a restore, a hold that reaches Decide is for a person: the \
+shell never merges it (the owner's decision 3, 2026-12-15).  Where the models \
+judge the head, from the node the held request was made from or from a given-up \
+write of ours read back, the shell computes `merge-conflict' in place of \
+`life-changed', `merge-kept' or `merge-changes' (`techo-sync--decision'): the \
+held request's own lookup takes the table's review, `restored'; a held head \
+after a landing, which this slice never reads back, has no row and stops."
+                     ,(lambda (step difference)
+                        (and (techo-upload-trace-test-get (plist-get step :before) :held nil)
+                             (techo-upload-trace-test-fact-p step "given-up-none")
+                             (not (techo-upload-trace-test-fact-p step "as-it-was"))
+                             (pcase (car difference)
+                               ('facts (techo-upload-trace-test-facts-but-p
+                                        difference '("life-changed" "merge-kept" "merge-changes"
+                                                     "refusal-stands")
+                                        '("merge-conflict")))
+                               ('state (or (techo-upload-trace-test-ends-in-p difference "review")
+                                           (techo-upload-trace-test-stops-p
+                                            difference "has no row")))))))
     (tags-merged (facts state) "M4a"
                  "Tags changed on both sides are for a person to decide until M4a (the \
 owner's decision 5, 2026-12-15): where the models merge them as sets, or prove by \

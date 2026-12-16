@@ -339,7 +339,7 @@ is first used.
   with the whole live-buffer write M2c held (view kept, undo list
   emptied, marked saved); **M2b2, done 2026-12-16,** one resolve
   command for every review, `restored` included; **M2b3, done 2026-12-16,** Decide and the line merge after a final
-  `412`; **M2b4, done 2026-12-16,** undoing a merge; M2b5, rule 9's lookups after a `412`.
+  `412`; **M2b4, done 2026-12-16,** undoing a merge; **M2b5, done 2026-12-16,** rule 9's lookups after a `412`.
   **Decided with the cut:** resolve stays outside the upload table;
   after a restore a hold "not as it was" goes to review `restored`,
   not a merge; the line merge is the prototype's, with a size bound,
