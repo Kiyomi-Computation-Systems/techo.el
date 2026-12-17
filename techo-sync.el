@@ -3128,8 +3128,9 @@ request after a restore keeps its own stop and reason.  A Note in a
 state this slice sends nothing from stays stopped, saying why.  A Note
 in review (`:review') stays so, its reason and its ways out said
 again (`techo-sync-resolve'); a stop or a wait it has goes, so a
-resolve can take it.  One event, with what it sends.  When no store
-opens, return why (`techo-sync--command')."
+resolve can take it.  A write into its file held by a buffer is said
+instead, in its words (`techo-sync--intent-words').  One event, with
+what it sends.  When no store opens, return why (`techo-sync--command')."
   (interactive (list (or (buffer-file-name)
                          (user-error "Techo: this buffer visits no file"))))
   (techo-sync--command
@@ -3138,7 +3139,7 @@ opens, return why (`techo-sync--command')."
 (defun techo-sync--resume-1 (file)
   "Carry on FILE's stopped or waiting Note, in the event open.
 See `techo-sync-resume'."
-  (let ((record (techo-sync--record-of-file file)) (own nil))
+  (let ((record (techo-sync--record-of-file file)) (own nil) (held nil))
     (unless record (user-error "Techo: %s is not synced" file))
     (when (plist-get (techo-store-sync techo-sync--store) :stalled)
       (techo-sync--sync-take 'resume nil)
@@ -3146,6 +3147,9 @@ See `techo-sync-resume'."
       (when (and (plist-get record :stopped) (techo-sync--mark-read-p record))
         (setq own (plist-get record :stopped))))
     (setq record (techo-sync--conflict-settled record))
+    ;; A write held by a buffer is what the person can act on.
+    (setq held (and (plist-get (plist-get record :intent) :held)
+                    (techo-sync--intent-words record)))
     (cond
      (own (techo-sync--log 'user "%s stays stopped: %s" (techo-sync--name record) own))
      ((plist-get record :review)
@@ -3153,13 +3157,15 @@ See `techo-sync-resume'."
       (when (or (plist-get record :stopped) (plist-get record :waiting))
         (techo-store-put-record techo-sync--store (plist-get record :id)
                                 (plist-put (plist-put record :stopped nil) :waiting nil)))
-      (techo-sync--log 'user "%s stays in review: %s" (techo-sync--name record)
-                       (plist-get (plist-get record :review) :words)))
+      (unless held
+        (techo-sync--log 'user "%s stays in review: %s" (techo-sync--name record)
+                         (plist-get (plist-get record :review) :words))))
      ((not (or (eq (plist-get record :state) 'stalled)
                (techo-sync--carries-on-p record (plist-get record :state))))
       (techo-sync--stop (plist-get record :id)
                         (techo-sync--why record (plist-get record :state) nil)))
      (t (techo-sync--carry-on record)))
+    (when held (techo-sync--log 'user "%s waits: %s" (techo-sync--name record) held))
     (techo-sync--pump)))
 
 (defun techo-sync--carry-on (record)
@@ -4784,13 +4790,16 @@ server is judged again (`techo-sync--judge-behind')."
 
 (defun techo-sync-behind (file)
   "Return why FILE's Note does not hold the server's newest version, or nil.
-In words for the person: in review after the feed started again
-\(`:review'), its node gone on the server (`:gone'), to settle since
-the feed started again and held (`:settle' with `:behind'): its read
-held, or, read, its write held (`:settle' `read'); or a newer revision
-waiting (`:behind').  With no store open, nil: no store is opened."
+In words for the person: a write into its file held by a buffer
+\(`:held' on its intent, `techo-sync--intent-words'); in review after
+the feed started again (`:review'), its node gone on the server
+\(`:gone'), to settle since the feed started again and held (`:settle'
+with `:behind'): its read held, or, read, its write held (`:settle'
+`read'); or a newer revision waiting (`:behind').  With no store open,
+nil: no store is opened."
   (let ((record (and techo-sync--store (techo-sync--record-of-file file))))
-    (cond ((plist-get record :review)
+    (cond ((plist-get (plist-get record :intent) :held) (techo-sync--intent-words record))
+          ((plist-get record :review)
            (format "in review, revision %s: %s"
                    (plist-get (plist-get record :review) :revision)
                    (plist-get (plist-get record :review) :words)))
@@ -4917,12 +4926,16 @@ are.
 A Note to settle since the feed started again is read, unless
 stopped, in two files or holding a write not acknowledged
 \(`techo-sync--read-hold'): a confirmation needs no write, so neither a
-local edit nor its file holds the read back."
+local edit nor its file holds the read back.  A Note whose write a
+buffer holds (`:held' on its intent) is not judged: its recovery, at
+the start of this poll, told why (slice M2c1)."
   (let ((ready nil))
     (techo-sync--feed-guarded
       (dolist (id (techo-store-ids techo-sync--store))
         (let ((record (techo-sync-record id)))
-          (when (techo-sync-catch-up-p record)
+          ;; A write held by a buffer is told in its recovery's words alone.
+          (when (and (techo-sync-catch-up-p record)
+                     (not (plist-get (plist-get record :intent) :held)))
             (condition-case problem
                 (let* ((record (techo-sync--conflict-settled record))
                        (why (if (plist-get record :settle)
@@ -5176,16 +5189,67 @@ then poll again" name))
 it, then poll again" name))
           (busy "Emacs is in the middle of a command: the next poll tries again"))))
 
+(defun techo-sync-recovery-buffer-problem (file buffers text)
+  "Return why the buffers visiting FILE keep its write unacknowledged, or nil.
+FILE is the file's truename and TEXT what it holds now, the bytes the
+worker's write meant, nil when it cannot be read as text.  BUFFERS
+holds what each live buffer visiting FILE is now, as
+`techo-sync--buffer-facts' gives it.  Each must be unmodified and hold
+TEXT: one with unsaved edits, or one still holding other text, changed
+from outside or typed in after a failed directory sync, would put that
+text back at its next save, a local edit on top of the server's
+version.  The words name the buffer and what to do: save or revert
+the edits; revert a buffer holding other text, but close one that is
+not text (the command `find-file-literally') or was read in a coding
+system other than UTF-8, which reverting would read the same way
+again.  Recovery writes nothing, so what keeps only a write out does
+not count here: two buffers, one under another name or read-only, or
+Emacs in the middle of a command.  Pure."
+  (let ((name (file-name-nondirectory file))
+        (edited (seq-find (lambda (facts) (plist-get facts :modified)) buffers))
+        (other (seq-find (lambda (facts) (not (equal (plist-get facts :text) text))) buffers)))
+    (cond (edited
+           (format "%s has unsaved edits in buffer %s: save or revert them, then poll again"
+                   name (plist-get edited :name)))
+          ((null other) nil)
+          ((not (plist-get other :multibyte))
+           (format "%s is open in buffer %s, which is not text, as `find-file-literally' \
+makes one: close it, then poll again" name (plist-get other :name)))
+          ((plist-get other :other-coding)
+           (format "%s is open in buffer %s, read as %s and not as UTF-8: close it, then poll \
+again" name (plist-get other :name) (plist-get other :other-coding)))
+          (t (format "%s is open in buffer %s, which does not hold the file's text: revert \
+it, then poll again" name (plist-get other :name))))))
+
+(defun techo-sync--recovery-buffers-problem (file text)
+  "Return why the buffers visiting FILE keep its write unacknowledged, or nil.
+TEXT is what FILE holds now.  Every live buffer visiting FILE under
+any name is judged (`techo-sync-recovery-buffer-problem'); then an
+auto-save file newer than FILE holds it too (J10), as it holds a
+write: a crash's unsaved edits, which `recover-file' and a save would
+put back over what was written."
+  (or (techo-sync-recovery-buffer-problem
+       (file-truename file) (mapcar #'techo-sync--buffer-facts (techo-note-buffers file)) text)
+      (let ((auto-save (techo-note-newer-auto-save file)))
+        (and auto-save (techo-sync--auto-save-words file auto-save)))))
+
 (defun techo-sync--buffer-facts (buffer)
   "Return what `techo-sync-buffer-problem' judges of BUFFER, as it is now.
-Its file name's truename, whether it is modified, multibyte or
-read-only, and its whole text, widened, with no properties."
+Its name, its file name's truename, whether it is modified, multibyte
+or read-only, the coding system it was read in when that does not
+decode UTF-8 (`:other-coding', else nil), and its whole text, widened,
+with no properties."
   (with-current-buffer buffer
     (let ((non-essential t))
-      (list :file (file-truename (file-name-unquote buffer-file-name))
+      (list :name (buffer-name)
+            :file (file-truename (file-name-unquote buffer-file-name))
             :modified (buffer-modified-p)
             :multibyte enable-multibyte-characters
             :read-only buffer-read-only
+            :other-coding (and buffer-file-coding-system
+                               (not (memq (coding-system-type buffer-file-coding-system)
+                                          '(utf-8 undecided)))
+                               buffer-file-coding-system)
             :text (save-restriction
                     (widen)
                     (buffer-substring-no-properties (point-min) (point-max)))))))
@@ -5233,15 +5297,19 @@ A merge's (`:apply'), an undo's (`:undo'), or the server's version."
   "Return why RECORD's Note waits for its write intent, in the person's words.
 The worker's write is not acknowledged yet, and the next poll decides
 it (`techo-sync--recover-intent'): an undo's or a merge's, named so; or
-a write of the server's version, which the poll tries again."
-  (let ((name (techo-sync--name record)) (intent (plist-get record :intent)))
+a write of the server's version, which the poll tries again.  Written,
+but held by the buffers its recovery found (`:held' on the intent,
+`techo-sync--intent-held'), the words say which buffer and what to do."
+  (let* ((name (techo-sync--name record)) (intent (plist-get record :intent))
+         (held (plist-get intent :held)))
     (cond ((plist-get intent :undo)
-           (format "the undo of %s's merge is not acknowledged yet: the next poll decides it"
-                   name))
+           (format "the undo of %s's merge is not acknowledged yet: %s"
+                   name (or held "the next poll decides it")))
           ((plist-get intent :apply)
-           (format "the merge into %s is not acknowledged yet: the next poll decides it" name))
+           (format "the merge into %s is not acknowledged yet: %s"
+                   name (or held "the next poll decides it")))
           (t (format "a write of the server's version into %s is not acknowledged \
-yet: the next poll tries again" name)))))
+yet: %s" name (or held "the next poll tries again"))))))
 
 (defun techo-sync--file-problem (record &optional took)
   "Return why RECORD's file cannot take a server version now, or nil.
@@ -5304,11 +5372,13 @@ nothing is kept for that."
       (techo-store-put-record techo-sync--store id
                               (plist-put (copy-sequence record) :blocked reason)))
     (cond (reason (techo-sync--blocked-words file reason))
-          (auto-save
-           (format "%s has unsaved work in its auto-save file, %s: recover it \
-with M-x recover-file, or delete the auto-save file, then poll again"
-                   (file-name-nondirectory file)
-                   (abbreviate-file-name auto-save))))))
+          (auto-save (techo-sync--auto-save-words file auto-save)))))
+
+(defun techo-sync--auto-save-words (file auto-save)
+  "Return the words for AUTO-SAVE, an auto-save file newer than FILE, which waits."
+  (format "%s has unsaved work in its auto-save file, %s: recover it with M-x \
+recover-file, or delete the auto-save file, then poll again"
+          (file-name-nondirectory file) (abbreviate-file-name auto-save)))
 
 (defun techo-sync--feed-apply (item fetch)
   "Bring ITEM's newer version to its file; read the node first when FETCH.
@@ -5926,7 +5996,9 @@ read; MODIFIED is non-nil when a buffer visiting the file has unsaved
 edits.  In words for the person, the first of: no merge to undo, its
 undo record (`:merge') gone or never made; the Note stopped, or its ID
 in two files (`techo-sync--own-hold'); its node gone on the server
-\(`:gone'), so no version is left to resolve on; in review already; to settle
+\(`:gone'), so no version is left to resolve on; a write into its file
+not acknowledged yet, an undo's among them (`techo-sync--intent-words');
+in review already; to settle
 since the feed started again; not at rest in `idle': a request of it
 out, owed or not settled, as a held Note's is; unsaved edits, which
 saved would change the file from the merge; a file that cannot be
@@ -5942,6 +6014,8 @@ before the merge cannot be written into it.  Pure."
           ((plist-get record :gone)
            (format "%s is gone on the server, so its merge cannot be undone: %s"
                    name (plist-get record :gone)))
+          ;; An undo's write not acknowledged: its recovery decides it first.
+          ((plist-get record :intent) (techo-sync--intent-words record))
           ((plist-get record :review)
            (format "%s is in review: resolve it first, with M-x techo-sync-resolve" name))
           ((plist-get record :settle)
@@ -6148,6 +6222,11 @@ acknowledged as its write is (`techo-sync--applied'), and the Note
 takes `apply'; an undo's (`:undo', slice M2b4) too
 \(`techo-sync--undone'), and the Note stays in the review its intent
 committed with.  A sync that fails keeps the intent, and is logged.
+None of these is acknowledged while a buffer visiting the file, under
+any name, has unsaved edits or holds other text
+\(`techo-sync-recovery-buffer-problem', slice M2c1): its next save
+would put that text back on top of what was written.  The intent is
+kept, with those words (`techo-sync--intent-held'), till a later poll.
 Anything else, a file gone, refused or holding other bytes: the
 intent is dropped, and the file named; an undo's takes the merge's
 undo record with it, and the Note stays in review, for the file
@@ -6160,6 +6239,7 @@ checked before anything is synced or written."
          (read (and (file-exists-p file) (techo-note-read file)))
          (hash (plist-get read :hash))
          (name (techo-sync--name record))
+         (held nil)
          (what (techo-sync--intent-what intent)))
     (techo-sync--check-lock)
     (cond
@@ -6172,6 +6252,12 @@ checked before anything is synced or written."
                                          :intent nil))
       (techo-sync--log (if (plist-get intent :undo) 'user 'step) "%s: %s was never \
 written into it; its write intent is retired" name what))
+     ;; Written, but a buffer on the file has unsaved edits or other
+     ;; text: the intent waits, so that buffer's save cannot pass for an
+     ;; edit made on top of what was written.
+     ((and (equal hash (plist-get intent :after))
+           (setq held (techo-sync--recovery-buffers-problem file (plist-get read :text))))
+      (techo-sync--intent-held id record held))
      ((and (plist-get intent :undo) (equal hash (plist-get intent :after)))
       ;; An undo written: acknowledged as its write would have been.
       (when (techo-sync--synced-again file name what)
@@ -6212,6 +6298,24 @@ write is dropped, and the Note is in review: %s" name what (plist-get review :wo
       (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
       (techo-sync--log 'user "%s changed after Techo began to write %s into it: that \
 write is dropped" name what)))))
+
+(defun techo-sync--intent-held (id record words)
+  "Keep the write intent of RECORD, node ID's, written but held for WORDS.
+The words go on the intent (`:held'), so whatever meets the intent
+says them (`techo-sync--intent-words'): the poll, `techo-sync-behind',
+`techo-sync-resolve', `techo-sync-undo-merge' and `techo-sync-resume'.
+They name the buffer that holds it and what to do, and they go with
+the intent once it is decided.  Nothing says a revision waits: the
+file holds what was written.  A commit of its own, made only when the
+words change, the scope's lock checked by the caller; the person is
+told when they do."
+  (let* ((intent (plist-get record :intent))
+         (changed (not (equal words (plist-get intent :held))))
+         (record (if changed
+                     (plist-put record :intent (plist-put (copy-sequence intent) :held words))
+                   record)))
+    (when changed (techo-store-put-record techo-sync--store id record))
+    (techo-sync--log (if changed 'user 'step) "%s" (techo-sync--intent-words record))))
 
 (defun techo-sync--remove-leftovers ()
   "Delete the temporary files a worker's write cut short left.

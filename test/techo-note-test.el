@@ -571,7 +571,10 @@ earlier edits, saved, cannot be undone either (J1)."
     (should buffer-undo-list)
     (let ((new (concat techo-note-test-new "* four\n")))
       (techo-note-replace-and-write (current-buffer) "n.org" new)
-      (should (equal (list (buffer-string) buffer-undo-list) (list new nil))))))
+      (should (equal (list (buffer-string) buffer-undo-list) (list new nil)))
+      ;; The command itself finds nothing to undo, and changes nothing.
+      (should (eq (car (should-error (undo) :type 'user-error)) 'user-error))
+      (should (equal (list (buffer-string) (buffer-modified-p)) (list new nil))))))
 
 (ert-deftest techo-note-test-refresh-marks-the-buffer-saved ()
   "The buffer is marked saved from the write's receipt, never from a stat after.
@@ -694,6 +697,229 @@ it the result is `:too-large', with the cells it would need."
                                 :too-large)
                      100))))
   (should (= techo-note-merge-cells 1000000)))
+
+;;;; Live buffers: the prototype's cases (slice M2c1)
+
+(defconst techo-note-test-folded
+  "#+title: A\n* one\nbody one\n* two\nbody two\n* three\nbody three\n"
+  "A Note whose headings each hold one body line, which Org folds.")
+
+(ert-deftest techo-note-test-refresh-keeps-the-mark-and-the-folds ()
+  "Point, the mark, narrowing and Org's folds after a change of length stay.
+The buffer is in Org mode with every heading folded (`org-overview');
+point is on the second heading, the mark on the third, and the buffer
+narrowed from the second to the end.  The server's version makes the
+first body line longer, before all of them: each stays on its text,
+and the bodies after the change stay folded.  A rewrite from the first
+character that differs to the end would move every one.  As
+`techo-in-live-apply-keeps-the-view'."
+  (techo-note-test-visiting techo-note-test-folded
+    (should (derived-mode-p 'org-mode))
+    (org-overview)
+    (goto-char (point-min))
+    (search-forward "* three")
+    (push-mark (line-beginning-position) t)
+    (goto-char (point-min))
+    (search-forward "* two")
+    (narrow-to-region (line-beginning-position) (point-max))
+    (let* ((folded (lambda (body)
+                     ;; Inside the line: its newline ends the fold.
+                     (save-restriction
+                       (widen)
+                       (save-excursion (goto-char (point-min)) (search-forward body)
+                                       (and (org-invisible-p (1- (point))) t)))))
+           (view (lambda ()
+                   (list (buffer-substring-no-properties (line-beginning-position) (point))
+                         (buffer-substring-no-properties (mark t) (+ (mark t) 7))
+                         (buffer-substring-no-properties (point-min) (+ (point-min) 5))
+                         (buffer-narrowed-p)
+                         (funcall folded "body two") (funcall folded "body three"))))
+           (before (funcall view))
+           (new (string-replace "body one" "body one, made longer" techo-note-test-folded)))
+      (should (equal before '("* two" "* three" "* two" t t t)))
+      (techo-note-replace-and-write (current-buffer) "n.org" new)
+      (should (equal (list (funcall view) (save-restriction (widen) (buffer-string)))
+                     (list before new))))))
+
+(ert-deftest techo-note-test-refresh-takes-no-lock-file ()
+  "The buffer's change takes no lock file, though the person's edits would.
+The lock link `.#n.org' sits in the tree, where a sync tool carries it
+and a killed Emacs leaves it.  None is there while the file is
+written, nor after.  A change refused before it begins, by a
+`before-change-functions' hook that fails, leaves none either: Emacs
+takes the lock before it runs that hook.  As
+`techo-in-live-apply-takes-no-lock-file'."
+  (dolist (refused '(nil t))
+    (techo-note-test-visiting techo-note-test-old
+      (let ((create-lockfiles t) (locked 'unasked))
+        (when refused
+          (add-hook 'before-change-functions (lambda (&rest _) (error "A stand-in failure"))
+                    nil t))
+        (should (equal (list refused
+                             (condition-case problem
+                                 (progn (techo-note-replace-and-write
+                                         (current-buffer) "n.org" techo-note-test-new nil
+                                         (lambda () (setq locked (file-locked-p "n.org"))))
+                                        'written)
+                               (techo-note-buffer-refused (car problem)))
+                             locked (file-locked-p "n.org") (file-symlink-p ".#n.org"))
+                       (list refused (if refused 'techo-note-buffer-refused 'written)
+                             (if refused 'unasked nil) nil nil)))))))
+
+(ert-deftest techo-note-test-refresh-runs-no-save-hook-and-no-timer ()
+  "The buffer's change and the write run no hook a save runs, and no timer.
+No `before-save-hook', `after-save-hook', `write-file-functions',
+`write-contents-functions', `write-region-annotate-functions',
+`find-file-hook' or a mode hook (`org-mode-hook'): none can change the
+bytes, take the write over, prompt or yield.  Each would yield to a
+timer, due at once, that would then run inside the write; the
+directory sync is the real one, a `call-process', which runs no
+timer.  As
+`techo-in-worker-write-runs-no-hook-and-no-timer'."
+  (techo-note-test-visiting techo-note-test-old
+    (let* ((ran nil) (writing nil) (timer-inside nil)
+           (new (string-replace "three" "THREE" techo-note-test-old))
+           (make-backup-files nil) (vc-handled-backends nil)
+           (hook (lambda (name)
+                   (lambda (&rest _) (push name ran) (accept-process-output nil 0.02) nil)))
+           (before-save-hook (list (funcall hook 'before-save)))
+           (after-save-hook (list (funcall hook 'after-save)))
+           (write-file-functions (list (funcall hook 'write-file)))
+           (write-contents-functions (list (funcall hook 'write-contents)))
+           (write-region-annotate-functions (list (funcall hook 'annotate)))
+           (find-file-hook (list (funcall hook 'find-file)))
+           (org-mode-hook (list (funcall hook 'org-mode)))
+           (techo-note-sync-function #'techo-note--sync)
+           (timer (run-at-time 0 nil (lambda () (setq timer-inside writing)))))
+      (unwind-protect
+          (progn
+            (setq writing t)
+            (techo-note-replace-and-write (current-buffer) "n.org" new)
+            (setq writing nil))
+        (cancel-timer timer))
+      (should (equal (list ran timer-inside (plist-get (techo-note-read "n.org") :text))
+                     (list nil nil new))))))
+
+(ert-deftest techo-note-test-a-write-inside-a-write-is-refused ()
+  "A worker's write begun inside another is refused, and touches nothing.
+Here the outer write's directory sync starts the inner one: a closed
+file's write, or a buffer's change and write.  The outer file was
+replaced before its sync, so it holds the outer text and says its sync
+failed; the inner file keeps its bytes, and the inner buffer its text,
+unmodified.  As `techo-lb-a-worker-write-is-never-reentered'."
+  (dolist (inner '(closed buffer))
+    (techo-note-test-in-directory
+      (write-region "a\n" nil "a.org" nil 'silent)
+      (write-region "b\n" nil "b.org" nil 'silent)
+      (let* ((buffer (and (eq inner 'buffer) (find-file-noselect "b.org")))
+             (techo-note-sync-function
+              (lambda (_) (techo-note-replace-and-write buffer "b.org" "inner\n")))
+             (problem (condition-case problem (techo-note-write "a.org" "outer\n")
+                        (techo-note-not-synced problem))))
+        (unwind-protect
+            (should (equal (list inner (car problem) (car (nth 3 problem))
+                                 (plist-get (techo-note-read "a.org") :text)
+                                 (plist-get (techo-note-read "b.org") :text)
+                                 (and buffer (with-current-buffer buffer
+                                               (list (buffer-string) (buffer-modified-p)))))
+                           (list inner 'techo-note-not-synced 'techo-note-reentered
+                                 "outer\n" "b\n" (and buffer (list "b\n" nil)))))
+          (when buffer (kill-buffer buffer)))))))
+
+(ert-deftest techo-note-test-finds-a-link-s-buffer-after-a-rename ()
+  "A buffer visiting the file through a link is found after a rename.
+Another program replaced the file by a rename, so the file number the
+buffer recorded is stale; the link still leads to the file.  As
+`techo-lb-buffers-are-found-under-any-name'."
+  (techo-note-test-in-directory
+   (write-region "x\n" nil "real.org" nil 'silent)
+   (make-symbolic-link "real.org" "link.org")
+   (let ((buffer (find-file-noselect "link.org")))
+     (unwind-protect
+         (progn
+           (write-region "x\n" nil "other.org" nil 'silent)
+           (rename-file "other.org" "real.org" t)
+           (should-not (equal (buffer-local-value 'buffer-file-number buffer)
+                              (file-attribute-file-identifier (file-attributes "real.org"))))
+           (should (equal (techo-note-buffers (expand-file-name "real.org")) (list buffer))))
+       (kill-buffer buffer)))))
+
+(ert-deftest techo-note-test-finds-a-buffer-under-a-quoted-name ()
+  "A buffer visiting the file under a quoted name, `/:NAME', is found.
+After a rename made its recorded file number stale.  As
+`techo-in-buffer-under-a-quoted-name-is-found'."
+  (techo-note-test-in-directory
+   (write-region "x\n" nil "n.org" nil 'silent)
+   (let ((buffer (find-file-noselect (concat "/:" (expand-file-name "n.org")))))
+     (unwind-protect
+         (progn
+           (write-region "x\n" nil "other.org" nil 'silent)
+           (rename-file "other.org" "n.org" t)
+           (should (equal (techo-note-buffers (expand-file-name "n.org")) (list buffer))))
+       (kill-buffer buffer)))))
+
+(ert-deftest techo-note-test-never-looks-at-a-remote-buffer ()
+  "A buffer that once visited a remote file is passed over, and nothing signals.
+TRAMP is asked only whether its name is remote: no truename, no
+attributes.  With no connection open `non-essential' keeps TRAMP from
+connecting, but with one open each would be a round trip to the host
+at every lookup.  The file's own buffer, through a link, is still
+found.  As `techo-lb-buffers-unquote-names-and-skip-remote-ones'."
+  (require 'tramp)
+  (techo-note-test-in-directory
+   (write-region "x\n" nil "real.org" nil 'silent)
+   (make-symbolic-link "real.org" "link.org")
+   (let ((remote (generate-new-buffer "remote.org"))
+         (local (find-file-noselect "link.org"))
+         (asked nil))
+     (unwind-protect
+         (progn
+           (with-current-buffer remote
+             (setq buffer-file-name "/ssh:nohost.invalid:/home/me/real.org"))
+           (advice-add 'tramp-file-name-handler :around
+                       (lambda (function operation &rest args)
+                         (push operation asked)
+                         (apply function operation args))
+                       '((name . techo-note-test-asked)))
+           (should (equal (list (condition-case problem
+                                    (techo-note-buffers (expand-file-name "real.org"))
+                                  (error (list 'signal problem)))
+                                (seq-uniq asked))
+                          (list (list local) '(file-remote-p)))))
+       (advice-remove 'tramp-file-name-handler 'techo-note-test-asked)
+       (with-current-buffer remote (setq buffer-file-name nil))
+       (kill-buffer remote)
+       (kill-buffer local)))))
+
+(ert-deftest techo-note-test-a-save-after-a-racing-write-is-questioned ()
+  "The person's save after another program's racing write is questioned.
+That program replaced the file between the worker's rename and its
+marking the buffer saved.  The buffer took the worker's own file's
+time, so the person's next edit asks whether to edit a file changed
+on disk, and their save does not go over the other program's text.
+As `techo-in-persons-save-after-a-racing-sync-is-questioned'."
+  (techo-note-test-visiting techo-note-test-old
+    (let* ((theirs "#+title: theirs\n") (asked nil)
+           (techo-note-sync-function
+            (lambda (_)
+              (write-region theirs nil "theirs.org" nil 'silent)
+              (set-file-times "theirs.org" (time-add nil 10))
+              (rename-file "theirs.org" "n.org" t)))
+           (make-backup-files nil) (vc-handled-backends nil)
+           (after-save-hook nil) (before-save-hook nil))
+      (techo-note-replace-and-write (current-buffer) "n.org" techo-note-test-new)
+      ;; Loaded first: its autoload would replace the stub below.
+      (load "userlock" nil t)
+      (cl-letf (((symbol-function 'ask-user-about-supersession-threat)
+                 (lambda (name)
+                   (setq asked name)
+                   (signal 'file-supersession (list "File changed on disk" name)))))
+        (condition-case nil
+            (progn (goto-char (point-max)) (insert "* mine\n") (save-buffer))
+          (file-supersession nil)))
+      (should (equal (list (and asked (file-equal-p asked "n.org"))
+                           (plist-get (techo-note-read "n.org") :text))
+                     (list t theirs))))))
 
 (provide 'techo-note-test)
 

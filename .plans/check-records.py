@@ -291,6 +291,77 @@ def rule_mutation_counts():
                     bad('mutation-counts', where, f'{count} named incoming specifications; there are {incoming}')
 
 
+TWINS = re.compile(r'^### Production twins\b.*$', re.M)
+SPEC_NAME = re.compile(r'`(techo-[\w-]+)`')
+# The 0i specs of the live-buffer cases (L9, L11, L14, S1 to S3, L3), slice M2c1's plan, section 1.
+LIVE_BUFFER_CASES = frozenset((
+    'techo-in-live-apply-keeps-the-view', 'techo-in-live-apply-is-no-undo-step',
+    'techo-in-symlinked-buffer-defers-every-step', 'techo-in-hard-linked-buffer-defers',
+    'techo-in-recovery-sees-a-stale-buffer-through-a-link', 'techo-in-apply-through-a-link-updates-the-linked-buffer',
+    'techo-lb-buffers-are-found-under-any-name', 'techo-in-remote-buffer-is-not-looked-at',
+    'techo-lb-buffers-unquote-names-and-skip-remote-ones', 'techo-in-buffer-of-a-moved-file-is-not-edited',
+    'techo-in-buffer-under-a-quoted-name-is-found', 'techo-in-two-buffers-on-one-file-defer',
+    'techo-in-recovery-checks-every-buffer-on-the-file', 'techo-in-persons-save-after-a-racing-sync-is-questioned',
+    'techo-lb-write-returns-what-it-wrote', 'techo-in-failed-write-restores-the-buffer',
+    'techo-lb-failed-write-restores-the-live-buffer', 'techo-in-live-apply-takes-no-lock-file',
+    'techo-in-worker-write-runs-no-hook-and-no-timer', 'techo-lb-a-worker-write-is-never-reentered'))
+
+
+def ert_names(directory):
+    """The names the `ert-deftest` forms of DIRECTORY's .el files define."""
+    return {name for path in sorted(directory.glob('*.el'))
+            for name in re.findall(r'^\(ert-deftest ([\w-]+)', path.read_text(), re.M)}
+
+
+def rule_live_buffer_twins(record=None):
+    """Each 0i live-buffer case has a production twin, and both are real specs (slice M2c1).
+
+    The "Production twins" table of local-boundary.md has a row per case:
+    its 0i specs in the second column, its production specs in the fourth.
+    Every case of LIVE_BUFFER_CASES is in it, and no other; a case must be
+    an `ert-deftest` under .plans/, and a twin one under test/. A row with
+    a blank case or twin cell, or with no spec named in one, fails, and so
+    does a missing or empty table: it is not optional."""
+    record = record or HERE / 'local-boundary.md'
+    text = record.read_text()
+    heading = TWINS.search(text)
+    if not heading:
+        bad('live-buffer-twins', record.name, 'no "### Production twins" table: each 0i live-buffer case '
+            'names its production twin there (slice M2c1)')
+        return
+    prototype, production = ert_names(HERE), ert_names(HERE.parent / 'test')
+    start = text.count('\n', 0, heading.start()) + 1
+    rows, named = 0, set()
+    for number, line in enumerate(text.splitlines()[start:], start + 1):
+        if line.startswith('#'):
+            break
+        cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
+        if not line.startswith('|') or cells[0] == '#' or set(cells[0]) <= set('-: '):
+            continue
+        rows += 1
+        where = f'{record.name}:{number}'
+        for column, what in ((1, '0i case'), (3, 'production twin')):
+            if len(cells) <= column or not cells[column]:
+                bad('live-buffer-twins', where, f'row {cells[0]} has a blank {what} cell')
+            elif not SPEC_NAME.findall(cells[column]):
+                bad('live-buffer-twins', where, f'row {cells[0]} names no {what}')
+        cases = SPEC_NAME.findall(cells[1]) if len(cells) > 1 else []
+        twins = SPEC_NAME.findall(cells[3]) if len(cells) > 3 else []
+        named.update(cases)
+        for case in cases:
+            if case not in prototype:
+                bad('live-buffer-twins', where, f'{case} is no ert-deftest under .plans/')
+            elif case not in LIVE_BUFFER_CASES:
+                bad('live-buffer-twins', where, f'{case} is not one of the 0i live-buffer cases')
+        for twin in twins:
+            if twin not in production:
+                bad('live-buffer-twins', where, f'{twin} is no ert-deftest under test/')
+    if not rows:
+        bad('live-buffer-twins', record.name, 'the "Production twins" table has no rows')
+    for case in sorted(LIVE_BUFFER_CASES - named):
+        bad('live-buffer-twins', record.name, f'the 0i case {case} has no row in the "Production twins" table')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--no-models', action='store_true')
@@ -305,12 +376,14 @@ def main():
     rule_tag_changes_need_no_fetch()
     rule_mutation_counts()
     rule_no_invisible_characters()
+    rule_live_buffer_twins()
     rule_figures(not args.no_models)
     for failure in failures:
         print(f'check-records: FAILED {failure}', file=sys.stderr)
     if failures:
         raise SystemExit(1)
-    print('check-records: no record contradicts the pin, the container, the models or the mutation records.')
+    print('check-records: no record contradicts the pin, the container, the models, the mutation records '
+          'or the live-buffer twins.')
 
 
 if __name__ == '__main__':

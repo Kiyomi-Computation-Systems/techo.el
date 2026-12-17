@@ -628,7 +628,7 @@ the slice named ([milestones.md](milestones.md)).
 | The scope is the account, as a directory, locks and a marker ([identity.md](identity.md#scope)) | The scope directory and the scope lock (M1b3b). With no Techo directory yet, `DATA/account` names the account where `.techo-account` will: one data directory is one account's. No tree lock, `techo-adopt` or overlap check; a second Emacs is told, and tries again only on a command, not every 60 seconds | M5a, with the tree (the owner, 2026-12-09) |
 | The data directory's refusals ([identity.md](identity.md#location)) | `techo-data-directory` holds only the login-wait file (M1b3a). Remote or synced, it is not used and the wait holds for the session. The store is in it since M1b3b, and a refused directory opens nothing. The two grounds that need a Techo directory are not checked | M5a, with the tree |
 | A key is dropped from `auth-source` where the backend can ([identity.md](identity.md#logout-and-a-key-that-is-dead)) | Done, and said truthfully when it cannot (M1b2); checked only against a netrc file, which cannot delete | A backend that deletes, when one is in the container |
-| Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | A hard link, another owner, a read-only file or a read-only directory holds the Note back with its reason, kept on the Note's record as `:blocked` and shown at the store's open (M1c2). The Note holds only itself and the feed goes on (M2a1a); no snapshot of the file's state is kept, the check is taken afresh at each poll. `buffer-read-only`, `text-read-only` and `file-encoding` are not reviews yet | M2c, with live buffers |
+| Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | A hard link, another owner, a read-only file or a read-only directory holds the Note back with its reason, kept on the Note's record as `:blocked` and shown at the store's open (M1c2). The Note holds only itself and the feed goes on (M2a1a); no snapshot of the file's state is kept, the check is taken afresh at each poll. A read-only buffer, read-only text or a file in another encoding holds the Note back the same way, in words naming the cause, tried again at each poll: the owner accepted this as final (2026-12-17), and no durable review is built | Closed (M2c1) |
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Done (M1c1): a write intent, and recovery at the open and at each poll | |
 | The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
 
@@ -703,7 +703,10 @@ decide each Note's step; around them:
 - **The rest of the Org contract:** local-only text and its anchors, a
   title after body text, parents, links, `TECHO_ID`, bodies that are not
   Org, props in an upload (M3a to M3d, M4b), the tag preview (M4a).
-- **Live buffers** (0i): writing into an open, unmodified buffer (M2c).
+- **Live buffers** (0i): built. An open, unmodified buffer takes the
+  server's version (M2b1), and recovery reads the buffers (M2c1); each
+  0i case's production twin is listed in
+  [local-boundary.md](local-boundary.md#production-twins-slice-m2c1).
 - **Polling:** a scheduler with back-off (M2c); the directory sync and the
   1 MiB projection off the main thread (M5c).
 
@@ -747,10 +750,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 444 shell ERT specifications: the shell with a fake
+- `make test` runs 474 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 736 mutants: 734 killed, 2
+- [The mutation record](shell-mutations.md): 761 mutants: 759 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule

@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-736 mutants: 734 killed, 2 survived.
+761 mutants: 759 killed, 2 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-731 met only the tests the previous record names for them, and one of
+756 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 5 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 444 tests.
+Baseline: `shell-ert` 474 tests.
 
 ## Survivors
 
@@ -54,7 +54,7 @@ Baseline: `shell-ert` 444 tests.
 | `note-mode-not-kept` | `techo-note.el` | killed | shell-ert: `note-test-writes-exact-bytes-with-no-hook` (its recorded tests, run alone) |
 | `note-changed-underneath-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-write-refuses-a-file-changed-since-the-read` (its recorded tests, run alone) |
 | `note-no-directory-sync` | `techo-note.el` | killed | shell-ert: `note-test-a-failed-sync-says-the-file-is-replaced`, `note-test-a-sync-program-that-exits-non-zero-has-failed`, `note-test-refresh-marks-the-buffer-saved` (its recorded tests, run alone) |
-| `note-failed-sync-is-a-failed-write` | `techo-note.el` | killed | shell-ert: `note-test-a-failed-sync-says-the-file-is-replaced`, `note-test-a-sync-program-that-exits-non-zero-has-failed`, `sync-test-a-dropped-merge-intent-says-the-merge` and 6 more |
+| `note-failed-sync-is-a-failed-write` | `techo-note.el` | killed | shell-ert: `note-test-a-failed-sync-says-the-file-is-replaced`, `note-test-a-sync-program-that-exits-non-zero-has-failed`, `note-test-a-write-inside-a-write-is-refused` and 10 more |
 | `note-buffers-by-name` | `techo-note.el` | killed | shell-ert: `note-test-finds-a-buffer-by-the-file-its-name-holds-now`, `note-test-finds-a-buffer-through-a-symlink`, `sync-test-a-resolve-refused-changes-nothing` (its recorded tests, run alone) |
 | `note-buffers-by-the-recorded-number` | `techo-note.el` | killed | shell-ert: `note-test-finds-a-buffer-by-the-file-its-name-holds-now` (its recorded tests, run alone) |
 | `note-sync-failure-ignored` | `techo-note.el` | killed | shell-ert: `note-test-a-sync-program-that-exits-non-zero-has-failed` (its recorded tests, run alone) |
@@ -619,6 +619,7 @@ Baseline: `shell-ert` 444 tests.
 | `refresh-equality-unchecked` | `techo-note.el` | killed | shell-ert: `sync-test-a-buffer-that-will-not-take-the-change-holds-its-note` (its recorded tests, run alone) |
 | `refresh-skipped-on-failed-sync` | `techo-note.el` | killed | shell-ert: `sync-test-a-failed-sync-still-refreshes-the-buffer` (its recorded tests, run alone) |
 | `refresh-by-erase-insert` | `techo-note.el` | killed | shell-ert: `note-test-refresh-keeps-point-and-narrowing`, `sync-test-an-open-unmodified-buffer-takes-the-remote-change` (its recorded tests, run alone) |
+| `refresh-from-the-first-difference` | `techo-note.el` | killed | shell-ert: `note-test-refresh-keeps-the-mark-and-the-folds`, `sync-test-a-buffer-that-will-not-take-the-change-holds-its-note` (its recorded tests, run alone) |
 | `refresh-keeps-undo` | `techo-note.el` | killed | shell-ert: `note-test-refresh-is-no-undo-step`, `sync-test-a-command-under-way-holds-a-note-open-in-a-buffer`, `sync-test-a-failed-sync-still-refreshes-the-buffer` (its recorded tests, run alone) |
 | `refresh-modtime-unset` | `techo-note.el` | killed | shell-ert: `note-test-refresh-marks-the-buffer-saved`, `sync-test-a-command-under-way-holds-a-note-open-in-a-buffer`, `sync-test-a-failed-sync-still-refreshes-the-buffer` (its recorded tests, run alone) |
 | `refresh-modtime-from-a-stat` | `techo-note.el` | killed | shell-ert: `note-test-refresh-marks-the-buffer-saved` (its recorded tests, run alone) |
@@ -626,6 +627,30 @@ Baseline: `shell-ert` 444 tests.
 | `refresh-coding-kept` | `techo-note.el` | killed | shell-ert: `note-test-refresh-marks-the-buffer-saved` (its recorded tests, run alone) |
 | `refresh-saved-size-kept` | `techo-note.el` | killed | shell-ert: `note-test-refresh-marks-the-buffer-saved` (its recorded tests, run alone) |
 | `refresh-left-modified` | `techo-note.el` | killed | shell-ert: `note-test-refresh-marks-the-buffer-saved`, `sync-test-a-command-under-way-holds-a-note-open-in-a-buffer`, `sync-test-a-failed-sync-still-refreshes-the-buffer` (its recorded tests, run alone) |
+| `note-buffers-look-at-remote` | `techo-note.el` | killed | shell-ert: `note-test-never-looks-at-a-remote-buffer` (its recorded tests, run alone) |
+| `note-buffers-quoted-name-missed` | `techo-note.el` | killed | shell-ert: `sync-test-a-quoted-buffer-of-a-gone-file-holds-the-undo` (its recorded tests, run alone) |
+| `note-buffers-by-number-only` | `techo-note.el` | killed | shell-ert: `sync-test-a-quoted-buffer-of-a-gone-file-holds-the-undo` (its recorded tests, run alone) |
+| `buffer-quoted-name-read-as-another` | `techo-sync.el` | killed | shell-ert: `sync-test-a-buffer-under-a-quoted-name-takes-the-remote-change` (its recorded tests, run alone) |
+| `refresh-takes-a-lock-file` | `techo-note.el` | killed | shell-ert: `note-test-refresh-takes-no-lock-file` (its recorded tests, run alone) |
+| `note-write-reentry-unguarded` | `techo-note.el` | killed | shell-ert: `note-test-a-write-inside-a-write-is-refused` (its recorded tests, run alone) |
+| `refresh-saves-the-buffer` | `techo-note.el` | killed | shell-ert: `note-test-a-write-inside-a-write-is-refused`, `note-test-refresh-runs-no-save-hook-and-no-timer`, `sync-test-a-buffer-through-a-link-takes-the-remote-change` (its recorded tests, run alone) |
+| `recovery-buffers-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edited-buffer-through-a-link-holds-every-step`, `sync-test-recovery-checks-every-buffer-on-the-file`, `sync-test-recovery-keeps-the-intent-while-a-buffer-is-edited` (its recorded tests, run alone) |
+| `recovery-first-buffer-only` | `techo-sync.el` | killed | shell-ert: `sync-test-recovery-checks-every-buffer-on-the-file` (its recorded tests, run alone) |
+| `recovery-edited-buffer-acknowledged` | `techo-sync.el` | killed | shell-ert: `sync-test-recovery-buffer-problem-unsaved-edits`, `sync-test-recovery-keeps-the-intent-while-a-buffer-is-edited` (its recorded tests, run alone) |
+| `recovery-stale-buffer-acknowledged` | `techo-sync.el` | killed | shell-ert: `sync-test-recovery-buffer-problem-other-text`, `sync-test-recovery-checks-every-buffer-on-the-file`, `sync-test-recovery-keeps-the-intent-while-a-buffer-is-stale` (its recorded tests, run alone) |
+| `recovery-literal-buffer-told-to-revert` | `techo-sync.el` | killed | shell-ert: `sync-test-recovery-buffer-problem-a-buffer-to-close`, `sync-test-recovery-tells-to-close-a-literal-or-other-coded-buffer` (its recorded tests, run alone) |
+| `recovery-other-coding-told-to-revert` | `techo-sync.el` | killed | shell-ert: `sync-test-recovery-buffer-problem-a-buffer-to-close`, `sync-test-recovery-tells-to-close-a-literal-or-other-coded-buffer` (its recorded tests, run alone) |
+| `buffer-facts-coding-unread` | `techo-sync.el` | killed | shell-ert: `sync-test-recovery-tells-to-close-a-literal-or-other-coded-buffer` (its recorded tests, run alone) |
+| `recovery-text-by-identity` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-sync-still-refreshes-the-buffer`, `sync-test-recovery-buffer-problem-none-or-each-clean`, `sync-test-recovery-checks-every-buffer-on-the-file` (its recorded tests, run alone) |
+| `recovery-judged-as-the-write` | `techo-sync.el` | killed | shell-ert: `sync-test-recovery-checks-every-buffer-on-the-file` (its recorded tests, run alone) |
+| `recovery-holds-any-bytes` | `techo-sync.el` | killed | shell-ert: `sync-test-recovery-drops-a-changed-or-gone-file-though-a-buffer-is-stale` (its recorded tests, run alone) |
+| `recovery-auto-save-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-recovery-keeps-the-intent-while-an-auto-save-file-is-newer` (its recorded tests, run alone) |
+| `recovery-hold-words-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-undo-retired-leaves-no-word-of-its-buffer`, `sync-test-a-held-write-is-told-once-across-polls`, `sync-test-a-held-write-names-its-buffer-in-every-command` (its recorded tests, run alone) |
+| `behind-hides-the-hold` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-write-is-told-once-across-polls`, `sync-test-a-held-write-names-its-buffer-in-every-command` (its recorded tests, run alone) |
+| `undo-hides-the-hold` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-write-names-its-buffer-in-every-command` (its recorded tests, run alone) |
+| `resume-hides-the-hold` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-write-names-its-buffer-in-every-command` (its recorded tests, run alone) |
+| `judge-behind-judges-a-held-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-write-is-told-once-across-polls`, `sync-test-recovery-keeps-the-intent-while-an-auto-save-file-is-newer` (its recorded tests, run alone) |
+| `recovery-takes-other-bytes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-dropped-merge-intent-says-the-merge`, `sync-test-a-save-from-a-held-buffer-merges-on-the-old-base`, `sync-test-a-write-cut-and-then-changed-is-dropped-at-open` (its recorded tests, run alone) |
 | `review-keeps-no-node` | `techo-sync.el` | killed | shell-ert: `sync-test-a-review-keeps-the-version-it-was-decided-on` (its recorded tests, run alone) |
 | `review-keeps-no-mark` | `techo-sync.el` | killed | shell-ert: `sync-test-a-resolved-note-starts-again-as-any-note`, `sync-test-a-review-keeps-the-version-it-was-decided-on`, `sync-test-a-stopped-note-in-review-is-resumed-then-resolved` (its recorded tests, run alone) |
 | `resolve-keeps-the-old-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-resolved-note-starts-again-as-any-note`, `sync-test-after-the-lookups-the-head-is-decided`, `sync-test-keep-mine-after-a-later-restore-waits-for-its-read` (its recorded tests, run alone) |

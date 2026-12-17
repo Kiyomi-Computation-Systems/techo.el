@@ -365,6 +365,18 @@ is first used.
 
 ### M2c. Live buffers and the poll
 
+- **In three slices** (the owner, 2026-12-17): **M2c1, done
+  2026-12-17,** 0i's live-buffer cases as production twins, and
+  recovery reading the buffers; M2c2, the client backs off as a
+  whole; M2c3, the poll runs by itself.
+- **Decided with the cut:** polling is on by default, every 60 s; a
+  5xx, a `429` or no answer makes the whole client wait, at most
+  300 s between probes, a server's `Retry-After` honoured to 900 s;
+  a command run during the wait sends one probe at once, unless a
+  `Retry-After` still runs; a Note already stalled stays so until
+  resumed; a read-only buffer or another encoding holds its Note
+  behind, with no durable review; "unattended" is two phases of the
+  round trip on the timer, the rest polled by hand.
 - **Delivers:** the rest of the live buffers
   ([local-boundary.md](local-boundary.md#l9-l11-l14-live-buffers); the
   write into an open, unmodified buffer, view kept, undo list emptied

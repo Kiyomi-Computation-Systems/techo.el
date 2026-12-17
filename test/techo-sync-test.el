@@ -7214,8 +7214,8 @@ The file keeps its bytes.  Return the buffer, unmodified."
 (defun techo-sync-test-facts (&rest changes)
   "Return the facts of a clean buffer: visiting /n/n.org, holding \"x\\n\".
 CHANGES, a plist, change them."
-  (let ((facts (list :file "/n/n.org" :modified nil :multibyte t :read-only nil
-                     :text "x\n")))
+  (let ((facts (list :name "n.org" :file "/n/n.org" :modified nil :multibyte t
+                     :read-only nil :text "x\n")))
     (cl-loop for (key value) on changes by #'cddr
              do (setq facts (plist-put facts key value)))
     facts))
@@ -7589,15 +7589,16 @@ not take the change: .*; the next poll tries again\\'" (techo-sync-test-behind :
   "A write refused before its rename cancels the buffer's change.
 The hard link that makes the worker refuse is real; the check before
 it, which would find it first, is stubbed to find nothing.  The file
-and the buffer's text, modified flag and file's time stay as they
-were; the Note is behind, its intent kept for the next poll."
+and the buffer's text, modified flag, file's time and undo list,
+which holds an edit undone and saved, stay as they were; the Note is
+behind, its intent kept for the next poll."
   (techo-sync-test-session
     (techo-sync-test-created)
     (add-name-to-file "n.org" "other-name.org")
-    (let* ((buffer (find-file-noselect "n.org")) (bytes (techo-sync-test-bytes "n.org"))
+    (let* ((buffer (techo-sync-test-seeded "n.org")) (bytes (techo-sync-test-bytes "n.org"))
            (state (lambda () (with-current-buffer buffer
                                (list (buffer-string) (buffer-modified-p)
-                                     (visited-file-modtime)))))
+                                     (visited-file-modtime) (copy-tree buffer-undo-list)))))
            (was (funcall state)))
       (unwind-protect
           (cl-letf (((symbol-function 'techo-note-blocked) #'ignore))
@@ -10571,6 +10572,690 @@ server's version, nor the take without it."
                                  (plist-get record :base-mark) (plist-get record :settle)
                                  (techo-sync-pending-p record))
                            (list nil nil 1 techo-sync-test-m1 t nil)))))))))
+
+;;;; Live buffers: 0i's twins, and recovery reads the buffers (M2c1)
+
+(defun techo-sync-test-renamed-over (file text)
+  "Put TEXT in FILE, or in the file a link FILE names, by a rename.
+As another program replaces a file: a buffer visiting it is asked
+nothing."
+  (let ((real (file-truename file)) (coding-system-for-write 'utf-8-unix))
+    (write-region text nil (concat real ".other") nil 'silent)
+    (rename-file (concat real ".other") real t)))
+
+(defun techo-sync-test-stale (file before &optional other)
+  "Visit FILE in a buffer with BEFORE in it, unmodified, and leave FILE as it is.
+As when FILE was replaced behind the buffer: BEFORE goes into FILE by
+a rename, the buffer visits it, and FILE's bytes come back the same
+way.  OTHER non-nil: a buffer of its own, though another visits FILE.
+Return the buffer; `techo-sync-test-kill' kills it."
+  (let ((now (techo-sync-test-bytes file)))
+    (techo-sync-test-renamed-over file before)
+    (prog1 (let ((find-file-existing-other-name (not other)))
+             (find-file-noselect file t))
+      (techo-sync-test-renamed-over file now))))
+
+(defun techo-sync-test-written-unsynced (kind &optional body)
+  "Write into n.org, its directory sync failing: the intent is kept.
+KIND is `plain', the server's version from the feed, revision 2, its
+body BODY or \"* bread\"; `merge', a merge after a 412; or `undo', the
+undo of a merge that landed.  The file holds the bytes written.
+Return what it held before."
+  (let ((fails (lambda (_) (error "A stand-in failure"))) (before nil))
+    (pcase kind
+      ('plain (techo-sync-test-created)
+              (setq before (techo-sync-test-bytes "n.org"))
+              (let ((techo-note-sync-function fails))
+                (techo-sync-poll)
+                (techo-sync-test-reply (techo-sync-test-page 2 2))
+                (techo-sync-test-reply
+                 (if body
+                     (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 2
+                                                                       `((body . ,body))))
+                   (techo-sync-test-read-answer)))))
+      ('merge (techo-sync-test-created-with techo-sync-test-fruit)
+              (techo-sync-test-refused-412 techo-sync-test-mine)
+              (setq before (techo-sync-test-bytes "n.org"))
+              (let ((techo-note-sync-function fails))
+                (techo-sync-test-head-read 2 `((body . ,techo-sync-test-theirs)))))
+      ('undo (techo-sync-test-merged t)
+             (setq before (techo-sync-test-bytes "n.org"))
+             (let ((techo-note-sync-function fails))
+               (techo-sync-undo-merge "n.org"))))
+    (should (equal (list kind (plist-get (plist-get (techo-sync-test-record) :intent) :after))
+                   (list kind (techo-sync-test-hash (techo-sync-test-bytes "n.org")))))
+    before))
+
+(defun techo-sync-test-polled-past-the-page ()
+  "Poll, and answer the page it asks, if any, with no item."
+  (techo-sync-poll)
+  (let ((page (seq-find (lambda (entry) (string-search "/v1/changes?" (plist-get (car entry) :url)))
+                        techo-sync-test-wire)))
+    (when page
+      (setq techo-sync-test-wire (cons page (delq page techo-sync-test-wire)))
+      (techo-sync-test-reply (techo-sync-test-empty-page (or (techo-sync-field :seq) 0))))))
+
+(defun techo-sync-test-acknowledged-as (kind)
+  "Check that n.org's write of KIND is taken (`techo-sync-test-written-unsynced').
+The intent is gone and the Note behind for nothing; then a server's
+version rests on revision 2, a merge goes, and an undo leaves the Note
+in review on the text it put back, its merge's undo record gone."
+  (let ((record (techo-sync-test-record)))
+    (should (equal (list kind (plist-get record :intent) (techo-sync-test-behind))
+                   (list kind nil nil)))
+    (pcase kind
+      ('plain (should (equal (plist-get (plist-get record :base) :revision) 2)))
+      ('merge (should (equal (list (plist-get record :state)
+                                   (techo-sync-test-put-of (techo-sync-test-request)))
+                             (list 'waiting (list "\"2\"" techo-sync-test-m0 techo-sync-test-both)))))
+      ('undo (should (equal (list (plist-get record :merge)
+                                  (plist-get (techo-sync-review-of record) :kind)
+                                  (plist-get (plist-get record :save) :body))
+                            (list nil 'undone techo-sync-test-mine)))))))
+
+(defconst techo-sync-test-edited-words
+  "n.org has unsaved edits in a buffer: save or revert them, then poll again"
+  "What the person is told while unsaved edits on n.org hold a write back.")
+
+(defun techo-sync-test-held-stale (buffer)
+  "Return recovery's words for BUFFER, a buffer's name, holding other text."
+  (format "n.org is open in buffer %s, which does not hold the file's text: revert it, \
+then poll again" buffer))
+
+(defun techo-sync-test-held-edited (buffer)
+  "Return recovery's words for BUFFER, a buffer's name, with unsaved edits."
+  (format "n.org has unsaved edits in buffer %s: save or revert them, then poll again" buffer))
+
+(ert-deftest techo-sync-test-a-buffer-through-a-link-takes-the-remote-change ()
+  "An unmodified buffer on n.org through a link takes the server's version.
+It is the file's one buffer, found by truename: the buffer and the file
+take the text, the buffer not modified, marked saved, nothing to undo,
+and the link stays a link.  As
+`techo-in-apply-through-a-link-updates-the-linked-buffer'."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (make-symbolic-link (expand-file-name "n.org") "alias.org")
+    (let ((buffer (techo-sync-test-seeded "alias.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-poll)
+            (techo-sync-test-reply (techo-sync-test-page 2 2))
+            (techo-sync-test-reply (techo-sync-test-read-answer))
+            (with-current-buffer buffer
+              (should (equal (techo-sync-test-buffer-state) '(t t nil t nil))))
+            (should (equal (list (and (file-symlink-p "alias.org") t)
+                                 (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                                 (techo-sync-test-behind) techo-sync-test-wire)
+                           '(t 2 nil nil))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-an-edited-buffer-through-a-link-holds-every-step ()
+  "Unsaved edits in a buffer on n.org through a symbolic link hold every write.
+The feed's item, a Note to settle whose read shows other text, a merge
+after a 412, the undo of a merge, and the recovery of a write whose
+directory sync failed: each finds the buffer by truename, and nothing
+is written.  The file keeps its bytes, the buffer its edit, and the
+person is told why.  As `techo-in-symlinked-buffer-defers-every-step'."
+  (dolist (step '(feed settle merge undo recovery))
+    (techo-sync-test-session
+      (let* ((buffer nil) (bytes nil)
+             (edit (lambda ()
+                     (unless (file-symlink-p "alias.org")
+                       (make-symbolic-link (expand-file-name "n.org") "alias.org"))
+                     (setq bytes (techo-sync-test-bytes "n.org")
+                           buffer (techo-sync-test-edited "alias.org")))))
+        (unwind-protect
+            (progn
+              (pcase step
+                ('feed (techo-sync-test-created)
+                       (funcall edit)
+                       (techo-sync-poll)
+                       (techo-sync-test-reply (techo-sync-test-page 2 2))
+                       (should (techo-sync-test-said "\\`n\\.org has unsaved edits in a buffer"
+                                                     (techo-sync-test-behind :why))))
+                ('settle (techo-sync-test-settled-by (techo-sync-test-backup-node) edit)
+                         (should (techo-sync-test-said "\\`n\\.org has unsaved edits in a buffer"
+                                                       (techo-sync-test-behind :why))))
+                ('merge (techo-sync-test-created-with techo-sync-test-fruit)
+                        (techo-sync-test-refused-412 techo-sync-test-mine)
+                        (funcall edit)
+                        (techo-sync-test-head-read 2 `((body . ,techo-sync-test-theirs)))
+                        (should (equal (list (plist-get (techo-sync-test-record) :state)
+                                             (techo-sync-test-told "\\`n\\.org: the merge of the \
+server's revision 2 waits: n\\.org has unsaved edits in a buffer"))
+                                       '(merging 1))))
+                ('undo (techo-sync-test-merged t)
+                       (funcall edit)
+                       (techo-sync-undo-merge "n.org")
+                       (should (techo-sync-test-said "\\`n\\.org has unsaved edits in a buffer: \
+revert them, then undo\\'" (nth 2 (car techo-sync-log)))))
+                ('recovery (techo-sync-test-written-unsynced 'plain)
+                           (funcall edit)
+                           (techo-sync-test-polled-past-the-page)
+                           (should (techo-sync-test-recovery-held
+                                    (techo-sync-test-held-edited "alias.org")))))
+              (should (equal (list step (techo-sync-test-bytes "n.org")
+                                   (with-current-buffer buffer
+                                     (list (buffer-string) (buffer-modified-p))))
+                             (list step bytes (list (concat bytes "* unsaved\n") t))))
+              (should (equal (list step (seq-filter (lambda (url) (string-search "/v1/nodes/" url))
+                                                    (techo-sync-test-urls)))
+                             (list step nil))))
+          (when buffer (techo-sync-test-kill buffer)))))))
+
+(ert-deftest techo-sync-test-an-edited-buffer-through-a-hard-link-holds-its-note ()
+  "Unsaved edits in a buffer visiting n.org through a hard link hold its Note.
+The buffer is found by the file number its name holds: the Note is
+behind for the edits, not for the link, which would block the write
+too, and nothing is read or written.  As
+`techo-in-hard-linked-buffer-defers'."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (add-name-to-file "n.org" "hard.org")
+    (let ((bytes (techo-sync-test-bytes "n.org")) (buffer (techo-sync-test-edited "hard.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-poll)
+            (techo-sync-test-reply (techo-sync-test-page 2 2))
+            (should (equal (list (techo-sync-test-behind) (techo-sync-test-bytes "n.org")
+                                 (with-current-buffer buffer (buffer-modified-p))
+                                 techo-sync-test-wire)
+                           (list (list :revision 2 :why techo-sync-test-edited-words)
+                                 bytes t nil))))
+        (techo-sync-test-kill buffer)))))
+
+(defun techo-sync-test-quoted (&optional edit)
+  "Visit n.org as `/:NAME', then replace the file by a rename, its bytes the same.
+The buffer's recorded file number is then stale.  EDIT non-nil: then
+add a line to the buffer, unsaved.  Return the buffer."
+  (let ((buffer (find-file-noselect (concat "/:" (expand-file-name "n.org")))))
+    (techo-sync-test-renamed-over "n.org" (techo-sync-test-bytes "n.org"))
+    (when edit
+      ;; Loaded first: its autoload would replace the stub below.
+      (load "userlock" nil t)
+      (cl-letf (((symbol-function 'ask-user-about-supersession-threat) #'ignore))
+        (with-current-buffer buffer
+          (save-excursion (goto-char (point-max)) (insert "* unsaved\n")))))
+    buffer))
+
+(ert-deftest techo-sync-test-an-edited-buffer-under-a-quoted-name-holds-its-note ()
+  "Unsaved edits in a buffer visiting n.org as `/:NAME' hold its Note.
+Its file was replaced by a rename since it was visited.  The Note is
+behind for the edits, and nothing is read or written.  As
+`techo-in-buffer-under-a-quoted-name-is-found'."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let* ((bytes (techo-sync-test-bytes "n.org")) (buffer (techo-sync-test-quoted t)))
+      (unwind-protect
+          (progn
+            (should (equal (with-current-buffer buffer (list (buffer-modified-p) buffer-file-name))
+                           (list t (concat "/:" (expand-file-name "n.org")))))
+            (techo-sync-poll)
+            (techo-sync-test-reply (techo-sync-test-page 2 2))
+            (should (equal (list (techo-sync-test-behind) (techo-sync-test-bytes "n.org")
+                                 techo-sync-test-wire)
+                           (list (list :revision 2 :why techo-sync-test-edited-words)
+                                 bytes nil))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-a-buffer-under-a-quoted-name-takes-the-remote-change ()
+  "An unmodified buffer visiting n.org as `/:NAME' takes the server's version.
+Its name, unquoted, names the file: it is the file's one buffer, not
+one under another name.  The buffer and the file take the text, the
+buffer not modified and marked saved."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((buffer (techo-sync-test-quoted)))
+      (unwind-protect
+          (progn
+            (techo-sync-poll)
+            (techo-sync-test-reply (techo-sync-test-page 2 2))
+            (techo-sync-test-reply (techo-sync-test-read-answer))
+            (with-current-buffer buffer
+              (should (equal (techo-sync-test-buffer-state) '(t t nil t nil))))
+            (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                                 (techo-sync-test-behind))
+                           '(2 nil))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-a-remote-buffer-is-not-looked-at ()
+  "A buffer that once visited a remote file does not hold a Note, nor signal.
+Its name is the Note's, on another host.  The feed writes n.org as a
+closed file, and goes on.  As `techo-in-remote-buffer-is-not-looked-at'."
+  (require 'tramp)
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((remote (generate-new-buffer "remote.org")))
+      (unwind-protect
+          (progn
+            (with-current-buffer remote
+              (setq buffer-file-name (concat "/ssh:nohost.invalid:" (expand-file-name "n.org"))))
+            (techo-sync-poll)
+            (techo-sync-test-reply (techo-sync-test-page 2 2))
+            (techo-sync-test-reply (techo-sync-test-read-answer))
+            (should (equal (list (techo-sync-test-bytes "n.org")
+                                 (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                                 (plist-get (techo-sync-test-record) :intent)
+                                 (techo-sync-test-behind) (techo-sync-feed-stop)
+                                 (with-current-buffer remote (buffer-string)))
+                           (list (string-replace ":END:" ":TECHO_TAGS: []\n:END:"
+                                                 (techo-sync-test-text nil "* bread\n"))
+                                 2 nil nil nil ""))))
+        (with-current-buffer remote (setq buffer-file-name nil))
+        (kill-buffer remote)))))
+
+(ert-deftest techo-sync-test-the-buffer-of-a-moved-file-is-not-edited ()
+  "A buffer still visiting a Note's old name, the file moved, is left alone.
+The file was renamed outside Emacs and saved under its new name, which
+the Note's record takes.  The buffer's name names no file now: it is
+not the Note's buffer, though it recorded the file's number.  The feed
+writes the file under its new name as a closed file; the buffer keeps
+its text, unmodified, and no file comes back under the old name.
+Production differs from `techo-in-buffer-of-a-moved-file-is-not-edited'
+by design: it does not find the buffer, so nothing defers."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let* ((buffer (find-file-noselect "n.org")) (text (with-current-buffer buffer (buffer-string))))
+      (unwind-protect
+          (progn
+            (rename-file "n.org" "moved.org")
+            (techo-sync-saved "moved.org")
+            (should (equal (plist-get (techo-sync-test-record) :file) (file-truename "moved.org")))
+            (techo-sync-poll)
+            (techo-sync-test-reply (techo-sync-test-page 2 2))
+            (techo-sync-test-reply (techo-sync-test-read-answer))
+            (should (equal (list (and (string-search "* bread\n" (techo-sync-test-bytes "moved.org")) t)
+                                 (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                                 (techo-sync-test-behind) (file-exists-p "n.org")
+                                 (with-current-buffer buffer
+                                   (list (equal (buffer-string) text) (buffer-modified-p))))
+                           '(t 2 nil nil (t nil)))))
+        (techo-sync-test-kill buffer)))))
+
+(defun techo-sync-test-recovery-held (words)
+  "Return non-nil when recovery held n.org's write in WORDS: its intent kept.
+The words are on the intent, said to the person in the intent's words
+\(`techo-sync--intent-words'), and nothing says a revision waits for them."
+  (let ((record (techo-sync-test-record)))
+    (and (equal (plist-get (plist-get record :intent) :held) words)
+         (equal (techo-sync-test-logged (regexp-quote words))
+                (techo-sync--intent-words record))
+         (not (techo-sync-test-said (regexp-quote words) (techo-sync-test-behind :why))))))
+
+(ert-deftest techo-sync-test-recovery-buffer-problem-none-or-each-clean ()
+  "No buffer, or buffers each unmodified with the file's text, keep nothing back.
+Recovery writes nothing, so what holds a write back does not hold its
+acknowledgement: two buffers, one under another name, one read-only,
+one not text or read in another coding system while its text is the
+file's."
+  (should-not (techo-sync-recovery-buffer-problem "/n/n.org" nil "x\n"))
+  (should-not (techo-sync-recovery-buffer-problem
+               "/n/n.org" (list (techo-sync-test-facts)
+                                (techo-sync-test-facts :file "/n/other.org" :read-only t)
+                                (techo-sync-test-facts :multibyte nil)
+                                (techo-sync-test-facts :other-coding 'iso-latin-1-unix))
+               (copy-sequence "x\n"))))
+
+(ert-deftest techo-sync-test-recovery-buffer-problem-unsaved-edits ()
+  "A buffer with unsaved edits keeps a write back, whatever its text and its place.
+Alone, its text not the file's; the second of two, its text the file's,
+an edit undone by hand; after a buffer holding other text: the edits
+are named first.  The words name the buffer."
+  (dolist (case (list (list (techo-sync-test-facts :modified t :text "y\n"))
+                      (list (techo-sync-test-facts)
+                            (techo-sync-test-facts :name "alias.org" :modified t))
+                      (list (techo-sync-test-facts :text "y\n")
+                            (techo-sync-test-facts :name "alias.org" :modified t :text "z\n"))))
+    (should (equal (techo-sync-recovery-buffer-problem "/n/n.org" case "x\n")
+                   (techo-sync-test-held-edited
+                    (plist-get (seq-find (lambda (facts) (plist-get facts :modified)) case)
+                               :name))))))
+
+(ert-deftest techo-sync-test-recovery-buffer-problem-other-text ()
+  "An unmodified buffer whose text is not the file's keeps a write back.
+Alone; the second of two; or the file not readable as text (nil).  The
+words name the buffer, and say to revert it."
+  (dolist (case (list (list (list (techo-sync-test-facts :text "y\n")) "x\n" "n.org")
+                      (list (list (techo-sync-test-facts)
+                                  (techo-sync-test-facts :name "alias.org" :text "y\n"))
+                            "x\n" "alias.org")
+                      (list (list (techo-sync-test-facts)) nil "n.org")))
+    (should (equal (techo-sync-recovery-buffer-problem "/n/n.org" (car case) (nth 1 case))
+                   (techo-sync-test-held-stale (nth 2 case))))))
+
+(ert-deftest techo-sync-test-recovery-buffer-problem-a-buffer-to-close ()
+  "A buffer with other text that reverting would read again so is told to close.
+Not text, as the command `find-file-literally' makes one; or read in a coding
+system that does not decode UTF-8, named."
+  (should (equal (techo-sync-recovery-buffer-problem
+                  "/n/n.org" (list (techo-sync-test-facts :multibyte nil :text "y\n")) "x\n")
+                 "n.org is open in buffer n.org, which is not text, as `find-file-literally' \
+makes one: close it, then poll again"))
+  (should (equal (techo-sync-recovery-buffer-problem
+                  "/n/n.org"
+                  (list (techo-sync-test-facts :other-coding 'iso-latin-1-unix :text "y\n"))
+                  "x\n")
+                 "n.org is open in buffer n.org, read as iso-latin-1-unix and not as UTF-8: \
+close it, then poll again")))
+
+(ert-deftest techo-sync-test-recovery-keeps-the-intent-while-a-buffer-is-stale ()
+  "A write whose buffer still holds the file's old text is not acknowledged.
+The write's directory sync failed, so the poll's recovery decides it:
+the file holds the bytes written, but a buffer, unmodified, holds what
+it held before, as when the file was replaced behind it.  Taken, that
+buffer's next save would put the old text back as a local edit on the
+server's version.  The intent stays, the file and the buffer as they
+were, and the person is told why, the buffer named; once the buffer
+is reverted, the next poll takes the write.  The server's version, a
+merge and an undo alike; and the server's version with the one buffer
+visiting the file through a symbolic link."
+  (dolist (kind '(plain merge undo link))
+    (techo-sync-test-session
+      (let* ((before (techo-sync-test-written-unsynced (if (eq kind 'link) 'plain kind)))
+             (after (techo-sync-test-bytes "n.org"))
+             (buffer (if (eq kind 'link)
+                         (progn (make-symbolic-link (expand-file-name "n.org") "alias.org")
+                                (techo-sync-test-stale "alias.org" before))
+                       (techo-sync-test-stale "n.org" before))))
+        (unwind-protect
+            (progn
+              (techo-sync-test-polled-past-the-page)
+              (should (equal (list kind (techo-sync-test-recovery-held
+                                         (techo-sync-test-held-stale (buffer-name buffer)))
+                                   (techo-sync-test-bytes "n.org")
+                                   (with-current-buffer buffer
+                                     (list (buffer-string) (buffer-modified-p))))
+                             (list kind t after (list before nil))))
+              (with-current-buffer buffer (revert-buffer t t t))
+              (techo-sync-test-polled-past-the-page)
+              (techo-sync-test-acknowledged-as (if (eq kind 'link) 'plain kind)))
+          (techo-sync-test-kill buffer))))))
+
+(ert-deftest techo-sync-test-recovery-keeps-the-intent-while-a-buffer-is-edited ()
+  "A write whose buffer has unsaved edits is not acknowledged till they go.
+The directory sync of the server's version failed, and a buffer then
+visited the file and was edited: typed in, or an edit undone by hand,
+its text the file's but the buffer modified.  The intent stays, and
+the person is told why; reverted, the next poll takes the write."
+  (dolist (edit '(typed undone-by-hand))
+    (techo-sync-test-session
+      (techo-sync-test-written-unsynced 'plain)
+      (let ((buffer (find-file-noselect "n.org")))
+        (unwind-protect
+            (progn
+              (with-current-buffer buffer
+                (goto-char (point-max))
+                (insert "* typed\n")
+                (when (eq edit 'undone-by-hand) (delete-char -8)))
+              (techo-sync-test-polled-past-the-page)
+              (should (equal (list edit (techo-sync-test-recovery-held
+                                         (techo-sync-test-held-edited "n.org")))
+                             (list edit t)))
+              (with-current-buffer buffer (revert-buffer t t t))
+              (techo-sync-test-polled-past-the-page)
+              (techo-sync-test-acknowledged-as 'plain))
+          (techo-sync-test-kill buffer))))))
+
+(ert-deftest techo-sync-test-recovery-checks-every-buffer-on-the-file ()
+  "Every buffer on the file is judged at recovery, not the first only.
+Of two, the first holds the bytes written, and the second, through a
+link and last in the buffer list, still holds the old text: the intent
+stays.  Reverted, the next poll takes the write."
+  (techo-sync-test-session
+    (let* ((before (techo-sync-test-written-unsynced 'plain))
+           (first (find-file-noselect "n.org"))
+           (second (progn (make-symbolic-link (expand-file-name "n.org") "alias.org")
+                          (techo-sync-test-stale "alias.org" before t))))
+      (unwind-protect
+          (progn
+            (bury-buffer second)
+            (should (equal (techo-note-buffers "n.org") (list first second)))
+            (techo-sync-test-polled-past-the-page)
+            (should (techo-sync-test-recovery-held (techo-sync-test-held-stale "alias.org")))
+            (with-current-buffer second (revert-buffer t t t))
+            (techo-sync-test-polled-past-the-page)
+            (techo-sync-test-acknowledged-as 'plain))
+        (techo-sync-test-kill first)
+        (techo-sync-test-kill second)))))
+
+(ert-deftest techo-sync-test-recovery-tells-to-close-a-literal-or-other-coded-buffer ()
+  "A buffer that reverting would read the same way is told to close, not revert.
+The server's version holds Japanese; its write's directory sync failed.
+A buffer visiting the file with the command `find-file-literally', or read as
+Latin-1, never holds its text, however often reverted.  The intent
+stays, the person told to close the buffer, named; closed, the next
+poll takes the write."
+  (dolist (how '(literal latin-1))
+    (techo-sync-test-session
+      (techo-sync-test-written-unsynced 'plain (concat "* pain " (string #x65e5 #x672c) "\n"))
+      (let ((buffer (if (eq how 'literal)
+                        (find-file-noselect "n.org" nil t)
+                      (let ((coding-system-for-read 'iso-latin-1-unix))
+                        (find-file-noselect "n.org")))))
+        (unwind-protect
+            (progn
+              (techo-sync-test-polled-past-the-page)
+              (should (equal (list how (techo-sync-test-recovery-held
+                                        (if (eq how 'literal)
+                                            "n.org is open in buffer n.org, which is not text, as \
+`find-file-literally' makes one: close it, then poll again"
+                                          "n.org is open in buffer n.org, read as \
+iso-latin-1-unix and not as UTF-8: close it, then poll again")))
+                             (list how t))))
+          (techo-sync-test-kill buffer))
+        (techo-sync-test-polled-past-the-page)
+        (techo-sync-test-acknowledged-as 'plain)))))
+
+(ert-deftest techo-sync-test-a-held-write-names-its-buffer-in-every-command ()
+  "A write a buffer holds is named, with its buffer and fix, wherever it is met.
+An undo, or a merge, whose directory sync failed; a buffer then holds
+what the file held before.  Recovery keeps the intent, and
+`techo-sync-behind' and `techo-sync-resume' say the intent's words,
+naming the buffer and saying to revert it, not the review's; for the
+undo, `techo-sync-resolve' and `techo-sync-undo-merge' too, which
+would otherwise send the person to resolve, or say the next poll
+decides it.  Nothing is written or sent."
+  (dolist (kind '(undo merge))
+    (techo-sync-test-session
+      (let* ((before (techo-sync-test-written-unsynced kind))
+             (buffer (techo-sync-test-stale "n.org" before))
+             (bytes (techo-sync-test-bytes "n.org"))
+             (said (lambda () (nth 2 (car techo-sync-log)))))
+        (unwind-protect
+            (progn
+              (techo-sync-test-polled-past-the-page)
+              (let* ((wire techo-sync-test-wire)
+                     (words (techo-sync--intent-words (techo-sync-test-record)))
+                     (seen (list (techo-sync-behind "n.org")
+                                 (progn (techo-sync-resume "n.org") (funcall said)))))
+                (when (eq kind 'undo)
+                  (setq seen (append seen
+                                     (list (progn (techo-sync-resolve "n.org") (funcall said))
+                                           (progn (techo-sync-undo-merge "n.org")
+                                                  (funcall said))))))
+                (should (equal (list kind (and (techo-sync-test-said
+                                                (regexp-quote (techo-sync-test-held-stale "n.org"))
+                                                words)
+                                               t))
+                               (list kind t)))
+                (should (equal (list kind seen)
+                               (list kind (append (list words (format "n.org waits: %s" words))
+                                                  (and (eq kind 'undo) (list words words))))))
+                (should (equal (list kind (techo-sync-test-bytes "n.org") techo-sync-test-wire)
+                               (list kind bytes wire)))))
+          (techo-sync-test-kill buffer))))))
+
+(ert-deftest techo-sync-test-a-held-write-is-told-once-across-polls ()
+  "A write a buffer holds is told once, in recovery's words, over many polls.
+Of two buffers on the file, the second, through a link, still holds
+the old text.  Recovery holds the write at each poll; the Note is not
+judged again after it, which would hold it for the two buffers in
+other words.  Over three polls one line is told, and
+`techo-sync-behind' says recovery's words."
+  (techo-sync-test-session
+    (let* ((before (techo-sync-test-written-unsynced 'plain))
+           (first (find-file-noselect "n.org"))
+           (second (progn (make-symbolic-link (expand-file-name "n.org") "alias.org")
+                          (techo-sync-test-stale "alias.org" before t)))
+           (told (lambda () (seq-filter (lambda (line) (memq (nth 1 line) '(stop wait refused user)))
+                                        techo-sync-log))))
+      (unwind-protect
+          (let ((was (length (funcall told))))
+            (bury-buffer second)
+            (dotimes (_ 3) (techo-sync-test-polled-past-the-page))
+            (let ((words (techo-sync--intent-words (techo-sync-test-record))))
+              (should (equal (mapcar (lambda (line) (nth 2 line))
+                                     (seq-take (funcall told) (- (length (funcall told)) was)))
+                             (list words)))
+              (should (equal (techo-sync-behind "n.org") words))
+              (should (techo-sync-test-said (regexp-quote (techo-sync-test-held-stale "alias.org"))
+                                            words))))
+        (techo-sync-test-kill first)
+        (techo-sync-test-kill second)))))
+
+(ert-deftest techo-sync-test-a-save-from-a-held-buffer-merges-on-the-old-base ()
+  "A save from a buffer that held recovery goes on the old base, and merges.
+Why recovery keeps the intent.  The server's version, revision 2,
+changed the third line; its write's directory sync failed, and a
+buffer still holds the old text, so recovery holds the write.  The
+person edits the first line in that buffer and saves, past Emacs's
+questions.  That save goes on revision 1, the base the held write did
+not move.  The server refuses it, 412, and the head, revision 2, is
+read; the merge waits for the write's recovery, which the next poll
+drops, the file holding the save; then the merge goes on revision 2,
+holding both lines, and the file and the buffer take it."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (let* ((before (techo-sync-test-bytes "n.org"))
+           (saved (string-replace "* apples" "* APPLES" before))
+           (buffer nil))
+      (let ((techo-note-sync-function (lambda (_) (error "A stand-in failure"))))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-page 2 2))
+        (techo-sync-test-reply (techo-sync-test-answer
+                                200 (techo-sync-test-node techo-sync-test-id 2
+                                                          `((body . ,techo-sync-test-theirs))))))
+      (should (string-suffix-p techo-sync-test-theirs (techo-sync-test-bytes "n.org")))
+      (setq buffer (techo-sync-test-stale "n.org" before))
+      (unwind-protect
+          (progn
+            (techo-sync-test-polled-past-the-page)
+            (should (techo-sync-test-recovery-held (techo-sync-test-held-stale "n.org")))
+            ;; The person's edit and save, past "changed on disk" and "save anyway?".
+            (load "userlock" nil t)
+            (cl-letf (((symbol-function 'ask-user-about-supersession-threat) #'ignore)
+                      ((symbol-function 'yes-or-no-p) (lambda (&rest _) t)))
+              (with-current-buffer buffer
+                (goto-char (point-min))
+                (search-forward "* apples")
+                (replace-match "* APPLES" t t)
+                (let ((after-save-hook nil) (before-save-hook nil) (make-backup-files nil)
+                      (vc-handled-backends nil))
+                  (save-buffer))))
+            (techo-sync-saved "n.org")
+            (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                           (list "\"1\"" techo-sync-test-m0 techo-sync-test-mine)))
+            (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+            (techo-sync-test-head-read 2 `((body . ,techo-sync-test-theirs)))
+            (should (equal (list (plist-get (techo-sync-test-record) :state)
+                                 (and (plist-get (techo-sync-test-record) :intent) t)
+                                 (techo-sync-test-bytes "n.org") (techo-sync-test-puts))
+                           (list 'merging t saved nil)))
+            (techo-sync-test-polled-past-the-page)
+            (should-not (plist-get (techo-sync-test-record) :intent))
+            (should (equal (techo-sync-test-put-of (car (car (techo-sync-test-puts))))
+                           (list "\"2\"" techo-sync-test-m0 techo-sync-test-both)))
+            (should (equal (list (and (string-suffix-p techo-sync-test-both
+                                                       (techo-sync-test-bytes "n.org"))
+                                      t)
+                                 (with-current-buffer buffer
+                                   (list (equal (buffer-string) (techo-sync-test-bytes "n.org"))
+                                         (buffer-modified-p))))
+                           '(t (t nil)))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-a-held-undo-retired-leaves-no-word-of-its-buffer ()
+  "A held write whose file has again its old bytes is retired, words and all.
+An undo whose directory sync failed, held by a buffer that still holds
+the merge.  Another program puts the merge back in the file; the next
+poll retires the undo's intent: the merge is as it was, out of review,
+and `techo-sync-behind' says nothing, of the buffer or else."
+  (techo-sync-test-session
+    (let* ((before (techo-sync-test-written-unsynced 'undo))
+           (buffer (techo-sync-test-stale "n.org" before)))
+      (unwind-protect
+          (progn
+            (techo-sync-test-polled-past-the-page)
+            (should (techo-sync-test-recovery-held (techo-sync-test-held-stale "n.org")))
+            (techo-sync-test-renamed-over "n.org" before)
+            (techo-sync-test-polled-past-the-page)
+            (should (equal (list (plist-get (techo-sync-test-record) :intent)
+                                 (plist-get (techo-sync-test-record) :review)
+                                 (and (plist-get (techo-sync-test-record) :merge) t)
+                                 (techo-sync-behind "n.org"))
+                           '(nil nil t nil))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-a-quoted-buffer-of-a-gone-file-holds-the-undo ()
+  "Unsaved edits in a buffer under a quoted name are seen though the file is gone.
+The buffer visits n.org as `/:NAME' and has an unsaved edit; then the
+file is deleted.  With no file there is no file number to find the
+buffer by, only its name, unquoted: the undo says to revert the edits,
+not that the file cannot be read."
+  (techo-sync-test-session
+    (techo-sync-test-merged t)
+    (let ((buffer (find-file-noselect (concat "/:" (expand-file-name "n.org")))))
+      (unwind-protect
+          (progn
+            (with-current-buffer buffer
+              (save-excursion (goto-char (point-max)) (insert "* unsaved\n")))
+            (delete-file "n.org")
+            (techo-sync-undo-merge "n.org")
+            (should (techo-sync-test-said "\\`n\\.org has unsaved edits in a buffer: revert \
+them, then undo\\'" (nth 2 (car techo-sync-log)))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-recovery-drops-a-changed-or-gone-file-though-a-buffer-is-stale ()
+  "A written intent whose file changed again, or went, is dropped, buffer or none.
+The buffers hold only a write whose bytes are in the file: here
+another program changed the file after the write, or deleted it, and
+a buffer still holds what it held before the write.  The intent is
+dropped, and the file named, as with no buffer."
+  (dolist (how '(changed gone))
+    (techo-sync-test-session
+      (let* ((before (techo-sync-test-written-unsynced 'plain))
+             (buffer (techo-sync-test-stale "n.org" before)))
+        (unwind-protect
+            (progn
+              (if (eq how 'gone)
+                  (delete-file "n.org")
+                (techo-sync-test-renamed-over "n.org" (techo-sync-test-text nil "* theirs\n")))
+              (techo-sync-test-polled-past-the-page)
+              (should (equal (list how (plist-get (techo-sync-test-record) :intent)
+                                   (and (techo-sync-test-logged "\\`n\\.org changed after Techo \
+began to write the server's version into it: that write is dropped\\'")
+                                        t))
+                             (list how nil t))))
+          (techo-sync-test-kill buffer))))))
+
+(ert-deftest techo-sync-test-recovery-keeps-the-intent-while-an-auto-save-file-is-newer ()
+  "A written intent is not taken while the file's auto-save file is newer than it.
+That is a buffer's unsaved edits, Emacs killed: `recover-file' and a
+save would put them back over what was written.  No buffer is open.
+The intent stays, the person told why, as a write is (J10); once the
+auto-save file is deleted, the next poll takes the write."
+  (techo-sync-test-session
+    (techo-sync-test-written-unsynced 'plain)
+    (write-region "unsaved\n" nil "#n.org#" nil 'silent)
+    (set-file-times "#n.org#" (time-add nil 10))
+    (techo-sync-test-polled-past-the-page)
+    (should (techo-sync-test-recovery-held
+             (format "n.org has unsaved work in its auto-save file, %s: recover it with M-x \
+recover-file, or delete the auto-save file, then poll again"
+                     (abbreviate-file-name (expand-file-name "#n.org#")))))
+    (delete-file "#n.org#")
+    (techo-sync-test-polled-past-the-page)
+    (techo-sync-test-acknowledged-as 'plain)))
 
 (provide 'techo-sync-test)
 
