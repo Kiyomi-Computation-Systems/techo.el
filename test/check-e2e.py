@@ -22,6 +22,7 @@ route.
 
     scripts/server-env python3 -B test/check-e2e.py [--transport url|curl|both]
                                                     [--report PATH] [--script FILE] [--kills]
+                                                    [--trip 0k|trash|both]
 
 --script runs FILE, an Emacs Lisp file, instead of the round trip, with the
 same environment: for reproducing what a transport does.
@@ -33,7 +34,10 @@ test/techo-e2e.el installs): a commit that writes, or a worker's write of a
 Note file (slice M1c1), which comes just before its acknowledgement's commit;
 a second Emacs on the same store, files and key finishes it and checks the
 end. It stops at the first k past the run's points, prints how many kill
-points ran, and fails on none.
+points ran, and fails on none. A second trip (slice M2d1,
+TECHO_E2E_KILL_TRIP=trash) takes one Note through a trash, an untrash, and a
+trash and delete, its file moved each time; a move is a kill point too. Each
+trip runs for each transport, and its wall time is printed.
 """
 
 import argparse
@@ -51,6 +55,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
 PLANS = ROOT / '.plans'
@@ -394,10 +399,12 @@ def kills_result(output, what):
     return result
 
 
-def kill_sweep(server_dir, transport, revision):
+def kill_sweep(server_dir, transport, revision, trip=None):
     """For k = 1, 2, ...: the round trip killed right after its k-th kill point, then finished.
 
+    TRIP, when given, is the trip TECHO_E2E_KILL_TRIP names: `trash` (slice M2d1).
     One server; a new account and directory for each k. Return (kill points run, points)."""
+    what = f'{transport}{" " + trip if trip else ""}'
     script = ROOT / 'test' / 'techo-e2e.el'
     with tempfile.TemporaryDirectory(prefix='techo-e2e-kills-') as temp:
         directory = Path(temp)
@@ -426,29 +433,31 @@ def kill_sweep(server_dir, transport, revision):
                                TECHO_E2E_DIRECT=f'http://127.0.0.1:{server.port}',
                                TECHO_E2E_EMAIL=email, TECHO_E2E_PASSWORD_FILE=str(secret),
                                TECHO_E2E_DIR=str(run), TECHO_E2E_TRANSPORT=transport)
+                    if trip:
+                        env['TECHO_E2E_KILL_TRIP'] = trip
                     code, output = run_emacs(script, 'techo-e2e-kills-batch',
                                              dict(env, TECHO_E2E_KILL_AT=str(k)), 300)
-                    assert password not in output, f'{transport}: the password is in the output'
+                    assert password not in output, f'{what}: the password is in the output'
                     if code == 0:
                         # k is past the run's kill points: it ran whole.
-                        points = kills_result(output, f'{transport}: the whole run')['points']
-                        assert points == k - 1, f'{transport}: {points} kill points, but no kill at {k}'
+                        points = kills_result(output, f'{what}: the whole run')['points']
+                        assert points == k - 1, f'{what}: {points} kill points, but no kill at {k}'
                         break
                     tail = '\n'.join(output.splitlines()[-30:])
-                    assert code == -9, f'{transport}: kill at {k}: Emacs exited {code}, not by the kill:\n{tail}'
+                    assert code == -9, f'{what}: kill at {k}: Emacs exited {code}, not by the kill:\n{tail}'
                     killed = run / 'killed'
                     assert killed.exists() and killed.read_text() == str(k), \
-                        f'{transport}: kill at {k}: not killed at that point'
+                        f'{what}: kill at {k}: not killed at that point'
                     code, output = run_emacs(script, 'techo-e2e-kills-batch', env, 300)
-                    assert password not in output, f'{transport}: the password is in the output'
-                    kills_result(output, f'{transport}: after a kill right after point {k}')
-                    assert code == 0, f'{transport}: after a kill right after point {k}: exit {code}'
+                    assert password not in output, f'{what}: the password is in the output'
+                    kills_result(output, f'{what}: after a kill right after point {k}')
+                    assert code == 0, f'{what}: after a kill right after point {k}: exit {code}'
                     ran += 1
                     k += 1
             finally:
                 proxy.shutdown()
                 proxy.server_close()
-    assert ran > 0, f'{transport}: no kill point ran'
+    assert ran > 0, f'{what}: no kill point ran'
     return ran, points
 
 
@@ -461,6 +470,8 @@ def main():
     parser.add_argument('--report', type=Path)
     parser.add_argument('--script', type=Path)
     parser.add_argument('--kills', action='store_true')
+    parser.add_argument('--trip', choices=('0k', 'trash', 'both'), default='both',
+                        help='with --kills: the kill trip to run, slice 0k\'s, the trash trip (M2d1), or both')
     args = parser.parse_args()
     server = args.server.resolve()
     revision = subprocess.run(['git', '-C', str(server), 'rev-parse', args.revision],
@@ -473,10 +484,14 @@ def main():
         transports.remove('curl')
     if args.kills:
         for transport in transports:
-            ran, points = kill_sweep(server, transport, revision)
-            print(f'check-e2e: {transport}: kill sweep: {ran} kill points ran, one after each of the '
-                  f'{points} commits and file writes; each run finished right', flush=True)
-        print('check-e2e: the round trip survived a kill after every commit and file write, against Techo '
+            for trip in {'0k': (None,), 'trash': ('trash',), 'both': (None, 'trash')}[args.trip]:
+                start = time.monotonic()
+                ran, points = kill_sweep(server, transport, revision, trip)
+                print(f'check-e2e: {transport}: kill sweep{", trash trip" if trip else ""}: {ran} kill points '
+                      f'ran, one after each of the {points} commits, file writes and moves; each run finished '
+                      f'right ({time.monotonic() - start:.0f} s)', flush=True)
+        trips = {'0k': "slice 0k's trip", 'trash': 'the trash trip', 'both': 'both trips'}[args.trip]
+        print(f'check-e2e: {trips} survived a kill after every commit, file write and move, against Techo '
               + revision[:7] + ' with ' + ' and '.join(transports))
         return
     results = {}

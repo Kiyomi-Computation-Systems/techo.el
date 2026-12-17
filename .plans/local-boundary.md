@@ -572,8 +572,9 @@ Each item now has a slice in [milestones.md](milestones.md).
   that restores `TECHO_TAGS`, `TECHO_CONTENT_TYPE` and a Contact block
   (M4a), the read-only source block (M3d), the marks in the buffer (M4c). The acknowledgment compares the node's decoded
   text, which is its bytes for a file the contract reads.
-- **incoming.md's**: the re-key write and its crash recovery (M3e); H2's
-  local trash file and the local-only mark (M2d, M3e).
+- **incoming.md's**: the re-key write and its crash recovery, and the
+  local-only mark (M3e). H2's local trash file is built (M2d1,
+  [one-note.md](one-note.md#the-local-trash)).
 - **identity.md's**: the first scan of a new or adopted tree runs the
   scan above, but not with the lock and marker steps (M5a).
 - **Promotion** checks a modified or stale buffer, not a moved one, two

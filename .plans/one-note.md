@@ -206,7 +206,52 @@ a newer revision waits.
 marks the Note gone (`:gone`): the feed brings it nothing more, a poll
 tries it no more, and its own writes go as they would. A later item
 that shows the node alive lifts the mark, and the item is taken as any
-Note's. Re-keying is M3e's; showing it is M2d's.
+Note's. A null item also marks it purged (`:purged`), even after a
+read's `404`; a `404` alone never does, and moves nothing. Re-keying
+is M3e's; listing it is M2d2's.
+
+<a id="the-local-trash"></a>**The local trash** (M2d1). A Note
+trashed or purged on another device leaves the person's notes: its
+file is renamed beside it to `NAME_trash` (`todo.org` →
+`todo.org_trash`), as Org's `_archive` files are, and an untrash
+moves it back, enrolled again. Nothing is sent for any of it.
+
+- **A change of state alone writes nothing,** by an item or by a
+  read: one commit moves the base, then the move owed runs. Neither
+  the file nor an open buffer is touched.
+- **The move owed is worked out each time** (`techo-sync-move-owed`),
+  never stored: away on the server (base `trashed`, or `:purged`)
+  against where the text is (`:trash`).
+- **The move never replaces a file** (`techo-note-move`): the file
+  gets a second name, the two names are checked to be one file, the
+  old name goes, the directory is synced. Emacs 30's `rename-file`
+  is not used: where `renameat2` is refused it checks, then renames
+  over what appeared meanwhile ([traps.md](traps.md)).
+- **The trash file is never enrolled:** a save there sends nothing.
+
+| The move is held by | The words say |
+|---|---|
+| the Note itself: an edit not sent, a request out, a review, a stop | kept here; a purged Note's text cannot be sent |
+| a buffer on either name | close it, then poll |
+| a newer auto-save file, a second hard link, a read-only or absent directory | the cause and the fix |
+| both trash names taken (`NAME_trash`, then `BASE-ID.EXT_trash`), on disk or by another record | move one away |
+| moving back: another file at the name | never overwritten; whose file it is |
+| a file system with no hard links | it stays here; tried again at a person's poll or a sign-in (`:unmoved`) |
+
+A move cut by a crash is decided by which names are there and whether
+they are one file, never by their bytes, and never dropped:
+
+| At the two names | Recovery |
+|---|---|
+| one file under both | finishes: the old name removed, synced, acknowledged |
+| the new name only | acknowledges, whatever its bytes; an edit made meanwhile is said, and the next save sends it |
+| the old name only | retires the intent; the move is owed again |
+| neither, or the directory gone | keeps the intent, saying so |
+| two different files | keeps the intent, names both, deletes neither |
+
+An archive and a move to another parent stay behind, as before. A
+save from a buffer left open on a trashed Note is refused by the
+server; the words say the Note is in the server's trash.
 
 **Passed over:** a `link` or `unlink` item, and the read of a Note
 forgotten while it was out. The guide's rule 2 says never to skip a
@@ -797,10 +842,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 534 shell ERT specifications: the shell with a fake
+- `make test` runs 623 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 891 mutants: 889 killed, 2
+- [The mutation record](shell-mutations.md): 992 mutants: 990 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
@@ -846,15 +891,17 @@ decide each Note's step; around them:
   build left `unknown` taken as settled; `unknown_request`'s head
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
-- `make check-e2e` (host): the round trip with url.el and with curl, 331
-  checks each, an outage the client waits out (M2c2), a phase on the timer with no poll by hand (M2c3), four `techo restore`s among them (the first with a hold
+- `make check-e2e` (host): the round trip with url.el and with curl, 348
+  checks each, a Note trashed, untrashed and purged from the other device (M2d1), an outage the client waits out (M2c2), a phase on the timer with no poll by hand (M2c3), four `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4; the last polled first, M2a2),
   a `410` to a 48-character cursor (what this build does, not the
   guide's promise), and one known gap
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
-- `make check-e2e-kills` (host): the round trip killed after each of its 25
-  commits and file writes, with each transport, and finished ([store.md](store.md)).
-- `make check-e2e-breakages` (host): thirty-six deliberate breakages, each
+- `make check-e2e-kills` (host): two trips, each killed after each of its
+  commits and file writes, with each transport, and finished ([store.md](store.md)):
+  slice 0k's (26 points) and the local trash's (31, a kill between a move's
+  two names among them).
+- `make check-e2e-breakages` (host): forty deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the

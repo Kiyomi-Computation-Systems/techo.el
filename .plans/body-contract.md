@@ -563,7 +563,8 @@ Decision 2, closing D3; the Org half of D4.
   edition", and lists and completion hide it, as the guide asks. A move
   or create into the trashed folder is refused at the command
   (operations.md C).
-- **An incoming trash** of a node with no local edits: flagged, F8.
+- **An incoming trash** of a node with no local edits: F8, built in
+  M2d1 ([one-note.md](one-note.md#the-local-trash)).
 
 ## Writing bytes
 

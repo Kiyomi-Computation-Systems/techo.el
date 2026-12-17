@@ -392,6 +392,15 @@ is first used.
 
 ### M2d. Local removal and remote trash, for Notes
 
+- **In two slices** (the owner, 2026-12-17): **M2d1, done
+  2026-12-17,** the local trash for an incoming trash, untrash and
+  purge; M2d2, the missing list and `techo-restore-local-copy`.
+- **Decided with the cut:** the trash file is `NAME_trash` beside
+  the Note; an open buffer holds the move, and Techo does nothing
+  to it; the restore command refuses while the Note holds an
+  unsent save or a review; M2's exit accepts Notes gone or stopped
+  for a later milestone's case; the kill sweep crosses a merge
+  before M2's exit.
 - **Delivers:** the missing-nodes list and `techo-restore-local-copy`
   (decision 2). An incoming trash or purge of a Note with no local edits
   moves its text into the local trash file; an untrash moves it back (F8,
