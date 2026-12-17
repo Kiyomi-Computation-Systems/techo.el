@@ -53,7 +53,13 @@
 ;; The client backs off as a whole (slice M2c2): the proxy fails a run of
 ;; requests on every route, 503s with `Retry-After', then 500s with none;
 ;; a.org's save waits them out, one probe at a time, and never stalls.
-;; The round trip still polls by hand: no poll timer runs.
+;;
+;; The poll runs by itself (slice M2c3): the round trip and the kill
+;; sweep poll by hand, the interval nil, but for one phase near the end,
+;; with the timer on and no call to `techo-sync-poll': an edit of the
+;; other device lands in an open buffer, then another through three
+;; 503s.  Batch Emacs runs the timer while it waits in
+;; `accept-process-output', as every wait here does.
 
 ;;; Code:
 
@@ -1653,6 +1659,160 @@ file holds it, nothing is sent"
                           ("same.org" . stopped) ("twice.org" . gone)))
           listed)))))
 
+;;;; The poll runs by itself (slice M2c3)
+
+(defun techo-e2e-until (name seconds predicate)
+  "Wait till PREDICATE is true, at most SECONDS; past them, fail as NAME.
+Emacs waits in `accept-process-output', which runs timers: the poll's."
+  (let ((deadline (+ (float-time) seconds)))
+    (setq techo-e2e--waiting t techo-e2e--last-tick (float-time))
+    (unwind-protect
+        (while (not (funcall predicate))
+          (when (> (float-time) deadline)
+            (signal 'techo-e2e-failed (list name 'timed-out techo-sync--out
+                                            (seq-take techo-sync-log 6))))
+          (accept-process-output nil 0.02))
+      (setq techo-e2e--waiting nil))))
+
+(defun techo-e2e-poll-timers ()
+  "Return the poll timers armed now."
+  (seq-filter (lambda (timer) (eq (timer--function timer) #'techo-sync--poll-timer))
+              timer-list))
+
+(defun techo-e2e-unattended ()
+  "Check the timer's own polls (slice M2c3), with no call of `techo-sync-poll'.
+r1.org, at rest since the polled restore and no later phase's, is
+open in an unmodified buffer.  The interval is set to half a second,
+as the person sets it, which arms the timer.  The other device edits
+r1.org: the timer's polls, two or more, write the edit into the file
+and the buffer.  Then the interval is set to 30 s, longer than the
+outage, so no tick can mark the feed wanted again during it; the proxy
+fails the next three requests with a 503 and `Retry-After: 1', and the
+other device edits r1.org again.  The timer's first tick, a second
+later, sends a page that meets the first 503 and starts the
+client-wide wait; two probes fail, each a second or more after the
+request before it; the third is answered, and the page the 503 left
+wanted goes with no tick between, and the edit lands.  The feed never
+stops, no Note stalls, and the person is told once when the wait
+starts and once when it ends.  Set back to nil, the interval disarms
+the timer.  The client's own first wait is 0.1 s, so the server's
+second is the wait."
+  (let* ((file (techo-e2e-file "r1.org"))
+         (id (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))
+         (buffer (find-file-noselect file))
+         (stopped (lambda ()
+                    (seq-filter (lambda (note) (plist-get (techo-sync-record note) :stopped))
+                                (techo-store-ids techo-sync--store))))
+         (before (funcall stopped))
+         (polled 0) (ticks nil) (mark (techo-e2e-mark)) (start (float-time))
+         (holds (lambda (line)
+                  (let ((bytes (techo-e2e-bytes file)))
+                    (and (string-suffix-p line bytes)
+                         (with-current-buffer buffer
+                           (and (equal (buffer-string) bytes) (not (buffer-modified-p))))))))
+         (count (lambda () (setq polled (1+ polled))))
+         (tick (lambda () (push (float-time) ticks))))
+    (techo-e2e-check "unattended: r1.org is at rest, open and unmodified; no poll timer"
+      (and (eq (plist-get (techo-sync-record id) :state) 'idle)
+           (null (plist-get (techo-sync-record id) :stopped))
+           (with-current-buffer buffer (not (buffer-modified-p)))
+           (null techo-sync--timer) (null (techo-e2e-poll-timers)))
+      (techo-sync-record id) techo-sync--timer)
+    (advice-add 'techo-sync-poll :before count '((name . techo-e2e-unattended)))
+    (advice-add 'techo-sync--poll-timer :before tick '((name . techo-e2e-unattended)))
+    (unwind-protect
+        (let ((techo-sync-backoff 0.1))
+          (customize-set-variable 'techo-sync-poll-interval 0.5)
+          (techo-e2e-check "unattended: the interval arms the poll timer"
+            (equal (techo-e2e-poll-timers) (list techo-sync--timer))
+            techo-sync--timer)
+          (techo-e2e-edit id "R1" "* one\n* by itself\n")
+          (techo-e2e-until "unattended: the edit lands in r1.org and its buffer, two ticks or more"
+                           10 (lambda () (and (funcall holds "\n* by itself\n")
+                                              (>= (length ticks) 2))))
+          ;; Nothing out, so each answer after the marks is of a send after them.
+          (techo-e2e-until "unattended: the wire is free" 10 (lambda () (null techo-sync--out)))
+          (let ((fail-mark (techo-e2e-mark)) (sent (length techo-e2e-sent))
+                (fail-start (float-time)))
+            ;; No tick in the outage but the first: only the page the 503
+            ;; left wanted can go after the probe.
+            (customize-set-variable 'techo-sync-poll-interval 30)
+            (techo-e2e-check "unattended: the timer armed again, every 30 s"
+              (and (equal (techo-e2e-poll-timers) (list techo-sync--timer))
+                   (eql (timer--repeat-delay techo-sync--timer) 30))
+              techo-sync--timer)
+            (techo-e2e-control "fail" '((prefix . "/") (count . 3) (status . 503)
+                                        (retry_after . 1)))
+            (techo-e2e-edit id "R1" "* one\n* by itself\n* through an outage\n")
+            (techo-e2e-until "unattended: the edit lands through the outage" 20
+                             (lambda () (funcall holds "\n* through an outage\n")))
+            (let* ((all (techo-e2e-labelled-since fail-mark))
+                   (first (cl-position 503 all :key (lambda (r) (nth 3 r))))
+                   (since (nthcdr (or first 0) all))
+                   (times (nthcdr (or first 0)
+                                  (mapcar (lambda (s) (nth 4 s))
+                                          (reverse (seq-take techo-e2e-sent
+                                                             (- (length techo-e2e-sent) sent))))))
+                   (told (mapcar (lambda (l) (nth 2 l))
+                                 (reverse (seq-filter
+                                           (lambda (l) (and (>= (car l) fail-start)
+                                                            (memq (nth 1 l) '(stop wait refused user))))
+                                           techo-sync-log)))))
+              (techo-e2e-check "unattended: a tick's page meets a 503, three probes, the page, the read"
+                (and first
+                     (cl-every (lambda (r) (equal (seq-take r 3) '("page" "GET" "/v1/changes")))
+                               (seq-take all first))
+                     (equal (seq-take since 6)
+                            '(("page" "GET" "/v1/changes" 503)
+                              ("probe" "GET" "/v1/changes/latest" 503)
+                              ("probe" "GET" "/v1/changes/latest" 503)
+                              ("probe" "GET" "/v1/changes/latest" 200)
+                              ("page" "GET" "/v1/changes" 200)
+                              ("read r1.org" "GET" "/v1/nodes/ID" 200))))
+                all)
+              ;; Measured on the client, with 0.05 s of slack.
+              (techo-e2e-check "unattended: after each 503 a probe, a second or more later"
+                (cl-every (lambda (i)
+                            (or (not (eql (nth 3 (nth i since)) 503))
+                                (and (equal (car (nth (1+ i) since)) "probe")
+                                     (>= (- (nth (1+ i) times) (nth i times)) 0.95))))
+                          (number-sequence 0 (- (min (length since) (length times)) 2)))
+                since (cl-mapcar #'- (cdr times) times))
+              (techo-e2e-check "unattended: no tick between the failed page and the page after the probe"
+                (zerop (seq-count (lambda (at) (< (nth 0 times) at (nth 4 times))) ticks))
+                times ticks)
+              (techo-e2e-check "unattended: one line when the wait starts, one when it ends"
+                (and (= (length told) 2)
+                     (string-match-p "\\`the server answered 503 unavailable and asked Techo to \
+wait 1 s: nothing is sent till [0-9:]+, then one request tries the server again\\.  Edits are \
+kept\\'" (car told))
+                     (equal (cadr told) "the server answers again: syncing goes on"))
+                told)))
+          (techo-e2e-check "unattended: the timer sent the pages, and nothing polled by hand"
+            (and (>= (seq-count (lambda (r) (equal (car r) "page")) (techo-e2e-labelled-since mark))
+                     2)
+                 (zerop polled))
+            polled (techo-e2e-labelled-since mark))
+          (techo-e2e-check "unattended: the feed never stopped, no Note stalled, the wait is over"
+            (and (not (cl-some (lambda (l) (and (>= (car l) start)
+                                                (string-prefix-p "the feed stopped" (nth 2 l))))
+                               techo-sync-log))
+                 (null (techo-sync-feed-stop))
+                 (equal (funcall stopped) before) (null (techo-e2e-sync :stalled))
+                 (eq (plist-get (techo-sync-record id) :state) 'idle)
+                 (null (techo-sync-down)))
+            (techo-sync-feed-stop) (funcall stopped) before (techo-sync-record id))
+          (customize-set-variable 'techo-sync-poll-interval nil)
+          (techo-e2e-check "unattended: the interval set back to nil disarms the timer"
+            (and (null techo-sync--timer) (null (techo-e2e-poll-timers)))
+            techo-sync--timer))
+      (advice-remove 'techo-sync-poll 'techo-e2e-unattended)
+      (advice-remove 'techo-sync--poll-timer 'techo-e2e-unattended)
+      (customize-set-variable 'techo-sync-poll-interval nil)
+      (kill-buffer buffer))
+    (techo-e2e-wait)
+    (techo-e2e-measure 'unattended-seconds (- (float-time) start))))
+
 ;;;; Measurements
 
 (defun techo-e2e-time (function)
@@ -1757,7 +1917,8 @@ file holds it, nothing is sent"
                                     requests)))))))
 
 (defun techo-e2e-settings ()
-  "Point the shell at the harness's server, transport, key file and data directory."
+  "Point the shell at the harness's server, transport, key file and data directory.
+No poll timer: the round trip polls by hand."
   (setq techo-sync-server (techo-e2e-getenv "URL")
         techo-http-transport (if (equal (techo-e2e-getenv "TRANSPORT") "curl")
                                  #'techo-http-curl-transport
@@ -1765,7 +1926,9 @@ file holds it, nothing is sent"
         auth-sources (list (expand-file-name "authinfo" (techo-e2e-getenv "DIR")))
         auth-source-save-behavior t
         techo-data-directory (expand-file-name "data" (techo-e2e-getenv "DIR"))
-        techo-sync-log-size 5000))
+        techo-sync-log-size 5000
+        ;; Polled by hand: exact wire lists would race a timer (M2c3).
+        techo-sync-poll-interval nil))
 
 (defun techo-e2e-run ()
   "The whole round trip, every stop and the measurements."
@@ -1818,6 +1981,7 @@ file holds it, nothing is sent"
       (techo-e2e-restore-stripped (nth 1 made))
       (techo-e2e-restore-keys (nth 3 made)))
     (techo-e2e-restore-polled)
+    (techo-e2e-unattended)
     (techo-e2e-measurements)
     (techo-e2e-no-secret-logged)))
 

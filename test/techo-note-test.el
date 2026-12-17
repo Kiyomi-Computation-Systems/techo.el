@@ -741,6 +741,193 @@ character that differs to the end would move every one.  As
       (should (equal (list (funcall view) (save-restriction (widen) (buffer-string)))
                      (list before new))))))
 
+(defun techo-note-test-large (size &optional japanese)
+  "Return a Note's text of about SIZE bytes: headings, each with two body lines.
+In Japanese, three bytes a character, when JAPANESE is non-nil."
+  (with-temp-buffer
+    (insert "#+title: Large\n")
+    (let ((n 0))
+      (while (< (position-bytes (point-max)) size)
+        (insert (if japanese
+                    (format "* 見出し %d\n本文の一行目、見出し %d の散文がここにあります。\n\
+本文の二行目 %d。\n" n n n)
+                  (format "* Heading %d\nBody line one of heading %d, with some prose in it.\n\
+Body line two of %d.\n" n n n)))
+        (setq n (1+ n))))
+    (buffer-string)))
+
+(ert-deftest techo-note-test-the-middle-of-two-texts ()
+  "Where two texts differ: their common start and end left out, never overlapping.
+Characters, not bytes.  One text the start of the other, or the same
+line twice, leaves no common end inside the common start."
+  (should (equal (mapcar (lambda (pair) (apply #'techo-note--middle pair))
+                         '(("abc" "abc") ("abc" "abXc") ("abXc" "abc") ("ab" "ba")
+                           ("A\nB\n" "A\nB\nC\n") ("A\nB\nC\n" "A\nB\n") ("x\nx\n" "x\n")
+                           ("aXa" "a") ("" "x") ("x" "") ("日本語" "日本人語")))
+                 '((3 3 3) (2 2 3) (2 3 2) (0 2 2) (4 4 6) (4 6 4) (2 4 2) (1 3 1) (0 0 1)
+                   (0 1 0) (2 2 3)))))
+
+(ert-deftest techo-note-test-a-small-change-of-a-large-note-keeps-the-view ()
+  "One character of a 500 KB Note in Japanese changed keeps the view, at once.
+Only the middle where the texts differ is compared, in well under half
+a second.  Compared whole, as in M2c3's first round, the same change
+took 0.62 s here, past `techo-note-refresh-max-secs', and with no
+limit at all 1.48 s.  In Org mode, every heading folded, narrowed
+around the change: point
+before it, the mark after it, and a marker after it each stay on their
+text, though the change makes the text a character longer; the
+narrowing stays, a character longer, and the bodies before and after
+the change stay folded."
+  (let* ((old (techo-note-test-large 500000 t))
+         (at (+ (string-search "本文の二行目 3000。" old) 4))
+         (new (concat (substring old 0 at) "弐弐" (substring old (1+ at)))))
+    (techo-note-test-visiting old
+      (should (derived-mode-p 'org-mode))
+      (org-overview)
+      (cl-flet ((at (text) (save-restriction
+                             (widen)
+                             (save-excursion (goto-char (point-min)) (search-forward text)
+                                             (match-beginning 0))))
+                (folded (text) (save-restriction
+                                 (widen)
+                                 (save-excursion (goto-char (point-min)) (search-forward text)
+                                                 (and (org-invisible-p (1- (point))) t)))))
+        (narrow-to-region (at "* 見出し 2000\n") (at "* 見出し 4000\n"))
+        (goto-char (at "* 見出し 2500\n"))
+        (push-mark (at "* 見出し 3500\n") t)
+        (let* ((marker (copy-marker (at "本文の一行目、見出し 3600 ")))
+               (view (lambda ()
+                       (list (buffer-substring-no-properties (point) (+ (point) 9))
+                             (buffer-substring-no-properties (mark t) (+ (mark t) 9))
+                             (buffer-substring-no-properties marker (+ marker 9))
+                             (buffer-narrowed-p) (- (point-max) (point-min))
+                             (folded "本文の一行目、見出し 2500 ")
+                             (folded "本文の一行目、見出し 3500 "))))
+               (before (funcall view))
+               (gc-cons-threshold most-positive-fixnum)
+               (start (float-time)))
+          (should (equal (nthcdr 3 before) (list t (- (point-max) (point-min)) t t)))
+          (techo-note-replace-and-write (current-buffer) "n.org" new)
+          (should (< (- (float-time) start) 0.5))
+          (should (equal (funcall view)
+                         (append (seq-take before 4) (list (1+ (nth 4 before)) t t))))
+          (should (equal (list (save-restriction (widen) (buffer-string))
+                               (plist-get (techo-note-read "n.org") :text))
+                         (list new new))))))))
+
+(ert-deftest techo-note-test-a-refresh-past-its-time-limit-replaces-the-text ()
+  "A change too wide to compare in time replaces the middle that differs outright.
+Every line of a Note of about 100 KB, or of its first 60 KB, differs:
+compared to the end, as `replace-region-contents' does with no time
+limit, it takes about 23 s in the container.  Past
+`techo-note-refresh-max-secs', half a second, the middle is replaced
+outright instead, so the refresh ends within a few seconds.  The
+buffer then holds the server's version, unmodified and marked saved,
+with nothing to undo, and so does the file.  Point, the mark, and the
+point and start of another window showing the buffer keep their
+positions: inside the middle they stay where they were, or go to its
+end where the new text is shorter; after it they move with their text.
+Org's folds and other markers inside the middle are lost (M2c3)."
+  (should (= techo-note-refresh-max-secs 0.5))
+  (let ((old (techo-note-test-large 100000)))
+    ;; Each: the new text; point, the mark, the window's point and start
+    ;; before; then after.
+    (dolist (case `((,(upcase old) (50001 30001 60001 55001) (50001 30001 60001 55001))
+                    (,(concat (upcase (substring old 0 40000)) "!")
+                     (50001 30001 60001 55001) (40002 30001 40002 40002))
+                    (,(concat (upcase (substring old 0 60000)) "+" (substring old 60000))
+                     (80001 30001 90001 70001) (80002 30001 90002 70002))))
+      (techo-note-test-visiting old
+        (let ((window (split-window)) (new (nth 0 case)) (was (nth 1 case)))
+          (unwind-protect
+              (progn
+                (set-window-buffer window (current-buffer))
+                (set-window-point window (nth 2 was))
+                (set-window-start window (nth 3 was))
+                (goto-char (nth 0 was))
+                (push-mark (nth 1 was) t)
+                (let* ((gc-cons-threshold most-positive-fixnum)
+                       (start (float-time))
+                       (receipt (techo-note-replace-and-write (current-buffer) "n.org" new))
+                       (seconds (- (float-time) start)))
+                  (should (< seconds 5))
+                  (should (equal (list (buffer-string) (buffer-modified-p)
+                                       (verify-visited-file-modtime) buffer-undo-list
+                                       (point) (mark t) (window-point window)
+                                       (window-start window)
+                                       (plist-get (techo-note-read "n.org") :text)
+                                       (equal buffer-file-number
+                                              (file-attribute-file-identifier
+                                               (plist-get receipt :attributes))))
+                                 (append (list new nil t nil) (nth 2 case) (list new t))))
+                  (should (eq (car (should-error (undo) :type 'user-error)) 'user-error))))
+            (delete-window window)))))))
+
+(ert-deftest techo-note-test-a-failed-write-past-the-limit-leaves-the-view ()
+  "A refresh past its limit whose write then fails leaves the buffer as it was.
+The middle was replaced outright, then the change cancelled: the text,
+the modified flag and the undo list are as they were, and so are
+point, the mark and another window's point and start, which the
+replacement had moved."
+  (let ((old (techo-note-test-large 100000)))
+    (techo-note-test-visiting old
+      (let ((after-save-hook nil) (before-save-hook nil) (make-backup-files nil))
+        (goto-char (point-max))
+        (insert "x")
+        (delete-char -1)
+        (save-buffer))
+      (let ((window (split-window)) (undo (copy-tree buffer-undo-list)))
+        (unwind-protect
+            (progn
+              (set-window-buffer window (current-buffer))
+              (set-window-point window 60001)
+              (set-window-start window 55001)
+              (goto-char 50001)
+              (push-mark 30001 t)
+              (should (equal (cadr (should-error (techo-note-replace-and-write
+                                                  (current-buffer) "n.org" (upcase old) nil
+                                                  (lambda () (error "A stand-in failure")))))
+                             "A stand-in failure"))
+              (should (equal (list (equal (buffer-string) old) (buffer-modified-p)
+                                   (equal buffer-undo-list undo)
+                                   (point) (mark t) (window-point window) (window-start window)
+                                   (equal (plist-get (techo-note-read "n.org") :text) old))
+                             '(t nil t 50001 30001 60001 55001 t))))
+          (delete-window window))))))
+
+(ert-deftest techo-note-test-a-change-kept-puts-no-position-back ()
+  "A change compared within the limit leaves each position to its text.
+Two lines changed, each a character longer, and point on the line
+between them: it moves with its text, as only a change compared and
+kept moves it, never put back where it was."
+  (let ((old "#+title: A\n* one\n* two\n* three\n* four\n")
+        (new "#+title: A\n* onee\n* two\n* threee\n* four\n"))
+    (techo-note-test-visiting old
+      (goto-char (point-min))
+      (search-forward "* two")
+      (goto-char (match-beginning 0))
+      (techo-note-replace-and-write (current-buffer) "n.org" new)
+      (should (equal (list (point) (buffer-substring-no-properties (point) (+ (point) 5)))
+                     '(19 "* two"))))))
+
+(ert-deftest techo-note-test-read-only-text-the-change-misses-holds-nothing ()
+  "Read-only text outside the lines that differ does not refuse the change.
+Only the middle that differs is changed (M2c3): the title, read-only,
+stays so, and the last line takes the server's version."
+  (techo-note-test-visiting techo-note-test-old
+    (let ((inhibit-read-only t))
+      (with-silent-modifications
+        (put-text-property (point-min) (+ (point-min) 4) 'read-only t)))
+    (should (eq (condition-case problem
+                    (progn (techo-note-replace-and-write (current-buffer) "n.org"
+                                                         techo-note-test-new)
+                           'written)
+                  (techo-note-buffer-refused (car problem)))
+                'written))
+    (should (equal (list (buffer-string) (get-text-property (point-min) 'read-only)
+                         (plist-get (techo-note-read "n.org") :text))
+                   (list techo-note-test-new t techo-note-test-new)))))
+
 (ert-deftest techo-note-test-refresh-takes-no-lock-file ()
   "The buffer's change takes no lock file, though the person's edits would.
 The lock link `.#n.org' sits in the tree, where a sync tool carries it

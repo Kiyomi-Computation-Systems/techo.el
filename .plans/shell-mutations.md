@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-832 mutants: 830 killed, 2 survived.
+891 mutants: 889 killed, 2 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-827 met only the tests the previous record names for them, and one of
+886 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 5 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 505 tests.
+Baseline: `shell-ert` 534 tests.
 
 ## Survivors
 
@@ -134,7 +134,7 @@ Baseline: `shell-ert` 505 tests.
 | `sync-cursor-not-moved` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-found-at-the-write-stops-it-before-the-intent`, `sync-test-a-block-is-kept-till-its-cause-is-gone`, `sync-test-a-blocked-write-holds-its-note-before-the-read` (its recorded tests, run alone) |
 | `sync-key-under-the-account` | `techo-sync.el` | killed | shell-ert: `sync-test-a-first-login-makes-the-scope`, `sync-test-a-key-a-login-replaces-is-revoked`, `sync-test-a-login-reads-no-key-the-store-does-not-name` (its recorded tests, run alone) |
 | `sync-forgets-every-cached-secret` | `techo-sync.el` | killed | shell-ert: `sync-test-logs-in-and-keeps-the-key-out-of-logs` (its recorded tests, run alone) |
-| `sync-stored-key-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-a-login-replaces-is-revoked`, `sync-test-a-later-session-uses-the-stored-key`, `sync-test-a-login-reads-the-stores-own-key` and 5 more |
+| `sync-stored-key-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-a-login-replaces-is-revoked`, `sync-test-a-later-session-uses-the-stored-key`, `sync-test-a-login-reads-the-stores-own-key` and 7 more |
 | `sync-refused-key-is-lost` | `techo-sync.el` | killed | shell-ert: `sync-test-a-new-key-is-left-for-revoking-till-it-signs-in`, `sync-test-a-refused-stored-key-logs-in-again` (its recorded tests, run alone) |
 | `sync-wrong-password-lost` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-first-login-leaves-no-scope`, `sync-test-a-wrong-password-is-told` (its recorded tests, run alone) |
 | `sync-enrol-without-hook` | `techo-sync.el` | killed | shell-ert: `sync-test-enrolment-adds-a-drawer-and-a-save-sends` (its recorded tests, run alone) |
@@ -276,7 +276,7 @@ Baseline: `shell-ert` 505 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 37 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 39 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -619,7 +619,7 @@ Baseline: `shell-ert` 505 tests.
 | `refresh-equality-unchecked` | `techo-note.el` | killed | shell-ert: `sync-test-a-buffer-that-will-not-take-the-change-holds-its-note` (its recorded tests, run alone) |
 | `refresh-skipped-on-failed-sync` | `techo-note.el` | killed | shell-ert: `sync-test-a-failed-sync-still-refreshes-the-buffer` (its recorded tests, run alone) |
 | `refresh-by-erase-insert` | `techo-note.el` | killed | shell-ert: `note-test-refresh-keeps-point-and-narrowing`, `sync-test-an-open-unmodified-buffer-takes-the-remote-change` (its recorded tests, run alone) |
-| `refresh-from-the-first-difference` | `techo-note.el` | killed | shell-ert: `note-test-refresh-keeps-the-mark-and-the-folds`, `sync-test-a-buffer-that-will-not-take-the-change-holds-its-note` (its recorded tests, run alone) |
+| `refresh-from-the-first-difference` | `techo-note.el` | killed | shell-ert: `note-test-refresh-keeps-the-mark-and-the-folds` (its recorded tests, run alone) |
 | `refresh-keeps-undo` | `techo-note.el` | killed | shell-ert: `note-test-refresh-is-no-undo-step`, `sync-test-a-command-under-way-holds-a-note-open-in-a-buffer`, `sync-test-a-failed-sync-still-refreshes-the-buffer` (its recorded tests, run alone) |
 | `refresh-modtime-unset` | `techo-note.el` | killed | shell-ert: `note-test-refresh-marks-the-buffer-saved`, `sync-test-a-command-under-way-holds-a-note-open-in-a-buffer`, `sync-test-a-failed-sync-still-refreshes-the-buffer` (its recorded tests, run alone) |
 | `refresh-modtime-from-a-stat` | `techo-note.el` | killed | shell-ert: `note-test-refresh-marks-the-buffer-saved` (its recorded tests, run alone) |
@@ -855,9 +855,9 @@ Baseline: `shell-ert` 505 tests.
 | `backoff-kept-at-a-new-address` | `techo-sync.el` | killed | shell-ert: `sync-test-a-new-address-ends-the-wait` (its recorded tests, run alone) |
 | `sign-in-not-asked-now` | `techo-sync.el` | killed | shell-ert: `sync-test-a-sign-in-during-the-wait-tries-the-server-now` (its recorded tests, run alone) |
 | `backoff-timer-armed-late` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-or-a-refusal-says-no-end`, `sync-test-a-503-holds-every-request-till-its-wait-ends`, `sync-test-a-catch-up-read-s-5xx-holds-the-page-till-the-probe` (its recorded tests, run alone) |
-| `backoff-idle-wait-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lost-create-waits-for-its-own-wait-and-the-client-s`, `sync-test-a-page-s-5xx-starts-the-wait-and-its-probe-asks-no-page` (its recorded tests, run alone) |
+| `backoff-idle-wait-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lost-create-waits-for-its-own-wait-and-the-client-s` (its recorded tests, run alone) |
 | `backoff-lifted-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-or-a-refusal-says-no-end` (its recorded tests, run alone) |
-| `backoff-lift-unmarked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lost-create-waits-for-its-own-wait-and-the-client-s`, `sync-test-a-page-s-5xx-starts-the-wait-and-its-probe-asks-no-page` (its recorded tests, run alone) |
+| `backoff-lift-unmarked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lost-create-waits-for-its-own-wait-and-the-client-s` (its recorded tests, run alone) |
 | `backoff-floor-words-name-the-end` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-server-s-wait-is-told-its-end` (its recorded tests, run alone) |
 | `backoff-floor-not-jittered` | `techo-sync.el` | killed | shell-ert: `sync-test-down-after-takes-retry-after-as-a-floor` (its recorded tests, run alone) |
 | `backoff-jittered-floor-uncapped` | `techo-sync.el` | killed | shell-ert: `sync-test-down-after-caps-retry-after-and-ignores-a-date` (its recorded tests, run alone) |
@@ -870,3 +870,62 @@ Baseline: `shell-ert` 505 tests.
 | `backoff-refused-probe-not-rearmed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-or-a-refusal-says-no-end` (its recorded tests, run alone) |
 | `backoff-wait-length-lost` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-or-a-refusal-says-no-end` (its recorded tests, run alone) |
 | `page-5xx-stops-the-feed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-page-s-5xx-pauses-the-feed` (its recorded tests, run alone) |
+| `poll-not-armed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-new-interval-re-arms-the-poll`, `sync-test-a-pause-says-when-techo-polls-again` (its recorded tests, run alone) |
+| `poll-armed-at-zero` | `techo-sync.el` | killed | shell-ert: `sync-test-sign-in-arms-the-poll` (its recorded tests, run alone) |
+| `poll-armed-once-only` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-new-interval-re-arms-the-poll`, `sync-test-a-pause-says-when-techo-polls-again` (its recorded tests, run alone) |
+| `poll-first-tick-late` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-new-interval-re-arms-the-poll`, `sync-test-a-pause-says-when-techo-polls-again` (its recorded tests, run alone) |
+| `poll-first-tick-not-a-second` | `techo-sync.el` | killed | shell-ert: `sync-test-the-poll-s-default-interval` (its recorded tests, run alone) |
+| `poll-old-timer-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-new-interval-re-arms-the-poll`, `sync-test-a-pause-says-when-techo-polls-again` (its recorded tests, run alone) |
+| `poll-not-disarmed-at-close` | `techo-sync.el` | killed | shell-ert: `sync-test-a-pause-says-when-techo-polls-again` (its recorded tests, run alone) |
+| `poll-not-disarmed-at-logout` | `techo-sync.el` | killed | shell-ert: `sync-test-close-and-logout-disarm-the-poll` (its recorded tests, run alone) |
+| `poll-disarmed-at-a-401` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-new-interval-re-arms-the-poll` (its recorded tests, run alone) |
+| `poll-interval-change-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-new-interval-re-arms-the-poll`, `sync-test-a-pause-says-when-techo-polls-again` (its recorded tests, run alone) |
+| `poll-armed-signed-out` | `techo-sync.el` | killed | shell-ert: `sync-test-a-new-interval-re-arms-the-poll` (its recorded tests, run alone) |
+| `poll-not-re-armed-after-a-401` | `techo-sync.el` | killed | shell-ert: `sync-test-a-new-interval-re-arms-the-poll` (its recorded tests, run alone) |
+| `poll-not-armed-at-sign-in` | `techo-sync.el` | killed | shell-ert: `sync-test-sign-in-arms-the-poll` (its recorded tests, run alone) |
+| `poll-tick-asks-now` | `techo-sync.el` | killed | shell-ert: `sync-test-a-tick-during-the-wait-sends-nothing`, `sync-test-a-tick-is-no-command` (its recorded tests, run alone) |
+| `poll-default-not-a-minute` | `techo-sync.el` | killed | shell-ert: `sync-test-the-poll-s-default-interval` (its recorded tests, run alone) |
+| `poll-interval-type-takes-zero` | `techo-sync.el` | killed | shell-ert: `sync-test-the-poll-s-default-interval` (its recorded tests, run alone) |
+| `poll-stop-said-every-tick` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-feed-is-said-once-across-ticks` (its recorded tests, run alone) |
+| `said-once-never-forgotten` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-feed-is-said-once-across-ticks` (its recorded tests, run alone) |
+| `said-once-kept-at-a-hand-poll` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-feed-is-said-once-across-ticks` (its recorded tests, run alone) |
+| `said-once-kept-at-sign-in` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-feed-is-said-once-across-ticks` (its recorded tests, run alone) |
+| `said-once-kept-at-close` | `techo-sync.el` | killed | shell-ert: `sync-test-a-stopped-feed-is-said-once-across-ticks` (its recorded tests, run alone) |
+| `pause-said-during-the-wait` | `techo-sync.el` | killed | shell-ert: `sync-test-one-page-failure-says-one-line` (its recorded tests, run alone) |
+| `poll-wanted-page-lost-in-a-wait` | `techo-sync.el` | killed | shell-ert: `sync-test-a-page-s-5xx-starts-the-wait-and-its-probe-asks-the-page-again`, `sync-test-one-page-failure-says-one-line`, `sync-test-the-wait-keeps-the-feed-s-loop-guard` (its recorded tests, run alone) |
+| `paused-page-forgets-its-fresh-cursor` | `techo-sync.el` | killed | shell-ert: `sync-test-the-wait-keeps-the-feed-s-loop-guard` (its recorded tests, run alone) |
+| `catch-up-said-during-the-wait` | `techo-sync.el` | killed | shell-ert: `sync-test-a-catch-up-read-s-5xx-holds-the-page-till-the-probe` (its recorded tests, run alone) |
+| `again-words-ignore-the-timer` | `techo-sync.el` | killed | shell-ert: `sync-test-a-pause-says-when-techo-polls-again` (its recorded tests, run alone) |
+| `refresh-limit-ignored` | `techo-note.el` | killed | shell-ert: `note-test-a-refresh-past-its-time-limit-replaces-the-text` (its recorded tests, run alone) |
+| `refresh-limit-not-half-a-second` | `techo-note.el` | killed | shell-ert: `note-test-a-refresh-past-its-time-limit-replaces-the-text` (its recorded tests, run alone) |
+| `refresh-view-reset-when-kept` | `techo-note.el` | killed | shell-ert: `note-test-a-change-kept-puts-no-position-back` (its recorded tests, run alone) |
+| `refresh-point-not-kept` | `techo-note.el` | killed | shell-ert: `note-test-a-refresh-past-its-time-limit-replaces-the-text` (its recorded tests, run alone) |
+| `refresh-mark-not-kept` | `techo-note.el` | killed | shell-ert: `note-test-a-refresh-past-its-time-limit-replaces-the-text` (its recorded tests, run alone) |
+| `refresh-window-point-not-kept` | `techo-note.el` | killed | shell-ert: `note-test-a-refresh-past-its-time-limit-replaces-the-text` (its recorded tests, run alone) |
+| `refresh-window-start-not-kept` | `techo-note.el` | killed | shell-ert: `note-test-a-refresh-past-its-time-limit-replaces-the-text` (its recorded tests, run alone) |
+| `poll-interval-not-floored` | `techo-sync.el` | killed | shell-ert: `sync-test-the-poll-is-never-faster-than-half-a-second` (its recorded tests, run alone) |
+| `again-words-read-the-option` | `techo-sync.el` | killed | shell-ert: `sync-test-a-pause-names-the-interval-the-timer-repeats-at` (its recorded tests, run alone) |
+| `again-words-promise-a-poll-signed-out` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-to-the-feed-s-start-says-to-log-in`, `sync-test-a-node-read-the-server-did-not-answer-pauses-the-feed` (its recorded tests, run alone) |
+| `tick-ignores-a-new-interval` | `techo-sync.el` | killed | shell-ert: `sync-test-an-interval-set-without-customize-is-taken-at-the-next-tick` (its recorded tests, run alone) |
+| `tick-polls-a-changed-interval` | `techo-sync.el` | killed | shell-ert: `sync-test-an-interval-set-without-customize-is-taken-at-the-next-tick` (its recorded tests, run alone) |
+| `tick-lets-an-error-out` | `techo-sync.el` | killed | shell-ert: `sync-test-an-error-in-a-tick-is-told-once` (its recorded tests, run alone) |
+| `tick-error-said-every-time` | `techo-sync.el` | killed | shell-ert: `sync-test-an-error-in-a-tick-is-told-once` (its recorded tests, run alone) |
+| `tick-resets-the-wait-s-count` | `techo-sync.el` | killed | shell-ert: `sync-test-a-tick-during-the-wait-sends-nothing`, `sync-test-one-page-failure-says-one-line` (its recorded tests, run alone) |
+| `hand-poll-keeps-the-loop-guard` | `techo-sync.el` | killed | shell-ert: `sync-test-the-loop-guard-stays-till-a-page-is-applied` (its recorded tests, run alone) |
+| `behind-omits-the-feed-stop` | `techo-sync.el` | killed | shell-ert: `sync-test-behind-tells-the-feed-s-stop-and-the-wait` (its recorded tests, run alone) |
+| `behind-omits-the-wait` | `techo-sync.el` | killed | shell-ert: `sync-test-behind-tells-the-feed-s-stop-and-the-wait` (its recorded tests, run alone) |
+| `wait-said-every-cycle` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-that-keeps-coming-back-is-said-once` (its recorded tests, run alone) |
+| `wait-cause-kept-after-its-end` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-that-keeps-coming-back-is-said-once` (its recorded tests, run alone) |
+| `undecided-write-said-every-tick` | `techo-sync.el` | killed | shell-ert: `sync-test-a-write-not-decided-is-told-once-across-ticks` (its recorded tests, run alone) |
+| `sync-failed-again-said-every-tick` | `techo-sync.el` | killed | shell-ert: `sync-test-a-sync-that-fails-again-is-told-once-across-ticks` (its recorded tests, run alone) |
+| `unmarked-settle-said-every-tick` | `techo-sync.el` | killed | shell-ert: `sync-test-a-settle-read-showing-no-mark-is-told-once-across-ticks` (its recorded tests, run alone) |
+| `said-sweep-skipped` | `techo-sync.el` | killed | shell-ert: `sync-test-a-settle-read-showing-no-mark-is-told-once-across-ticks`, `sync-test-a-sync-that-fails-again-is-told-once-across-ticks`, `sync-test-a-write-not-decided-is-told-once-across-ticks` (its recorded tests, run alone) |
+| `busy-misses-a-pending-key` | `techo-sync.el` | killed | shell-ert: `sync-test-a-prefix-key-or-a-search-holds-a-note-open-in-a-buffer` (its recorded tests, run alone) |
+| `busy-misses-a-search` | `techo-sync.el` | killed | shell-ert: `sync-test-a-prefix-key-or-a-search-holds-a-note-open-in-a-buffer` (its recorded tests, run alone) |
+| `refresh-trimming-skipped` | `techo-note.el` | killed | shell-ert: `note-test-a-refresh-past-its-time-limit-replaces-the-text`, `note-test-a-small-change-of-a-large-note-keeps-the-view`, `note-test-read-only-text-the-change-misses-holds-nothing` (its recorded tests, run alone) |
+| `refresh-suffix-overlaps-the-prefix` | `techo-note.el` | killed | shell-ert: `note-test-the-middle-of-two-texts` (its recorded tests, run alone) |
+| `refresh-middle-starts-one-late` | `techo-note.el` | killed | shell-ert: `note-test-a-change-kept-puts-no-position-back`, `note-test-a-failed-write-past-the-limit-leaves-the-view`, `note-test-a-refresh-past-its-time-limit-replaces-the-text` (its recorded tests, run alone) |
+| `refresh-middle-ends-one-early` | `techo-note.el` | killed | shell-ert: `note-test-a-change-kept-puts-no-position-back`, `note-test-a-failed-write-past-the-limit-leaves-the-view`, `note-test-a-refresh-past-its-time-limit-replaces-the-text` (its recorded tests, run alone) |
+| `refresh-suffix-not-trimmed` | `techo-note.el` | killed | shell-ert: `note-test-a-refresh-past-its-time-limit-replaces-the-text`, `note-test-a-small-change-of-a-large-note-keeps-the-view`, `note-test-the-middle-of-two-texts` (its recorded tests, run alone) |
+| `refresh-view-after-the-middle-not-moved` | `techo-note.el` | killed | shell-ert: `note-test-a-refresh-past-its-time-limit-replaces-the-text` (its recorded tests, run alone) |
+| `refresh-view-lost-at-a-cancel` | `techo-note.el` | killed | shell-ert: `note-test-a-failed-write-past-the-limit-leaves-the-view` (its recorded tests, run alone) |

@@ -918,6 +918,76 @@ file may get.  A remote buffer is never looked at.  After
                               identity))))))
      (buffer-list))))
 
+(defconst techo-note-refresh-max-secs 0.5
+  "The longest, in seconds, a buffer's refresh compares its text with the new.
+`replace-region-contents''s MAX-SECS, for `techo-note-replace-and-write'.
+Only the middle where the texts differ is compared
+\(`techo-note--middle'), and within this limit only what differs in it
+is replaced, so the view stays.  Measured (M2c3): one character changed
+in a Note of 200 KB to 1 MB, ASCII or Japanese, takes under 0.02 s;
+one line in ten changed stays within it in ASCII to 1 MB (0.9 s, the
+limit's checks being uneven), but goes past it in Japanese from
+200 KB.  Past it that middle is replaced outright: changing every line
+of a large Note so takes about half a second, not minutes.")
+
+(defun techo-note--view (buffer)
+  "Return where the person is in BUFFER, the current buffer, as positions.
+\(POINT MARK WINDOWS), WINDOWS each (WINDOW POINT START) for a window
+showing BUFFER."
+  (list (point) (mark t)
+        (mapcar (lambda (window) (list window (window-point window) (window-start window)))
+                (get-buffer-window-list buffer nil t))))
+
+(defun techo-note--keep-view (view &optional old-end new-end)
+  "Put back VIEW, as `techo-note--view' gave it, in the current buffer.
+With OLD-END, the text up to OLD-END was just replaced outright by
+text that ends at NEW-END: a position from OLD-END on moves with its
+text, and any other stays, at the buffer's end where the text is now
+shorter.  Without OLD-END, the text is as it was, and each position
+goes back as it was."
+  (cl-flet ((at (position)
+              (if (and old-end position (>= position old-end))
+                  (+ position (- new-end old-end))
+                position)))
+    (goto-char (at (nth 0 view)))
+    (set-marker (mark-marker) (at (nth 1 view)))
+    (dolist (window (nth 2 view))
+      (set-window-point (nth 0 window) (at (nth 1 window)))
+      (set-window-start (nth 0 window) (at (nth 2 window)) t))))
+
+(defun techo-note--middle (old new)
+  "Return (START OLD-END NEW-END): where the texts OLD and NEW differ.
+START is the length of their common start, OLD-END and NEW-END where
+the middle ends in each, before their common end, which never reaches
+into the common start.  Characters, counted from 0.  The common end is
+compared on the texts reversed: `compare-strings' runs in C."
+  (let* ((head (compare-strings old nil nil new nil nil))
+         (start (if (eq head t) (length old) (1- (abs head))))
+         (room (- (min (length old) (length new)) start))
+         (tail (compare-strings (reverse old) 0 room (reverse new) 0 room))
+         (end (if (eq tail t) room (1- (abs tail)))))
+    (list start (- (length old) end) (- (length new) end))))
+
+(defun techo-note--replace (text view)
+  "Make the current buffer, widened, hold TEXT; return non-nil if outright.
+Only the middle where its text and TEXT differ (`techo-note--middle')
+goes to `replace-region-contents', within `techo-note-refresh-max-secs':
+the common start and end are never compared, so a small change of a
+large Note stays within it.  Past it that middle is replaced outright,
+and VIEW, as `techo-note--view' gave it, put back around it
+\(`techo-note--keep-view').  Text the buffer holds already changes
+nothing."
+  (let* ((old (buffer-substring-no-properties (point-min) (point-max)))
+         (middle (techo-note--middle old text))
+         (start (+ (point-min) (nth 0 middle)))
+         (old-end (+ (point-min) (nth 1 middle)))
+         (new-end (+ (point-min) (nth 2 middle))))
+    (and (not (and (= start old-end) (= start new-end)))
+         (not (replace-region-contents
+               start old-end (lambda () (substring text (nth 0 middle) (nth 2 middle)))
+               techo-note-refresh-max-secs))
+         (progn (techo-note--keep-view view old-end new-end) t))))
+
 (defun techo-note-replace-and-write (buffer file text &optional expected before)
   "Write TEXT to FILE by the worker's write; BUFFER, visiting FILE, takes it first.
 EXPECTED is passed to `techo-note-write', and BEFORE, when given, is
@@ -925,9 +995,16 @@ called just before the file is written.  BUFFER nil: only the write.
 Return the write's receipt.
 
 BUFFER is unmodified and holds the text FILE holds; the caller has
-checked.  Its text changes first, in an open change group, through
-`replace-region-contents', so point, the mark, narrowing and folding
-outside the changed text stay; the disk then still matches the buffer,
+checked.  Its text changes first, in an open change group: only the
+middle where it differs from TEXT, through `replace-region-contents'
+\(`techo-note--replace'), so point, the mark, narrowing and folding
+outside the changed text stay.  A middle it cannot compare within
+`techo-note-refresh-max-secs' is replaced outright instead: point,
+the mark and the point and start of each window showing BUFFER keep
+their positions (`techo-note--keep-view'), but narrowing, Org's folds
+and every other marker inside that middle are lost.  When the change
+is then cancelled, those positions go back as they were.  The disk
+then still matches the buffer,
 so Emacs asks nothing, and no lock file is taken.  A buffer that will
 not take the change (read-only text, an Org source block being edited
 in its own buffer, a change hook that fails), or whose text is then not
@@ -956,6 +1033,7 @@ input, runs a timer or takes process output.  From
             ;; No undo data is truncated while the group is open.
             (undo-outer-limit nil) (undo-limit most-positive-fixnum)
             (undo-strong-limit most-positive-fixnum)
+            (view (techo-note--view buffer)) (outright nil)
             (taken nil) (receipt nil) (unsynced nil))
         (unwind-protect
             (progn
@@ -964,7 +1042,7 @@ input, runs a timer or takes process output.  From
                   (save-restriction
                     (widen)
                     (let ((create-lockfiles nil))
-                      (replace-region-contents (point-min) (point-max) (lambda () text)))
+                      (setq outright (techo-note--replace text view)))
                     (unless (equal (buffer-substring-no-properties (point-min) (point-max))
                                    text)
                       (error "Its text after the change is not the text to write")))
@@ -976,7 +1054,11 @@ input, runs a timer or takes process output.  From
                                (setq unsynced problem)
                                (nth 2 problem))))
               (setq taken t))
-          (if taken (accept-change-group group) (cancel-change-group group)))
+          (if taken
+              (accept-change-group group)
+            (cancel-change-group group)
+            ;; The text is back, but not where the person was in it.
+            (when outright (techo-note--keep-view view))))
         (let ((attributes (plist-get receipt :attributes)))
           (set-visited-file-modtime (file-attribute-modification-time attributes))
           (setq buffer-file-number (file-attribute-file-identifier attributes)))

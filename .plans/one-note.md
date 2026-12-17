@@ -244,6 +244,29 @@ once when the server answers again; `techo-sync-down` says the same.
 A node read's or a lookup's `5xx` or `429` is a fault, read again
 within the budget; a page's pauses the feed. Neither stops anything.
 
+<a id="the-poll"></a>**The poll runs by itself** (M2c3). Signed in, a
+timer polls every `techo-sync-poll-interval` seconds (60; never under
+0.5), the first a second after the sign-in.
+
+| | |
+|---|---|
+| the interval set through Customize or `setopt` | re-arms the timer at once; nil disarms it |
+| the interval set by `setq` | taken at the next tick, which re-arms or disarms and polls nothing |
+| close (a lost lock too), logout | disarm it |
+| a `401` | leaves it: ticks send nothing, but still decide Techo's own writes and judge the Notes behind |
+| a tick during the client-wide wait | marks the feed wanted and sends nothing; it is no command, so no probe |
+| a feed request the server failed | keeps its page wanted, and its loop guard; the page goes once the probe is answered |
+| an error in a tick | told once; the timer stays armed |
+
+What comes back the same at each tick is told once: the feed's stop
+or pause, the wait's start (per cause), and per Note a write not
+decided, a sync that failed again and an unmarked settle read. A
+person's poll or a sign-in tells them again. A pause says "Techo
+polls again within N s" while the timer runs, and "log in again,
+then poll" signed out. `M-x techo-sync-behind` says the Note's
+words, the feed's stop and the wait. A person's poll starts a feed
+the loop guard stopped.
+
 **A catch-up read the server did not answer** (none, a `429`, a `5xx`)
 leaves that Note as it was, drops the rest of that poll's catch-up
 reads and asks the page: a server that is down costs one read a poll,
@@ -254,7 +277,7 @@ pauses the feed.
 person gone, back, gone, once for each of its items; the end is right.
 
 **What still stops the whole feed** (the cursor stays; the next
-`techo-sync-poll` tries the same page again; one message, no loop):
+poll, the timer's or the person's, tries the same page again; told once, no loop):
 
 | What | |
 |---|---|
@@ -730,8 +753,8 @@ decide each Note's step; around them:
   server's version (M2b1), and recovery reads the buffers (M2c1); each
   0i case's production twin is listed in
   [local-boundary.md](local-boundary.md#production-twins-slice-m2c1).
-- **Polling:** the client-wide back-off is built (M2c2); the
-  scheduler is M2c3's; the directory sync and the
+- **Polling:** built: the client-wide back-off (M2c2) and the poll
+  timer (M2c3); the directory sync and the
   1 MiB projection off the main thread (M5c).
 
 ## Decisions to revisit
@@ -774,10 +797,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 505 shell ERT specifications: the shell with a fake
+- `make test` runs 534 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 832 mutants: 830 killed, 2
+- [The mutation record](shell-mutations.md): 891 mutants: 889 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
@@ -823,15 +846,15 @@ decide each Note's step; around them:
   build left `unknown` taken as settled; `unknown_request`'s head
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
-- `make check-e2e` (host): the round trip with url.el and with curl, 318
-  checks each, an outage the client waits out (M2c2), four `techo restore`s among them (the first with a hold
+- `make check-e2e` (host): the round trip with url.el and with curl, 331
+  checks each, an outage the client waits out (M2c2), a phase on the timer with no poll by hand (M2c3), four `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4; the last polled first, M2a2),
   a `410` to a 48-character cursor (what this build does, not the
   guide's promise), and one known gap
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
 - `make check-e2e-kills` (host): the round trip killed after each of its 25
   commits and file writes, with each transport, and finished ([store.md](store.md)).
-- `make check-e2e-breakages` (host): thirty-three deliberate breakages, each
+- `make check-e2e-breakages` (host): thirty-six deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the
