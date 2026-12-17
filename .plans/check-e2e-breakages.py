@@ -98,6 +98,13 @@ BREAKAGES = (
     # unasked could land beside a given-up copy that landed after all.
     (SYNC, 'given-up-never-looked-up', "            ((techo-sync--pending given-up) (add 'given-up-open))",
      "            ((and nil (techo-sync--pending given-up)) (add 'given-up-open))"),
+    # M2c2: the client backs off as a whole.  A pump that ignores the wait resends a.org's PUT into the outage
+    # till it stalls; with no probe at the wait's end the PUT goes instead, and stalls too; a wait that ignores
+    # the server's Retry-After sends its probes sooner than the second it asked for.
+    (SYNC, 'backoff-gate-ignored', "    (techo-sync--event #'techo-sync--pump-gated)))",
+     "    (techo-sync--event #'techo-sync--pump-1)))"),
+    (SYNC, 'backoff-probe-skipped', "        (t 'probe)))", "        (t 'open)))"),
+    (SYNC, 'retry-after-ignored', '(wait (max own (or held 0)))', '(wait own)'),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.

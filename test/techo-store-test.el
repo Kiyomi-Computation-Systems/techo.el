@@ -723,6 +723,8 @@ The commits are counted, and a run can be killed at one."
           (techo-sync-server "http://techo.test")
           (techo-sync-allow-plain-http t)
           (techo-sync-backoff 0) (techo-http-timeout 1) (techo-sync-poll-interval nil)
+          ;; No client-wide wait: the trip's offline creates are each Note's own.
+          (techo-sync-backoff-most nil)
           (auth-sources (list (expand-file-name "authinfo" dir)))
           (auth-source-save-behavior t)
           (make-backup-files nil) (create-lockfiles nil) (auto-mode-alist nil)

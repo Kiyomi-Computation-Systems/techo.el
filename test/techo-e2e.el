@@ -49,6 +49,11 @@
 ;; Undoing a merge (slice M2b4): m.org's merge, landed, is undone: the
 ;; file holds the person's text again, in review, and nothing is sent
 ;; till the person resolves, keeping the file, which one PUT sends.
+;;
+;; The client backs off as a whole (slice M2c2): the proxy fails a run of
+;; requests on every route, 503s with `Retry-After', then 500s with none;
+;; a.org's save waits them out, one probe at a time, and never stalls.
+;; The round trip still polls by hand: no poll timer runs.
 
 ;;; Code:
 
@@ -71,7 +76,8 @@
 (defvar techo-e2e-save-times nil "Seconds each `techo-sync-saved' took.")
 (defvar techo-e2e-measures nil "What was measured, an alist.")
 (defvar techo-e2e-sent nil
-  "Each request the shell sent, newest first: (LABEL METHOD PATH MARK).")
+  "Each request the shell sent, newest first: (LABEL METHOD PATH MARK TIME).
+TIME is when the shell sent it, by `float-time'.")
 (defvar techo-e2e-gaps nil "The known gaps met, newest first: not passes.")
 
 (defconst techo-e2e-scripts
@@ -195,6 +201,14 @@ revision."
 (defun techo-e2e-mark ()
   "Return a mark in the shell's request log."
   (length techo-sync-requests))
+
+(defun techo-e2e-labelled-since (mark)
+  "Return the requests since MARK, oldest first: (LABEL METHOD PATH STATUS)."
+  (cl-mapcar #'cons
+             (mapcar (lambda (r) (plist-get r :label))
+                     (reverse (seq-take techo-sync-requests
+                                        (- (length techo-sync-requests) mark))))
+             (techo-e2e-since mark)))
 
 (defun techo-e2e-since (mark)
   "Return the shell's requests since MARK, oldest first: (METHOD PATH STATUS)."
@@ -459,6 +473,88 @@ written in Org's form."
       (techo-e2e-check "its cursor is the after, byte for byte"
         (equal (alist-get 'cursor page) cursor))
       (techo-e2e-check "the stored cursor stays" (equal (techo-sync-field :cursor) cursor)))))
+
+(defun techo-e2e-outage-trip (fail line)
+  "Have the proxy fail requests by FAIL, then append LINE to a.org, and wait.
+Return (SINCE GAPS TOLD): the requests answered since, oldest first,
+as (LABEL METHOD PATH STATUS); the seconds between each send and the
+one before it; and the lines shown to the person meanwhile, oldest
+first."
+  (let ((mark (techo-e2e-mark)) (sent (length techo-e2e-sent)) (start (float-time)))
+    (techo-e2e-control "fail" fail)
+    (techo-e2e-append "a.org" line)
+    (let ((times (mapcar (lambda (s) (nth 4 s))
+                         (reverse (seq-take techo-e2e-sent (- (length techo-e2e-sent) sent))))))
+      (list (techo-e2e-labelled-since mark)
+            (cl-mapcar #'- (cdr times) times)
+            (mapcar (lambda (l) (nth 2 l))
+                    (reverse (seq-filter (lambda (l) (and (>= (car l) start) (eq (nth 1 l) 'user)))
+                                         techo-sync-log)))))))
+
+(defun techo-e2e-outage-checks (name trip wire waits start id line)
+  "Check TRIP, as `techo-e2e-outage-trip' gives it, for the outage NAME.
+WIRE is the requests expected; WAITS the least gap, in seconds, before
+each send after the first that the wait held back; START a regexp of
+the one line said when the wait began.  ID, a.org's node, holds LINE at
+the end, at rest: never stalled."
+  (let ((since (nth 0 trip)) (gaps (nth 1 trip)) (told (nth 2 trip))
+        (record (techo-sync-record id)))
+    (techo-e2e-check (concat name ": the write's failure, the probes, then the write again")
+      (equal since wire)
+      since)
+    ;; Measured on the client, with 0.05 s of slack.
+    (techo-e2e-check (concat name ": each probe waits out the wait before it")
+      (cl-every (lambda (pair) (>= (car pair) (- (cdr pair) 0.05)))
+                (cl-mapcar #'cons gaps waits))
+      gaps waits)
+    (techo-e2e-check (concat name ": a.org never stalls, and the server holds its line")
+      (and (eq (plist-get record :state) 'idle) (null (plist-get record :stopped))
+           (not (techo-sync-pending-p record))
+           (string-suffix-p (concat line "\n") (alist-get 'body (techo-e2e-node id))))
+      record)
+    (techo-e2e-check (concat name ": the feed is not stopped") (null (techo-sync-feed-stop))
+      (techo-sync-feed-stop))
+    (techo-e2e-check (concat name ": one line when the wait starts, one when it ends")
+      (and (= (length told) 2) (string-match-p start (car told))
+           (equal (cadr told) "the server answers again: syncing goes on"))
+      told)
+    (techo-e2e-check (concat name ": the wait is over")
+      (and (null (techo-sync-down)) (null techo-sync--down))
+      techo-sync--down)))
+
+(defun techo-e2e-outage (id)
+  "The server fails, and the client backs off as a whole (slice M2c2).
+The proxy fails the next four requests, on any route, with a 503 and
+`Retry-After: 1', and a.org, the Note ID, is saved: its PUT's 503
+starts the client-wide wait; three probes fail, each a second or more
+after the last, the server's wait a floor on the client's own (0.1 s
+here, doubling); the fourth is answered, and the PUT goes again and
+lands.  Then two 500s with no `Retry-After': the client's own waits,
+1 s, then 2 s.  a.org never stalls, the feed never stops, and the
+person is told once when each wait starts and once when it ends.  A
+poll then takes the feed past a.org's writes."
+  (let ((wire (lambda (status probes)
+                (append (list (list "put a.org" "PUT" "/v1/nodes/ID" status))
+                        (mapcar (lambda (s) (list "probe" "GET" "/v1/changes/latest" s)) probes)
+                        (list (list "put a.org" "PUT" "/v1/nodes/ID" 200))))))
+    (techo-e2e-outage-checks
+     "503s" (let ((techo-sync-backoff 0.1))
+              (techo-e2e-outage-trip '((prefix . "/") (count . 4) (status . 503)
+                                       (retry_after . 1))
+                                     "* the server was busy"))
+     (funcall wire 503 '(503 503 503 200)) '(1 1 1 1)
+     "\\`the server answered 503 unavailable and asked Techo to wait 1 s: nothing is sent \
+till [0-9:]+, then one request tries the server again\\.  Edits are kept\\'"
+     id "* the server was busy")
+    (techo-e2e-outage-checks
+     "500s" (techo-e2e-outage-trip '((prefix . "/") (count . 2) (status . 500))
+                                   "* the server failed")
+     (funcall wire 500 '(500 200)) '(1 2)
+     "\\`the server answered 500 internal: nothing is sent till [0-9:]+, then one request \
+tries the server again\\.  Edits are kept\\'"
+     id "* the server failed"))
+  (techo-sync-poll)
+  (techo-e2e-wait))
 
 (defun techo-e2e-tags (id)
   "Check the Note ID: a tag edit is content; a rename is not, so no read."
@@ -1150,19 +1246,23 @@ and owes its read till resumed.  Return the IDs of the Notes made:
            (eql (techo-e2e-status late) 404)))
     ;; twice.org (M1r4): the first answer after the restore, its PUT's
     ;; refusal, shows the new mark.  The proxy fails its hold's node read
-    ;; once: the Note stays held and reads its node again; the hold has
-    ;; spent the request's budget, so it stalls, saying so, and a resume
-    ;; sends the request again.
+    ;; once: the Note stays held and reads its node again, once the
+    ;; client-wide wait the 503 started is over and a probe is answered
+    ;; (M2c2); the hold has spent the request's budget, so it stalls,
+    ;; saying so, and a resume sends the request again.
     (techo-e2e-control "fail" '((method . "GET") (prefix . "/v1/nodes/")))
     (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
     (techo-e2e-append "twice.org" "* two")
     (let ((m1 (techo-e2e-sync :synced)))
-      (techo-e2e-check "restore: the refusal brings one sync; the hold's failed read is read again, \
-then the lookup"
+      (techo-e2e-check "restore: the refusal brings one sync; the hold's failed read waits, a \
+probe is answered, then it is read again, then the lookup"
         (and (equal (techo-e2e-since mark)
                     '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/changes/latest" 200)
-                      ("GET" "/v1/nodes/ID" 503) ("GET" "/v1/nodes/ID" 200)
-                      ("GET" "/v1/requests/ID" 404)))
+                      ("GET" "/v1/nodes/ID" 503) ("GET" "/v1/changes/latest" 200)
+                      ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/requests/ID" 404)))
+             (equal (mapcar #'car (techo-e2e-labelled-since mark))
+                    '("put twice.org" "sync" "get twice.org" "probe" "get twice.org"
+                      "lookup twice.org"))
              (eq (plist-get (techo-sync-record twice) :state) 'stalled)
              (string-match-p "budget of [0-9]+ requests is spent; resume"
                              (or (plist-get (techo-sync-record twice) :stopped) "")))
@@ -1689,7 +1789,8 @@ file holds it, nothing is sent"
                             (car (split-string (url-filename (url-generic-parse-url
                                                               (plist-get request :url)))
                                                "?"))
-                            (cdr (assoc "Techo-Mark" (plist-get request :headers))))
+                            (cdr (assoc "Techo-Mark" (plist-get request :headers)))
+                            (float-time))
                       techo-e2e-sent)))
   (run-at-time 0 0.002 #'techo-e2e-tick)
   ;; Before any key: the backup a restore that rolls the keys back takes.
@@ -1699,6 +1800,7 @@ file holds it, nothing is sent"
     (techo-e2e-remote-edit id)
     (techo-e2e-normal-form id)
     (techo-e2e-empty-page)
+    (techo-e2e-outage id)
     (techo-e2e-tags id)
     (techo-e2e-exact-limit id)
     (techo-e2e-open-buffer id)
@@ -1782,9 +1884,10 @@ that returned: the next point after it is its acknowledgement's commit."
 (defun techo-e2e-kills-wait ()
   "Wait until nothing is out or due, and no Note or sync waits out a backoff.
 `techo-sync-busy-p' does not count a resend after a backoff: a Note
-whose request was out at the kill waits one."
+whose request was out at the kill waits one.  Nor the client-wide wait
+\(`techo-sync-down'), whose probe goes at its end."
   (let ((deadline (+ (float-time) 120)))
-    (while (or (techo-sync-busy-p)
+    (while (or (techo-sync-busy-p) (techo-sync-down)
                (cl-some (lambda (retry) (and retry (> retry (float-time))))
                         (cons (plist-get (techo-store-sync techo-sync--store) :retry-at)
                               (mapcar (lambda (id)

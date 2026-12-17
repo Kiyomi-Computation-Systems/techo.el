@@ -367,8 +367,8 @@ is first used.
 
 - **In three slices** (the owner, 2026-12-17): **M2c1, done
   2026-12-17,** 0i's live-buffer cases as production twins, and
-  recovery reading the buffers; M2c2, the client backs off as a
-  whole; M2c3, the poll runs by itself.
+  recovery reading the buffers; **M2c2, done 2026-12-17,** the
+  client backs off as a whole; M2c3, the poll runs by itself.
 - **Decided with the cut:** polling is on by default, every 60 s; a
   5xx, a `429` or no answer makes the whole client wait, at most
   300 s between probes, a server's `Retry-After` honoured to 900 s;

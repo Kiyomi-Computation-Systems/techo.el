@@ -90,13 +90,16 @@ close-out under **Close-outs**, newest first.
 - **M2c is under way,** in three slices
   ([milestones.md](milestones.md#m2c-live-buffers-and-the-poll)):
   M2c1 (2026-12-17), 0i's live-buffer twins, and recovery reads
-  the buffers. **M2c2 is next:** the client backs off as a whole.
+  the buffers; M2c2 (2026-12-17), the client backs off as a
+  whole. **M2c3 is next:** the poll runs by itself.
 - **For the owner, from M2c1:** changing every line of a large
   Note in an open buffer blocks Emacs (200 KB: 90 s; 1 MB: 41
-  min): `replace-region-contents` is given no time limit. Three
+  min): `replace-region-contents` is given no time limit. Four
   guide gaps wait to be sent: a `503`'s `Retry-After` has no
   stated form; the guide names `429` only for a login; it does
-  not say a `503` is the server's state, not one route's.
+  not say a `503` is the server's state, not one route's; it
+  names no request that shows the server answers again (the
+  client probes with `GET /v1/changes/latest`).
 - **For the owner, from M2b3:** the kill sweep crosses no merge
   (about 7 more kill points a transport, and the harness must log
   each PUT's `If-Match`); a Note that missed a restore has no way
@@ -157,7 +160,7 @@ close-out under **Close-outs**, newest first.
 - **For M2b:** an edit not yet sent when a restore is learnt is sent
   once with the old mark and refused; the guide says to hold it back and
   read first ([restore-mark.md](restore-mark.md#open-for-the-owner)).
-- **For M2c:** while a sync is due a lost answer is set aside with the
+- **For M3a** (moved from M2c by the owner, 2026-12-17): while a sync is due a lost answer is set aside with the
   real ones, so "may have landed" is not noted; the same request ID goes
   again, which is safe. The models take the loss at once.
 - **For the owner:** a `413` that comes without the request-ID echo (a
@@ -170,8 +173,8 @@ close-out under **Close-outs**, newest first.
 - **For the owner:** after a second restore and a resume the shell
   forgets a landed ID it had given up on
   ([machines.md](machines.md)); rare, and no second node.
-- **For later** (the owner, 2026-12-13): when the server answers 5xx
-  the client should back off exponentially or break the circuit. Today
+- **Done in M2c2** (asked by the owner, 2026-12-13): when the server answers 5xx
+  the client should back off exponentially or break the circuit. Before,
   one Note's write waits twice as long before each resend
   (`techo-sync-backoff`) and stops after its budget
   (`techo-sync-attempt-budget`); nothing holds back the client's other
@@ -219,6 +222,40 @@ close-out under **Close-outs**, newest first.
 
 ## Close-outs
 
+### M2 slice M2c2: the client backs off as a whole (2026-12-17)
+
+- **Delivers:** any `5xx`, a `429` or no answer starts a
+  client-wide wait, held in memory
+  ([one-note.md](one-note.md#the-client-wide-wait)). Nothing is
+  sent and owed requests stay owed; at its end one probe goes,
+  spending no budget. Failures double the wait from 1 s to 300 s,
+  with jitter; `Retry-After` is a floor, to 900 s. Commands and a
+  sign-in probe at once unless that floor runs. A read's or a
+  lookup's `5xx` or `429` is a fault and a page's pauses the feed.
+  No machine table changed.
+- **Two rounds.** A read-only review found nothing unsafe, and
+  reproduced: an option set to 0 made probes loop for ever; a new
+  server address kept the old server's wait, and a sign-in waited
+  in silence; no spec pinned when the wait's timer fires; the
+  count never set back after an outage with nothing to send; "the
+  server answers again" said after a `401`; no jitter under a
+  `Retry-After`. All fixed.
+- **Decided here, for the owner to overrule:** a sign-in tries the
+  server at once, as a command does; an answered probe with
+  nothing real to send ends the wait and sets the count back; the
+  jitter goes before the cap, so no wait passes 300 s.
+- **Run, not reasoned:** a probe's `200` while a sync is due
+  changes nothing.
+- **Left:** a page whose failure paused the feed is asked again
+  only at the next poll (M2c3's timer); one page failure says two
+  lines (M2c3's said-once words); the most set to nil during a
+  wait, which only Techo's tests do.
+- **Evidence:** 928 ERT tests; 505 shell ERT specifications; the
+  [shell record](shell-mutations.md), 832 mutants: 830 killed, 2
+  survived, a quick record; `make check-slice`; the host's round
+  trip (318 checks a transport), kill sweep (25 points) and 33
+  breakages. `make check-all` was not run.
+
 ### M2 slice M2c1: live buffers, 0i's twins, and recovery reads the buffers (2026-12-17)
 
 - **Delivers:** recovery does not acknowledge a written intent (the
@@ -248,9 +285,8 @@ close-out under **Close-outs**, newest first.
 - **Left:** the large-Note refresh above; a feed item for a held
   Note still says the write path's buffer words; the write path
   still says "revert" to a buffer read in another coding.
-- **Evidence:** 897 ERT tests; 474 shell ERT specifications; the
-  [shell record](shell-mutations.md), 761 mutants: 759 killed, 2
-  survived, a quick record; `make check-slice`; the host's round
+- **Evidence:** 897 ERT tests; 505 shell ERT specifications; the
+  [shell record](shell-mutations.md), made again; `make check-slice`; the host's round
   trip (304 checks a transport), kill sweep (25 points) and
   breakages. `make check-all` was not run.
 
@@ -329,7 +365,7 @@ close-out under **Close-outs**, newest first.
 - **Guide gaps, for the owner:** rule 5 does not say a client may
   ask a person instead of merging; rule 9 does not say the read
   of step 1 stays good however long the lookups take.
-- **Evidence:** 867 ERT tests; 474 shell ERT specifications; the
+- **Evidence:** 867 ERT tests; 505 shell ERT specifications; the
   [shell record](shell-mutations.md), made again; a quick run of the store suite; the records check; the
   host's round trip (304 checks a transport), kill sweep (25
   points) and breakages. `make check-all` was not run.
@@ -352,7 +388,7 @@ close-out under **Close-outs**, newest first.
 - **Left:** a feed write after the merge landed leaves the undo
   record on the Note until the next save; the undo then refuses.
   A blocked undo still records the block, as a blocked take does.
-- **Evidence:** 849 ERT tests; 474 shell ERT specifications; the
+- **Evidence:** 849 ERT tests; 505 shell ERT specifications; the
   [shell record](shell-mutations.md), made again; a quick run of the store suite; the records check; the
   host's round trip (297 checks a transport), kill sweep (25
   points) and breakages. `make check-all` was not run.
@@ -379,7 +415,7 @@ close-out under **Close-outs**, newest first.
 - **Left:** see "For the owner, from M2b3" above. A file changed
   between a merge's read and its write makes the merge again at
   the next poll, not at once.
-- **Evidence:** 835 ERT tests; 474 shell ERT specifications; the
+- **Evidence:** 835 ERT tests; 505 shell ERT specifications; the
   [shell record](shell-mutations.md), made again; a quick run of the store suite; the records check; the
   host's round trip (295 checks a transport), kill sweep (25
   points) and breakages. `make check-all` was not run.
@@ -403,7 +439,7 @@ close-out under **Close-outs**, newest first.
   resolved only by forget and enrol. Whether a write refused live
   can land later is reasoned, not a guide promise: resolve drops
   given-up IDs without a lookup.
-- **Evidence:** 788 ERT tests; 474 shell ERT specifications; the
+- **Evidence:** 788 ERT tests; 505 shell ERT specifications; the
   [shell record](shell-mutations.md), made again; a quick run of the store suite; the records check; the
   host's round trip (286 checks a transport), kill sweep (25
   points) and breakages. `make check-all` was not run.
@@ -434,7 +470,7 @@ close-out under **Close-outs**, newest first.
 - **Also fixed:** the store suite's mutant `holds-after-the-sync` had
   no site since M2a2 moved its line; only the shell suite ran for
   M2a2, so nothing showed it.
-- **Evidence:** 771 ERT tests; 474 shell ERT specifications; the
+- **Evidence:** 771 ERT tests; 505 shell ERT specifications; the
   [shell record](shell-mutations.md), made again; a quick run of the store suite; the records check; the
   host's round trip (284 checks a transport), kill sweep (25
   points) and breakages. `make check-all` was not run.
@@ -467,7 +503,7 @@ close-out under **Close-outs**, newest first.
   of its excused specs became replayable); ERT specs and the round
   trip do. The loop guard is in memory: a restart costs one more
   start. The pin move to the guide's new text.
-- **Evidence:** 749 ERT tests; 474 shell ERT specifications; the
+- **Evidence:** 749 ERT tests; 505 shell ERT specifications; the
   [shell record](shell-mutations.md), made
   again, 32 of its mutants new and 17 re-pointed; the records check;
   the host's round trip (279 checks a transport), kill sweep
@@ -496,7 +532,7 @@ close-out under **Close-outs**, newest first.
 - **Left:** the replay holds the pure functions only; the 13
   explorations of `check-feed.py` are not replayed; the gone mark
   kept after a false `404` (for the owner, above).
-- **Evidence:** 721 ERT tests; 474 shell ERT specifications, each new
+- **Evidence:** 721 ERT tests; 505 shell ERT specifications, each new
   one seen to fail first; the [shell record](shell-mutations.md),
   made again; the machine and feed-contract records, their
   counts unchanged; the records check; the host's round trip (267
@@ -574,7 +610,7 @@ close-out under **Close-outs**, newest first.
   mark that no upload or queue run reaches
   ([restore-mark.md](restore-mark.md)); two reads of
   `/v1/changes/latest` at a new store's sign-in.
-- **Evidence:** 709 ERT tests; 474 shell ERT specifications, each new
+- **Evidence:** 709 ERT tests; 505 shell ERT specifications, each new
   one seen to fail first; every model, and the explored keys
   (`make check-models`); the tag, queue, machine, feed, shell, store and
   local-boundary mutation suites on the final files, each in its
@@ -632,7 +668,7 @@ close-out under **Close-outs**, newest first.
 - **For M2a1b**, found by its plan: a missing `snapshot` skips the body
   read; an empty page below `latest.seq` is taken as caught up; an
   unknown op stops the feed where the guide says "this node changed".
-- **Evidence:** 474 shell ERT specifications, each new one seen to
+- **Evidence:** 505 shell ERT specifications, each new one seen to
   fail first; the [shell record](shell-mutations.md), 58 of its
   mutants this slice's; the records check; the host's round trip (269
   checks a transport, a second Note in it), kill sweep and breakages.
@@ -725,7 +761,7 @@ close-out under **Close-outs**, newest first.
   ([one-note.md](one-note.md#waiting)). One row (a PUT out, the flag
   set elsewhere) no shell path reaches: one request is on the wire at
   a time; the replay alone holds it.
-- **Evidence:** 474 shell ERT specifications, each new one seen to
+- **Evidence:** 505 shell ERT specifications, each new one seen to
   fail first; the model broken once and all 14 runs seen to fail; the
   shell, machine, store, operations and tag suites; the records
   check; the host's round trip, kill sweep and breakages. `make
@@ -785,7 +821,7 @@ close-out under **Close-outs**, newest first.
 - **Findings** ([machines.md](machines.md)): one a person reaches
   today, the tag reorder that stops a Note
   ([one-note.md](one-note.md#waiting)); three nothing observes yet.
-- **Evidence:** 474 shell ERT specifications; the shell and store
+- **Evidence:** 505 shell ERT specifications; the shell and store
   suites; the records check; the host's round trip, kill sweep and
   breakages. `make check-all` was not run.
 
@@ -808,7 +844,7 @@ close-out under **Close-outs**, newest first.
 - **One spec changed:** a resume giving a waiting create a new budget
   ran on these combinations; it now runs on a table with the rows
   taken out.
-- **Evidence:** 474 shell ERT specifications; the shell, machine,
+- **Evidence:** 505 shell ERT specifications; the shell, machine,
   store, operations and tag suites; the records check; the host's
   round trip, kill sweep and breakages. `make check-all` was not run.
 
@@ -830,7 +866,7 @@ close-out under **Close-outs**, newest first.
   ([machines.md](machines.md)): one finding is reached today, rarely.
 - **Not done:** the four waiting combinations change the create table
   and are the next slice.
-- **Evidence:** 474 shell ERT specifications; the shell suite and its
+- **Evidence:** 505 shell ERT specifications; the shell suite and its
   record rewritten; the tag suite for the two model specs; the records check;
   the host's round trip, kill sweep and breakages. `create.json` grew
   from 352 kB to 1.3 MB; the tables and the explored keys are byte for
@@ -1676,7 +1712,7 @@ close-out under **Close-outs**, newest first.
   - **Tables:** 0j's generator now gives a row to every named and
     explored transition, so a quick second save or a stale answer no
     longer stops a Note.
-- **Evidence:** 474 shell ERT specifications (84 at the time); the
+- **Evidence:** 505 shell ERT specifications (84 at the time); the
   [mutation record](shell-mutations.md); fourteen deliberate breakages
   each fail `make check-e2e`.
 - **Review:** one read-only review found four faults that lose text,

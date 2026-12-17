@@ -31,6 +31,22 @@ Note round trip against a disposable server (`make check-e2e`).
   `M-x techo-sync-resolve` is the way out. A buffer with unsaved
   edits holds the merge until it is saved. A Note archived, trashed
   or moved on the server meanwhile stops, saying so.
+- When the server fails (a `5xx` or a `429`) or does not answer, the
+  client now waits as a whole: nothing is sent until the wait ends,
+  then one request tries the server. Each failed try doubles the
+  wait, from `techo-sync-backoff` (never under a second) up to the
+  new `techo-sync-backoff-most` (5 minutes). A server's
+  `Retry-After` is honoured up to 15 minutes. You are told once
+  when the wait starts (why, and until when) and once when the
+  server answers again. An outage costs each Note one request of
+  its budget, so Notes no longer stall in it. Poll, push, resume,
+  resolve or a login during the wait tries the server at once,
+  unless the server asked for a longer wait. Changing the server
+  address ends the old server's wait. `techo-sync-down` says why
+  and till when.
+- A node read's or a lookup's `429` or `502` no longer stops the
+  Note: it is read again. A page's `5xx` or `429` no longer stops
+  the feed: the next poll asks again.
 - When Techo has written a Note but not yet recorded the write as
   done (Emacs stopped, or the disk sync failed), it now checks the
   Note's open buffers and its auto-save file first. A buffer with

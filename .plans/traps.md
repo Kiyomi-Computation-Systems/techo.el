@@ -1346,3 +1346,19 @@ rule that avoids it.
   right after "same.org: 404 not_found". Reproduced 2026-12-16.
 - **Rule:** when a change ends a stop, look for that Note in the
   later trips' exact wire lists.
+
+## A stopped clock never reaches a command's deadline
+
+- **Expected:** stubbing `float-time` in a spec freezes only the
+  arithmetic under test.
+- **Happened:** a command that waits for the server loops until
+  `float-time` passes a deadline. With the clock stopped and a
+  request out on the fake wire it never returns; under a mutant the
+  runner times out and calls the run invalid.
+- **See it again:** in `test/techo-sync-test.el`, wrap a spec that
+  calls `techo-sync-keys` in `techo-sync-test-down` (the stopped
+  clock) instead of `techo-sync-test-down-real` and run it alone
+  under `timeout 40`: it is killed at 40 s, where the real clock
+  passes in 11 s. Reproduced 2026-12-17.
+- **Rule:** a spec that runs a command which waits for the server
+  keeps the real clock.

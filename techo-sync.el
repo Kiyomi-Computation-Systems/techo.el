@@ -122,6 +122,21 @@
 ;; review, `restored', for a resolve: never merged (slice M2b5).  A
 ;; recovery's copy after a restore stops the Note, as before.
 ;;
+;; The client backs off as a whole (slice M2c2).  Any 5xx, a 429 or no
+;; answer at all to a request of the session's own, a command's aside,
+;; starts the client-wide wait (`techo-sync--down', in memory only):
+;; nothing is sent till it ends, a request owed stays owed, and then one
+;; request, the probe (`GET /v1/changes/latest'), tries the server.  A
+;; failed probe doubles the wait, from `techo-sync-backoff' to
+;; `techo-sync-backoff-most', with jitter; a server's `Retry-After' is a
+;; floor on it.  An answered probe ends the wait, and the next real
+;; request answered sets its count back.  So an outage costs a Note one
+;; request of its budget, not all of them.  The person is told once when
+;; a wait starts and once when it ends; a command run during it tries
+;; the server at once, unless the server's `Retry-After' still runs.  A
+;; node read's or a lookup's 5xx or 429 is a fault, and a page's pauses
+;; the feed: neither stops anything.
+;;
 ;; The store (slice M1a, `techo-store.el', `.plans/store.md') keeps the
 ;; records, the server's fields and the sync record in SQLite.  Each
 ;; event is one transaction (`techo-sync--event'): everything it
@@ -203,8 +218,24 @@ A create's reads count too, as its sends do."
 (defcustom techo-sync-backoff 1.0
   "Seconds before the first resend of a create; each next waits twice as long.
 At most a minute.  The waits count the requests of the create's budget
-\(`techo-sync-attempt-budget')."
-  :type 'number
+\(`techo-sync-attempt-budget').  It is also the client-wide wait's
+first (`techo-sync-backoff-most'), where one not above 0 counts as 1 s."
+  :type '(restricted-sexp :tag "Seconds, above 0"
+                          :match-alternatives ((lambda (value) (and (numberp value) (> value 0)))))
+  :group 'techo)
+
+(defcustom techo-sync-backoff-most 300
+  "The longest client-wide wait, in seconds, while the server fails.
+When the server answers a 5xx or a 429, or does not answer, nothing is
+sent until the wait ends; then one request, the probe, tries the
+server again.  The first wait is `techo-sync-backoff', and each failure
+after it doubles it, up to this.  A server's `Retry-After' is a floor
+on it, honoured up to 900 seconds.  One not above 0 counts as the
+first wait.  Nil means no client-wide wait: for Techo's own tests only."
+  :type '(choice (const :tag "No client-wide wait (Techo's own tests)" nil)
+                 (restricted-sexp :tag "Seconds, above 0"
+                                  :match-alternatives
+                                  ((lambda (value) (and (numberp value) (> value 0))))))
   :group 'techo)
 
 (defcustom techo-sync-log-size 500
@@ -238,6 +269,11 @@ A send falling due (`dispatch'), an upload's read due again or its lost
 answer (`recover'), a create's lost answer (`restart'), each also at a
 restart of the session, and a resume.  No row for one of these makes
 the Note wait (`techo-sync--wait'); no row for any other stops it.")
+
+(defconst techo-sync-login-wait-most 900
+  "The longest wait, in seconds, a login's 429 gives: the guide's.
+A `Retry-After' longer than this is this long, for a login's wait and
+for the client-wide wait (`techo-sync-retry-after').")
 
 (defconst techo-sync-pending-retry 5
   "Seconds before the saves the store could not take are tried again.")
@@ -290,6 +326,17 @@ applied.")
 (defvar techo-sync--timer nil
   "The poll timer, while one runs.")
 
+(defvar techo-sync--down nil
+  "The client-wide wait while the server fails, or nil.
+\(:fails N :until TIME :floor TIME :why WORDS), as
+`techo-sync-down-after' gives it, and :asked when a command tried the
+server before its end (`techo-sync--ask-now').  :until is nil once a
+probe was answered: the failures stay counted till a real request is
+answered.  In memory only: a new session starts with none.")
+
+(defvar techo-sync--down-timer nil
+  "The timer that pumps when the client-wide wait ends, while one is armed.")
+
 (defvar techo-sync-log nil
   "What the shell did, newest first: each (TIME LEVEL TEXT).")
 
@@ -309,11 +356,14 @@ epoch.  `techo-sync--login-wait' joins it with the data directory's file.")
 
 (defun techo-sync--close ()
   "Close the session's store, then let go of its lock.
-The key, the request out, the feed, the poll timer and the pending
-saves go from memory; the save hook goes.  The logs stay."
+The key, the request out, the feed, the poll timer, the client-wide
+wait and its timer, and the pending saves go from memory; the save
+hook goes.  The logs stay."
   (let ((store techo-sync--store) (lock techo-sync--lock))
     (when techo-sync--timer (cancel-timer techo-sync--timer))
     (when techo-sync--pending-timer (cancel-timer techo-sync--pending-timer))
+    ;; A new session starts with no wait (slice M2c2).
+    (techo-sync--down-clear)
     (remove-hook 'after-save-hook #'techo-sync--after-save)
     (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil
           techo-sync--key nil techo-sync--key-server nil
@@ -725,6 +775,77 @@ A changes answer shows the mark (the guide, \"The restore mark\")."
    "GET" (techo-sync--url "/v1/changes" `((after ,cursor) (limit ,limit)))
    nil nil))
 
+;;;; The client-wide wait (slice M2c2): pure parts
+
+(defun techo-sync-failure (answer)
+  "Return in words why ANSWER is a failure of the server's; else nil.
+Any 5xx, a 429, and no answer at all: a timeout, a connection refused,
+any error of the transport but the client's own refusal to send
+\(`refused'), which never reached the server."
+  (let ((status (plist-get answer :status)) (lost (plist-get answer :error)))
+    (cond ((eq lost 'refused) nil)
+          (lost (let ((detail (plist-get answer :detail)))
+                  (format "no answer from the server (%s%s)" lost
+                          (if (and (stringp detail) (not (string-empty-p detail)))
+                              (concat ": " detail)
+                            ""))))
+          ((and (integerp status) (or (= status 429) (<= 500 status 599)))
+           (let ((code (alist-get 'code (techo-sync--json answer))))
+             (format "the server answered %d%s" status
+                     (if (stringp code) (concat " " code) "")))))))
+
+(defun techo-sync-down-after (down answer now jitter)
+  "Return the client-wide wait after ANSWER, a failure (`techo-sync-failure').
+DOWN is the wait before it, or nil; NOW is when ANSWER came, in
+seconds; JITTER is a fraction from 0 to 1.  The failures go up by one.
+The client's own wait is `techo-sync-backoff', doubled for each failure
+after the first, times 1 + JITTER/4, and at most
+`techo-sync-backoff-most' (nil: no most).  A first wait not above 0
+counts as 1 s, and a most not above 0 as the first wait: the wait is
+never none.  A `Retry-After' of whole seconds (`techo-sync-retry-after':
+a date is none) is a floor on it, times 1 + JITTER/4 too, at most
+`techo-sync-login-wait-most'.  Return (:fails N :until TIME :wait
+SECONDS :floor TIME :why WORDS): :floor is when that floor passes, nil
+with none; WORDS say why, as `techo-sync-failure' does, and what wait
+the server asked for.  Pure but for the two options it reads."
+  (let* ((fails (1+ (or (plist-get down :fails) 0)))
+         (first (if (> techo-sync-backoff 0) techo-sync-backoff 1))
+         (most (and techo-sync-backoff-most
+                    (if (> techo-sync-backoff-most 0) techo-sync-backoff-most first)))
+         (stretch (+ 1 (/ jitter 4.0)))
+         (doubled (* first (expt 2 (min 30 (1- fails)))))
+         (jittered (* doubled stretch))
+         (own (min (or most jittered) jittered))
+         (asked (techo-sync-retry-after (techo-http-header answer "retry-after")))
+         (held (and asked (min techo-sync-login-wait-most (* asked stretch))))
+         (wait (max own (or held 0)))
+         (why (techo-sync-failure answer)))
+    (list :fails fails
+          :until (+ now wait)
+          :wait wait
+          :floor (and held (+ now held))
+          :why (if asked (format "%s and asked Techo to wait %d s" why asked) why))))
+
+(defun techo-sync-down-p (down now)
+  "Return non-nil while the client-wide wait DOWN is still on at NOW.
+Nothing is sent then.  Once it ends only the probe goes; once a probe
+was answered (:until nil) the wait holds nothing back."
+  (let ((until (plist-get down :until)))
+    (and until (< now until))))
+
+(defun techo-sync-down-words (down now &optional signed-out)
+  "Return the client-wide wait DOWN at NOW in words for the person; or nil.
+Why, and till when; once it ended, that the server is tried again.
+SIGNED-OUT non-nil: that it is tried again after a login.  Nil once a
+probe was answered: it holds nothing back."
+  (cond ((null (plist-get down :until)) nil)
+        (signed-out
+         (format "%s: the server is tried again after you log in" (plist-get down :why)))
+        ((techo-sync-down-p down now)
+         (format "%s: nothing is sent till %s, then one request tries the server again"
+                 (plist-get down :why) (format-time-string "%T" (plist-get down :until))))
+        (t (format "%s: one request tries the server again now" (plist-get down :why)))))
+
 ;;;; Answers to events
 
 (defun techo-sync-answer-event (machine kind answer &optional rid)
@@ -733,7 +854,9 @@ KIND is `create', `put', `get' (the node read again) or `lookup'; RID
 is the request ID a create or a PUT carried.  A lost answer (a
 timeout, a broken connection, nothing sent) is `restart' for the
 create machine and `recover' for the upload machine, the models' one
-event for a timeout or a restart; a 5xx is `fault'.  So is an answer
+event for a timeout or a restart; a 5xx is `fault', and to a node
+read or a lookup so is any 5xx or a 429 (`techo-sync-failure', slice
+M2c2): the server failing, never a reason to stop.  So is an answer
 that is not Techo's word (the guide, \"The echo\"): one to a create
 or a PUT that does not carry RID back, a 401 aside, and a lookup's 404
 whose code is not `unknown_request'.  The request goes again within
@@ -752,13 +875,13 @@ Techo's refusal nor a request in doubt, and the Note stops on it
              (200 'found)
              (404 (if (equal code "unknown_request") 'not-so-far 'fault))
              (401 'unauthorized)
-             ((or 500 503 504) 'fault)))
+             ((guard (techo-sync-failure answer)) 'fault)))
           ((eq kind 'get)
            (pcase status
              (200 'head)
              (404 'not-found)
              (401 'unauthorized)
-             ((or 500 503 504) 'fault)))
+             ((guard (techo-sync-failure answer)) 'fault)))
           ((eql status 401) 'unauthorized)
           ((not (techo-sync--echo-p answer rid)) (and (not (eql status 413)) 'fault))
           (t (pcase status
@@ -2198,12 +2321,14 @@ create's merge, which is not in this slice."
 The wire takes one request at a time, a sync due sends only its own
 read, a stopped or waiting Note sends nothing until it goes on, and
 nothing is sent before the session signs in (a restart's steps come
-first) or while a command waits for the server: the pump sends what is
-owed once it can."
+first), while a command waits for the server, or while the client-wide
+wait holds anything back, till its probe is answered
+\(`techo-sync--gate'): the pump sends what is owed once it can."
   (let ((record (plist-put (techo-sync-record id) :owed kind)))
     (techo-store-put-record techo-sync--store id record)
     (unless (or techo-sync--out (plist-get record :stopped) (plist-get record :waiting)
                 (null techo-sync--key) techo-sync--hold
+                (plist-get techo-sync--down :until)
                 (plist-get (techo-store-sync techo-sync--store) :suspect))
       (techo-sync--send-owed id))))
 
@@ -2299,9 +2424,11 @@ never sent; the person logs in there."
 
 (defun techo-sync--address-changed ()
   "Sign out, in memory, when the server is not the one the key signed in to.
-The work is kept; nothing is sent until a login at the new address."
+The work is kept; nothing is sent until a login at the new address.
+The old server's wait ends with it (`techo-sync--down')."
   (when (and techo-sync--key (not (techo-sync--session-key)))
     (setq techo-sync--key nil techo-sync--key-server nil)
+    (techo-sync--down-clear)
     (techo-sync--log 'user "The server address changed: log in again.  \
 Edits are kept, and the key was not sent to the new address.")))
 
@@ -2313,12 +2440,14 @@ Edits are kept, and the key was not sent to the new address.")))
                        (plist-get request :headers)))
     request))
 
-(defun techo-sync--send (request label handler &optional key token id)
+(defun techo-sync--send (request label handler &optional key token id kind)
   "Send REQUEST, logged as LABEL; call HANDLER with the answer and its token.
 KEY overrides the session's key; TOKEN, the callback token, is a new
-one unless given; ID names the Note the request is for.  One request is
-on the wire at a time.  Inside an event the request goes on the wire
-once the event commits, never before (`techo-sync--event').  A
+one unless given; ID names the Note the request is for.  KIND is
+`command' for a command's request, which neither starts nor ends the
+client-wide wait, `probe' for the probe, nil for any other.  One
+request is on the wire at a time.  Inside an event the request goes on
+the wire once the event commits, never before (`techo-sync--event').  A
 transport that signals is answered (:error not-sent).  Return the
 token."
   (when techo-sync--out
@@ -2344,7 +2473,8 @@ token."
                                             (error-message-string problem)
                                             authorized)))))))))
     (setq techo-sync--out (list :token token :label label :id id
-                                :session (and (null key) (techo-sync--session-key) t)))
+                                :session (and (null key) (techo-sync--session-key) t)
+                                :kind kind))
     (if techo-sync--in-event
         (push send techo-sync--event-sends)
       (funcall send))
@@ -2352,15 +2482,21 @@ token."
 
 (defun techo-sync--answered (token request label handler sent answer)
   "Take ANSWER to the request TOKEN, REQUEST, sent at SENT as LABEL, by HANDLER.
-An error in HANDLER stops the Note the request was for, or the feed,
-and clears the request: the person can resume."
+The client-wide wait takes it first, but for a command's
+\(`techo-sync--server-answered').  An error in HANDLER stops the Note
+the request was for, or the feed, and clears the request: the person
+can resume."
   (when (eql token (plist-get techo-sync--out :token))
     (let ((id (plist-get techo-sync--out :id)) (start (float-time))
-          (session (plist-get techo-sync--out :session)))
+          (session (plist-get techo-sync--out :session))
+          (kind (plist-get techo-sync--out :kind)))
       (setq techo-sync--out nil)
       ;; Decision I12: a 401 to the session's key ends that key for good.
       (when (and session (eql (plist-get answer :status) 401))
         (techo-sync--key-refused))
+      ;; A command's answers neither start the wait nor end it.
+      (unless (eq kind 'command)
+        (techo-sync--server-answered answer (eq kind 'probe)))
       (unwind-protect
           (condition-case problem
               (funcall handler answer token)
@@ -2395,18 +2531,158 @@ and clears the request: the person can resume."
 
 (defun techo-sync--pump ()
   "Put the next request on the wire, when it is free and the session signed in.
-One event (`techo-sync--pump-1').  Before a sign-in nothing is asked
-of the store, so a timer left by an ended session opens none.  Outside
-an event, a merge due goes into its file first (`techo-sync--apply-due'),
-so the merge's request is among those due."
+One event, as the client-wide wait lets (`techo-sync--pump-gated').
+Before a sign-in nothing is asked of the store, so a timer left by an
+ended session opens none.  Outside an event, a merge due goes into its
+file first (`techo-sync--apply-due'), so the merge's request is among
+those due: the wait holds back what is sent, not what is written."
   (techo-sync--address-changed)
   (when (and techo-sync--key (not techo-sync--out) (not techo-sync--hold))
     (unless techo-sync--in-event (techo-sync--apply-due))
-    (techo-sync--event #'techo-sync--pump-1)))
+    (techo-sync--event #'techo-sync--pump-gated)))
 
 (defun techo-sync--pump-timer ()
   "Pump, for a timer: a store that cannot open is logged, never signalled."
   (techo-sync--background #'techo-sync--pump))
+
+;;;; The client-wide wait (slice M2c2)
+
+(defun techo-sync-down ()
+  "Return why nothing is sent now, the server failing, and till when; or nil.
+The client-wide wait (`techo-sync--down') in words, while it holds
+anything back: till its end, then while its probe is out.  Signed
+out, that the server is tried again after a login."
+  (techo-sync-down-words techo-sync--down (float-time) (null (techo-sync--session-key))))
+
+(defun techo-sync--jitter ()
+  "Return a random fraction from 0 to 1, the client-wide wait's jitter."
+  (/ (random 1001) 1000.0))
+
+(defun techo-sync--down-clear ()
+  "End the client-wide wait, and cancel the timer armed for its end."
+  (when techo-sync--down-timer
+    (cancel-timer techo-sync--down-timer))
+  (setq techo-sync--down nil techo-sync--down-timer nil))
+
+(defun techo-sync--down-end ()
+  "End the client-wide wait: the server answers again.  Say so."
+  (techo-sync--down-clear)
+  (techo-sync--log 'user "the server answers again: syncing goes on"))
+
+(defun techo-sync--down-arm ()
+  "Arm the timer that pumps when the client-wide wait ends; cancel the last.
+None once a probe was answered.  A millisecond past the end, so the
+timer never meets a wait that still runs by a rounding."
+  (when techo-sync--down-timer (cancel-timer techo-sync--down-timer))
+  (let ((until (plist-get techo-sync--down :until)))
+    (setq techo-sync--down-timer
+          (and until (run-at-time (+ 0.001 (max 0 (- until (float-time)))) nil
+                                  #'techo-sync--pump-timer)))))
+
+(defun techo-sync--gate ()
+  "Return what the pump may send now, by the client-wide wait.
+`wait' while it runs (`techo-sync-down-p'): nothing.  `probe' once it
+has ended: the probe alone.  `open' with no wait, or once a probe was
+answered: whatever is due."
+  (cond ((null (plist-get techo-sync--down :until)) 'open)
+        ((techo-sync-down-p techo-sync--down (float-time)) 'wait)
+        (t 'probe)))
+
+(defun techo-sync--pump-gated ()
+  "Put the next request on the wire, within the client-wide wait.
+In the pump's event.  While the wait runs, nothing; once it has ended,
+the probe (`techo-sync--send-probe'); else what is due
+\(`techo-sync--pump-1').  The create's, the mark left behind's and the
+sync's own waits are each kept on their records, and a request is due
+only once both its own and this one are over.  The first pump after a
+probe was answered (:lifted) ends the wait when it sends nothing: no
+real request is left to fail, so the outage is over
+\(`techo-sync--down-end'); when it sends one, that request's answer
+decides, as any real request's does."
+  (pcase (techo-sync--gate)
+    ('wait nil)
+    ('probe (techo-sync--send-probe))
+    (_ (techo-sync--pump-1)
+       (when (plist-get techo-sync--down :lifted)
+         (if techo-sync--out
+             (setq techo-sync--down (plist-put (copy-sequence techo-sync--down) :lifted nil))
+           (techo-sync--down-end))))))
+
+(defun techo-sync--send-probe ()
+  "Send the probe, the feed's end, `latest', to try the server again.
+It is no Note's request and not the sync's own read, so it spends no
+budget.  The client-wide wait takes its answer first
+\(`techo-sync--server-answered'), then the client's sync, as any
+answer's (`techo-sync--sync-answer'): a new mark brings a sync.  Not
+`/health', which answers without the database."
+  (techo-sync--send (techo-sync-sync-request) "probe"
+                    (lambda (answer _token)
+                      (when (plist-get answer :status)
+                        (techo-sync--event
+                         (lambda () (techo-sync--sync-answer answer nil)))))
+                    nil nil nil 'probe))
+
+(defun techo-sync--server-answered (answer probe)
+  "Take ANSWER, to a request of the session's own, as news of the server.
+PROBE is non-nil for the probe's.  Signed out, by a 401 to this request
+or before it came, there is no wait, and nothing is said: a stale
+answer starts none, and the server that answered a 401 is up.  An
+answer the transport refused to send tells nothing of the server: the
+wait stays as it was, a refused probe's as long again
+\(:wait), so no probe loops.  A failure (`techo-sync-failure') starts
+the client-wide wait, or makes it longer (`techo-sync-down-after'),
+and arms the timer for its end; the person is told when a wait starts
+with none running, and when the probe a command asked for failed.  Any
+other answer to the probe ends the wait (:lifted, see
+`techo-sync--pump-gated'), but its failures stay counted: an answer to
+a real request ends it for good, and says so.  With
+`techo-sync-backoff-most' nil nothing waits."
+  (let* ((down techo-sync--down) (now (float-time))
+         (why (and techo-sync-backoff-most (techo-sync-failure answer))))
+    (cond ((null (techo-sync--session-key)) (techo-sync--down-clear))
+          ((eq (plist-get answer :error) 'refused)
+           (when (and probe (plist-get down :until))
+             (setq techo-sync--down
+                   (plist-put (copy-sequence down) :until (+ now (plist-get down :wait))))
+             (techo-sync--down-arm)))
+          (why
+           (setq techo-sync--down (techo-sync-down-after down answer now (techo-sync--jitter)))
+           (techo-sync--down-arm)
+           (techo-sync--log (if (and (plist-get down :until) (not (plist-get down :asked)))
+                                'step 'user)
+                            "%s%s" (techo-sync-down-words techo-sync--down now)
+                            (if (plist-get down :until) "" ".  Edits are kept")))
+          ((null down))
+          (probe
+           ;; The timer has run, or runs once more to no effect.
+           (setq techo-sync--down (thread-first (copy-sequence down)
+                                                (plist-put :until nil)
+                                                (plist-put :lifted t)))
+           (techo-sync--log 'step "the server answered the probe: the next request goes"))
+          (t (techo-sync--down-end)))))
+
+(defun techo-sync--ask-now ()
+  "Try the server now, for a command the person ran during the client-wide wait.
+Or a sign-in.  One probe goes at once, unless the `Retry-After' the
+server gave still runs: then nothing is sent, and the person is told
+when it ends, after which a command tries the server.  The probe goes
+at the next pump, the command's own or the timer's, armed for now."
+  (let ((down techo-sync--down) (now (float-time)))
+    (when (techo-sync-down-p down now)
+      (if (and (plist-get down :floor) (< now (plist-get down :floor)))
+          (techo-sync--log 'user "%s: nothing is sent till %s; after that, a command \
+tries the server at once" (plist-get down :why) (format-time-string "%T" (plist-get down :floor)))
+        (setq techo-sync--down (thread-first (copy-sequence down)
+                                             (plist-put :until now)
+                                             (plist-put :asked t)))
+        (techo-sync--down-arm)
+        (techo-sync--log 'step "a command tries the server now, before the wait's end")))))
+
+(defun techo-sync--command-now (function)
+  "Call FUNCTION for a command that sends, as `techo-sync--command' does.
+During the client-wide wait the person asked for it now: the server is
+tried first (`techo-sync--ask-now')."
+  (techo-sync--command (lambda () (techo-sync--ask-now) (funcall function))))
 
 (defun techo-sync--pump-1 ()
   "Put the next request on the wire, when it is free and the session signed in.
@@ -2533,7 +2809,9 @@ event it waits on goes again only on new facts (`techo-sync--tried-again')."
 
 (defun techo-sync-busy-p ()
   "Return non-nil while a request is out or work waits for the wire now.
-A stalled sync waits for the person, and the work behind it with it.
+Work owed or due while the client-wide wait holds it back counts too:
+it goes once the probe is answered.  A stalled sync waits for the
+person, and the work behind it with it.
 A waiting Note does not count: it waits for its facts to change, or
 for the person.  With no store open, only a request out counts: no
 store is opened."
@@ -3092,9 +3370,11 @@ in this slice" :hash hash))
 ;;;###autoload
 (defun techo-sync-push ()
   "Send whatever is due now.
-When no store opens, return why (`techo-sync--command')."
+During the client-wide wait the server is tried now, with one request
+\(`techo-sync--ask-now').  When no store opens, return why
+\(`techo-sync--command')."
   (interactive)
-  (techo-sync--command (lambda () (techo-sync--open) (techo-sync--pump))))
+  (techo-sync--command-now (lambda () (techo-sync--open) (techo-sync--pump))))
 
 ;;;###autoload
 (defun techo-sync-forget (file)
@@ -3130,10 +3410,12 @@ in review (`:review') stays so, its reason and its ways out said
 again (`techo-sync-resolve'); a stop or a wait it has goes, so a
 resolve can take it.  A write into its file held by a buffer is said
 instead, in its words (`techo-sync--intent-words').  One event, with
-what it sends.  When no store opens, return why (`techo-sync--command')."
+what it sends.  During the client-wide wait the server is tried now,
+with one request (`techo-sync--ask-now').  When no store opens,
+return why (`techo-sync--command')."
   (interactive (list (or (buffer-file-name)
                          (user-error "Techo: this buffer visits no file"))))
-  (techo-sync--command
+  (techo-sync--command-now
    (lambda () (techo-sync--event (lambda () (techo-sync--resume-1 file))))))
 
 (defun techo-sync--resume-1 (file)
@@ -3204,12 +3486,14 @@ written into the file, and an open buffer, as a feed write is
 \(`techo-sync--write-target'), and nothing is sent; what holds a feed
 write, such as unsaved edits, leaves the review as it was, saying
 why.  Either way nothing is changed when the command refuses
-\(`techo-sync-resolve-problem'), and the person is told why.  When no
-store opens, return why (`techo-sync--command')."
+\(`techo-sync-resolve-problem'), and the person is told why.  During the
+client-wide wait the server is tried now, with one request
+\(`techo-sync--ask-now').  When no store opens, return why
+\(`techo-sync--command')."
   (interactive (list (or (buffer-file-name)
                          (user-error "Techo: this buffer visits no file"))
                      current-prefix-arg))
-  (techo-sync--command
+  (techo-sync--command-now
    (lambda ()
      (techo-sync--open)
      (if (null (techo-sync--record-of-file file))
@@ -3410,11 +3694,13 @@ unencrypted; use https:, or set `techo-sync-allow-plain-http'" host)))))
   "Send REQUEST, logged as LABEL, with KEY, and wait for its answer.
 For the login command only: the person who ran it waits for it.
 Emacs keeps running timers and processes meanwhile, so no event may be
-open: a timer's event would nest in it."
+open: a timer's event would nest in it.  A command's request neither
+waits for the client-wide wait nor starts it."
   (when techo-sync--in-event
     (error "Techo: a login cannot wait inside an event"))
   (let ((answer nil) (deadline (+ (float-time) techo-http-timeout 10)))
-    (techo-sync--send request label (lambda (got _token) (setq answer got)) key)
+    (techo-sync--send request label (lambda (got _token) (setq answer got)) key
+                      nil nil 'command)
     (while (and (not answer) (< (float-time) deadline))
       (accept-process-output nil 0.05))
     (or answer (progn (setq techo-sync--out nil) '(:error timeout)))))
@@ -3437,7 +3723,8 @@ RECORDED says it is already.  A cursor kept from an earlier session
 stays: the feed goes on from it.  Every key left for revoking is
 revoked with KEY.  A Note or a sync that a 401 stalled is resumed.  A
 sync stalled for another reason, in this session or an earlier one, is
-shown again.
+shown again.  During the client-wide wait the server is tried now, as
+a command does (`techo-sync--ask-now').
 Return `signed-in', or `lost' when the feed's end cannot be read."
   (unless recorded (techo-sync--record-key user account))
   (techo-sync--signed-in-1 key))
@@ -3483,6 +3770,8 @@ its key was made (`techo-sync--leave-new-key'), is left no more."
       ;; A sync stalled in an earlier session is shown again, each session.
       (let ((stall (techo-sync-sync-stop)))
         (when stall (techo-sync--log 'stop "%s" stall)))
+      ;; The person's: during a wait it tries the server now, as a poll.
+      (techo-sync--ask-now)
       (techo-sync--pump))
     outcome))
 
@@ -3573,9 +3862,6 @@ stale one cannot stop it."
           (when (and temp (file-exists-p temp)) (delete-file temp)))
       (error 'bind-failed))))
 
-(defconst techo-sync-login-wait-most 900
-  "The longest wait, in seconds, a login's 429 gives: the guide's.")
-
 (defun techo-sync-login-waits (text now)
   "Return the login waits in TEXT still running at NOW, seconds since the epoch.
 TEXT is the login-wait file's: one printed alist of (ADDRESS . UNTIL).
@@ -3598,9 +3884,10 @@ form holds no wait.  Nothing in TEXT is evaluated."
 (defun techo-sync-retry-after (value)
   "Return the wait in VALUE, a Retry-After header's text, in seconds, or nil.
 Only a whole number above zero is a wait; one above
-`techo-sync-login-wait-most' is that many seconds."
+`techo-sync-login-wait-most' is that many seconds.  A date is none.
+For a login's 429 and for the client-wide wait (`techo-sync-down-after')."
   (and (stringp value)
-       (string-match-p "\\`[0-9]\\{1,9\\}\\'" value)
+       (string-match-p "\\`[0-9]+\\'" value)
        (let ((seconds (string-to-number value)))
          (and (> seconds 0) (min seconds techo-sync-login-wait-most)))))
 
@@ -4019,8 +4306,9 @@ refused meanwhile, (:error signed-out), and nothing is sent."
 Decision I4.  Nothing more is sent.  If the server does not answer, the
 key is left for the next login's key to revoke.  The key is dropped
 from auth-source where the backend can; where it cannot, the person is
-told it is still there.  Return `signed-out', or `not-signed-in'; when
-no store opens, why (`techo-sync--command')."
+told it is still there.  The client-wide wait ends.  Return
+`signed-out', or `not-signed-in'; when no store opens, why
+\(`techo-sync--command')."
   (interactive)
   (techo-sync--command #'techo-sync--logout))
 
@@ -4043,6 +4331,9 @@ no store opens, why (`techo-sync--command')."
                                            :status)
                                 200)))
              (left (and user (techo-sync--key-drop user))))
+        ;; After the revoke, which waited for the request out: no answer
+        ;; is left to start a wait again (slice M2c2).
+        (techo-sync--down-clear)
         (techo-sync--event
          (lambda ()
            (techo-sync--key-dead)
@@ -4762,10 +5053,11 @@ Changed in place, and only then; none is added where none was."
   "Ask the feed what changed since the stored cursor, and apply it.
 First each Note behind the server is tried again.  A stopped feed
 starts again from the same cursor.  During a page, the poll is kept
-for when the page ends.  When no store opens, return why
-\(`techo-sync--command')."
+for when the page ends.  During the client-wide wait the server is
+tried now, with one request (`techo-sync--ask-now').  When no store
+opens, return why (`techo-sync--command')."
   (interactive)
-  (techo-sync--command #'techo-sync--poll))
+  (techo-sync--command-now #'techo-sync--poll))
 
 (defun techo-sync--poll-timer ()
   "Poll, for the poll timer: a store that cannot open is logged."
@@ -5080,7 +5372,9 @@ came to the feed (its restore mark was left behind); poll again")
 
 (defun techo-sync--page-answer (answer)
   "Check the page ANSWER, then apply its items in order.
-A 410 starts the feed again, in an event of its own
+No answer, any 5xx or a 429 (`techo-sync-failure') pauses the feed:
+the cursor stays, and the next poll asks the page again.  A 410
+starts the feed again, in an event of its own
 \(`techo-sync--start-again'), unless it answers a page after the
 cursor `latest' gave, no page applied since, the mark unchanged: that
 stops the feed, rather than start again in a loop, and the stop keeps
@@ -5091,6 +5385,11 @@ that cursor (`:fresh'), so each poll's 410 to it stops again."
            (setq techo-sync--feed nil)
            (techo-sync--log 'user "no answer to the feed's page (%s): poll \
 again later" (plist-get answer :error)))
+          ((techo-sync-failure answer)
+           ;; The server failing pauses the feed, as no answer does (M2c2).
+           (setq techo-sync--feed nil)
+           (techo-sync--log 'user "the feed's page: %s; poll again later"
+                            (techo-sync-failure answer)))
           ((and (eql status 410) (plist-get techo-sync--feed :fresh)
                 (equal (plist-get techo-sync--feed :fresh) (techo-sync-field :cursor)))
            (let ((fresh (plist-get techo-sync--feed :fresh)))
