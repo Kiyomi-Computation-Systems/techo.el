@@ -1,7 +1,7 @@
 """Executable design model for one existing Note. Run with Python 3.10+.
 
 Slice 0c, round 5: every PUT carries a request ID (Techo-Request-Id), the
-server's slice 10, at the pin aab486a (there since 453cf48, slice 0g). One
+server's slice 10, at the pin c2e63f0 (there since 453cf48, slice 0g). One
 frozen request keeps one ID; after a lost answer it is sent again, the same,
 and the server replays a write that landed. The oracle knows which request
 made each revision.

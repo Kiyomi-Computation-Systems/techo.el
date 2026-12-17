@@ -34,11 +34,11 @@ close-out under **Close-outs**, newest first.
   ([local-boundary.md](local-boundary.md)); the create and upload machines
   on the server's request ID ([note-create.md](note-create.md),
   [note-upload.md](note-upload.md)).
-- **The server pin is `aab486a`** ([server_pin.py](server_pin.py)), Techo
+- **The server pin is `c2e63f0`** ([server_pin.py](server_pin.py)), Techo
   `main` after its slice 13, the OpenAPI description, and its guide
-  PRs #42 to #49 (moved from `fc17c17` on 2026-12-15). Both server
+  PRs #42 to #51 (moved from `aab486a` on 2026-12-16). Both server
   probes, `make check-e2e`, its kill sweep and its breakages pass
-  there, on the host, 2026-12-15.
+  there, on the host, 2026-12-16.
 - **The models and the tables hold the restore mark** (M1r2,
   [restore-mark.md](restore-mark.md)): a mark kept with every base, a
   sync whose own read gives the mark, nothing settled or sent while it
@@ -97,14 +97,25 @@ close-out under **Close-outs**, newest first.
   them): "After a `412` `precondition_failed`, a read of the node
   shows a revision past the one you expected." "`GET /v1/nodes/{id}`
   answers the whole node, `body` included."
+- **For the owner: "rule 9" names nothing in the guide now.** Its
+  request-ID rules end at 6 since the server's #47; what the code,
+  specs and records call rule 9 is the section "Giving a request
+  up" (rules 7 and 8 are gone too). Some 200 mentions; renaming
+  them is a mechanical slice of its own.
+- **M2b's four guide gaps were sent** to the server session on
+  2026-12-16 and are in Techo PR #52, open: not contract until it
+  is on `main`. Two sentences were reworded there. What this build
+  does, by that session's word: under one mark revisions only
+  grow, so a head at or below the revision sent comes only of a
+  restore, and reading it again within the budget cannot help.
 - **For the owner: the records check forces a whole shell run a
   slice.** It fails when the shell record's count is not the suite's,
   so each slice that adds a mutant pays about two hours. A quick run
   that may write the record would end that.
 - **The server's guide moved** (its `main`, `dc55c72`): seven of the
   gaps below are now its text, and the 48-character cursor's `410`
-  is no longer in it. The pin is still `aab486a`; moving it is a
-  slice of its own.
+  is no longer in it. The pin moved past it, to `c2e63f0`, on
+  2026-12-16.
 - **For the owner:** a Note gone at its read after a start again
   still sends a waiting edit from its old base: refused, held, then
   dead. No harm, one pointless request.
@@ -121,7 +132,7 @@ close-out under **Close-outs**, newest first.
   later." "A page is empty only when your `after` is at
   `latest.seq`." Also: the client takes a cursor of up to 65,536
   bytes where the guide says at most 255 characters.
-- **The pin is at the guide's newest text** (`aab486a`, 2026-12-15).
+- **At `aab486a` (2026-12-15) the guide gained four things.**
   The client already does two of its four new things: no write while a
   read shows no mark, and a lookup's other `404` settles nothing. The
   unsent edit read first is M2b's, below. A body's `id:` link is for
@@ -200,6 +211,30 @@ close-out under **Close-outs**, newest first.
 
 ## Close-outs
 
+### The pin moves to c2e63f0 (2026-12-16)
+
+- **What moved:** the server's guide PRs #50 and #51 and no server
+  code: `git diff aab486a c2e63f0` touches `docs/api.md`,
+  `docs/openapi.yaml` and `tests/openapi.sls` only.
+- **The guide now says:** a page of changes is empty only when
+  `after` is at `latest.seq`; an item's `node` is at the item's
+  revision or later and always has a `snapshot`; `latest`'s cursor
+  and `seq` are read at one moment; a cursor expires only at a
+  restore; `Techo-Mark` is on a `410`; an archived or trashed node
+  answers a read `200`; an unknown key is refused after the path
+  and headers are checked. The paragraph on the 48-character
+  cursor is gone.
+- **The client:** nothing changed. It already refuses a page that
+  breaks the first two; they were "what this build does" and are
+  now promised.
+- **Citations:** `make renumber-citations FROM=aab486a APPLY=1`
+  moved 3. One, the link routes' lines in
+  [server-ask-request-id.md](server-ask-request-id.md), was read by
+  hand: its text changed and its lines did not.
+- **Evidence:** both server probes, `make check-e2e`, the kill
+  sweep and the breakages at the pin, on the host; the records
+  check. `make check-all` was not run.
+
 ### M2 slice M2b5: rule 9's lookups, and a hold not as it was (2026-12-16)
 
 - **Delivers:** after a final `412` every request given up is
@@ -243,7 +278,7 @@ close-out under **Close-outs**, newest first.
   save kept but could not use; after two merges in a row, an undo
   that reached only the first merge; and two claims no spec held
   (the server's `TECHO_AT` kept, a blocked write). All fixed.
-- **Decided here, for the owner to overrule:** after two merges in
+- **Decided here, approved by the owner 2026-12-16:** after two merges in
   a row the undo goes back to the text the person saved, not one
   merge at a time; the undo keeps the server's `TECHO_AT`.
 - **Left:** a feed write after the merge landed leaves the undo

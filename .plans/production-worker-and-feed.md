@@ -29,9 +29,9 @@ general serialization, feed ingestion or editor responsiveness.
 
 The sibling Techo checkout was first inspected at
 `2f0075a4b77ed54deb292384b9704f883aa99d6e`, on `slice-7b-search` (historical:
-that commit is on no branch now). The server pin is `aab486a`, `main` after
+that commit is on no branch now). The server pin is `c2e63f0`, `main` after
 slice 13, the OpenAPI description, and the guide's changes of its PRs #42
-to #49; the guide stays the contract ([server_pin.py](server_pin.py)).
+to #51; the guide stays the contract ([server_pin.py](server_pin.py)).
 Its [API](../../techo/docs/api.md),
 [routes](../../techo/src/techo/node-routes.sls),
 [store](../../techo/src/techo/node-store.sls) and

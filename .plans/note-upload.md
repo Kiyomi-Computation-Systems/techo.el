@@ -17,11 +17,11 @@ commands and Task commands are the [operation queue](operations.md)'s (slice
 [rebase](operations.md#the-rebase-d).
 
 **Two kinds of server fact.** Facts cited by file and line hold at the
-pin, Techo `main` `aab486a`: paths are in the Techo repository
+pin, Techo `main` `c2e63f0`: paths are in the Techo repository
 (`docs/api.md`, `src/techo/*.sls`; `circuit` is the `vendor/circuit`
 submodule at `45697ce`). They were first read at `eec26de`; slices 0g
 (to `453cf48`) and M1r1 (to `6c2d7a1`), and the moves of 2026-12-06 (to
-`748a236`), 2026-12-13 (to `4b829a3`), 2026-12-14 (to `fc17c17`) and 2026-12-15 (to `aab486a`), moved the pin and re-checked each line there. The request ID, the server's **slice 10**, is at the pin: its
+`748a236`), 2026-12-13 (to `4b829a3`), 2026-12-14 (to `fc17c17`), 2026-12-15 (to `aab486a`) and 2026-12-16 (to `c2e63f0`), moved the pin and re-checked each line there. The request ID, the server's **slice 10**, is at the pin: its
 contract is the guide, `docs/api.md`, "Request IDs", and what its plan
 says beyond the guide is what this build does. Those facts are cited from the plan,
 `techo/.plans/2026-11-30-slice-10-request-id.md` (2026-11-30), by section.
@@ -321,7 +321,7 @@ one").
 | 401 | `unauthorized` | Not applied: the key is judged first | Stall; resume sends the same request | `node-routes.sls:87`, `node-routes.sls:121-122`, `api.md:1519-1520` |
 | 503 | `unavailable` | Not applied: the database refused before the job ran, or the worker's queue was full or it stopped before the job ran | Send the same request again | `transaction.sls:137-145`, `doorway.sls:594-629`, `app.sls:78-80`; circuit `src/circuit/worker/machine.sls:271-288`, `414-431`, `src/circuit/worker/shell.sls:655-677` |
 | 500 | `internal` | Maybe applied: the answer is built after the commit | Send the same request again | `app.sls:80`, `auth.sls:218-219`, `auth.sls:338`, `node-routes.sls:74-75`, `transaction.sls:159` |
-| 504 | `timeout` | Maybe applied: a running write is never interrupted | Send the same request again | `app.sls:23-26`, `app.sls:81`, `doorway.sls:29-30`, `api.md:1525` |
+| 504 | `timeout` | Maybe applied: a running write is never interrupted | Send the same request again | `app.sls:23-26`, `app.sls:81`, `doorway.sls:29-30`, `api.md:1528` |
 
 The ID commits with the write, so after a 500, a 504 or no answer the resend
 is replayed if the first copy landed (the plan, rule 1). A read that answers
@@ -475,7 +475,7 @@ Refuse these before freezing, with the error shown on the save. No code yet.
 | Request ID | A lower-case UUID, one per frozen request | the plan, "The header" |
 | Title | At most 1,000 characters | `nodes.sls:77-79`, `nodes.sls:330`, `api.md:169` |
 | Body | At most 1,048,576 bytes of UTF-8 | `nodes.sls:69-71`, `nodes.sls:335-342`, `api.md:170` |
-| Whole request | At most 2,097,152 bytes of JSON | `nodes.sls:73-75`, `api.md:1490`, `api.md:1522-1524` |
+| Whole request | At most 2,097,152 bytes of JSON | `nodes.sls:73-75`, `api.md:1490`, `api.md:1525-1527` |
 | U+0000 | Not in the title or the body | `nodes.sls:240-245`, `nodes.sls:331`, `nodes.sls:336`, `api.md:177` |
 | Content type | 1 to 255 of U+0020-U+007E, with a `/` | `nodes.sls:214`, `nodes.sls:247-257`, `api.md:171` |
 | Props | At most 4,096 bytes of the client's own canonical text, for kinds whose form it knows | `props.sls:23-28`, `props.sls:47-50`, `api.md:573` |
@@ -728,7 +728,7 @@ run against the whole suite: [mutation record](tag-model-mutations.md),
 
 ## Open
 
-- **The request ID is at our pin,** `aab486a` (since slice 0g's `453cf48`;
+- **The request ID is at our pin,** `c2e63f0` (since slice 0g's `453cf48`;
   moved again in M1r1 and on 2026-12-06). The guide describes no Techo
   older than its first release, and this client runs against none: an
   answer without the echo is a fault ([above](#an-answer-that-is-not-techos)).
