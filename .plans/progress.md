@@ -34,11 +34,11 @@ close-out under **Close-outs**, newest first.
   ([local-boundary.md](local-boundary.md)); the create and upload machines
   on the server's request ID ([note-create.md](note-create.md),
   [note-upload.md](note-upload.md)).
-- **The server pin is `c2e63f0`** ([server_pin.py](server_pin.py)), Techo
+- **The server pin is `da5e736`** ([server_pin.py](server_pin.py)), Techo
   `main` after its slice 13, the OpenAPI description, and its guide
-  PRs #42 to #51 (moved from `aab486a` on 2026-12-16). Both server
+  PRs #42 to #53 (moved from `c2e63f0` on 2026-12-17). Both server
   probes, `make check-e2e`, its kill sweep and its breakages pass
-  there, on the host, 2026-12-16.
+  there, on the host, 2026-12-17.
 - **The models and the tables hold the restore mark** (M1r2,
   [restore-mark.md](restore-mark.md)): a mark kept with every base, a
   sync whose own read gives the mark, nothing settled or sent while it
@@ -93,13 +93,12 @@ close-out under **Close-outs**, newest first.
   the buffers; M2c2 (2026-12-17), the client backs off as a
   whole; M2c3 (2026-12-17), the poll runs by itself. **M2c is
   built. M2d is next:** local removal and remote trash, for Notes.
-- **M2c's five guide gaps were sent** to the server session on
-  2026-12-17: the form of a `503`'s `Retry-After`; `429` outside a
-  login; whether a `503` is the server's state; which request
-  shows the server answers again; how often a client may poll
-  unattended. None is contract until it is in the guide at the
-  pin. The server's `main` holds M2b's four since its #52; the pin
-  is one commit behind it.
+- **M2b's and M2c's guide gaps are the guide's text at the pin**
+  (2026-12-17, the close-out below). **For the owner:** after a
+  `412` the client still reads a head at or below the revision
+  sent again, up to its budget; the guide now says that head means
+  a restore, so those reads cannot help. And the client caps a
+  `503`'s `Retry-After` at 900 s where the guide gives no ceiling.
 - **For the owner, from M2c:** the mutation records are quick
   records since 2026-12-16, and three slices have added to them:
   M2's exit runs them whole.
@@ -116,12 +115,6 @@ close-out under **Close-outs**, newest first.
 - **Renamed 2026-12-16 to "the give-up rule",** the guide's "Giving a request
   up" (the guide has no such number). The table fact `rule-9-due`, the mutant
   names and the close-outs below keep the old name.
-- **M2b's four guide gaps were sent** to the server session on
-  2026-12-16 and are in Techo PR #52, open: not contract until it
-  is on `main`. Two sentences were reworded there. What this build
-  does, by that session's word: under one mark revisions only
-  grow, so a head at or below the revision sent comes only of a
-  restore, and reading it again within the budget cannot help.
 - **A slice no longer pays a whole shell run for its record**
   (2026-12-16): `make check-slice` writes each suite's record with
   its quick run. Between whole runs the records in the tree are
@@ -224,6 +217,33 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### The pin moves to da5e736 (2026-12-17)
+
+- **What moved:** the server's guide PRs #52 and #53, the
+  sentences this client asked for in M2b and M2c, and no server
+  code: `git diff c2e63f0 da5e736` touches `docs/api.md` only.
+- **The guide now says,** from M2b: the read after a `412` shows a
+  revision past the one sent, or a `404`, and one at or below it
+  means a restore; a node read answers the whole node, `body`
+  included; what the give-up rule's first read showed stays true
+  however long the lookups take; a write lost to a restore may be
+  merged, "or stop and ask a person: both are safe".
+- **And from M2c,** under "When Techo is busy": a `503`'s
+  `Retry-After` is a whole number of seconds; a `503` may be about
+  one kind of request, "but waiting that long on every route is
+  always safe"; only a login is answered `429`; to learn whether
+  Techo answers again, read `GET /v1/changes/latest`, for
+  `/health` does not ask the database; a client that polls
+  unattended needs no more than one page a minute.
+- **Two sentences this client offered were false of the build** and
+  were not taken: that a `503` is the server's state, not one
+  route's, and that `/health` shows the database answers.
+- **The client:** nothing changed. Each sentence promises what it
+  already does or is safe without.
+- **Evidence:** both server probes, `make check-e2e`, the kill
+  sweep and the breakages at the pin, on the host; the records
+  check. `make check-all` was not run.
 
 ### M2 slice M2c3: the poll runs by itself (2026-12-17)
 
