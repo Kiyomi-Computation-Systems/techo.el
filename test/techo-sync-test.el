@@ -7446,11 +7446,14 @@ Its item's node is in another state, or under another parent."
 
 (ert-deftest techo-sync-test-a-gone-file-holds-only-its-note ()
   "An enrolled Note whose file is gone is held back alone.
-Once the page is applied nothing more is asked."
+Its words name the restore and the missing list (M2d2).  Once the page
+is applied nothing more is asked."
   (techo-sync-test-session
     (techo-sync-test-two-notes)
     (delete-file "n.org")
-    (techo-sync-test-holds-only-itself "n\\.org, is gone: restore it, or forget it")
+    (techo-sync-test-holds-only-itself "\\`the file of an enrolled Note, n\\.org, is gone: M-x \
+techo-restore-local-copy brings back the server's version, or forget the Note; M-x \
+techo-missing lists every Note whose file is missing\\'")
     (should-not techo-sync-test-wire)
     (should-not (techo-sync-busy-p))))
 
@@ -11192,6 +11195,25 @@ The buffer stays as it was, and the store does not name the file."
                            '("#+title: Plain\nWords.\n" nil nil))))
         (kill-buffer buffer)))))
 
+(ert-deftest techo-sync-test-an-enrolment-whose-lock-is-lost-leaves-the-buffer ()
+  "A lock lost before the enrolment's event: nothing goes into the buffer.
+The store is open already, and a local trash's claim is judged first
+\(slice M2d2); the event finds the lock gone, and the session ends."
+  (techo-sync-test-scoped
+    (let ((techo-sync-test-script (techo-sync-test-login-script techo-sync-test-k1
+                                                                techo-sync-test-key)))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+    (techo-sync-test-read-mark techo-sync-test-m0)
+    (write-region "#+title: Plain\nWords.\n" nil "p.org" nil 'silent)
+    (let ((buffer (find-file-noselect "p.org")))
+      (unwind-protect
+          (with-current-buffer buffer
+            (cl-letf (((symbol-function 'techo-store-lock-held-p) #'ignore))
+              (should (eq (techo-sync-enrol) 'lock-lost)))
+            (should (equal (list (buffer-string) (buffer-modified-p) techo-sync--store)
+                           '("#+title: Plain\nWords.\n" nil nil))))
+        (kill-buffer buffer)))))
+
 ;;;; Write intents across a restart (M1c1)
 
 (defun techo-sync-test-on-disk ()
@@ -14338,6 +14360,1599 @@ stays here; Techo tries again when you poll\\'"))
         (should (equal (list tries (file-exists-p "n.org") (file-exists-p "n.org_trash")
                              (plist-get (techo-sync-test-record) :unmoved))
                        '(4 nil t nil)))))))
+
+;;;; The missing list and restore (M2d2): pure parts
+
+(defun techo-sync-test-missing (record &rest facts)
+  "Return RECORD's kind and words in the missing list, by FACTS, a plist.
+Its directory /n/ is there, and its file too, unless FACTS say not."
+  (techo-sync-missing-kind record (append facts (list :dir 'there :where "/n/" :there t))))
+
+(ert-deftest techo-sync-test-missing-entries-deleted ()
+  "A Note whose file is gone, its directory there, is deleted.
+The words say missing: deleted, renamed or moved, which Techo cannot
+tell apart.  One whose file is there is not listed.  One the server has
+not taken yet can be restored once it has.  One whose record holds it
+says what holds it, and the way out."
+  (should (equal (techo-sync-missing-entries
+                  (list (techo-sync-test-at-rest) (techo-sync-test-at-rest :id "b" :file "/n/b.org"))
+                  '(("a" :dir there :where "/n/" :there nil) ("b" :dir there :where "/n/" :there t)))
+                 '(("a" "n.org" "/n/n.org" deleted
+                    "missing here (deleted, renamed or moved); the server keeps it"))))
+  (should (equal (techo-sync-test-missing (techo-sync-test-at-rest :machine 'create :base nil)
+                                          :there nil)
+                 '(deleted . "missing here (deleted, renamed or moved), and it cannot be restored \
+now: the server has not taken it yet; once it has, it can be restored")))
+  (should (equal (techo-sync-test-missing (techo-sync-test-at-rest :state 'merging) :there nil)
+                 '(deleted . "missing here (deleted, renamed or moved), and it cannot be restored \
+now: its edit met a newer version on the server, and their merge waits for its file; put the \
+Note's file back under its name, or forget the Note: visit n.org, then M-x \
+techo-sync-forget"))))
+
+(ert-deftest techo-sync-test-missing-entries-unavailable ()
+  "A Note whose directory is not there, remote or unreadable is unavailable.
+Never deleted: an unmounted directory is no deletion, and nothing at
+its name is known."
+  (dolist (case '((absent . "its directory, /n/, is not there (unmounted?): mount it again; if \
+you deleted it, making it again lets a restore go")
+                  (empty . "its directory, /n/, is empty (unmounted?): mount it again; if you \
+emptied it yourself, C-u M-x techo-restore-local-copy (C-u r in M-x techo-missing) restores it \
+anyway")
+                  (remote . "its directory, /n/, is remote, and Techo does not look there")
+                  (unreadable . "its directory, /n/, cannot be read")))
+    (should (equal (techo-sync-test-missing (techo-sync-test-at-rest) :dir (car case) :there nil)
+                   (cons 'unavailable (cdr case))))))
+
+(ert-deftest techo-sync-test-missing-entries-trashed ()
+  "A Note in the server's trash is trashed, in its local trash's words.
+Its text in its trash file; its base trashed; and, held where it was by
+the Note itself and then deleted here, gone from disk too."
+  (let ((in (techo-sync-test-at-rest :base techo-sync-test-trashed-base :file "/n/n.org_trash"
+                                     :trash '(:from "/n/n.org"))))
+    (should (equal (techo-sync-test-missing in :move "M") '(trashed . "M")))
+    (should (equal (techo-sync-test-missing in)
+                   '(trashed . "in the server's trash; its text is in /n/n.org_trash")))
+    (should (equal (techo-sync-test-missing in :there nil :move "M") '(trashed . "M"))))
+  (should (equal (techo-sync-test-missing (techo-sync-test-at-rest :base techo-sync-test-trashed-base
+                                                                   :review '(:words "w"))
+                                          :there nil :move "kept here")
+                 '(trashed . "in the server's trash, and its file is gone from disk too: the \
+text it last saved is kept only in Techo's record of it")))
+  (should (equal (techo-sync-test-missing (techo-sync-test-at-rest :base techo-sync-test-trashed-base
+                                                                   :review '(:words "w") :save nil)
+                                          :there nil :move "kept here")
+                 '(trashed . "in the server's trash, and its file is gone from disk too: \
+nothing of it is kept here"))))
+
+(ert-deftest techo-sync-test-missing-entries-purged ()
+  "A Note purged on the server is purged, in its local trash's words.
+Kept where it was by the Note itself and then deleted here: gone from
+disk too.  Its text in its trash: M2d1's words, whether there or not."
+  (let ((purged (techo-sync-test-at-rest :gone "its node was deleted on the server (purge)"
+                                         :purged t)))
+    (should (equal (techo-sync-test-missing purged :move "M") '(purged . "M")))
+    (should (equal (techo-sync-test-missing purged)
+                   '(purged . "purged on the server; its text is kept in /n/n.org")))
+    (should (equal (techo-sync-test-missing purged :there nil :move "kept here")
+                   '(purged . "purged on the server, and its file is gone from disk too: the \
+text it last saved is kept only in Techo's record of it")))
+    (should (equal (techo-sync-test-missing (plist-put (copy-sequence purged) :trash '(:from "/n/x"))
+                                            :there nil :move "M")
+                   '(purged . "M")))))
+
+(ert-deftest techo-sync-test-missing-entries-gone ()
+  "A Note a read's 404 marked is gone: its text kept, or gone from disk too."
+  (let ((gone (techo-sync-test-at-rest :gone "its node read answered 404 not_found")))
+    (should (equal (techo-sync-test-missing gone)
+                   '(gone . "the server does not hold it (its node read answered 404 not_found); \
+its text is kept in /n/n.org")))
+    (should (equal (techo-sync-test-missing gone :there nil)
+                   '(gone . "the server does not hold it (its node read answered 404 not_found), \
+and its file is gone from disk too: the text it last saved is kept only in Techo's record of it")))))
+
+(ert-deftest techo-sync-test-missing-entries-held ()
+  "A move owed to or from a local trash that waits is held, in its words."
+  (should (equal (techo-sync-test-missing (techo-sync-test-at-rest :base techo-sync-test-trashed-base)
+                                          :held t :move "HOLD")
+                 '(held . "HOLD"))))
+
+(ert-deftest techo-sync-test-missing-entries-precedence ()
+  "A Note that fits two kinds is the first that fits.
+Unavailable, held, purged, trashed, gone, deleted."
+  (cl-flet ((kind (record &rest facts) (car (apply #'techo-sync-test-missing record facts))))
+    (should (equal (list (kind (techo-sync-test-at-rest :purged t :gone "g" :trash '(:from "/n/x"))
+                               :dir 'absent :held t :there nil)
+                         (kind (techo-sync-test-at-rest :purged t :gone "g"
+                                                        :base techo-sync-test-trashed-base)
+                               :held t :move "M")
+                         (kind (techo-sync-test-at-rest :purged t :gone "g" :trash '(:from "/n/x")
+                                                        :base techo-sync-test-trashed-base))
+                         (kind (techo-sync-test-at-rest :gone "g" :base techo-sync-test-trashed-base))
+                         (kind (techo-sync-test-at-rest :gone "g") :there nil))
+                   '(unavailable held purged trashed gone)))))
+
+(defun techo-sync-test-restore-facts (&rest changes)
+  "Return the facts of a restore nothing stops: n.org deleted, at rest.
+CHANGES, a plist, change them."
+  (let ((facts (list :name "n.org" :record (techo-sync-test-at-rest) :dir 'there :where "/n/"
+                     :there nil :writable t :buffers nil :signed-in t)))
+    (cl-loop for (key value) on changes by #'cddr
+             do (setq facts (plist-put facts key value)))
+    facts))
+
+(ert-deftest techo-sync-test-restore-problem-each-cause ()
+  "A restore goes only for a file deleted here, its Note at rest.
+Else words say why.
+Each cause in the order judged: no Note; the directory not there,
+remote or unreadable; something at the name; a buffer on it; a
+read-only directory; purged, gone, in the local trash or the server's;
+signed out."
+  (should-not (techo-sync-restore-problem (techo-sync-test-restore-facts)))
+  ;; An empty directory, with the prefix: the person says they emptied it.
+  (should-not (techo-sync-restore-problem (techo-sync-test-restore-facts :dir 'empty :anyway t)))
+  (pcase-dolist (`(,changes ,words)
+                 `(((:record nil) "n.org is not a Note Techo syncs: there is nothing to restore")
+                   ((:dir absent) "n.org cannot be restored: its directory, /n/, is not there \
+\(unmounted?): mount it again; if you deleted it, making it again lets a restore go")
+                   ((:dir absent :anyway t) "n.org cannot be restored: its directory, /n/, is not \
+there (unmounted?): mount it again; if you deleted it, making it again lets a restore go")
+                   ((:dir empty) "n.org cannot be restored: its directory, /n/, is empty \
+\(unmounted?): mount it again; if you emptied it yourself, C-u M-x techo-restore-local-copy (C-u \
+r in M-x techo-missing) restores it anyway")
+                   ((:dir remote) "n.org cannot be restored: its directory, /n/, is remote, and \
+Techo does not look there")
+                   ((:dir unreadable) "n.org cannot be restored: its directory, /n/, cannot be read")
+                   ((:there t) "n.org is there on disk: there is nothing to restore")
+                   ((:buffers (("n.org<2>" . t))) "n.org is open in buffer n.org<2>: save it, \
+which brings the file back, or kill it, then restore it")
+                   ((:buffers (("n.org" . nil))) "n.org is open in buffer n.org, which does not \
+hold the Note: kill it, then restore it")
+                   ((:writable nil) "n.org cannot be restored: its directory, /n/, is read-only: \
+make it writable, then restore it")
+                   ((:record ,(techo-sync-test-at-rest :gone "g" :purged t))
+                    "n.org was purged on the server: there is no version of it there to restore")
+                   ((:record ,(techo-sync-test-at-rest :gone "a 404"))
+                    "the server does not hold n.org (a 404): there is no version of it there to \
+restore")
+                   ((:record ,(techo-sync-test-at-rest :base techo-sync-test-trashed-base
+                                                      :file "/n/n.org_trash"
+                                                      :trash '(:from "/n/n.org")))
+                    "n.org is in the server's trash, its text in /n/n.org_trash: it comes back by \
+itself if untrashed there")
+                   ((:record ,(techo-sync-test-at-rest :base techo-sync-test-trashed-base))
+                    "n.org is in the server's trash: untrash it there, then restore it")
+                   ((:record ,(techo-sync-test-at-rest :base '(:revision 3 :state "active" :parent nil
+                                                                :content-type "text/markdown")))
+                    "n.org cannot be restored: its content is text/markdown, which Techo does not \
+write into an Org file")
+                   ((:signed-in nil) "n.org cannot be restored while signed out: log in first \
+\(M-x techo-sync-login)")))
+    (should (equal (list changes (techo-sync-restore-problem
+                                  (apply #'techo-sync-test-restore-facts changes)))
+                   (list changes words)))))
+
+(ert-deftest techo-sync-test-restore-problem-what-the-record-holds ()
+  "A restore never goes over what the record holds: each is said.
+A stop, two files, a review, a write not acknowledged, a create not
+settled, a request out or given up, an edit not sent, another request
+not settled (the owner's decision, 2026-12-17)."
+  (pcase-dolist (`(,changes ,words)
+                 '(((:stopped "why") "it is stopped (why); OUT")
+                   ((:conflict "/n/m.org") "its ID is in two files, the other m.org; OUT")
+                   ((:review (:words "w")) "it is in review, and resolving it needs its file; OUT")
+                   ((:intent (:before "a")) "a write of the server's version into n.org is not \
+acknowledged yet: the next poll tries again")
+                   ((:machine create)
+                    "the server has not taken it yet; once it has, it can be restored")
+                   ((:base nil) "the server has not taken it yet; once it has, it can be restored")
+                   ((:in-flight 7) "a request of it is out: restore it once it is answered")
+                   ((:owed (:kind put)) "a request of it is out: restore it once it is answered")
+                   ((:state merging :save (:body "mine\n" :title "t" :tags []))
+                    "its edit met a newer version on the server, and their merge waits for its \
+file; OUT")
+                   ((:state refused :save (:body "mine\n" :title "t" :tags []))
+                    "the server refused its last edit, which a restore would replace; OUT")
+                   ((:save (:body "mine\n" :title "t" :tags []))
+                    "it holds an edit not sent yet, which goes to the server first: restore it \
+once that is answered")
+                   ((:given-up ((:rid "r"))) "a request of it was given up, and is not settled \
+yet; OUT")
+                   ((:tag-ack ("x")) "a request of it is not settled (`idle'); OUT")
+                   ((:state waiting) "a request of it is not settled (`waiting'); OUT")))
+    (should (equal (list changes (techo-sync-restore-problem
+                                  (techo-sync-test-restore-facts
+                                   :record (apply #'techo-sync-test-at-rest changes))))
+                   (list changes
+                         (concat "n.org cannot be restored now: "
+                                 (string-replace "OUT" "put the Note's file back under its name, \
+or forget the Note: visit n.org, then M-x techo-sync-forget" words)))))))
+
+(ert-deftest techo-sync-test-restore-node-problem-each-cause ()
+  "The node read for a restore is written only active, under the same parent."
+  (let ((base '(:revision 1 :state "active" :parent nil)))
+    (should-not (techo-sync-restore-node-problem "n.org" base '(:state "active" :parent nil)))
+    (should (equal (techo-sync-restore-node-problem
+                    "n.org" base '(:state "active" :parent nil :content-type "text/markdown"))
+                   "n.org was not restored: its content is text/markdown, which Techo does not \
+write into an Org file"))
+    (should (equal (list (techo-sync-restore-node-problem "n.org" base nil)
+                         (techo-sync-restore-node-problem "n.org" base '(:state "trashed" :parent nil))
+                         (techo-sync-restore-node-problem "n.org" base '(:state "archived" :parent nil))
+                         (techo-sync-restore-node-problem "n.org" base '(:state "active" :parent "p")))
+                   '("n.org was not restored: its read showed no node"
+                     "n.org was not restored: it is in the server's trash; untrash it there, then \
+restore it"
+                     "n.org was not restored: it was archived or moved on the server, which Techo \
+does not take yet"
+                     "n.org was not restored: it was archived or moved on the server, which Techo \
+does not take yet")))))
+
+(ert-deftest techo-sync-test-restore-text-is-enrolments-drawer-and-the-servers-version ()
+  "A restored file is enrolment's drawer and the server's version.
+The server's title, tags, TECHO_AT and body.
+No tags: no tags line, as enrolment writes none.  An empty title: no
+title line.  A version Org cannot hold is refused."
+  (let ((node (lambda (&rest fields)
+                ;; As the shell reads one: through the JSON of an answer.
+                (techo-sync--node (techo-sync--json (techo-sync-test-answer
+                                                     200 (techo-sync-test-node
+                                                          techo-sync-test-id 2 fields))))))
+        (drawer (concat ":PROPERTIES:\n:ID: " techo-sync-test-id
+                        "\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n")))
+    (should (equal (list (techo-sync-restore-text techo-sync-test-id (funcall node))
+                         (techo-sync-restore-text techo-sync-test-id
+                                                  (funcall node '(tags . ["a" "b"])
+                                                           '(props . ((at . "2026-12-01")))))
+                         (techo-sync-restore-text techo-sync-test-id (funcall node '(title . ""))))
+                   (list (list :text (concat drawer ":END:\n#+title: Shopping\n* apples\n"))
+                         (list :text (concat drawer ":TECHO_TAGS: [\"a\",\"b\"]\n:TECHO_AT: \
+2026-12-01\n:END:\n#+title: Shopping\n* apples\n"))
+                         (list :text (concat drawer ":END:\n* apples\n")))))
+    (should (plist-get (techo-sync-restore-text techo-sync-test-id
+                                                (funcall node '(body . "#+title: inside\n")))
+                       :refused))))
+
+(ert-deftest techo-sync-test-restore-text-refusals-are-said-plainly ()
+  "Why the server's version cannot be written is said with no rule's name."
+  (let ((node (lambda (&rest fields)
+                (techo-sync--node (techo-sync--json (techo-sync-test-answer
+                                                     200 (techo-sync-test-node
+                                                          techo-sync-test-id 2 fields)))))))
+    (should (equal (mapcar (lambda (fields)
+                             (techo-sync--unwritable-words
+                              (techo-sync-restore-text techo-sync-test-id
+                                                       (apply node fields))))
+                           '(((title . "two\nlines")) ((body . "a\0b\n"))
+                             ((body . "#+title: inside\n"))
+                             ((body . "* t\nCLOCK: [2026-12-01 Tue 10:00]--[2026-12-01 Tue 11:00] =>  1:00\n"))))
+                   '("its title holds a line break, which an Org file cannot hold"
+                     "it holds the character U+0000, which an Org file cannot hold"
+                     "its body holds a title line, which Techo cannot write into an Org file as body"
+                     "its body holds a clock or a logbook line, which Techo cannot write into an Org \
+file as body")))))
+
+;;;; The missing list and restore (M2d2): the shell
+
+(defun techo-sync-test-made-by-hand (&optional file plain fields)
+  "Make FILE, n.org by default, the way a person does, and have it created.
+It is made beside another file of the person's, other.org, as a notes
+directory holds more than one file: a directory found empty is taken as
+one not mounted (M2d2).  PLAIN, its text before the enrolment, is a
+comment line, a title and a body by default: it is visited, enrolled,
+whose ID is `techo-sync-test-id', and saved, and the buffer killed.
+The create is answered: revision 1, the server's title \"Shopping\"
+and body \"* apples\\n\", or FIELDS, an alist, change them.  Return
+the file's bytes."
+  (let ((file (or file "n.org")))
+    (write-region "#+title: Mine\n" nil (expand-file-name "other.org" (file-name-directory
+                                                                       (expand-file-name file)))
+                  nil 'silent)
+    (write-region (or plain "# mine alone\n#+title: Shopping\n* apples\n") nil file nil 'silent)
+    (let ((buffer (find-file-noselect file)) (after-save-hook nil))
+      (unwind-protect
+          (with-current-buffer buffer
+            (cl-letf (((symbol-function 'techo-sync-uuid)
+                       (lambda (&optional _) techo-sync-test-id)))
+              (techo-sync-enrol))
+            (let ((make-backup-files nil)) (save-buffer)))
+        (kill-buffer buffer)))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                        techo-sync-test-id 1 fields)))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'idle))
+    (techo-sync-test-bytes file)))
+
+(defun techo-sync-test-restored-text (title body)
+  "Return the text of a restored n.org with TITLE and BODY.
+Enrolment's drawer, no tags line."
+  (concat ":PROPERTIES:\n:ID: " techo-sync-test-id "\n:TECHO_KIND: note\n\
+:TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: " title "\n" body))
+
+(defun techo-sync-test-sent-since (count)
+  "Return the requests the fake took after the first COUNT: (METHOD URL)."
+  (mapcar (lambda (r) (list (plist-get r :method) (plist-get r :url)))
+          (nthcdr count techo-sync-test-sent)))
+
+(ert-deftest techo-sync-test-missing-lists-a-deleted-file-and-sends-nothing ()
+  "A Note's file deleted here is listed deleted; nothing is sent or stored.
+The list is the command's value and its buffer's rows.  With none
+missing, the person is told so."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (let ((record (techo-sync-test-record)) (sent (length techo-sync-test-sent)))
+      (setq techo-sync-log nil)
+      (unwind-protect
+          (progn
+            (should-not (techo-missing))
+            (techo-sync-test-told-once "\\`no Note Techo syncs is missing here\\'")
+            (delete-file "n.org")
+            (let ((entries (techo-missing)))
+              (should (equal entries (list (list techo-sync-test-id "n.org" (file-truename "n.org")
+                                                 'deleted "missing here (deleted, renamed or moved); \
+the server keeps it"))))
+              (with-current-buffer techo-missing-buffer
+                (goto-char (point-min))
+                (should (equal (list major-mode (tabulated-list-get-id)
+                                     (tabulated-list-get-entry))
+                               (list 'techo-missing-mode (car entries)
+                                     (vector "n.org" (abbreviate-file-name (file-truename "n.org"))
+                                             "missing here (deleted, renamed or moved); the server \
+keeps it"))))
+                ;; The header says what the list holds.
+                (should (equal (car (aref tabulated-list-format 2))
+                               "Why: missing here, or trashed, purged or gone on the server"))))
+            (should (equal (list (length techo-sync-test-sent) techo-sync-test-wire
+                                 (techo-sync-test-record) (techo-sync-test-told "missing here"))
+                           (list sent nil record 1))))
+        (kill-buffer techo-missing-buffer)))))
+
+(ert-deftest techo-sync-test-missing-says-what-behind-says-of-a-local-trash ()
+  "A Note in its local trash, purged, or whose move waits: behind's words.
+The list says what `techo-sync-behind' says."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (unwind-protect
+        (progn
+          (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+          (let ((entry (car (techo-missing))))
+            (should (equal (list (nth 3 entry) (nth 4 entry) (nth 2 entry))
+                           (list 'trashed (techo-sync-behind "n.org")
+                                 (file-truename "n.org_trash")))))
+          (techo-sync-test-polled (techo-sync-test-purge-item 2 3))
+          (let ((entry (car (techo-missing))))
+            (should (equal (list (nth 3 entry) (nth 4 entry))
+                           (list 'purged (techo-sync-behind "n.org"))))))
+      (kill-buffer techo-missing-buffer)))
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+                 (let ((entry (car (techo-missing))))
+                   (should (equal (list (nth 3 entry) (nth 4 entry))
+                                  (list 'held (techo-sync-behind "n.org"))))
+                   (should (string-search "is open in buffer" (nth 4 entry)))))
+        (kill-buffer buffer)
+        (kill-buffer techo-missing-buffer)))))
+
+(ert-deftest techo-sync-test-missing-keys-visit-restore-and-list-again ()
+  "On a row: RET visits an entry's file, and says a deleted one has none.
+r restores a deleted one, and refuses any other, saying why; g lists
+again.  The keys are called as the person presses them."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-missing)
+    (unwind-protect
+        (with-current-buffer techo-missing-buffer
+          (goto-char (point-min))
+          (setq techo-sync-log nil)
+          (funcall (keymap-lookup techo-missing-mode-map "RET"))
+          (techo-sync-test-told-once "\\`n\\.org is missing here, so there is no file to visit: \
+r restores the server's version\\'")
+          (funcall (keymap-lookup techo-missing-mode-map "r"))
+          (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+          (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 1)))
+          (should (file-exists-p "n.org"))
+          ;; The restore done took its row (M2d2 round 2); g lists again.
+          (should-not tabulated-list-entries)
+          (techo-sync-test-told-once "\\`no Note Techo syncs is missing here\\'")
+          (delete-file "n.org")
+          (funcall (keymap-lookup techo-missing-mode-map "g"))
+          (should (equal (mapcar #'car tabulated-list-entries) (list (car (techo-missing))))))
+      (kill-buffer techo-missing-buffer)))
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+    (techo-missing)
+    (let ((sent (length techo-sync-test-sent)) (trash (file-truename "n.org_trash")))
+      (unwind-protect
+          (with-current-buffer techo-missing-buffer
+            (goto-char (point-min))
+            (setq techo-sync-log nil)
+            (funcall (keymap-lookup techo-missing-mode-map "r"))
+            (techo-sync-test-told-once "\\`n\\.org cannot be restored from here: n\\.org was trashed \
+on the server: its text is in .*/n\\.org_trash, and it comes back if untrashed; only a file \
+deleted here is restored\\'")
+            (should (equal (length techo-sync-test-sent) sent))
+            (funcall (keymap-lookup techo-missing-mode-map "RET"))
+            (should (equal (buffer-file-name) trash))
+            (kill-buffer))
+        (kill-buffer techo-missing-buffer)))))
+
+(ert-deftest techo-sync-test-restore-writes-the-servers-version-and-rests ()
+  "A file deleted here is restored: one read, labelled a restore, then the file.
+Made by enrolment, the file held a comment the server never had: the
+restored file holds the drawer enrolment makes and the server's title
+and body, with no tags line, and the person is told what is not back.
+The Note rests on that revision; it is not listed, nor behind; the
+page's item for it is held, and nothing more is sent."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (setq techo-sync-log nil)
+    (let ((sent (length techo-sync-test-sent)))
+      (should (techo-restore-local-copy "n.org"))
+      (should (equal (list (techo-sync-test-sent-since sent) (plist-get techo-sync--out :label))
+                     (list (list (list "GET" (techo-sync-test-node-url))) "restore n.org")))
+      (techo-sync-test-told-once "\\`n\\.org: the server's version is read, then written to \
+.*/n\\.org\\'")
+      (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
+                                                          techo-sync-test-id 2
+                                                          '((title . "Errands")
+                                                            (body . "* apples\n* bread\n")))))
+      (let ((text (techo-sync-test-bytes "n.org")) (record (techo-sync-test-record)))
+        (should (equal text (techo-sync-test-restored-text "Errands" "* apples\n* bread\n")))
+        (should (equal (list (plist-get (plist-get record :base) :revision)
+                             (plist-get (plist-get record :base) :title)
+                             (plist-get record :intent) (plist-get record :hash)
+                             (plist-get record :agreed-hash) (techo-sync-pending-p record)
+                             (plist-get record :behind) (plist-get record :state)
+                             (techo-sync-field :enrolled) techo-sync--restoring)
+                       (list 2 "Errands" nil (techo-sync-test-hash text) (techo-sync-test-hash text)
+                             nil nil 'idle (list (file-truename "n.org")) nil))))
+      (techo-sync-test-told-once "\\`n\\.org is restored from the server's revision 2; what was \
+never on the server, such as comment lines above its drawer and properties Techo does not \
+sync, is not back\\'")
+      (should-not (techo-missing))
+      (should-not (techo-sync-behind "n.org"))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2))
+      (should (equal (list (techo-sync-test-sent-since sent) techo-sync-test-wire)
+                     (list (list (list "GET" (techo-sync-test-node-url))
+                                 (list "GET" (techo-sync-test-page-url "c0")))
+                           nil))))
+    (kill-buffer techo-missing-buffer)))
+
+(defun techo-sync-test-restore-refused (words &optional file)
+  "Restore FILE, n.org by default: check nothing is sent or changed.
+And that WORDS are told once.
+WORDS is a regexp.  Return nil."
+  (let ((record (techo-sync-test-record)) (sent (length techo-sync-test-sent)))
+    (setq techo-sync-log nil)
+    (should-not (techo-restore-local-copy (or file "n.org")))
+    (should (equal (list (length techo-sync-test-sent) techo-sync-test-wire (techo-sync-test-record)
+                         techo-sync--restoring)
+                   (list sent nil record nil)))
+    (techo-sync-test-told-once words)))
+
+(ert-deftest techo-sync-test-restore-refuses-a-file-that-is-there ()
+  "Something at the name is never replaced: a file, or a dangling link."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (techo-sync-test-restore-refused "\\`n\\.org is there on disk: there is nothing to restore\\'")
+    (delete-file "n.org")
+    (make-symbolic-link "nowhere" "n.org")
+    (techo-sync-test-restore-refused "\\`n\\.org is there on disk: there is nothing to restore\\'")
+    (should (equal (file-symlink-p "n.org") "nowhere"))))
+
+(ert-deftest techo-sync-test-restore-refuses-an-unavailable-directory ()
+  "A directory not there, or one that cannot be read, is no deletion: refused."
+  (techo-sync-test-session
+    (make-directory "d")
+    (techo-sync-test-made-by-hand "d/n.org")
+    (delete-directory "d" t)
+    (techo-sync-test-restore-refused "\\`n\\.org cannot be restored: its directory, .*/d/, is not \
+there (unmounted\\?): mount it again; if you deleted it, making it again lets a restore go\\'"
+                                     "d/n.org")
+    (should-not (file-exists-p "d")))
+  (techo-sync-test-session
+    (make-directory "d")
+    (techo-sync-test-made-by-hand "d/n.org")
+    (delete-file "d/n.org")
+    (set-file-modes "d" #o000)
+    (unwind-protect
+        (techo-sync-test-restore-refused "\\`n\\.org cannot be restored: its directory, .*/d/, \
+cannot be read\\'" "d/n.org")
+      (set-file-modes "d" #o755))
+    (should-not (file-exists-p "d/n.org"))))
+
+(ert-deftest techo-sync-test-restore-refuses-a-read-only-directory ()
+  "A read-only directory, where the file cannot be made: refused, saying so."
+  (techo-sync-test-session
+    (make-directory "d")
+    (techo-sync-test-made-by-hand "d/n.org")
+    (delete-file "d/n.org")
+    (set-file-modes "d" #o555)
+    (unwind-protect
+        (techo-sync-test-restore-refused "\\`n\\.org cannot be restored: its directory, .*/d/, is \
+read-only: make it writable, then restore it\\'" "d/n.org")
+      (set-file-modes "d" #o755))))
+
+(ert-deftest techo-sync-test-restore-refuses-a-buffer-on-the-path ()
+  "A buffer on the deleted file holds it: saving it brings the file back."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn
+            (delete-file "n.org")
+            (techo-sync-test-restore-refused "\\`n\\.org is open in buffer n\\.org: save it, which \
+brings the file back, or kill it, then restore it\\'"))
+        (kill-buffer buffer)))))
+
+(ert-deftest techo-sync-test-a-save-brings-a-deleted-file-back ()
+  "A buffer left on a deleted file brings it back when saved, unmodified too.
+The save is an enrolled Note's ordinary save: nothing changed, nothing
+is sent, and the file is listed no more."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (let ((bytes (techo-sync-test-bytes "n.org")) (buffer (find-file-noselect "n.org"))
+          (after-save-hook (list #'techo-sync--after-save))
+          (sent (length techo-sync-test-sent)))
+      (unwind-protect
+          (progn
+            (delete-file "n.org")
+            (should (eq (nth 3 (car (techo-missing))) 'deleted))
+            (with-current-buffer buffer
+              (should-not (buffer-modified-p))
+              (let ((make-backup-files nil)) (save-buffer)))
+            (should (equal (list (techo-sync-test-bytes "n.org") (techo-missing)
+                                 (plist-get (techo-sync-test-record) :hash)
+                                 (plist-get (techo-sync-test-record) :state)
+                                 (length techo-sync-test-sent))
+                           (list bytes nil (techo-sync-test-hash bytes) 'idle sent))))
+        (kill-buffer buffer)
+        (kill-buffer techo-missing-buffer)))))
+
+(ert-deftest techo-sync-test-restore-refuses-a-gone-or-purged-note ()
+  "A Note the server does not hold, gone by a 404 or purged: no read is sent."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-page 2 2))
+    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+    (delete-file "n.org")
+    (techo-sync-test-restore-refused "\\`the server does not hold n\\.org (its node read answered \
+404 not_found): there is no version of it there to restore\\'"))
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+    (should (file-exists-p "n.org_trash"))
+    (techo-sync-test-restore-refused "\\`n\\.org was purged on the server: there is no version of \
+it there to restore\\'")))
+
+(ert-deftest techo-sync-test-restore-refuses-a-trashed-note ()
+  "A Note in the server's trash is not restored, in its trash or deleted here.
+Its trash brings it back; its node read trashed writes nothing."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+    (techo-sync-test-restore-refused "\\`n\\.org is in the server's trash, its text in \
+.*/n\\.org_trash: it comes back by itself if untrashed there\\'"))
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+    (should (equal (plist-get (plist-get (techo-sync-test-record) :base) :state) "trashed"))
+    (techo-sync-test-restore-refused "\\`n\\.org is in the server's trash: untrash it there, then \
+restore it\\'"))
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (let ((record (techo-sync-test-record)))
+      (should (techo-restore-local-copy "n.org"))
+      (setq techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
+                                                          techo-sync-test-id 2
+                                                          '((state . "trashed")))))
+      (should (equal (list (file-exists-p "n.org") (techo-sync-test-record)) (list nil record)))
+      (techo-sync-test-told-once "\\`n\\.org was not restored: it is in the server's trash; \
+untrash it there, then restore it\\'"))))
+
+(ert-deftest techo-sync-test-restore-refuses-an-archived-node ()
+  "A node read archived is not written: Techo does not take an archive yet."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (let ((record (techo-sync-test-record)))
+      (techo-restore-local-copy "n.org")
+      (setq techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
+                                                          techo-sync-test-id 2
+                                                          '((state . "archived")))))
+      (should (equal (list (file-exists-p "n.org") (techo-sync-test-record)) (list nil record)))
+      (techo-sync-test-told-once "\\`n\\.org was not restored: it was archived or moved on the \
+server, which Techo does not take yet\\'"))))
+
+(ert-deftest techo-sync-test-restore-refuses-an-unsent-save-a-request-out-or-a-stop ()
+  "What the record holds is said, and no read goes.
+An edit refused, one out, a stop."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (delete-file "n.org")
+    (techo-sync-test-restore-refused "\\`n\\.org cannot be restored now: the server refused its \
+last edit, which a restore would replace; put the Note's file back under its name, or forget the \
+Note: visit n\\.org, then M-x techo-sync-forget\\'"))
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+    (delete-file "n.org")
+    (let ((record (techo-sync-test-record)) (put (car techo-sync-test-wire)))
+      (setq techo-sync-log nil)
+      (should-not (techo-restore-local-copy "n.org"))
+      (should (equal (list techo-sync-test-wire (techo-sync-test-record)) (list (list put) record)))
+      (techo-sync-test-told-once "\\`n\\.org cannot be restored now: a request of it is out: \
+restore it once it is answered\\'")))
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (techo-sync-test-save (replace-regexp-in-string
+                           ":END:" ":TECHO_AT: 2026-12-01\n:END:" (techo-sync-test-bytes "n.org") t t))
+    (should (plist-get (techo-sync-test-record) :stopped))
+    (delete-file "n.org")
+    (techo-sync-test-restore-refused "\\`n\\.org cannot be restored now: it is stopped (")))
+
+(ert-deftest techo-sync-test-restore-refuses-signed-out-or-a-file-not-synced ()
+  "Signed out, or a file no Note is in: refused, nothing sent."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (setq techo-sync--key nil)
+    (techo-sync-test-restore-refused "\\`n\\.org cannot be restored while signed out: log in first \
+(M-x techo-sync-login)\\'")
+    (techo-sync-test-key-again)
+    (techo-sync-test-restore-refused "\\`x\\.org is not a Note Techo syncs: there is nothing to \
+restore\\'" "x.org")))
+
+(ert-deftest techo-sync-test-restore-asked-twice-reads-once ()
+  "A restore asked again while its read is out is not asked twice."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (should (techo-restore-local-copy "n.org"))
+    (setq techo-sync-log nil)
+    (should-not (techo-restore-local-copy "n.org"))
+    (techo-sync-test-told-once "\\`n\\.org is being restored already\\'")
+    (should (equal (length techo-sync-test-wire) 1))))
+
+(ert-deftest techo-sync-test-restore-answers-that-write-nothing ()
+  "No answer, a 503, a 401, a 409, another mark: nothing written, each said.
+A 404 marks the Note gone, as any read's does; it is then listed gone."
+  (pcase-dolist (`(,answer ,words)
+                 `(((:error timeout) "\\`n\\.org was not restored: its read got no answer Techo \
+can take (timeout): run M-x techo-restore-local-copy again\\'")
+                   (,(techo-sync-test-answer 503 '((code . "unavailable")))
+                    "\\`n\\.org was not restored: its read got no answer Techo can take (503 \
+unavailable): run M-x techo-restore-local-copy again\\'")
+                   (,(techo-sync-test-answer 401 '((code . "unauthorized")))
+                    "\\`n\\.org was not restored: the server refused the key (401): log in again, \
+then restore it\\'")
+                   (,(techo-sync-test-answer 409 '((code . "wrong_state")))
+                    "\\`n\\.org was not restored: its read answered 409 wrong_state\\'")
+                   (,(techo-sync-test-marked techo-sync-test-m1
+                                             (techo-sync-test-answer
+                                              200 (techo-sync-test-node techo-sync-test-id 2)))
+                    "\\`n\\.org was not restored: the server's database changed meanwhile, and \
+Techo syncs with it first; restore it again once that is done\\'")))
+    (techo-sync-test-session
+      (techo-sync-test-made-by-hand)
+      (delete-file "n.org")
+      (let ((record (techo-sync-test-record)))
+        (techo-restore-local-copy "n.org")
+        (setq techo-sync-log nil)
+        (techo-sync-test-reply answer)
+        (should (equal (list words (file-exists-p "n.org") (techo-sync-test-record)
+                             techo-sync--restoring)
+                       (list words nil record nil)))
+        (techo-sync-test-told-once words))))
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-restore-local-copy "n.org")
+    (setq techo-sync-log nil)
+    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+    (should (equal (list (plist-get (techo-sync-test-record) :gone)
+                         (plist-get (techo-sync-test-record) :purged) (file-exists-p "n.org")
+                         (nth 3 (car (techo-missing))))
+                   '("its node read answered 404 not_found" nil nil gone)))
+    (techo-sync-test-told-once "\\`n\\.org was not restored: the server holds no version of it\\'")
+    (kill-buffer techo-missing-buffer)))
+
+(ert-deftest techo-sync-test-restore-never-replaces-a-file-made-meanwhile ()
+  "A file made while the read was out, or just before the file is made, is kept.
+Judged again at the answer: refused.  Made in between: the link
+refuses it, the file keeps its bytes, nothing is restored, no
+temporary file is left, and the person is told."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (let ((record (techo-sync-test-record)))
+      (techo-restore-local-copy "n.org")
+      (write-region "theirs\n" nil "n.org" nil 'silent)
+      (setq techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 2)))
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-record))
+                     (list "theirs\n" record)))
+      (techo-sync-test-told-once "\\`n\\.org is there on disk: there is nothing to restore\\'")))
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (let ((record (techo-sync-test-record)) (link (symbol-function 'add-name-to-file)))
+      (techo-restore-local-copy "n.org")
+      (setq techo-sync-log nil)
+      (cl-letf (((symbol-function 'add-name-to-file)
+                 (lambda (&rest args)
+                   (write-region "theirs\n" nil "n.org" nil 'silent)
+                   (apply link args))))
+        (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
+                                                            techo-sync-test-id 2))))
+      (should (equal (list (techo-sync-test-bytes "n.org")
+                           (techo-sync-test-without :intent (techo-sync-test-record))
+                           (plist-get (techo-sync-test-record) :intent)
+                           (directory-files "." nil "\\`\\.techo-write-"))
+                     (list "theirs\n" (techo-sync-test-without :intent record) nil nil)))
+      (techo-sync-test-told-once "\\`n\\.org was not restored: what is at its name now is not \
+what Techo wrote there (another program made it, or it was changed before Techo's write was \
+acknowledged), so Techo keeps it as it is and takes nothing from it\\'"))))
+
+(ert-deftest techo-sync-test-restore-takes-a-newer-revision-waiting ()
+  "A Note behind, its file deleted, takes the server's version now.
+It is no longer behind."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-page 3 3))
+    (should (equal (techo-sync-test-behind :revision) 3))
+    (should (string-search "techo-restore-local-copy" (techo-sync-behind "n.org")))
+    (techo-restore-local-copy "n.org")
+    (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
+                                                        techo-sync-test-id 3
+                                                        '((body . "* three\n")))))
+    (should (equal (list (techo-sync-test-bytes "n.org")
+                         (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                         (techo-sync-test-behind) (techo-sync-behind "n.org"))
+                   (list (techo-sync-test-restored-text "Shopping" "* three\n") 3 nil nil)))))
+
+(defvar techo-sync-test-written nil
+  "Each file the worker wrote, with how many times: (TRUENAME . COUNT).")
+
+(defun techo-sync-test-writes-of (file)
+  "Return how many times the worker wrote FILE: a create or a write.
+For `techo-sync-test-counting'."
+  (alist-get (file-truename file) techo-sync-test-written 0 nil #'equal))
+
+(defmacro techo-sync-test-counting (&rest body)
+  "Run BODY, counting how many times the worker made or wrote each file."
+  (declare (indent 0) (debug t))
+  `(let ((techo-sync-test-written nil)
+         (counter (lambda (file &rest _)
+                    (cl-incf (alist-get (file-truename file) techo-sync-test-written 0 nil
+                                        #'equal)))))
+     (advice-add 'techo-note-write :before counter)
+     (advice-add 'techo-note-create :before counter)
+     (unwind-protect (progn ,@body)
+       (advice-remove 'techo-note-write counter)
+       (advice-remove 'techo-note-create counter))))
+
+(ert-deftest techo-sync-test-restore-while-a-page-is-under-way-writes-once ()
+  "A restore asked while the feed's page is applied waits, then writes once.
+The page's item for the deleted file holds the Note behind, with no
+read; the other Note's read is answered; then the restore's read
+goes, and its file is written once."
+  (techo-sync-test-session
+    (techo-sync-test-counting
+      (techo-sync-test-made-by-hand)
+      (make-directory "o")
+      (write-region "#+title: Shopping\n* apples\n" nil "o/o.org" nil 'silent)
+      (let ((buffer (find-file-noselect "o/o.org")) (after-save-hook nil))
+        (unwind-protect
+            (with-current-buffer buffer
+              (cl-letf (((symbol-function 'techo-sync-uuid)
+                         (lambda (&optional _) techo-sync-test-other-id)))
+                (techo-sync-enrol))
+              (let ((make-backup-files nil)) (save-buffer)))
+          (kill-buffer buffer)))
+      (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                          techo-sync-test-other-id 1)))
+      (delete-file "n.org")
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-both-changed))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
+      (should (techo-restore-local-copy "n.org"))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))
+      (techo-sync-test-reply (techo-sync-test-other-read))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
+                                                          techo-sync-test-id 2
+                                                          '((body . "* two\n")))))
+      (should (equal (list (techo-sync-test-writes-of "n.org") (techo-sync-test-writes-of "o/o.org")
+                           (techo-sync-test-bytes "n.org") (techo-sync-test-behind)
+                           techo-sync-test-wire (techo-sync-feed-stop))
+                     (list 1 1 (techo-sync-test-restored-text "Shopping" "* two\n") nil nil nil))))))
+
+(ert-deftest techo-sync-test-restore-while-a-catch-up-read-is-out-writes-once ()
+  "A restore asked while the Note's own catch-up read is out writes once.
+That read meets the file gone and writes nothing; the restore's read
+then goes before the page, and writes; the Note is read no more."
+  (techo-sync-test-session
+    (techo-sync-test-counting
+      (techo-sync-test-made-by-hand)
+      (let ((buffer (techo-sync-test-edited "n.org")))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-page 2 2))
+        (should (equal (techo-sync-test-behind :revision) 2))
+        (techo-sync-test-kill buffer))
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (delete-file "n.org")
+      (should (techo-restore-local-copy "n.org"))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (equal (list (techo-sync-test-writes-of "n.org") (techo-sync-test-urls)
+                           (plist-get techo-sync--out :label))
+                     (list 0 (list (techo-sync-test-node-url)) "restore n.org")))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c1"))))
+      (techo-sync-test-reply (techo-sync-test-empty-page 1))
+      (should (equal (list (techo-sync-test-writes-of "n.org")
+                           (techo-sync-test-bytes "n.org") (techo-sync-test-behind)
+                           techo-sync-test-wire)
+                     (list 1 (techo-sync-test-restored-text "Shopping" "* bread\n") nil nil))))))
+
+(ert-deftest techo-sync-test-restore-of-a-note-to-settle-settles-it ()
+  "A Note to read again since the feed started again is settled by its restore."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :settle t))
+    (techo-restore-local-copy "n.org")
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m0
+                                                   (techo-sync-test-read-answer)))
+    (should (equal (list (plist-get (techo-sync-test-record) :settle)
+                         (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                         (plist-get (techo-sync-test-record) :base-mark)
+                         (techo-sync-test-bytes "n.org"))
+                   (list nil 2 techo-sync-test-m0
+                         (techo-sync-test-restored-text "Shopping" "* bread\n"))))))
+
+(ert-deftest techo-sync-test-restore-during-the-wait ()
+  "During the client-wide wait a restore tries the server first, with one probe.
+Answered, the read goes.  While the server's Retry-After runs, nothing
+is sent: the read goes at the wait's end, after its probe, with no
+command.  The command does not wait for its answer, so the stopped
+clock of these specs cannot hang it."
+  (techo-sync-test-down
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+    (should (plist-get techo-sync--down :until))
+    (should (techo-restore-local-copy "n.org"))
+    (unless techo-sync-test-wire (techo-sync-test-wait-out))
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (should (equal (list (techo-sync-test-urls) (plist-get techo-sync--out :label))
+                   (list (list (techo-sync-test-node-url)) "restore n.org")))
+    (techo-sync-test-reply (techo-sync-test-read-answer))
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (techo-sync-test-restored-text "Shopping" "* bread\n"))))
+  (techo-sync-test-down
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-unavailable 5))
+    (setq techo-sync-log nil techo-sync-test-now 1001)
+    (should (techo-restore-local-copy "n.org"))
+    (should-not techo-sync-test-wire)
+    (should (equal (techo-sync-test-lines-shown)
+                   (list (format "n.org: the server's version is read once the server answers, \
+then written to %s" (abbreviate-file-name (file-truename "n.org")))
+                         (format "the server answered 503 unavailable and asked Techo to wait 5 s: \
+nothing is sent till %s; after that, a command tries the server at once"
+                                 (techo-sync-test-till 1005)))))
+    (should (techo-sync-busy-p))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (should (equal (plist-get techo-sync--out :label) "restore n.org"))
+    (techo-sync-test-reply (techo-sync-test-read-answer))
+    (should (file-exists-p "n.org"))))
+
+(ert-deftest techo-sync-test-enrol-refuses-a-local-trash-file ()
+  "A Note's local trash is never enrolled: the buffer is left as it was.
+Nothing is enrolled, and the person is told.  A file of the person's at
+a name a trash would only take is enrolled as any file: a later trash
+of that Note takes the name with its ID (slice M2d1)."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+    (techo-sync-test-made-by-hand-refused "n.org_trash" "\\`Techo: n\\.org_trash holds the text \
+of n\\.org, trashed or purged on the server: it is not enrolled, so nothing is ever sent from \
+it\\'"))
+  ;; A name a trash would only take is the person's own file: enrolled.
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (write-region "#+title: Mine\n" nil "n.org_trash" nil 'silent)
+    (let ((buffer (find-file-noselect "n.org_trash")) (after-save-hook nil))
+      (unwind-protect
+          (with-current-buffer buffer
+            (should (equal (condition-case refused (progn (techo-sync-enrol) 'enrolled)
+                             (user-error (cadr refused)))
+                           'enrolled))
+            (should (member (file-truename "n.org_trash") (techo-sync-field :enrolled))))
+        (with-current-buffer buffer (set-buffer-modified-p nil))
+        (kill-buffer buffer)))))
+
+(defun techo-sync-test-made-by-hand-refused (file words)
+  "Enrol FILE in a buffer: check it is refused with WORDS, a regexp.
+And that nothing is enrolled, and the buffer is as it was."
+  (let ((buffer (find-file-noselect file)) (enrolled (techo-sync-field :enrolled))
+        (after-save-hook nil))
+    (unwind-protect
+        (with-current-buffer buffer
+          (let ((text (buffer-string)))
+            (should (techo-sync-test-said words (cadr (should-error (techo-sync-enrol)
+                                                                    :type 'user-error))))
+            (should (equal (list (buffer-string) (buffer-modified-p) (techo-sync-field :enrolled))
+                           (list text nil enrolled)))))
+      (kill-buffer buffer))))
+
+(ert-deftest techo-sync-test-missing-never-looks-in-a-remote-directory ()
+  "A Note whose file is remote is unavailable; its directory is never looked in.
+Nor does a restore of it look: it is refused.  Its record is put as it
+is: enrolment never takes a remote file."
+  (techo-sync-test-session
+    (let ((remote "/ssh:nowhere.invalid:/n/n.org")
+          (words "its directory, /ssh:nowhere.invalid:/n/, is remote, and Techo does not look \
+there"))
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (techo-sync-test-at-rest :id techo-sync-test-id :file remote))
+      (unwind-protect
+          (should (equal (techo-missing)
+                         (list (list techo-sync-test-id "n.org" remote 'unavailable words))))
+        (kill-buffer techo-missing-buffer))
+      (techo-sync-test-restore-refused (concat "\\`n\\.org cannot be restored: "
+                                               (regexp-quote words) "\\'")
+                                       remote)
+      (should-not (and (fboundp 'tramp-list-connections) (tramp-list-connections))))))
+
+(ert-deftest techo-sync-test-missing-judges-the-directory-cheaply ()
+  "A directory is there, absent, remote, unreadable or empty: all cheap to know.
+Absent, not a directory, or one that cannot be searched or read; a
+remote one is never looked in; one with nothing in it, as an empty
+mount point is.  An unreadable directory is never
+looked in either: a file in it cannot even be asked about, so a Note
+there is unavailable, not deleted, and listing it signals nothing."
+  (techo-sync-test-session
+    (make-directory "d")
+    (write-region "x\n" nil "d/x" nil 'silent)
+    (make-directory "e")
+    (write-region "x\n" nil "f" nil 'silent)
+    (make-directory "u")
+    (set-file-modes "u" #o000)
+    (unwind-protect
+        (progn
+          (should (equal (mapcar (lambda (dir)
+                                   (condition-case nil (techo-sync--dir-status dir)
+                                     (error 'signalled)))
+                                 (list (expand-file-name "d/") (expand-file-name "none/")
+                                       (expand-file-name "f/") (expand-file-name "u/")
+                                       "/ssh:nowhere.invalid:/n/" (expand-file-name "e/")))
+                         '(there absent absent unreadable remote empty)))
+          (techo-store-put-record techo-sync--store techo-sync-test-id
+                                  (techo-sync-test-at-rest :id techo-sync-test-id
+                                                           :file (expand-file-name "u/n.org")))
+          (should (equal (mapcar (lambda (entry) (nth 3 entry)) (techo-missing))
+                         '(unavailable))))
+      (set-file-modes "u" #o755)
+      (when (get-buffer techo-missing-buffer) (kill-buffer techo-missing-buffer)))
+    (should-not (and (fboundp 'tramp-list-connections) (tramp-list-connections)))))
+
+(ert-deftest techo-sync-test-a-restore-waiting-out-the-wait-is-busy ()
+  "A restore asked while the server's Retry-After runs is work waiting: busy.
+Its read goes after the probe at the wait's end, and then nothing waits."
+  (techo-sync-test-down
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (should (techo-restore-local-copy "n.org"))
+    (techo-sync-test-reply (techo-sync-test-unavailable 5))
+    (setq techo-sync-test-now 1001)
+    (should (equal (list (file-exists-p "n.org") techo-sync-test-wire (and (techo-sync-busy-p) t))
+                   '(nil nil nil)))
+    (should (techo-restore-local-copy "n.org"))
+    (should (equal (list techo-sync-test-wire (and (techo-sync-busy-p) t)) '(nil t)))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (techo-sync-test-reply (techo-sync-test-read-answer))
+    (should (equal (list (file-exists-p "n.org") techo-sync-test-wire (and (techo-sync-busy-p) t))
+                   '(t nil nil)))))
+
+(ert-deftest techo-sync-test-missing-lists-a-move-the-file-system-refused-as-held ()
+  "A move the file system refused waits: held, in the words of its refusal."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (cl-letf (((symbol-function 'add-name-to-file)
+               (lambda (&rest _) (signal 'file-error '("Adding new name" "Operation not permitted")))))
+      (techo-sync-test-polled (techo-sync-test-trash-item 1 2)))
+    (should (plist-get (techo-sync-test-record) :unmoved))
+    (unwind-protect
+        (let ((entry (car (techo-missing))))
+          (should (equal (list (nth 3 entry) (nth 4 entry))
+                         (list 'held (plist-get (plist-get (techo-sync-test-record) :unmoved)
+                                                :words)))))
+      (kill-buffer techo-missing-buffer))))
+
+(ert-deftest techo-sync-test-restore-read-from-a-database-left-behind-writes-nothing ()
+  "A read answered by a database the server no longer holds restores nothing."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (techo-sync-test-synced techo-sync-test-m0 (list techo-sync-test-m1))
+    (delete-file "n.org")
+    (let ((record (techo-sync-test-record)))
+      (techo-restore-local-copy "n.org")
+      (setq techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                     (techo-sync-test-read-answer)))
+      (should (equal (list (file-exists-p "n.org") (techo-sync-test-record)) (list nil record)))
+      (techo-sync-test-told-once "\\`n\\.org was not restored: its read came from a database the \
+server no longer holds; restore it again\\'"))))
+
+(ert-deftest techo-sync-test-a-restore-of-a-note-forgotten-meanwhile-sends-nothing ()
+  "A restore asked during a Retry-After, its Note then forgotten: no read goes."
+  (techo-sync-test-down
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-unavailable 5))
+    (setq techo-sync-test-now 1001)
+    (should (techo-restore-local-copy "n.org"))
+    (techo-sync-forget "n.org")
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (should (equal (list (member (techo-sync-test-node-url) (techo-sync-test-urls))
+                         techo-sync--restoring (file-exists-p "n.org"))
+                   '(nil nil nil)))))
+
+;;;; The missing list and restore (M2d2): round 2
+
+(ert-deftest techo-sync-test-an-empty-directory-holds-its-restore-but-the-prefix ()
+  "A Note whose directory is empty is unavailable: an empty mount point looks so.
+Listed unavailable; the words of a newer revision waiting do not offer
+the plain restore; a restore is refused, nothing sent or written.
+With the prefix, the person says they emptied it: it restores, from
+the command and from the list's `C-u r'."
+  (techo-sync-test-session
+    (make-directory "d")
+    (techo-sync-test-made-by-hand "d/n.org")
+    (delete-file "d/other.org")
+    (delete-file "d/n.org")
+    (let ((words (format "its directory, %s, is empty (unmounted?): mount it again; if you \
+emptied it yourself, C-u M-x techo-restore-local-copy (C-u r in M-x techo-missing) restores it \
+anyway" (abbreviate-file-name (file-name-as-directory (file-truename "d"))))))
+      (unwind-protect
+          (should (equal (mapcar (lambda (entry) (list (nth 3 entry) (nth 4 entry))) (techo-missing))
+                         (list (list 'unavailable words))))
+        (kill-buffer techo-missing-buffer))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2))
+      (should (equal (techo-sync-behind "d/n.org")
+                     (concat "revision 2 waits: the file of an enrolled Note, n.org, is gone: "
+                             words)))
+      (techo-sync-test-restore-refused (concat "\\`n\\.org cannot be restored: "
+                                               (regexp-quote words) "\\'")
+                                       "d/n.org")
+      (should-not (file-exists-p "d/n.org"))
+      (should (techo-restore-local-copy "d/n.org" t))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (file-exists-p "d/n.org"))
+      (should (equal (techo-sync-test-bytes "d/n.org")
+                     (techo-sync-test-restored-text "Shopping" "* bread\n")))))
+  (techo-sync-test-session
+    (make-directory "d")
+    (techo-sync-test-made-by-hand "d/n.org")
+    (delete-file "d/other.org")
+    (delete-file "d/n.org")
+    (techo-missing)
+    (unwind-protect
+        (with-current-buffer techo-missing-buffer
+          (goto-char (point-min))
+          (funcall (keymap-lookup techo-missing-mode-map "r") '(4))
+          (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url)))))
+      (kill-buffer techo-missing-buffer))))
+
+(defun techo-sync-test-merging-deleted ()
+  "Make n.org by hand, body `techo-sync-test-fruit'; a save meets a 412; delete it.
+The head is read, its line 3 changed: the Note is in `merging', its
+merge waiting for its file."
+  (techo-sync-test-made-by-hand nil (concat "#+title: Shopping\n" techo-sync-test-fruit)
+                                `((body . ,techo-sync-test-fruit)))
+  (techo-sync-test-refused-412 techo-sync-test-mine)
+  (delete-file "n.org")
+  (techo-sync-test-head-read 2 `((body . ,techo-sync-test-theirs)))
+  (should (eq (plist-get (techo-sync-test-record) :state) 'merging)))
+
+(defconst techo-sync-test-way-out
+  "put the Note's file back under its name, or forget the Note: visit n.org, then M-x \
+techo-sync-forget"
+  "What the words of a held Note whose file was deleted say to do.")
+
+(ert-deftest techo-sync-test-a-deleted-file-of-a-note-in-merging-says-what-holds-it ()
+  "A Note whose merge waits for its deleted file is not restored: words say so.
+`techo-sync-behind', the merge's own wait, the list, a restore and a
+resolve say what holds it, and the way out that works."
+  (techo-sync-test-session
+    (techo-sync-test-merging-deleted)
+    (let ((hold (concat "its edit met a newer version on the server, and their merge waits \
+for its file; " techo-sync-test-way-out)))
+      (should (equal (techo-sync-behind "n.org")
+                     (concat "the file of an enrolled Note, n.org, is gone, and it cannot be \
+restored now: " hold)))
+      (should (equal (plist-get (techo-sync-test-record) :apply-held)
+                     (concat "the file of an enrolled Note, n.org, is gone, and it cannot be \
+restored now: " hold)))
+      (unwind-protect
+          (should (equal (nth 4 (car (techo-missing)))
+                         (concat "missing here (deleted, renamed or moved), and it cannot be \
+restored now: " hold)))
+        (kill-buffer techo-missing-buffer))
+      (techo-sync-test-restore-refused (concat "\\`n\\.org cannot be restored now: "
+                                               (regexp-quote hold) "\\'")))))
+
+(ert-deftest techo-sync-test-a-deleted-file-of-a-note-in-review-says-what-holds-it ()
+  "A Note in review whose file was deleted: no restore, and no resolve, either way.
+Each says the file was deleted, what holds the Note, and the way out
+that works."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand nil (concat "#+title: Shopping\n" techo-sync-test-fruit)
+                                  `((body . ,techo-sync-test-fruit)))
+    (techo-sync-test-refused-412 "* MINE\n* pears\n* plums\n* figs\n* limes\n")
+    (techo-sync-test-head-read 2 '((body . "* THEIRS\n* pears\n* plums\n* figs\n* limes\n")))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'review))
+    (delete-file "n.org")
+    (let ((hold (concat "it is in review, and resolving it needs its file; "
+                        techo-sync-test-way-out))
+          (resolve (concat "\\`n\\.org was deleted here, and resolving its review needs its \
+file: " (regexp-quote techo-sync-test-way-out) "\\'")))
+      (should (equal (techo-sync-behind "n.org")
+                     (concat "the file of an enrolled Note, n.org, is gone, and it cannot be \
+restored now: " hold)))
+      (unwind-protect
+          (should (equal (nth 4 (car (techo-missing)))
+                         (concat "missing here (deleted, renamed or moved), and it cannot be \
+restored now: " hold)))
+        (kill-buffer techo-missing-buffer))
+      (techo-sync-test-restore-refused (concat "\\`n\\.org cannot be restored now: "
+                                               (regexp-quote hold) "\\'"))
+      (dolist (theirs '(nil t))
+        (setq techo-sync-log nil)
+        (techo-sync-resolve "n.org" theirs)
+        (should (equal (list theirs techo-sync-test-wire (file-exists-p "n.org")
+                             (techo-sync-test-told resolve))
+                       (list theirs nil nil 1)))))))
+
+(ert-deftest techo-sync-test-an-undo-of-a-deleted-file-says-so ()
+  "Undoing a merge whose file was deleted says so, and the way out."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand nil (concat "#+title: Shopping\n" techo-sync-test-fruit)
+                                  `((body . ,techo-sync-test-fruit)))
+    (techo-sync-test-refused-412 techo-sync-test-mine)
+    (techo-sync-test-head-read 2 `((body . ,techo-sync-test-theirs)))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 3
+                                                      `((body . ,techo-sync-test-both)))))
+    (should (plist-get (techo-sync-test-record) :merge))
+    (delete-file "n.org")
+    (setq techo-sync-log nil)
+    (techo-sync-undo-merge "n.org")
+    (techo-sync-test-told-once (concat "\\`n\\.org was deleted here, and undoing its merge needs \
+its file: " (regexp-quote techo-sync-test-way-out) "\\'"))))
+
+(ert-deftest techo-sync-test-a-restore-read-under-a-new-mark-brings-the-sync ()
+  "A restore read showing another mark restores nothing and brings the sync.
+Once the sync's own read shows that mark, the restore asked again goes."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-restore-local-copy "n.org")
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                   (techo-sync-test-read-answer)))
+    (should (equal (list (file-exists-p "n.org") (and (techo-sync-test-sync :suspect) t)
+                         (techo-sync-test-urls))
+                   (list nil t (list techo-sync-test-latest))))
+    (techo-sync-test-read-mark techo-sync-test-m1)
+    (should (equal (techo-sync-test-sync :synced) techo-sync-test-m1))
+    (should (techo-restore-local-copy "n.org"))
+    (should (equal (plist-get techo-sync--out :label) "restore n.org"))
+    (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1
+                                                   (techo-sync-test-read-answer)))
+    (should (equal (list (techo-sync-test-bytes "n.org")
+                         (plist-get (techo-sync-test-record) :base-mark))
+                   (list (techo-sync-test-restored-text "Shopping" "* bread\n")
+                         techo-sync-test-m1)))))
+
+(ert-deftest techo-sync-test-ret-on-a-remote-row-asks-tramp-nothing ()
+  "RET on an unavailable row says why, and asks the remote name nothing."
+  (require 'tramp)
+  (techo-sync-test-session
+    (let ((remote "/ssh:nowhere.invalid:/n/n.org") (asked nil))
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (techo-sync-test-at-rest :id techo-sync-test-id :file remote))
+      (techo-missing)
+      (unwind-protect
+          (with-current-buffer techo-missing-buffer
+            (goto-char (point-min))
+            (advice-add 'tramp-file-name-handler :around
+                        (lambda (function operation &rest args)
+                          (push operation asked)
+                          (apply function operation args))
+                        '((name . techo-sync-test-asked)))
+            (setq techo-sync-log nil)
+            ;; Whatever asking a remote name would signal, it is not asked.
+            (condition-case nil (funcall (keymap-lookup techo-missing-mode-map "RET")) (error nil))
+            (should (equal (list asked (techo-sync-test-told "\\`n\\.org: its directory, \
+/ssh:nowhere\\.invalid:/n/, is remote, and Techo does not look there, so there is no file to \
+visit\\'"))
+                           '(nil 1))))
+        (advice-remove 'tramp-file-name-handler 'techo-sync-test-asked)
+        (kill-buffer techo-missing-buffer)))))
+
+(ert-deftest techo-sync-test-a-buffer-opened-while-the-restore-is-read-holds-it ()
+  "A buffer opened on the name while the restore's read is out holds the write.
+It holds no Note: the words say to kill it.  Nothing is written."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (let ((record (techo-sync-test-record)))
+      (techo-restore-local-copy "n.org")
+      (let ((buffer (find-file-noselect "n.org")))
+        (unwind-protect
+            (progn
+              (setq techo-sync-log nil)
+              (techo-sync-test-reply (techo-sync-test-read-answer))
+              (should (equal (list (file-exists-p "n.org") (techo-sync-test-record))
+                             (list nil record)))
+              (techo-sync-test-told-once "\\`n\\.org is open in buffer n\\.org, which does not \
+hold the Note: kill it, then restore it\\'"))
+          (kill-buffer buffer))))))
+
+(ert-deftest techo-sync-test-a-restore-whose-pump-event-rolled-back-is-sent-again ()
+  "A restore whose read went out in a pump's event that then rolled back.
+Nothing went, and the restore still waits: the next pump sends it."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (let ((real (symbol-function 'techo-store-call-in-transaction)) (fail t))
+      (cl-letf (((symbol-function 'techo-store-call-in-transaction)
+                 (lambda (store function)
+                   (if (not fail) (funcall real store function)
+                     (setq fail nil)
+                     (funcall function)
+                     (signal 'error '("the commit failed"))))))
+        (should-error (techo-restore-local-copy "n.org")))
+      (should (equal (list techo-sync-test-wire techo-sync--out) '(nil nil)))
+      (techo-sync-push)
+      (should (equal (list (techo-sync-test-urls) (plist-get techo-sync--out :label))
+                     (list (list (techo-sync-test-node-url)) "restore n.org")))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (file-exists-p "n.org")))))
+
+(ert-deftest techo-sync-test-a-buffer-opened-after-the-deletion-is-to-be-killed ()
+  "A buffer opened on the name after the deletion holds no Note: kill it.
+Its save would make an empty file at the Note's name."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (techo-sync-test-restore-refused "\\`n\\.org is open in buffer n\\.org, which does not \
+hold the Note: kill it, then restore it\\'")
+        (kill-buffer buffer)))))
+
+(ert-deftest techo-sync-test-a-restore-of-a-node-not-in-org-says-so ()
+  "A node whose content is not Org is not written: its content type is said."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (let ((record (techo-sync-test-record)))
+      (techo-restore-local-copy "n.org")
+      (setq techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
+                                                          techo-sync-test-id 2
+                                                          '((content_type . "text/markdown")
+                                                            (body . "plain words\n")))))
+      (should (equal (list (file-exists-p "n.org") (techo-sync-test-record)) (list nil record)))
+      (techo-sync-test-told-once "\\`n\\.org was not restored: its content is text/markdown, which \
+Techo does not write into an Org file\\'"))))
+
+(ert-deftest techo-sync-test-a-restore-lost-with-the-session-or-a-logout-is-said ()
+  "A restore still waiting when the session ends, or the person logs out, is said.
+During the server's Retry-After the read waits; the session ending, or
+a logout, drops it, and the person is told it was not restored."
+  (dolist (end '(close logout))
+    (techo-sync-test-down-real
+      (techo-sync-test-made-by-hand)
+      (delete-file "n.org")
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-unavailable 30))
+      (should (techo-restore-local-copy "n.org"))
+      (should-not techo-sync-test-wire)
+      (setq techo-sync-log nil)
+      (if (eq end 'close) (techo-sync--close) (techo-sync-logout))
+      (should (equal (list end techo-sync--restoring
+                           (techo-sync-test-told
+                            (if (eq end 'close)
+                                "\\`n\\.org was not restored: the session ended before the \
+server's version was read\\'"
+                              "\\`n\\.org was not restored: you logged out before the server's \
+version was read\\'")))
+                     (list end nil 1))))))
+
+(ert-deftest techo-sync-test-a-restore-behind-a-stalled-sync-says-how-to-go-on ()
+  "A restore asked while the sync of the restore mark is stalled says how to go on."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-store-put-sync techo-sync--store
+                          (thread-first (techo-store-sync techo-sync--store)
+                                        (plist-put :suspect techo-sync-test-m1)
+                                        (plist-put :stalled "unanswered")))
+    (setq techo-sync-log nil)
+    (should (techo-restore-local-copy "n.org"))
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-told-once (format "\\`n\\.org: the server's version is read once the sync of \
+the restore mark goes on, then written to %s: no answer to the sync's read showed the restore \
+mark; every Note waits for it: resume (M-x techo-sync-resume) to read it again\\'"
+                                       (regexp-quote (abbreviate-file-name
+                                                      (file-truename "n.org")))))))
+
+(ert-deftest techo-sync-test-a-restore-refreshes-an-open-missing-list ()
+  "A restore that finishes takes its row from an open missing list."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-missing)
+    (unwind-protect
+        (progn
+          (should (buffer-local-value 'tabulated-list-entries (get-buffer techo-missing-buffer)))
+          (techo-restore-local-copy "n.org")
+          (techo-sync-test-reply (techo-sync-test-read-answer))
+          (should-not (buffer-local-value 'tabulated-list-entries
+                                          (get-buffer techo-missing-buffer))))
+      (kill-buffer techo-missing-buffer))))
+
+(ert-deftest techo-sync-test-a-restore-of-a-title-org-cannot-hold-says-so ()
+  "A version whose title holds a line break is not written: said plainly."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (let ((record (techo-sync-test-record)))
+      (techo-restore-local-copy "n.org")
+      (setq techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
+                                                          techo-sync-test-id 2
+                                                          '((title . "two\nlines")))))
+      (should (equal (list (file-exists-p "n.org") (techo-sync-test-record)) (list nil record)))
+      (techo-sync-test-told-once "\\`n\\.org was not restored: its title holds a line break, which \
+an Org file cannot hold\\'"))))
+
+;;;; The missing list and restore (M2d2): what a kill leaves
+
+(ert-deftest techo-sync-test-the-restore-is-lost-with-the-lock ()
+  "A lock lost before the restore's intent ends the session: nothing is made.
+The store's record holds no intent."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk-by-hand)
+    (delete-file "n.org")
+    (should (techo-restore-local-copy "n.org"))
+    (let ((lost nil) (held (symbol-function 'techo-store-lock-held-p))
+          (judge (symbol-function 'techo-sync-restore-node-problem)))
+      (cl-letf (((symbol-function 'techo-store-lock-held-p)
+                 (lambda (lock) (and (not lost) (funcall held lock))))
+                ((symbol-function 'techo-sync-restore-node-problem)
+                 (lambda (&rest args) (setq lost t) (apply judge args))))
+        (techo-sync-test-reply (techo-sync-test-read-answer)))
+      (should (equal (list lost techo-sync--store (file-exists-p "n.org")) '(t nil nil))))
+    (techo-sync-test-restart)
+    (let ((store (techo-store-open (expand-file-name "store.db" (techo-sync-test-scope)))))
+      (unwind-protect
+          (should-not (plist-get (techo-store-record store techo-sync-test-id) :intent))
+        (techo-store-close store)))))
+
+(defun techo-sync-test-on-disk-by-hand ()
+  "Sign in to a store on disk, then make n.org by hand and have it created."
+  (let ((techo-sync-test-script (techo-sync-test-login-script techo-sync-test-k1
+                                                              techo-sync-test-key)))
+    (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+  (techo-sync-test-read-mark techo-sync-test-m0)
+  (techo-sync-test-made-by-hand))
+
+(defun techo-sync-test-restore-cut (function)
+  "Delete n.org and restore it, cut at FUNCTION as a kill would.
+Return the record before.
+The read answers the Note at revision 2, its body new."
+  (let ((before (techo-sync-test-record)))
+    (delete-file "n.org")
+    (should (techo-restore-local-copy "n.org"))
+    (should (techo-sync-test-killed-in function
+              (techo-sync-test-reply (techo-sync-test-read-answer))))
+    before))
+
+(ert-deftest techo-sync-test-restore-is-recovered-after-a-kill-after-its-intent ()
+  "Killed after the restore's intent, before the file: retired at the open.
+The person is told.
+The record is as it was; the restore can be asked again."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk-by-hand)
+    (let ((before (techo-sync-test-restore-cut 'techo-note-create)))
+      (should (plist-get (plist-get (techo-sync-test-record) :intent) :restore))
+      (should (equal (techo-sync-test-reopened)
+                     (list "n.org was not restored: Techo's write of it did not happen; run M-x \
+techo-restore-local-copy again")))
+      (should (equal (list (file-exists-p "n.org") (techo-sync-test-record))
+                     (list nil (plist-put (copy-sequence before) :intent nil))))
+      (techo-sync-test-key-again)
+      (should (techo-restore-local-copy "n.org"))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (equal (techo-sync-test-bytes "n.org")
+                     (techo-sync-test-restored-text "Shopping" "* bread\n"))))))
+
+(ert-deftest techo-sync-test-restore-is-recovered-after-a-kill-inside-its-write ()
+  "Killed after the file's name is made, before its temporary name goes.
+Acknowledged.
+At the open the file holds what was meant: it is synced and
+acknowledged, the person told; the temporary name is removed."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk-by-hand)
+    (let ((real (symbol-function 'delete-file)))
+      (delete-file "n.org")
+      (should (techo-restore-local-copy "n.org"))
+      (should (catch 'techo-sync-test-killed
+                (cl-letf (((symbol-function 'delete-file)
+                           (lambda (file &rest args)
+                             (if (string-prefix-p ".techo-write-" (file-name-nondirectory file))
+                                 (throw 'techo-sync-test-killed t)
+                               (apply real file args)))))
+                  (techo-sync-test-reply (techo-sync-test-read-answer))
+                  nil))))
+    (should (equal (length (directory-files "." nil "\\`\\.techo-write-")) 1))
+    (let ((synced nil))
+      (let ((techo-note-sync-function (lambda (paths) (push paths synced))))
+        (should (equal (techo-sync-test-reopened)
+                       (list "n.org is restored from the server's revision 2; what was never on \
+the server, such as comment lines above its drawer and properties Techo does not sync, is not \
+back"))))
+      (should (equal synced (list (techo-sync-test-synced-paths)))))
+    (let ((record (techo-sync-test-record)) (text (techo-sync-test-bytes "n.org")))
+      (should (equal (list text (plist-get record :intent)
+                           (plist-get (plist-get record :base) :revision) (plist-get record :hash)
+                           (directory-files "." nil "\\`\\.techo-write-")
+                           (file-attribute-link-number (file-attributes "n.org")))
+                     (list (techo-sync-test-restored-text "Shopping" "* bread\n") nil 2
+                           (techo-sync-test-hash text) nil 1))))))
+
+(ert-deftest techo-sync-test-restore-is-recovered-after-a-kill-before-its-acknowledgement ()
+  "Killed after the file is made, before its acknowledgement: done at the open."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk-by-hand)
+    (techo-sync-test-restore-cut 'techo-sync--acknowledge)
+    (should (equal (length (techo-sync-test-reopened)) 1))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :intent) (plist-get (plist-get record :base) :revision)
+                           (plist-get record :agreed-hash))
+                     (list nil 2 (techo-sync-test-hash (techo-sync-test-bytes "n.org"))))))
+    (techo-sync-test-key-again)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-page 2 2 10))
+    (should-not techo-sync-test-wire)))
+
+(ert-deftest techo-sync-test-a-restore-recovered-at-the-open-refreshes-an-open-list ()
+  "A restore cut before its acknowledgement and done at the open takes its row.
+From a missing list left open."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk-by-hand)
+    (delete-file "n.org")
+    (techo-missing)
+    (unwind-protect
+        (progn
+          (should (buffer-local-value 'tabulated-list-entries (get-buffer techo-missing-buffer)))
+          (should (techo-restore-local-copy "n.org"))
+          (should (techo-sync-test-killed-in 'techo-sync--acknowledge
+                    (techo-sync-test-reply (techo-sync-test-read-answer))))
+          (techo-sync-test-reopened)
+          (should-not (buffer-local-value 'tabulated-list-entries
+                                          (get-buffer techo-missing-buffer))))
+      (kill-buffer techo-missing-buffer))))
+
+(ert-deftest techo-sync-test-restore-is-recovered-after-a-kill-and-a-change-keeps-the-file ()
+  "Killed before the acknowledgement, the file then changed: kept, not deleted.
+The intent is dropped, the record is as before the restore, and the
+person is told."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk-by-hand)
+    (let ((before (techo-sync-test-restore-cut 'techo-sync--acknowledge)))
+      (write-region "changed\n" nil "n.org" nil 'silent)
+      (should (equal (techo-sync-test-reopened)
+                     (list "n.org was not restored: what is at its name now is not what Techo \
+wrote there (another program made it, or it was changed before Techo's write was \
+acknowledged), so Techo keeps it as it is and takes nothing from it")))
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-record))
+                     (list "changed\n" (plist-put (copy-sequence before) :intent nil)))))))
+
+(ert-deftest techo-sync-test-restore-held-by-an-edited-buffer-at-the-open ()
+  "A buffer edited on the restored file at the open holds its acknowledgement.
+Closed, the next poll acknowledges it."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk-by-hand)
+    (techo-sync-test-restore-cut 'techo-sync--acknowledge)
+    (let ((buffer (techo-sync-test-edited "n.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-test-reopened)
+            (should (plist-get (plist-get (techo-sync-test-record) :intent) :held)))
+        (techo-sync-test-kill buffer)))
+    (techo-sync-test-key-again)
+    (techo-sync-poll)
+    (should (equal (list (plist-get (techo-sync-test-record) :intent)
+                         (plist-get (plist-get (techo-sync-test-record) :base) :revision))
+                   '(nil 2)))))
+
+(ert-deftest techo-sync-test-restore-whose-sync-failed-is-acknowledged-at-the-poll ()
+  "A directory sync that fails after the file is made keeps the intent.
+The words say so.
+The next poll syncs it and acknowledges it, and says the restore is done."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-restore-local-copy "n.org")
+    (let ((techo-note-sync-function (lambda (_) (signal 'techo-note-write-failed '(sync)))))
+      (techo-sync-test-reply (techo-sync-test-read-answer)))
+    (should (string-prefix-p "a write of the server's version into n.org is not acknowledged \
+yet: it is back, but its directory's sync failed"
+                             (techo-sync-behind "n.org")))
+    (setq techo-sync-log nil)
+    (techo-sync-poll)
+    (techo-sync-test-told-once "\\`n\\.org is restored from the server's revision 2")
+    (should (equal (list (plist-get (techo-sync-test-record) :intent)
+                         (plist-get (plist-get (techo-sync-test-record) :base) :revision))
+                   '(nil 2)))))
+
+(ert-deftest techo-sync-test-restore-that-fails-before-the-file-says-why ()
+  "A write that fails before anything is at the name: nothing made, said.
+The intent goes.  A file system that gives no file a second name can
+never take the restore's write, and the words say so, plainly; any
+other failure is named."
+  (pcase-dolist (`(,function ,failure ,words)
+                 '((add-name-to-file ("Adding new name" "Operation not permitted")
+                                     "\\`n\\.org was not restored: this file system cannot take \
+the write Techo's restore needs so that it never replaces a file\\'")
+                   (make-temp-file ("Creating file" "No space left on device")
+                                   "\\`n\\.org was not restored: its write failed (Creating \
+file: No space left on device)\\'")))
+    (techo-sync-test-session
+      (techo-sync-test-made-by-hand)
+      (delete-file "n.org")
+      (let ((record (techo-sync-test-record)))
+        (techo-restore-local-copy "n.org")
+        (setq techo-sync-log nil)
+        (cl-letf (((symbol-function function)
+                   (lambda (&rest _) (signal 'file-error failure))))
+          (techo-sync-test-reply (techo-sync-test-read-answer)))
+        (should (equal (list function (file-exists-p "n.org")
+                             (techo-sync-test-without :intent (techo-sync-test-record))
+                             (plist-get (techo-sync-test-record) :intent)
+                             (directory-files "." nil "\\`\\.techo-write-"))
+                       (list function nil (techo-sync-test-without :intent record) nil nil)))
+        (techo-sync-test-told-once words)))))
 
 (provide 'techo-sync-test)
 

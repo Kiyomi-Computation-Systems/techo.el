@@ -122,6 +122,12 @@ BREAKAGES = (
      "          ((and nil in (not away)) 'untrash))))"),
     (SYNC, 'purge-not-moved', '    (when (and record purged) (setq record (plist-put record :purged t)))',
      '    (when (and nil record purged) (setq record (plist-put record :purged t)))'),
+    # M2d2: the missing list and restore.  A deleted file never listed leaves d.org off the list; a restore
+    # that writes nothing leaves it deleted, its read answered.
+    (SYNC, 'missing-not-listed', "          ((not there)\n           (cons 'deleted",
+     "          ((and nil (not there))\n           (cons 'deleted"),
+    (SYNC, 'restore-writes-nothing', '                  (techo-note-create file text)\n',
+     '                  (ignore file text)\n'),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.
@@ -147,6 +153,11 @@ KILL_BREAKAGES = (
     (SYNC, 'kills-move-intent-not-recovered',
      '            (if (plist-get (plist-get record :intent) :move)\n                (techo-sync--recover-move id record)',
      '            (if nil\n                (techo-sync--recover-move id record)'),
+    # M2d2 round 2: a restore killed after its file is made, its intent dropped at the open as if
+    # the file were another program's, leaves rd.org's record on revision 1 under the edit the file holds.
+    (SYNC, 'kills-restore-intent-dropped',
+     '     ((and (plist-get intent :restore) (not (equal hash (plist-get intent :after))))',
+     '     ((plist-get intent :restore)'),
 )
 
 SUITE = Suite(

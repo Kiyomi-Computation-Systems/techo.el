@@ -515,6 +515,79 @@ The signal carries both names and the sync's failure."
                      (list (list 'techo-note-not-synced from to '(techo-note-write-failed sync))
                            nil "x\n"))))))
 
+;;;; The create of a restore (slice M2d2)
+
+(defun techo-note-test-names ()
+  "Return the names in the current directory, dot files too, sorted."
+  (directory-files "." nil "\\`[^.]\\|\\`\\.[^.]"))
+
+(ert-deftest techo-note-test-create-makes-the-file-and-syncs-the-directory ()
+  "The create makes the file: exact bytes, one name, a new file's mode, no hook.
+The temporary file is gone, and the directory is synced."
+  (techo-note-test-in-directory
+    (let* ((synced nil) (hooked nil)
+           (techo-note-sync-function (lambda (paths) (push paths synced)))
+           (write-file-functions (list (lambda () (setq hooked t) nil)))
+           (receipt (with-file-modes #o755
+                      (techo-note-create (expand-file-name "n.org") "日本\nno newline"))))
+      (should (equal (list (techo-note-test-bytes "n.org") (techo-note-test-names)
+                           (file-attribute-link-number (file-attributes "n.org"))
+                           (file-modes "n.org") hooked synced (plist-get receipt :hash))
+                     (list "日本\nno newline" '("n.org") 1 #o644 nil
+                           (list (list (file-name-as-directory (expand-file-name default-directory))))
+                           (secure-hash 'sha256 (encode-coding-string "日本\nno newline"
+                                                                      'utf-8))))))))
+
+(ert-deftest techo-note-test-create-never-replaces ()
+  "A file, or a dangling link, at the name refuses the create; nothing changes.
+Also one another program makes there after the name was judged free:
+the refusal is the link's own, not a check before it.  No temporary
+file is left, and nothing is synced."
+  (dolist (there '(file link raced))
+    (techo-note-test-in-directory
+      (pcase there
+        ('file (write-region "theirs\n" nil "n.org" nil 'silent))
+        ('link (make-symbolic-link "nowhere" "n.org")))
+      (let* ((synced nil) (techo-note-sync-function (lambda (paths) (push paths synced)))
+             (link (symbol-function 'add-name-to-file)))
+        (cl-letf (((symbol-function 'add-name-to-file)
+                   (lambda (&rest args)
+                     ;; Made just before the link: no check could see it.
+                     (when (eq there 'raced)
+                       (write-region "theirs\n" nil "n.org" nil 'silent))
+                     (apply link args))))
+          (should (eq (car (should-error (techo-note-create (expand-file-name "n.org") "mine\n")
+                                         :type 'file-already-exists))
+                      'file-already-exists)))
+        (should (equal (list there (if (eq there 'link) (file-symlink-p "n.org")
+                                     (techo-note-test-bytes "n.org"))
+                             (techo-note-test-names) synced)
+                       (list there (if (eq there 'link) "nowhere" "theirs\n") '("n.org") nil)))))))
+
+(ert-deftest techo-note-test-create-inside-a-write-is-refused ()
+  "A create begun inside a worker's write is refused, and makes nothing."
+  (techo-note-test-in-directory
+    (write-region "a\n" nil "a.org" nil 'silent)
+    (let* ((techo-note-sync-function
+            (lambda (_) (techo-note-create (expand-file-name "b.org") "inner\n")))
+           (problem (condition-case problem (techo-note-write "a.org" "outer\n")
+                      (techo-note-not-synced problem))))
+      (should (equal (list (car problem) (car (nth 3 problem)) (techo-note-test-names))
+                     (list 'techo-note-not-synced 'techo-note-reentered '("a.org")))))))
+
+(ert-deftest techo-note-test-a-failed-sync-after-the-create-signals-made ()
+  "A directory sync that fails after the create says the file is made.
+The signal carries its name, the receipt and the sync's failure."
+  (techo-note-test-in-directory
+    (let* ((techo-note-sync-function (lambda (_) (signal 'techo-note-write-failed '(sync))))
+           (file (expand-file-name "n.org"))
+           (problem (condition-case problem (progn (techo-note-create file "x\n") 'synced)
+                      (techo-note-not-synced problem))))
+      (should (equal (list (car problem) (nth 1 problem) (plist-get (nth 2 problem) :hash)
+                           (nth 3 problem) (techo-note-test-bytes "n.org") (techo-note-test-names))
+                     (list 'techo-note-not-synced file (secure-hash 'sha256 "x\n")
+                           '(techo-note-write-failed sync) "x\n" '("n.org")))))))
+
 (defun techo-note-test-bytes (file)
   "Return FILE's bytes decoded from UTF-8."
   (with-temp-buffer

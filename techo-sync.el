@@ -179,6 +179,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
+(require 'tabulated-list)
 (require 'url-parse)
 (require 'url-util)
 (require 'xdg)
@@ -394,11 +395,21 @@ of the poll timer.  In memory only (slice M2d1).")
 (defvar techo-sync--event-sends nil
   "The requests the open event sends once it commits, newest first.")
 
+(defvar techo-sync--restoring nil
+  "The restores the person asked for: an alist of (ID . PLIST), oldest first.
+PLIST holds `:anyway', non-nil when the person said to restore into a
+directory found empty (`techo-restore-local-copy').  An entry stays
+till its read's answer is taken, so a read an event put on the wire
+and then rolled back goes again (`techo-sync--send-restore').  In
+memory only: a restore not answered when the session ends, or at a
+logout, is said not done (`techo-sync--restores-dropped'), and the
+person asks again (slice M2d2).")
+
 (defun techo-sync--close ()
   "Close the session's store, then let go of its lock.
 The key, the request out, the feed and what its polls told, the poll
-timer, the client-wide wait and its timer, and the pending saves go
-from memory; the save hook goes.  The logs stay."
+timer, the client-wide wait and its timer, the pending saves and the
+restores asked for go from memory; the save hook goes.  The logs stay."
   (let ((store techo-sync--store) (lock techo-sync--lock))
     ;; So also when the lock is lost (slice M2c3).
     (techo-sync--disarm-poll)
@@ -406,11 +417,14 @@ from memory; the save hook goes.  The logs stay."
     ;; A new session starts with no wait (slice M2c2).
     (techo-sync--down-clear)
     (remove-hook 'after-save-hook #'techo-sync--after-save)
+    ;; A restore asked and not done is said (slice M2d2).
+    (techo-sync--restores-dropped "the session ended")
     (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil
           techo-sync--key nil techo-sync--key-server nil
           techo-sync--hold nil techo-sync--out nil techo-sync--feed nil
           techo-sync--said nil techo-sync--pending nil
-          techo-sync--pending-timer nil techo-sync--moves-tried nil)
+          techo-sync--pending-timer nil techo-sync--moves-tried nil
+          techo-sync--restoring nil)
     (unwind-protect
         (when store (techo-store-close store))
       (when lock (techo-store-lock-release lock)))))
@@ -2793,13 +2807,16 @@ Note due a send, then a page of the feed."
 
 (defun techo-sync--pump-work ()
   "Put the next request on the wire: an owed one, a due one, then the feed's.
-A Note whose turn sends nothing, because its step stopped or stalled
+First the read of a restore the person asked for, if one waits
+\(`techo-sync--send-restore', slice M2d2).  A Note whose turn sends
+nothing, because its step stopped or stalled
 it or made it wait, leaves the wire to the next: each Note takes one
 turn, until a request is out.  A waiting Note whose facts changed
 takes the event it waits on again first, then its turn, if it is due
 one.  The feed's is a behind Note's read, or a page
 \(`techo-sync--feed-ask')."
   (let ((taken nil) (id nil))
+    (techo-sync--send-restore)
     (while (and (not techo-sync--out)
                 (setq id (techo-sync--next-work taken)))
       (push id taken)
@@ -2903,8 +2920,9 @@ event it waits on goes again only on new facts (`techo-sync--tried-again')."
 (defun techo-sync-busy-p ()
   "Return non-nil while a request is out or work waits for the wire now.
 Work owed or due while the client-wide wait holds it back counts too:
-it goes once the probe is answered.  A stalled sync waits for the
-person, and the work behind it with it.
+it goes once the probe is answered.  So does a restore's read the
+person asked for (`techo-sync--restoring', slice M2d2).  A stalled sync
+waits for the person, and the work behind it with it.
 A waiting Note does not count: it waits for its facts to change, or
 for the person.  With no store open, only a request out counts: no
 store is opened."
@@ -2913,7 +2931,8 @@ store is opened."
         (and techo-sync--key techo-sync--store
              (if (plist-get sync :suspect)
                  (not (plist-get sync :stalled))
-               (or (cl-some (lambda (id)
+               (or techo-sync--restoring
+                   (cl-some (lambda (id)
                               (let ((record (techo-sync-record id)))
                                 (or (techo-sync--due-p record)
                                     (techo-sync--owes-p record))))
@@ -3229,15 +3248,22 @@ why (`techo-sync--command')."
 (defun techo-sync--enrol ()
   "Enrol the current buffer's file; see `techo-sync-enrol'.
 The store is asked first, in an event: when none opens, or the lock is
-lost, the buffer is left as it was."
+lost, the buffer is left as it was.  A Note's local trash is refused
+\(`techo-sync--trash-claimer', slice M2d2): a save there would send to a
+trashed node."
   (let* ((file (or (buffer-file-name)
                    (user-error "Techo: this buffer visits no file")))
+         (trash (techo-sync--trash-claimer (file-truename file)))
          (text (buffer-substring-no-properties (point-min) (point-max)))
          (new (if (eq (plist-get (techo-note-project text) :refused) 'not-managed)
                   (techo-note-enrol-text
                    text (techo-sync-uuid (truncate (* 1000 (float-time)))))
                 text))
          (projected (if (stringp new) (techo-note-project new) new)))
+    (when trash
+      (user-error "Techo: %s holds the text of %s, trashed or purged on the server: it \
+is not enrolled, so nothing is ever sent from it"
+                  (file-name-nondirectory file) (techo-sync--name trash)))
     (when (plist-get projected :refused)
       (user-error "Techo: this file is not a Note this slice can sync: %s %s"
                   (plist-get projected :refused)
@@ -3625,7 +3651,8 @@ person is told once it committed, or why it was refused."
                         (read (techo-sync--resolve-read file))
                         (problem (techo-sync-resolve-problem
                                   record read nil (techo-sync--modified-p file)
-                                  (plist-get (techo-store-sync techo-sync--store) :synced))))
+                                  (plist-get (techo-store-sync techo-sync--store) :synced)
+                                  (not (techo-sync--there-p file)))))
                    (if problem
                        problem
                      (let ((resolved (techo-sync-resolved record (plist-get read :text)))
@@ -3652,7 +3679,8 @@ then the acknowledgement ends the review.  Held, the review stays."
   (let* ((record (techo-sync--conflict-settled (techo-sync--record-of-file file)))
          (problem (techo-sync-resolve-problem
                    record (techo-sync--resolve-read file) t nil
-                   (plist-get (techo-store-sync techo-sync--store) :synced))))
+                   (plist-get (techo-store-sync techo-sync--store) :synced)
+                   (not (techo-sync--there-p file)))))
     (if problem
         (techo-sync--log 'user "%s" problem)
       (let* ((review (techo-sync-review-of record))
@@ -4435,6 +4463,8 @@ opens, why \(`techo-sync--command')."
         ;; After the revoke, which waited for the request out: no answer
         ;; is left to start a wait again (slice M2c2).
         (techo-sync--down-clear)
+        ;; Nor to answer a restore asked, whose read now never goes (M2d2).
+        (techo-sync--restores-dropped "you logged out")
         (techo-sync--event
          (lambda ()
            (techo-sync--key-dead)
@@ -5059,7 +5089,7 @@ is one `techo-sync-resolve-problem' passes.  Pure."
                   (plist-put :hash (techo-sync--text-hash text))
                   (techo-sync-behind-settled))))
 
-(defun techo-sync-resolve-problem (record read &optional theirs modified synced)
+(defun techo-sync-resolve-problem (record read &optional theirs modified synced gone)
   "Return why RECORD's review may not be resolved now, or nil.
 READ is its file as `techo-note-read' gives it, nil when it cannot be
 read.  THEIRS non-nil takes the server's version; nil keeps the file.
@@ -5082,7 +5112,9 @@ TECHO_AT or content type is not the server version's, which keeping
 would never send, as a save that changes either stops a Note; the
 server's version cannot be written into it.  Taking the server's
 version, a buffer's edits hold its write, as they hold a feed
-write's, and the server's TECHO_AT replaces the file's.  Pure."
+write's, and the server's TECHO_AT replaces the file's.  GONE non-nil:
+nothing is at the file's name, deleted here, and that is said in place
+of a file that cannot be read, with the way out (slice M2d2).  Pure."
   (let* ((name (techo-sync--name record))
          (review (techo-sync-review-of record))
          (hold (techo-sync--own-hold record))
@@ -5113,6 +5145,9 @@ Note, then enrol it again" name))
           ((and modified (not theirs))
            (format "%s has unsaved edits in a buffer: save first, then resolve, which \
 sends the saved file" name))
+          ((and (null read) gone)
+           (format "%s was deleted here, and resolving its review needs its file: %s" name
+                   (techo-sync--deleted-way-out record)))
           ((null read) (format "%s cannot be read: make it readable, then resolve" name))
           ((plist-get read :refused)
            (format "%s is not valid text (%s): fix it, then resolve" name
@@ -5282,6 +5317,13 @@ its text went to its local trash (slice M2d1)."
   (let ((record (and techo-sync--store (or (techo-sync--record-of-file file)
                                            (techo-sync--record-of-trashed file)))))
     (cond ((plist-get (plist-get record :intent) :held) (techo-sync--intent-words record))
+          ;; Its file deleted here: what holds it or brings it back (M2d2).
+          ((and record (techo-sync--deleted-here-p record))
+           (format "%s%s" (if (plist-get record :behind)
+                              (format "revision %s waits: "
+                                      (plist-get (plist-get record :behind) :revision))
+                            "")
+                   (techo-sync--gone-file-words record)))
           ((plist-get record :review)
            (format "in review, revision %s: %s"
                    (plist-get (plist-get record :review) :revision)
@@ -5908,8 +5950,8 @@ and the bytes it holds are theirs to replace."
            (if (plist-get record :trash)
                (format "%s, where the text of %s was kept, is gone from disk: forget the \
 Note to stop syncing it" (file-name-nondirectory file) (techo-sync--name record))
-             (format "the file of an enrolled Note, %s, is gone: restore it, or \
-forget it" (file-name-nondirectory file))))
+             ;; Deleted here: what slice M2d2 offers, or what holds it.
+             (techo-sync--gone-file-words record)))
           ((techo-sync--open-buffer-problem file))
           ((plist-get record :intent) (techo-sync--intent-words record))
           ((not (file-readable-p file))
@@ -6602,7 +6644,7 @@ taking the server's version writes the base into the file.  Pure."
           :words (techo-sync--undone-words record)
           :node base :mark (plist-get record :base-mark))))
 
-(defun techo-sync-undo-problem (record read &optional modified)
+(defun techo-sync-undo-problem (record read &optional modified gone)
   "Return why the merge of RECORD's Note may not be undone now, or nil.
 READ is its file as `techo-note-read' gives it, nil when it cannot be
 read; MODIFIED is non-nil when a buffer visiting the file has unsaved
@@ -6616,7 +6658,9 @@ since the feed started again; not at rest in `idle': a request of it
 out, owed or not settled, as a held Note's is; unsaved edits, which
 saved would change the file from the merge; a file that cannot be
 read, or that no longer holds the merge, changed since; what it held
-before the merge cannot be written into it.  Pure."
+before the merge cannot be written into it.  GONE non-nil: nothing is
+at the file's name, deleted here, said with the way out (slice M2d2).
+Pure."
   (let* ((name (techo-sync--name record))
          (merge (plist-get record :merge))
          (hold (techo-sync--own-hold record))
@@ -6638,6 +6682,9 @@ settles it" name))
                (not (eq (plist-get record :state) 'idle)))
            (format "%s has a request out or not settled: wait for its answer, then undo" name))
           (modified (format "%s has unsaved edits in a buffer: revert them, then undo" name))
+          ((and (null read) gone)
+           (format "%s was deleted here, and undoing its merge needs its file: %s" name
+                   (techo-sync--deleted-way-out record)))
           ((null read) (format "%s cannot be read: make it readable, then undo" name))
           ((not (equal value (plist-get merge :merged)))
            (format "%s changed since the merge, so there is nothing to undo safely" name))
@@ -6693,7 +6740,8 @@ person's take of the server's version (`techo-sync--file-problem',
   (let* ((record (techo-sync--conflict-settled (techo-sync--record-of-file file)))
          (id (plist-get record :id))
          (read (techo-sync--resolve-read file))
-         (problem (techo-sync-undo-problem record read (techo-sync--modified-p file)))
+         (problem (techo-sync-undo-problem record read (techo-sync--modified-p file)
+                                           (not (techo-sync--there-p file))))
          (held (and (not problem)
                     (or (techo-sync--file-problem record t)
                         (techo-sync--write-problem id record)))))
@@ -6862,8 +6910,14 @@ Anything else, a file gone, refused or holding other bytes: the
 intent is dropped, and the file named; an undo's takes the merge's
 undo record with it, and the Note stays in review, for the file
 holds neither the merge nor what it replaced.  An undo never written
-ends its review too: the merge is as it was.  The scope's lock is
-checked before anything is synced or written."
+ends its review too: the merge is as it was.  A restore's (`:restore',
+slice M2d2), which makes the file: nothing at its name, it never made
+it, and the intent is retired; anything else there but the bytes it
+meant, another program's file or one changed since, is kept as it is,
+never deleted, and the intent is dropped; the person is told either
+way.  The bytes it meant are acknowledged as any write's, buffers
+judged first, and the person is told the restore is done.  The scope's
+lock is checked before anything is synced or written."
   (let* ((non-essential t)
          (intent (plist-get record :intent))
          (file (plist-get record :file))
@@ -6874,6 +6928,17 @@ checked before anything is synced or written."
          (what (techo-sync--intent-what intent)))
     (techo-sync--check-lock)
     (cond
+     ;; A restore's (slice M2d2): nothing at the name, it never made the file.
+     ((and (plist-get intent :restore) (not (techo-sync--there-p file)))
+      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
+      (techo-sync--log 'user "%s was not restored: Techo's write of it did not happen; \
+run M-x techo-restore-local-copy again" name))
+     ;; Something else at its name: kept, never deleted, and nothing restored.
+     ((and (plist-get intent :restore) (not (equal hash (plist-get intent :after))))
+      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
+      (techo-sync--log 'user "%s was not restored: what is at its name now is not what \
+Techo wrote there (another program made it, or it was changed before Techo's write was \
+acknowledged), so Techo keeps it as it is and takes nothing from it" name))
      ((equal hash (plist-get intent :before))
       ;; An undo never written leaves the merge as it was: no review.
       (techo-store-put-record techo-sync--store id
@@ -6908,7 +6973,12 @@ written into it; its write intent is retired" name what))
               (plist-put (copy-sequence record) :settle t))
          intent (plist-get read :text) hash)
         (techo-sync--log 'step "%s: revision %s written from the server, \
-acknowledged" name (plist-get (plist-get intent :node) :revision))))
+acknowledged" name (plist-get (plist-get intent :node) :revision))
+        ;; The person asked for a restore: it is done (slice M2d2).
+        (when (plist-get intent :restore)
+          (techo-sync--log 'user "%s" (techo-sync--restored-words
+                                      name (plist-get (plist-get intent :node) :revision)))
+          (techo-missing--refresh-open))))
      ((plist-get intent :undo)
       ;; Neither the merge nor what it replaced: nothing to undo, and the
       ;; review stays, in words that say so, so nothing is sent till the
@@ -7580,6 +7650,741 @@ polls told once is forgotten (`techo-sync--say-once')."
     (techo-sync--log 'page "a page of %d items applied; %s" (length items)
                      (if (plist-get techo-sync--feed :wanted) "more to ask"
                        "caught up"))))
+
+;;;; The missing list and restore (slice M2d2)
+
+(defun techo-sync--trash-claimer (truename)
+  "Return the record of the Note whose local trash TRUENAME is, or nil.
+Its text is there (`:trash', TRUENAME its `:file').  Such a file is
+never enrolled: a save there would send to a trashed node.  A file of
+the person's at a name a trash would only take is enrolled as any
+file: a later trash of that Note takes the name with its ID
+\(`techo-sync-trash-name').  The store is opened first."
+  (let ((store (techo-sync--open)))
+    (cl-loop for id in (techo-store-ids store)
+             for record = (techo-sync-record id)
+             when (and (plist-get record :trash) (equal (plist-get record :file) truename))
+             return record)))
+
+(defun techo-sync--dir-words (dir where)
+  "Return why a Note's directory cannot be looked in, in words; or nil.
+DIR is how it is, as `techo-sync--dir-status' tells it: `there', or
+`absent', `empty', `remote' or `unreadable'; WHERE is the directory as
+the person reads it.  An empty directory is what an unmounted mount
+point shows: a restore there could put a version older than the
+mounted file's under it, so only the prefix restores there, the person
+saying they emptied it.  Pure."
+  (pcase dir
+    ('there nil)
+    ('remote (format "its directory, %s, is remote, and Techo does not look there" where))
+    ('unreadable (format "its directory, %s, cannot be read" where))
+    ('empty (format "its directory, %s, is empty (unmounted?): mount it again; if you emptied \
+it yourself, C-u M-x techo-restore-local-copy (C-u r in M-x techo-missing) restores it anyway"
+                    where))
+    (_ (format "its directory, %s, is not there (unmounted?): mount it again; if you deleted \
+it, making it again lets a restore go" where))))
+
+(defun techo-sync--deleted-way-out (record)
+  "Return the way out for RECORD's Note, its file deleted here and the Note held.
+Put a file back under its name, or forget the Note from a buffer on
+that name.  Pure."
+  (format "put the Note's file back under its name, or forget the Note: visit %s, then \
+M-x techo-sync-forget" (techo-sync--name record)))
+
+(defun techo-sync-missing-kind (record facts)
+  "Return (KIND . WORDS) for RECORD's Note in the missing list, or nil.
+FACTS is what the disk shows of RECORD's file now, a plist: `:dir' and
+`:where', its directory (`techo-sync--dir-words'); `:there', non-nil
+when anything is at the file's name, a dangling link too; `:move',
+what the Note is told of its local trash now (`techo-sync--move-words',
+slice M2d1), or nil; `:held', non-nil when a move to or from its local
+trash is owed and waits.  KIND is the first of these that fits:
+
+  `unavailable' its directory is not there, is remote or cannot be
+                read: nothing more of the file can be told;
+  `held'        a move to or from its local trash waits: its words;
+  `purged'      purged on the server (`:purged');
+  `trashed'     in the server's trash: its text in its local trash
+                \(`:trash'), or its base trashed;
+  `gone'        the server does not hold it (`:gone'), a read's 404;
+  `deleted'     nothing at its file's name, its directory there and not
+                empty: deleted, renamed or moved, which cannot be told
+                apart; the server keeps it, and a restore brings it back
+                \(`techo-restore-local-copy'), unless its record holds
+                it (`techo-sync--restore-hold'), which is said.
+
+For held, purged and trashed the words are those M2d1's words give
+the Note (`techo-sync--move-words'), so the list and
+`techo-sync-behind' say the same; but a file held where it is by the
+Note itself and then deleted is said gone from disk too, and whether
+the record still keeps the text it last saved.  Nil for a Note that
+fits none: its file is where it was.  Pure."
+  (let* ((file (abbreviate-file-name (plist-get record :file)))
+         (there (plist-get facts :there))
+         (away (techo-sync--dir-words (plist-get facts :dir) (plist-get facts :where)))
+         ;; Held where it is by the Note itself, then deleted here.
+         (lost (and (not there) (not (plist-get record :trash))))
+         (lost-words (if (plist-get record :save)
+                         "and its file is gone from disk too: the text it last saved is kept \
+only in Techo's record of it"
+                       "and its file is gone from disk too: nothing of it is kept here"))
+         (hold (techo-sync--restore-hold record)))
+    (cond (away (cons 'unavailable away))
+          ((plist-get facts :held) (cons 'held (plist-get facts :move)))
+          ((plist-get record :purged)
+           (cons 'purged (cond (lost (format "purged on the server, %s" lost-words))
+                               ((plist-get facts :move))
+                               (t (format "purged on the server; its text is kept in %s" file)))))
+          ((or (plist-get record :trash)
+               (equal (plist-get (plist-get record :base) :state) "trashed"))
+           (cons 'trashed (cond (lost (format "in the server's trash, %s" lost-words))
+                                ((plist-get facts :move))
+                                (t (format "in the server's trash; its text is in %s" file)))))
+          ((plist-get record :gone)
+           (cons 'gone (if there
+                           (format "the server does not hold it (%s); its text is kept in %s"
+                                   (plist-get record :gone) file)
+                         (format "the server does not hold it (%s), %s"
+                                 (plist-get record :gone) lost-words))))
+          ((not there)
+           (cons 'deleted (if hold
+                              (format "missing here (deleted, renamed or moved), and it cannot \
+be restored now: %s" hold)
+                            "missing here (deleted, renamed or moved); the server keeps it"))))))
+
+(defun techo-sync-missing-entries (records facts)
+  "Return the missing list's entries for RECORDS, by FACTS about their files.
+FACTS is an alist of (ID . PLIST), what the disk shows of each record's
+file now (`techo-sync-missing-kind').  Each entry is (ID NAME FILE KIND
+WORDS): NAME the Note's name (`techo-sync--name'), FILE the record's
+file, which for a Note in its local trash is the trash file, KIND and
+WORDS `techo-sync-missing-kind''s.  A Note whose file is where it was
+is not listed.  Missing is worked out from the disk each time, never
+stored (slice M2d2).  Pure."
+  (delq nil
+        (mapcar (lambda (record)
+                  (let* ((id (plist-get record :id))
+                         (kind (techo-sync-missing-kind record
+                                                        (alist-get id facts nil nil #'equal))))
+                    (and kind (list id (techo-sync--name record) (plist-get record :file)
+                                    (car kind) (cdr kind)))))
+                records)))
+
+(defun techo-sync--dir-status (dir)
+  "Return how DIR is: `there', `absent', `empty', `remote' or `unreadable'.
+Only what can be known cheaply: a remote directory is never looked in;
+otherwise whether DIR is a directory, can be searched and can be read,
+and holds anything at all, as an unmounted mount point does not."
+  (let ((non-essential t))
+    (cond ((file-remote-p dir) 'remote)
+          ((not (file-directory-p dir)) 'absent)
+          ((not (and (file-accessible-directory-p dir) (file-readable-p dir))) 'unreadable)
+          ((null (directory-files dir nil directory-files-no-dot-files-regexp t 1)) 'empty)
+          (t 'there))))
+
+(defun techo-sync--missing-facts (record)
+  "Return the disk's facts of RECORD's file now, for `techo-sync-missing-kind'.
+Its directory first (`techo-sync--dir-status'); only one that is there
+is looked in: whether anything is at the file's name, the words of its
+local trash (`techo-sync--move-words'), and whether a move owed waits
+\(`techo-sync-move-problem', `techo-sync--unmoved-words')."
+  (let* ((non-essential t)
+         (file (plist-get record :file))
+         (dir (file-name-directory file))
+         (status (techo-sync--dir-status dir)))
+    (append (list :dir status :where (abbreviate-file-name dir))
+            (and (eq status 'there)
+                 (let ((direction (techo-sync-move-owed record)))
+                   (list :there (techo-sync--there-p file)
+                         :move (techo-sync--move-words record)
+                         :held (and direction
+                                    (or (techo-sync-move-problem
+                                         (techo-sync--move-facts record direction))
+                                        (techo-sync--unmoved-words record direction))
+                                    t)))))))
+
+(defun techo-sync--missing-now ()
+  "Return the missing list's entries now, the store open first.
+Each record's file is judged on the disk as it is now
+\(`techo-sync--missing-facts', `techo-sync-missing-entries').  Nothing
+is sent and nothing is stored."
+  (let ((records (mapcar #'techo-sync-record (techo-store-ids (techo-sync--open)))))
+    (techo-sync-missing-entries
+     records (mapcar (lambda (record) (cons (plist-get record :id)
+                                            (techo-sync--missing-facts record)))
+                     records))))
+
+(defconst techo-missing-buffer "*Techo missing*"
+  "The name of the missing list's buffer (`techo-missing').")
+
+(defvar-keymap techo-missing-mode-map
+  :doc "Keys of the missing list (`techo-missing')."
+  :parent tabulated-list-mode-map
+  "RET" #'techo-missing-visit
+  "r" #'techo-missing-restore
+  "g" #'revert-buffer)
+
+(define-derived-mode techo-missing-mode tabulated-list-mode "Techo missing"
+  "The Notes missing here or away on the server, and why.
+Those Techo syncs whose file is missing here, and those the server
+trashed, purged or no longer holds.
+\\<techo-missing-mode-map>\\[techo-missing-visit] visits the file an entry names;
+\\[techo-missing-restore] restores a file deleted here, and with a prefix one in a
+directory found empty; \\[revert-buffer] lists them again."
+  (setq tabulated-list-format
+        [("Note" 24 t) ("File" 40 t)
+         ("Why: missing here, or trashed, purged or gone on the server" 0 nil)]
+        tabulated-list-padding 1)
+  (add-hook 'tabulated-list-revert-hook #'techo-missing--refresh nil t)
+  (tabulated-list-init-header))
+
+(defun techo-missing--show (entries)
+  "Show ENTRIES, the missing list's, in the current buffer; say so when none.
+One row each: the Note's name, its file and why it is listed.  A remote
+name is shown as it is, never looked up."
+  (setq tabulated-list-entries
+        (let ((non-essential t))
+          (mapcar (lambda (entry)
+                    (list entry (vector (nth 1 entry) (abbreviate-file-name (nth 2 entry))
+                                        (nth 4 entry))))
+                  entries)))
+  (unless entries (techo-sync--log 'user "no Note Techo syncs is missing here")))
+
+(defun techo-missing--refresh ()
+  "Work the missing list out again, for its buffer's `revert-buffer'.
+When no store opens the person is told why, and the rows stay."
+  (techo-sync--command (lambda () (techo-missing--show (techo-sync--missing-now)))))
+
+(defun techo-missing--refresh-open ()
+  "Work an open missing list out again: a restore just finished."
+  (let ((buffer (get-buffer techo-missing-buffer)))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (when (derived-mode-p 'techo-missing-mode)
+          (techo-missing--show (techo-sync--missing-now))
+          (tabulated-list-print t))))))
+
+;;;###autoload
+(defun techo-missing (&optional show)
+  "List the Notes Techo syncs whose file is missing here, or which are away.
+Return the list.  Listed: a Note whose file is not at its name, or
+whose directory is not there, is empty or cannot be looked in; and a
+Note the server trashed, purged or no longer holds, its text in its
+local trash or where it was, or its move to or from there waiting.
+Worked out from the disk now, never stored, and nothing is sent.  The
+list's entries, each (ID NAME FILE KIND WORDS), are
+`techo-sync-missing-entries''s; KIND is `deleted', `unavailable',
+`trashed', `purged', `gone' or `held' (`techo-sync-missing-kind').
+They go to the buffer `techo-missing-buffer', a tabulated list
+\(`techo-missing-mode'): \\<techo-missing-mode-map>\\[techo-missing-visit]
+visits an entry's file, \\[techo-missing-restore] restores a deleted one,
+\\[revert-buffer] lists them again.  An empty list is said.  SHOW,
+non-nil when called interactively: the buffer is shown.  When no store
+opens, return why (`techo-sync--command')."
+  (interactive (list t))
+  (techo-sync--command
+   (lambda ()
+     (let ((entries (techo-sync--missing-now)))
+       (with-current-buffer (get-buffer-create techo-missing-buffer)
+         (techo-missing-mode)
+         (techo-missing--show entries)
+         (tabulated-list-print))
+       (when show (pop-to-buffer techo-missing-buffer))
+       entries))))
+
+(defun techo-missing--entry ()
+  "Return the missing list's entry at point, or signal a `user-error'."
+  (or (tabulated-list-get-id) (user-error "Techo: no Note on this line")))
+
+(defun techo-missing-visit ()
+  "Visit the file the missing list's entry at point names, when it is there.
+A Note in its local trash, the trash file.  A Note deleted here has no
+file to visit, nor has one whose directory cannot be looked in: the
+person is told so."
+  (interactive)
+  (let* ((entry (techo-missing--entry))
+         (name (nth 1 entry)) (file (nth 2 entry)) (kind (nth 3 entry)))
+    (cond ((eq kind 'unavailable)
+           (techo-sync--log 'user "%s: %s, so there is no file to visit" name (nth 4 entry)))
+          ((techo-sync--there-p file) (find-file file))
+          ((eq kind 'deleted)
+           (techo-sync--log 'user "%s is missing here, so there is no file to visit: r \
+restores the server's version" name))
+          (t (techo-sync--log 'user "%s: %s is not there, so there is no file to visit"
+                              name (abbreviate-file-name file))))))
+
+(defun techo-missing-restore (&optional anyway)
+  "Restore the file of the missing list's entry at point, when it is missing here.
+By `techo-restore-local-copy', which judges it: a deleted one, or one
+whose directory cannot be looked in, which it refuses with its words.
+ANYWAY, the prefix: restore into a directory found empty, the person
+saying they emptied it.  Any other entry is refused, its words said."
+  (interactive "P")
+  (let ((entry (techo-missing--entry)))
+    (if (memq (nth 3 entry) '(deleted unavailable))
+        (techo-restore-local-copy (nth 2 entry) anyway)
+      (techo-sync--log 'user "%s cannot be restored from here: %s; only a file deleted here \
+is restored" (nth 1 entry) (nth 4 entry)))))
+
+(defun techo-sync--restore-hold (record)
+  "Return in words the hold on RECORD that a restore may not go over; or nil.
+The owner's list (2026-12-17): a stop, its ID in two files, a review,
+a write into its file not acknowledged, a create not settled, a request
+out, an edit not sent, a request given up, any other request not
+settled.  A restore writes the server's version and agrees it, so each
+would be lost or crossed.  What ends by itself says when the restore
+can go: a write's recovery, a create once taken, a request once
+answered, an edit not sent once it is.  What does not, a merge that
+waits for the file or a save the server refused among them, gives the
+way out that works with no file (`techo-sync--deleted-way-out').  Pure."
+  (let ((out (techo-sync--deleted-way-out record)))
+    (cond ((plist-get record :stopped)
+           (format "it is stopped (%s); %s" (plist-get record :stopped) out))
+          ((plist-get record :conflict)
+           (format "its ID is in two files, the other %s; %s"
+                   (file-name-nondirectory (plist-get record :conflict)) out))
+          ((plist-get record :review)
+           (format "it is in review, and resolving it needs its file; %s" out))
+          ((plist-get record :intent) (techo-sync--intent-words record))
+          ((not (and (eq (plist-get record :machine) 'upload) (plist-get record :base)))
+           "the server has not taken it yet; once it has, it can be restored")
+          ((or (plist-get record :owed) (plist-get record :in-flight))
+           "a request of it is out: restore it once it is answered")
+          ;; Sent, and met a newer version: no edit is unsent (M2b3).
+          ((eq (plist-get record :state) 'merging)
+           (format "its edit met a newer version on the server, and their merge waits for its \
+file; %s" out))
+          ((eq (plist-get record :state) 'refused)
+           (format "the server refused its last edit, which a restore would replace; %s" out))
+          ((techo-sync-pending-p record)
+           "it holds an edit not sent yet, which goes to the server first: restore it once that \
+is answered")
+          ((plist-get record :given-up)
+           (format "a request of it was given up, and is not settled yet; %s" out))
+          ((techo-sync-local-edit-p record)
+           (format "a request of it is not settled (`%s'); %s" (plist-get record :state) out)))))
+
+(defun techo-sync-restore-problem (facts)
+  "Return why the restore of FACTS may not go, in words for the person; or nil.
+FACTS is a plist: `:name', the name the person gave; `:record', the
+record of its Note, or nil; `:dir', `:where' and `:there', as for
+`techo-sync-missing-kind', of the Note's file; `:anyway', non-nil when
+the person said to restore into a directory found empty; `:writable',
+non-nil when its directory is; `:buffers', a (NAME . HOLDS) for each
+live buffer that visits it, under any name, HOLDS non-nil when it holds
+the Note; `:signed-in', non-nil while the session's key is held.  The
+first of: no Note Techo syncs by that name; its directory not there,
+remote, unreadable, or empty but with `:anyway'; anything at the name,
+which is never replaced; a buffer on it: one holding the Note brings
+the file back when saved, any other would make a file not the Note's,
+so it is to be killed; a read-only directory; the Note purged, gone, or
+in the server's trash, so there is nothing on the server to restore or
+the trash brings it back; its content not Org, as its base says; what
+its record holds (`techo-sync--restore-hold'); signed out.  Pure."
+  (let* ((name (plist-get facts :name)) (record (plist-get facts :record))
+         (away (and (not (and (plist-get facts :anyway) (eq (plist-get facts :dir) 'empty)))
+                    (techo-sync--dir-words (plist-get facts :dir) (plist-get facts :where))))
+         (buffer (car (plist-get facts :buffers)))
+         (type (plist-get (plist-get record :base) :content-type))
+         (hold (and record (techo-sync--restore-hold record))))
+    (cond ((null record) (format "%s is not a Note Techo syncs: there is nothing to restore" name))
+          (away (format "%s cannot be restored: %s" name away))
+          ((plist-get facts :there) (format "%s is there on disk: there is nothing to restore" name))
+          ((and buffer (cdr buffer))
+           (format "%s is open in buffer %s: save it, which brings the file back, or kill it, \
+then restore it" name (car buffer)))
+          (buffer
+           (format "%s is open in buffer %s, which does not hold the Note: kill it, then \
+restore it" name (car buffer)))
+          ((null (plist-get facts :writable))
+           (format "%s cannot be restored: its directory, %s, is read-only: make it writable, \
+then restore it" name (plist-get facts :where)))
+          ((plist-get record :purged)
+           (format "%s was purged on the server: there is no version of it there to restore" name))
+          ((plist-get record :gone)
+           (format "the server does not hold %s (%s): there is no version of it there to restore"
+                   name (plist-get record :gone)))
+          ((plist-get record :trash)
+           (format "%s is in the server's trash, its text in %s: it comes back by itself if \
+untrashed there" name (abbreviate-file-name (plist-get record :file))))
+          ((equal (plist-get (plist-get record :base) :state) "trashed")
+           (format "%s is in the server's trash: untrash it there, then restore it" name))
+          ((and type (not (equal type "text/org")))
+           (format "%s cannot be restored: its content is %s, which Techo does not write into \
+an Org file" name type))
+          (hold (format "%s cannot be restored now: %s" name hold))
+          ((not (plist-get facts :signed-in))
+           (format "%s cannot be restored while signed out: log in first (M-x \
+techo-sync-login)" name)))))
+
+(defun techo-sync-restore-node-problem (name base node)
+  "Return why NODE, read to restore NAME's Note at rest on BASE, is not written.
+In words for the person, or nil.  No node; content not Org, which no
+Note file holds; in the server's trash; or another state or parent,
+archived or moved, which Techo does not take
+\(`techo-sync-state-takeable-p').  Pure."
+  (cond ((null node) (format "%s was not restored: its read showed no node" name))
+        ((let ((type (plist-get node :content-type))) (and type (not (equal type "text/org"))))
+         (format "%s was not restored: its content is %s, which Techo does not write into an \
+Org file" name (plist-get node :content-type)))
+        ((equal (plist-get node :state) "trashed")
+         (format "%s was not restored: it is in the server's trash; untrash it there, then \
+restore it" name))
+        ((not (techo-sync-state-takeable-p base node))
+         (format "%s was not restored: it was archived or moved on the server, which Techo \
+does not take yet" name))))
+
+(defun techo-sync-restore-text (id node)
+  "Return the text of a restored file for node ID, from NODE.
+NODE is the server's version.  The text is (:text TEXT), or a refusal
+\(`techo-note-inject').  A drawer as enrolment makes one
+\(`techo-note-enrol-text'), with NODE's title, tags, TECHO_AT and body
+written into it.  No tags: no tags line, as enrolment writes none.
+What only the deleted file held, never sent, is not in it: comment
+lines above its drawer, properties the contract does not own, the
+spelling of its lines.  Pure."
+  (let ((value (techo-sync--node-value node)))
+    (when (equal (plist-get value :tags) [])
+      (setq value (plist-put value :tags :keep)))
+    (techo-note-inject (techo-note-enrol-text "" id) value)))
+
+(defun techo-sync--unwritable-words (refusal)
+  "Return why a version cannot go into a file, by REFUSAL, `techo-note-inject''s.
+Plain words, with no rule's name.  Pure."
+  (let ((rule (plist-get refusal :refused)) (detail (plist-get refusal :detail)))
+    (cond ((and (eq rule 'unrepresentable) (eq detail :title))
+           "its title holds a line break, which an Org file cannot hold")
+          ((and (eq rule 'unrepresentable) (eq detail :nul))
+           "it holds the character U+0000, which an Org file cannot hold")
+          ((eq rule 'body-has-title)
+           "its body holds a title line, which Techo cannot write into an Org file as body")
+          ((eq rule 'body-local-syntax)
+           "its body holds a clock or a logbook line, which Techo cannot write into an Org \
+file as body")
+          (t "an Org file cannot hold it as the server keeps it"))))
+
+(defun techo-sync--restored-words (name revision)
+  "Return what the person is told once NAME is restored from REVISION."
+  (format "%s is restored from the server's revision %s; what was never on the server, \
+such as comment lines above its drawer and properties Techo does not sync, is not back"
+          name revision))
+
+(defun techo-sync--restore-facts (file record &optional anyway)
+  "Return what `techo-sync-restore-problem' judges of a restore of FILE, now.
+RECORD is its Note's (`techo-sync--record-of-note'), or nil.  The
+Note's own file is judged, which may be FILE by another name; FILE
+when there is none, or its text is in its local trash.  ANYWAY, the
+person said to restore into a directory found empty, which is looked
+in then.  A remote directory is never looked in."
+  (let* ((non-essential t)
+         (path (if (and record (not (plist-get record :trash))) (plist-get record :file) file))
+         (dir (file-name-directory path))
+         (status (techo-sync--dir-status dir))
+         (looked (or (eq status 'there) (and anyway (eq status 'empty)))))
+    (list :name (file-name-nondirectory file) :record record :anyway anyway
+          :dir status :where (abbreviate-file-name dir)
+          :there (and looked (techo-sync--there-p path))
+          :writable (and looked (file-writable-p dir))
+          :buffers (and looked (mapcar (lambda (buffer)
+                                         (cons (buffer-name buffer)
+                                               (techo-sync--holds-note-p
+                                                buffer (plist-get record :id))))
+                                       (techo-note-buffers path)))
+          :signed-in (and (techo-sync--session-key) t))))
+
+(defun techo-sync--holds-note-p (buffer id)
+  "Return non-nil when the text of BUFFER projects to the Note ID.
+A buffer left on a deleted file does; one opened on its name after,
+empty or holding other text, does not, and its save would make a file
+that is not the Note."
+  (and id (with-current-buffer buffer
+            (save-restriction
+              (widen)
+              (equal (plist-get (plist-get (techo-note-project
+                                            (buffer-substring-no-properties (point-min) (point-max)))
+                                           :value)
+                                :id)
+                     id)))))
+
+(defun techo-sync--record-of-name (file)
+  "Return the record of the Note whose file is FILE, its directory's truename used.
+A link at FILE is not followed: a dangling one put where a Note's file
+was is no other file's name (`techo-sync--record-of-file' would follow
+it).  A remote name is taken as it is, never looked up.  Nil when none."
+  (let* ((dir (file-name-directory (expand-file-name file)))
+         (name (expand-file-name (file-name-nondirectory file)
+                                 (if (file-remote-p dir) dir (file-truename dir)))))
+    (cl-loop for id in (techo-store-ids techo-sync--store)
+             for record = (techo-sync-record id)
+             when (equal (plist-get record :file) name) return record)))
+
+(defun techo-sync--read-deleted (&optional anyway)
+  "Ask for the file to restore, offering the deleted files of the missing list.
+ANYWAY, the prefix: those whose directory cannot be looked in too."
+  (let ((files (condition-case nil
+                   (mapcar (lambda (entry) (abbreviate-file-name (nth 2 entry)))
+                           (seq-filter (lambda (entry)
+                                         (memq (nth 3 entry)
+                                               (if anyway '(deleted unavailable) '(deleted))))
+                                       (techo-sync--missing-now)))
+                 (techo-sync-not-open nil))))
+    (completing-read "Restore the Note's file: " files nil nil nil nil (car files))))
+
+;;;###autoload
+(defun techo-restore-local-copy (file &optional anyway)
+  "Bring back FILE, a Note's file deleted here, as the server has the Note now.
+Only a file deleted here, its Note at rest: refused, nothing sent, and
+the person told why (`techo-sync-restore-problem'), when anything is
+at its name, its directory is not there, is empty or cannot be looked
+in, a buffer visits it, its directory is read-only, the Note is purged,
+gone or in the server's trash or not Org, or its record holds a stop,
+two files, a review, a write not acknowledged, a request out or given
+up, or an edit not sent.  An empty directory is what an unmounted
+mount point shows: ANYWAY, the prefix, says the person emptied it, and
+the restore goes there.  Else
+one read of its node goes, `GET /v1/nodes/ID', labelled a restore, as
+a command of the person's: during the client-wide wait the server is
+tried now, with one probe, unless its `Retry-After' still runs, and
+the read goes once the server answers.  Its answer is judged again,
+with the disk and the record as they are then
+\(`techo-sync--restore-answer'); a 200 with the node active writes the
+server's version as a new file (`techo-sync-restore-text'), which never
+replaces one that appeared meanwhile, and the Note rests on it, a
+revision that waited taken.  A 404 marks it gone, as any read's.
+Return non-nil when the read is asked.  When no store opens, return
+why (`techo-sync--command')."
+  (interactive (list (techo-sync--read-deleted current-prefix-arg) current-prefix-arg))
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--open)
+     (techo-sync--restore (expand-file-name file) (and anyway t)))))
+
+(defun techo-sync--restore (file &optional anyway)
+  "Ask for the read to restore FILE (`techo-restore-local-copy'), or say why not.
+ANYWAY: into a directory found empty too.  Judged on the record and
+the disk as they are now.  A restore asked already is not asked twice.
+The read waits in memory (`techo-sync--restoring') for the pump, which
+sends it before any other work (`techo-sync--pump-work'); during the
+client-wide wait the server is tried first (`techo-sync--ask-now').
+The person is told where the file is written, and when the read waits
+for the server, or for a sync of the restore mark that stalled, how
+that goes on.  Return non-nil when the read is asked."
+  (let* ((record (or (and (not (file-remote-p file)) (techo-sync--record-of-note file))
+                     (techo-sync--record-of-name file)))
+         (id (plist-get record :id))
+         (problem (techo-sync-restore-problem (techo-sync--restore-facts file record anyway))))
+    (cond (problem (techo-sync--log 'user "%s" problem) nil)
+          ((assoc id techo-sync--restoring)
+           (techo-sync--log 'user "%s is being restored already" (techo-sync--name record))
+           nil)
+          (t
+           (setq techo-sync--restoring
+                 (append techo-sync--restoring (list (cons id (list :anyway anyway)))))
+           (techo-sync--ask-now)
+           (let ((stalled (techo-sync-sync-stop)))
+             (techo-sync--log 'user "%s: the server's version is read%s, then written to %s%s"
+                              (techo-sync--name record)
+                              ;; The client-wide wait still runs: the read waits for it.
+                              (cond (stalled " once the sync of the restore mark goes on")
+                                    ((techo-sync-down) " once the server answers")
+                                    (t ""))
+                              (abbreviate-file-name (plist-get record :file))
+                              (if stalled (concat ": " stalled) "")))
+           (techo-sync--pump)
+           t))))
+
+(defun techo-sync--restores-dropped (why)
+  "Forget each restore asked and not answered, telling the person WHY it was not.
+WHY is \"the session ended\" or \"you logged out\": its read never goes."
+  (dolist (entry techo-sync--restoring)
+    (let ((record (and techo-sync--store (techo-store-record techo-sync--store (car entry)))))
+      (techo-sync--log 'user "%s was not restored: %s before the server's version was read"
+                       (if record (techo-sync--name record) (car entry)) why)))
+  (setq techo-sync--restoring nil))
+
+(defun techo-sync--send-restore ()
+  "Send the read of the oldest restore asked for, when the wire is free.
+Labelled \"restore NAME\".  A request of the session's own: its failure
+starts the client-wide wait, as a Note's read's does.  A Note forgotten
+since is passed over.  The restore stays asked till its answer is
+taken (`techo-sync--restore-answered'): while its read is out the wire
+is not free, and a read whose event did not commit, so never sent, goes
+at the next pump."
+  (let ((entry nil))
+    (while (and (not techo-sync--out) (setq entry (car techo-sync--restoring)))
+      (let* ((id (car entry)) (record (techo-sync-record id)))
+        (if (null record)
+            (setq techo-sync--restoring (delq entry techo-sync--restoring))
+          (techo-sync--send (techo-sync-get-request id)
+                            (format "restore %s" (techo-sync--name record))
+                            (let ((anyway (plist-get (cdr entry) :anyway)))
+                              (lambda (answer _token)
+                                (techo-sync--restore-answered id answer anyway)))))))))
+
+(defun techo-sync--restore-answered (id answer anyway)
+  "Take ANSWER, to the read of node ID's restore: the restore is asked no more.
+ANYWAY, the person said to restore into a directory found empty.  An
+error in it is told, and stops nothing, neither the Note nor the feed;
+a write it cut short is decided by the next poll's recovery."
+  (setq techo-sync--restoring (seq-remove (lambda (entry) (equal (car entry) id))
+                                          techo-sync--restoring))
+  (condition-case problem
+      (techo-sync--restore-answer id answer anyway)
+    (techo-sync-not-open (signal (car problem) (cdr problem)))
+    (error (techo-sync--log 'user "%s was not restored: an error in the shell: %s"
+                            (let ((record (techo-sync-record id)))
+                              (if record (techo-sync--name record) id))
+                            (error-message-string problem)))))
+
+(defun techo-sync--restore-answer (id answer &optional anyway)
+  "Take ANSWER, to the read of node ID's restore; write the node when it may.
+ANYWAY: into a directory found empty too.
+The answer goes through the client's sync first, as the feed's do
+\(`techo-sync--sync-answer'): one from a database a restore replaced,
+another mark than the one synced to, or a sync due, restores nothing,
+the person told to restore again.  No answer, a 429 or a 5xx restores
+nothing (the client-wide wait has it); a 401 neither.  A 404 marks the
+Note gone (`techo-sync--gone'), as any read's does.  Any other answer
+but a 200 restores nothing.  A 200 is written
+\(`techo-sync--restore-write').  The person is told each time."
+  (techo-sync--check-lock)
+  (let* ((record (techo-sync-record id))
+         (name (if record (techo-sync--name record) id))
+         (status (plist-get answer :status))
+         (code (alist-get 'code (techo-sync--json answer)))
+         (sync (techo-store-sync techo-sync--store))
+         (facts (techo-sync-sync-answer-facts sync answer nil)))
+    (when status (techo-sync--sync-answer answer nil))
+    (cond
+     ((null record) (techo-sync--log 'step "%s, read for its restore, is no longer synced" id))
+     ((memq 'mark-old facts)
+      (techo-sync--log 'user "%s was not restored: its read came from a database the server \
+no longer holds; restore it again" name))
+     ((or (memq 'mark-new facts) (plist-get sync :suspect))
+      (techo-sync--log 'user "%s was not restored: the server's database changed meanwhile, \
+and Techo syncs with it first; restore it again once that is done" name))
+     ((eql status 401)
+      (techo-sync--log 'user "%s was not restored: the server refused the key (401): log in \
+again, then restore it" name))
+     ((techo-sync-read-unanswered-p status)
+      (techo-sync--log 'user "%s was not restored: its read got no answer Techo can take \
+\(%s%s): run M-x techo-restore-local-copy again" name (or status (plist-get answer :error))
+                       (if code (concat " " code) "")))
+     ((eql status 404)
+      (techo-sync--gone id (format "its node read answered 404 %s" (or code "")))
+      (techo-sync--log 'user "%s was not restored: the server holds no version of it" name))
+     ((not (eql status 200))
+      (techo-sync--log 'user "%s was not restored: its read answered %s %s" name status
+                       (or code "")))
+     (t (techo-sync--restore-write id (techo-sync--node (techo-sync--json answer)) anyway)))))
+
+(defun techo-sync--restore-write (id node &optional anyway)
+  "Write NODE, the server's version of node ID now, as its file; acknowledge it.
+ANYWAY: into a directory found empty too.  Judged again first, with
+the record and the disk as they are now
+\(`techo-sync-restore-problem'), then NODE (`techo-sync-restore-node-problem')
+and whether its file can hold it (`techo-sync-restore-text'): any
+refuses, nothing is written, and the person is told why, plainly
+\(`techo-sync--unwritable-words').  Then the
+write's intent, (:before nil :after HASH :node NODE :mark MARK :restore
+t), commits alone, the scope's lock checked first, MARK the one synced
+to, which the read showed; the file is made (`techo-note-create'), never
+over one another program made meanwhile; and one commit acknowledges
+it as the feed's writes are (`techo-sync--acknowledge'): NODE the base,
+the file's projection agreed, a revision that waited taken, and a Note
+to settle since the feed started again settled.  A directory sync that
+fails keeps the intent, its words on it, for the next poll.  A write
+that fails is decided at once (`techo-sync--restore-failed').  A
+restore done refreshes an open missing list.  Never inside a
+transaction."
+  (let* ((record (techo-sync-record id))
+         (file (plist-get record :file))
+         (name (techo-sync--name record))
+         (problem (or (techo-sync-restore-problem (techo-sync--restore-facts file record anyway))
+                      (techo-sync-restore-node-problem name (plist-get record :base) node)))
+         (made (and (not problem) (techo-sync-restore-text id node))))
+    (cond
+     (problem (techo-sync--log 'user "%s" problem))
+     ((plist-get made :refused)
+      (techo-sync--log 'user "%s was not restored: %s" name (techo-sync--unwritable-words made)))
+     ((techo-store-in-transaction-p techo-sync--store)
+      (error "Techo: a file write inside a store transaction"))
+     (t
+      (techo-sync--check-lock)
+      (let* ((text (plist-get made :text))
+             (intent (list :before nil :after (techo-sync--text-hash text) :node node
+                           :mark (plist-get (techo-store-sync techo-sync--store) :synced)
+                           :restore t))
+             (receipt nil))
+        ;; The intent, in a commit of its own before the file is made.
+        (let ((intended (plist-put (copy-sequence record) :intent intent)))
+          (techo-store-put-record techo-sync--store id intended))
+        (setq receipt
+              (condition-case problem
+                  (techo-note-create file text)
+                (techo-note-not-synced ; made, but not confirmed durable
+                 (techo-sync--check-lock)
+                 (techo-sync--intent-held
+                  id (techo-sync-record id)
+                  (format "it is back, but its directory's sync failed (%s): the next poll \
+tries again" (error-message-string (nth 3 problem))))
+                 nil)
+                (error (techo-sync--restore-failed id file problem) nil)))
+        (when receipt
+          (techo-sync--acknowledge id record intent text (plist-get receipt :hash)
+                                   (plist-get record :settle))
+          (techo-sync--log 'user "%s" (techo-sync--restored-words
+                                      name (plist-get node :revision)))
+          (techo-missing--refresh-open)))))))
+
+(defun techo-sync--restore-failed (id file problem)
+  "Decide at once node ID's restore of FILE, whose write failed with PROBLEM.
+Nothing at FILE's name: nothing was made, and the intent goes, the
+person told why.  Something there, a file another program made just
+before, or the one written: decided as after a kill
+\(`techo-sync--recover-intent'), by what it holds, never deleted.  The
+scope's lock is checked first."
+  (techo-sync--check-lock)
+  (let ((record (techo-sync-record id)))
+    (if (techo-sync--there-p file)
+        (techo-sync--recover-intent id record)
+      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))
+      (if (eq (car problem) 'techo-note-link-refused)
+          (techo-sync--log 'user "%s was not restored: this file system cannot take the write \
+Techo's restore needs so that it never replaces a file" (techo-sync--name record))
+        (techo-sync--log 'user "%s was not restored: its write failed (%s)"
+                         (techo-sync--name record) (error-message-string problem))))))
+
+(defun techo-sync--deleted-here-p (record)
+  "Return non-nil when RECORD's file is gone from disk, its Note on the server.
+Or its directory is not there, is empty or cannot be looked in.  Not in
+its local trash, nor gone, purged or trashed on the server: those have
+words of their own (slice M2d1)."
+  (let ((file (plist-get record :file)))
+    (and file
+         (not (or (plist-get record :trash) (plist-get record :gone) (plist-get record :purged)
+                  (equal (plist-get (plist-get record :base) :state) "trashed")))
+         ;; A directory that cannot be looked in is judged first: a file in
+         ;; one that cannot be searched cannot even be asked about.
+         (or (not (eq (techo-sync--dir-status (file-name-directory file)) 'there))
+             (not (techo-sync--there-p file))))))
+
+(defun techo-sync--gone-file-words (record)
+  "Return the words of RECORD's enrolled file gone from disk, and the way out.
+Its directory not there, empty or not to be looked in: that, and how to
+go on (`techo-sync--dir-words').  Its record holding the Note: what
+holds it, and the way out (`techo-sync--restore-hold').  Else the
+restore, and the list."
+  (let* ((file (plist-get record :file)) (name (file-name-nondirectory file))
+         (dir (file-name-directory file))
+         (away (techo-sync--dir-words (techo-sync--dir-status dir) (abbreviate-file-name dir)))
+         (hold (techo-sync--restore-hold record)))
+    (cond (away (format "the file of an enrolled Note, %s, is gone: %s" name away))
+          (hold (format "the file of an enrolled Note, %s, is gone, and it cannot be restored \
+now: %s" name hold))
+          (t (format "the file of an enrolled Note, %s, is gone: M-x \
+techo-restore-local-copy brings back the server's version, or forget the Note; M-x \
+techo-missing lists every Note whose file is missing" name)))))
 
 (provide 'techo-sync)
 

@@ -31,6 +31,26 @@ Note round trip against a disposable server (`make check-e2e`).
   `M-x techo-sync-resolve` is the way out. A buffer with unsaved
   edits holds the merge until it is saved. A Note archived, trashed
   or moved on the server meanwhile stops, saying so.
+- A Note's file you delete is listed, and nothing is ever sent for
+  it. `M-x techo-missing` lists each Note whose file is missing
+  here (deleted, renamed or moved), and each the server trashed,
+  purged or no longer holds, and says why and where its text is.
+  On a row, `RET` visits the file, `r` restores a missing one, `g`
+  lists them again. A directory found empty, as an unmounted disk
+  shows, is listed as such.
+- `M-x techo-restore-local-copy` brings back a file missing here,
+  as the server has it now: one read, then a new file, which never
+  replaces one that appeared meanwhile. Comment lines above the
+  drawer and properties Techo does not sync were never on the
+  server, so they do not come back; Techo says so. It refuses,
+  saying why and what to do, while anything is at the name, a
+  buffer visits it, the directory is not there or read-only, or
+  the Note is gone, purged, in the server's trash, not Org, or
+  holds an edit, a request, a review, a stop or a merge. In an
+  empty directory it needs `C-u`, for you to say you emptied it:
+  restoring under an unmounted disk could later overwrite another
+  device's edit.
+- `M-x techo-sync-enrol` refuses a Note's local trash file.
 - A Note trashed on another device now leaves your notes. Its file
   is renamed beside it to `NAME_trash` (`todo.org` →
   `todo.org_trash`), as Org's `_archive` files are, and comes back

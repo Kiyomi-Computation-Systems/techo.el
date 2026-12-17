@@ -1398,3 +1398,17 @@ rule that avoids it.
   enrolment.
 - **Rule:** a fixture is made the way a person makes the thing. One
   shaped so that a claim holds is evidence of nothing.
+
+## `file-attributes` signals where `file-exists-p` answers nil
+
+- **Expected:** asking about a name in a directory that cannot be
+  searched answers nil either way.
+- **Happened:** on Emacs 30.2 `file-exists-p` answers nil and
+  `file-attributes` signals `permission-denied`.
+- **See it again:** `d=$(mktemp -d); mkdir $d/u; chmod 000 $d/u;
+  emacs -Q --batch --eval '(princ (list (condition-case e
+  (file-attributes "'$d'/u/n.org") (error (car e))) (file-exists-p
+  "'$d'/u/n.org")))'` prints `(permission-denied nil)`. Reproduced
+  2026-12-18.
+- **Rule:** judge the directory, searchable and readable, before
+  asking about a name in it.

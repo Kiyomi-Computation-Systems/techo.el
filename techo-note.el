@@ -727,6 +727,9 @@ From `techo-body-merge'."
 (define-error 'techo-note-move-raced
               "The old name came to name another file during the move"
               'techo-note-error)
+(define-error 'techo-note-link-refused
+              "The file system gives no file a second name, as a create needs"
+              'techo-note-error)
 (define-error 'techo-note-buffer-refused
               "The buffer visiting the file would not take the change"
               'techo-note-error)
@@ -935,6 +938,58 @@ name, but that is not confirmed durable.  No hook runs."
     (condition-case problem
         (funcall techo-note-sync-function (list (file-name-directory to)))
       (error (signal 'techo-note-not-synced (list from to problem))))))
+
+(defun techo-note-create (file text)
+  "Make FILE hold TEXT exactly, as UTF-8 with Unix line ends, never over a file.
+For a restore of a Note's file deleted here (slice M2d2).  The text goes
+to a temporary dot file beside FILE, written with fsync on and with the
+mode a new file gets; then that file gets FILE as a second name
+\(`add-name-to-file'), which fails with `file-already-exists' if anything
+is at FILE, a dangling link too, so a file another program makes there
+meanwhile is never replaced; then the temporary name goes, and the
+directory is synced.  A file system that refuses the second name for
+any other cause signals `techo-note-link-refused' with (FILE PROBLEM),
+and nothing is made.  `techo-note-write' renames over whatever is at
+its target, through a link too.  No hook runs, no lock file is made.
+Return the receipt (:attributes ATTRIBUTES :hash HASH).  A kill between
+the second name and the temporary name's removal leaves a
+`.techo-write-' name on the file, which the next session removes.  A
+create begun inside a worker's write or move
+signals `techo-note-reentered'.  A directory sync that fails after the
+file is made signals `techo-note-not-synced' with (FILE RECEIPT
+PROBLEM): FILE holds TEXT, but that is not confirmed durable."
+  (when techo-note--writing
+    ;; A create begun inside a worker's write or move, or another create.
+    (signal 'techo-note-reentered (list techo-note--writing file)))
+  (let* ((non-essential t)
+         (techo-note--writing file)
+         (path (expand-file-name (file-name-unquote file)))
+         (temp nil))
+    (unwind-protect
+        (let ((receipt nil))
+          (setq temp (make-temp-file (expand-file-name ".techo-write-"
+                                                       (file-name-directory path))))
+          (let ((coding-system-for-write 'utf-8-unix) (write-region-inhibit-fsync nil)
+                (write-region-annotate-functions nil)
+                (write-region-post-annotation-function nil) (create-lockfiles nil))
+            (write-region text nil temp nil 'silent))
+          (set-file-modes temp (logand #o666 (default-file-modes)))
+          (setq receipt (list :attributes (file-attributes temp)
+                              :hash (secure-hash 'sha256 (encode-coding-string text 'utf-8-unix))))
+          ;; The one step that makes FILE: it never replaces what is there.
+          ;; Any other refusal of a second name is the file system's.
+          (condition-case problem
+              (add-name-to-file temp path nil)
+            (file-already-exists (signal (car problem) (cdr problem)))
+            (file-error (signal 'techo-note-link-refused (list path problem))))
+          (delete-file temp)
+          (setq temp nil)
+          (condition-case problem
+              (funcall techo-note-sync-function (list (file-name-directory path)))
+            (error (signal 'techo-note-not-synced (list path receipt problem))))
+          receipt)
+      (when (and temp (file-exists-p temp))
+        (delete-file temp)))))
 
 (defun techo-note-buffers (file)
   "Return every live buffer visiting FILE under any name.
