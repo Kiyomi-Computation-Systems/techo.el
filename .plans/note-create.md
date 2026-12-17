@@ -16,7 +16,7 @@ rescan after a crash between the file save and the SQLite transaction must
 recover the saved ID.
 
 Server facts are cited as in [the upload](note-upload.md): by file and line
-at the pin, Techo `main` `aab486a` (first read at `eec26de`; slices 0g
+at the pin, Techo `main` `c2e63f0` (first read at `eec26de`; slices 0g
 and M1r1, and the move of 2026-12-06, moved the pin and re-checked each
 line), and, for the request ID,
 the server's **slice 10**, which is at the pin, from its plan
@@ -244,7 +244,7 @@ shell sends none until M1r3. The 401, 503, 500 and 504 rows of [the upload's tab
 | 400 | `invalid_request` | Not applied: before the job, or in it for props | Refused | `node-routes.sls:106-128`, `api.md:1495-1511` |
 | 413 | `payload_too_large`, `props_too_large` | Not applied | Refused | `node-routes.sls:106-128`, `api.md:1490-1491` |
 | 409 | `invalid_parent` | Not applied: this send, at that moment | Refused; given up, always (D1) | `nodes.sls:807-814`, `api.md:388-392`; the plan, rule 2 |
-| 412 | `precondition_failed` | The ID is in use. With the echo: not by this create, ever | Ask about given-up IDs, or review | `node-store.sls:763-768`, `api.md:223-226`, `api.md:1526-1527`; the plan, rule 4 |
+| 412 | `precondition_failed` | The ID is in use. With the echo: not by this create, ever | Ask about given-up IDs, or review | `node-store.sls:763-768`, `api.md:223-226`, `api.md:1529-1530`; the plan, rule 4 |
 | 412 | `restored` | The mark sent is not the database's: nothing written, no ID kept; not final (slice 11) | Hold the create: read the node, then the lookup ([restore-mark.md](restore-mark.md)) | the guide, "The restore mark" |
 | Any but a 401, without the echo | | Nothing: not Techo's word | A fault: send it again ([below](#an-answer-that-is-not-techos)) | the guide, "The echo" |
 
@@ -464,7 +464,7 @@ The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
 
 ## Open
 
-- **The request ID is at our pin,** `aab486a` (since slice 0g's `453cf48`;
+- **The request ID is at our pin,** `c2e63f0` (since slice 0g's `453cf48`;
   moved again in M1r1 and on 2026-12-06). The guide describes no Techo
   older than its first release, and this client runs against none: an
   answer without the echo is a fault ([above](#an-answer-that-is-not-techos)).
