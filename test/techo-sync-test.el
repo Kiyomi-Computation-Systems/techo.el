@@ -128,7 +128,10 @@ FIELDS, an alist, change it."
   "Run BODY in a fresh, signed-in session with the fake transport.
 In a temporary directory, removed after.  The store is in memory, and
 its client synced to the mark `techo-sync-test-m0' already.  The specs
-of a client that holds no mark put `techo-store-fresh-sync' back."
+of a client that holds no mark put `techo-store-fresh-sync' back.  No
+client-wide wait (`techo-sync-backoff-most' nil), so a spec's wire is
+each Note's own; the specs of that wait turn it on
+\(`techo-sync-test-down')."
   (declare (indent 0) (debug t))
   `(let ((default-directory
           (file-name-as-directory (make-temp-file "techo-sync-test" t)))
@@ -140,6 +143,7 @@ of a client that holds no mark put `techo-store-fresh-sync' back."
          (techo-sync-allow-plain-http t)
          (techo-data-directory nil)
          (techo-sync-backoff 0)
+         (techo-sync-backoff-most nil)
          (techo-http-timeout 1)
          (techo-sync-test-wire nil)
          (techo-sync-test-script nil)
@@ -3255,7 +3259,8 @@ reads its node."
 (ert-deftest techo-sync-test-resuming-a-stalled-sync-keeps-a-held-notes-stop ()
   "Resuming a held, stopped Note while the sync is stalled resumes the sync.
 The Note keeps its own stop and its reason.  Its hold's node read was
-answered 502, which no event names."
+answered 400, which no event names: a 5xx or a 429 is a fault, read
+again (slice M2c2)."
   (techo-sync-test-session
     (techo-sync-test-synced techo-sync-test-m0)
     (techo-sync-test-created)
@@ -3264,10 +3269,10 @@ answered 502, which no event names."
                             techo-sync-test-m1
                             (techo-sync-test-echoed 412 '((code . "restored")))))
     (techo-sync-test-read-mark techo-sync-test-m1)
-    (techo-sync-test-reply (techo-sync-test-answer 502 '((code . "bad_gateway"))))
+    (techo-sync-test-reply (techo-sync-test-answer 400 '((code . "invalid_request"))))
     (let ((stop (plist-get (techo-sync-test-record) :stopped)))
       (should (plist-get (techo-sync-test-record) :held))
-      (should (techo-sync-test-said "no event for: 502" stop))
+      (should (techo-sync-test-said "no event for: 400" stop))
       (techo-store-put-sync techo-sync--store
                             (thread-first (techo-store-sync techo-sync--store)
                                           (plist-put :suspect "00000000000000a2")
@@ -7877,8 +7882,9 @@ The old body is never agreed at the new revision unread."
 (ert-deftest techo-sync-test-what-stops-the-whole-feed-still-does ()
   "A refused page or a malformed one stops the feed.
 The cursor stays; no Note is behind, and the other Note's change after
-it is not read."
-  (dolist (page (list (techo-sync-test-answer 500 '((code . "internal")))
+it is not read.  A refusal is a 4xx but a 429: a 5xx or a 429 pauses
+the feed (slice M2c2)."
+  (dolist (page (list (techo-sync-test-answer 400 '((code . "invalid_request")))
                       (techo-sync-test-items
                        (techo-sync-test-item 2 techo-sync-test-id 2)
                        (techo-sync-test-item 3 techo-sync-test-other-id 2))))
@@ -8698,13 +8704,16 @@ Text of any other form holds none, and nothing in it is evaluated."
                   (error 'signalled)))))
 
 (ert-deftest techo-sync-test-retry-after-is-a-whole-number-of-seconds ()
-  "A whole number above zero; more than the guide's most is the most."
+  "A whole number above zero; more than the guide's most is the most.
+However many digits it has (slice M2c2's review)."
   (should (eql (techo-sync-retry-after "1") 1))
   (should (eql (techo-sync-retry-after "900") 900))
   (should (eql (techo-sync-retry-after "901") 900))
   (should (eql (techo-sync-retry-after "86400") 900))
+  (should (eql (techo-sync-retry-after "1234567890") 900))
+  (should (eql (techo-sync-retry-after "99999999999999999999") 900))
   (dolist (value '(nil "" "0" "-5" "1.5" "5 " "soon" "Wed, 09 Dec 2026 10:00:00 GMT"
-                       "99999999999999999999"))
+                       "0000000000"))
     (should-not (techo-sync-retry-after value))))
 
 (ert-deftest techo-sync-test-a-synced-or-remote-data-directory-is-refused ()
@@ -9386,12 +9395,24 @@ built with `format' kept it."
                      (make-list 2 "n.org holds the server's version"))))))
 
 (ert-deftest techo-sync-test-settings-and-commands-are-declared ()
-  "Settings are options of the `techo' group; commands are autoloaded."
+  "Settings are options of the `techo' group; commands are autoloaded.
+The longest client-wide wait is five minutes, unless the person sets it."
   (dolist (option '(techo-sync-server techo-sync-page-limit techo-sync-poll-interval
                                       techo-sync-attempt-budget techo-sync-backoff
+                                      techo-sync-backoff-most
                                       techo-http-transport techo-http-timeout))
     (should (custom-variable-p option))
     (should (assq option (get 'techo 'custom-group))))
+  (should (eql (eval (car (get 'techo-sync-backoff-most 'standard-value)) t) 300))
+  ;; The waits are positive numbers of seconds; the most may be nil.
+  (require 'wid-edit)
+  (cl-flet ((takes (option value)
+              (and (widget-apply (widget-convert (get option 'custom-type)) :match value) t)))
+    (should (equal (list (takes 'techo-sync-backoff 0.5) (takes 'techo-sync-backoff 0)
+                         (takes 'techo-sync-backoff -1) (takes 'techo-sync-backoff nil)
+                         (takes 'techo-sync-backoff-most 60) (takes 'techo-sync-backoff-most 0)
+                         (takes 'techo-sync-backoff-most nil))
+                   '(t nil nil nil t nil t))))
   (let ((source (with-temp-buffer
                   (insert-file-contents
                    (expand-file-name "../techo-sync.el" techo-sync-test-directory))
@@ -9419,6 +9440,7 @@ removed after."
           (techo-sync-allow-plain-http t)
           (techo-data-directory (expand-file-name "data/"))
           (techo-sync-backoff 0)
+          (techo-sync-backoff-most nil)
           (techo-http-timeout 1)
           (auth-sources (list (expand-file-name "authinfo")))
           (auth-source-save-behavior t)
@@ -11256,6 +11278,824 @@ recover-file, or delete the auto-save file, then poll again"
     (delete-file "#n.org#")
     (techo-sync-test-polled-past-the-page)
     (techo-sync-test-acknowledged-as 'plain)))
+
+;;;; The client backs off as a whole (M2c2)
+
+(defconst techo-sync-test-real-float-time (symbol-function 'float-time)
+  "The real `float-time': a spec's clock still reads a time it is given with it.")
+
+(defvar techo-sync-test-now 1000.0
+  "What `float-time' says in a spec of the wait (`techo-sync-test-down').")
+
+(defvar techo-sync-test-jitter 0
+  "The jitter the shell draws in a spec of the wait (`techo-sync-test-down').")
+
+(defvar techo-sync-test-armed nil
+  "The wait's last arming in a spec: (TIMER CLOCK REAL).
+CLOCK is what the spec's clock said then, REAL the real time.")
+
+(defun techo-sync-test--armed (&rest _)
+  "Keep the wait's arming in `techo-sync-test-armed', as advice after it."
+  (setq techo-sync-test-armed (list techo-sync--down-timer techo-sync-test-now
+                                    (funcall techo-sync-test-real-float-time))))
+
+(defmacro techo-sync-test-down (&rest body)
+  "Run BODY in a session whose client-wide wait is on, on a clock of its own.
+`techo-sync-backoff' is 1 s and `techo-sync-backoff-most' 300 s, and
+the jitter is `techo-sync-test-jitter', 0 unless BODY binds it.
+`float-time' says `techo-sync-test-now', 1000 at the start, which only
+BODY moves: `techo-sync-test-wait-out' runs the wait's timer at its
+end.  No real time is waited.  A command that waits for its answer
+must not run here: its deadline would never come."
+  (declare (indent 0) (debug t))
+  `(techo-sync-test-session
+     (let ((techo-sync-backoff 1) (techo-sync-backoff-most 300) (techo-sync-test-now 1000.0)
+           (techo-sync-test-jitter 0) (techo-sync-test-armed nil))
+       (advice-add 'techo-sync--down-arm :after #'techo-sync-test--armed)
+       (unwind-protect
+           (cl-letf (((symbol-function 'float-time)
+                      (lambda (&optional time)
+                        (if time (funcall techo-sync-test-real-float-time time)
+                          techo-sync-test-now)))
+                     ((symbol-function 'techo-sync--jitter) (lambda () techo-sync-test-jitter)))
+             ,@body)
+         (advice-remove 'techo-sync--down-arm #'techo-sync-test--armed)))))
+
+(defun techo-sync-test-wait-out ()
+  "Move the clock to the client-wide wait's end, and call its timer's function.
+Fail unless that timer is the last one armed, armed to pump, and due
+when the wait ends: as long after its arming, in real time, as the
+spec's clock then was from the end."
+  (let ((timer techo-sync--down-timer) (until (plist-get techo-sync--down :until)))
+    (should (memq timer timer-list))
+    (should (eq (timer--function timer) #'techo-sync--pump-timer))
+    (should (eq timer (car techo-sync-test-armed)))
+    (let ((due (funcall techo-sync-test-real-float-time (timer--time timer)))
+          (expected (+ (nth 2 techo-sync-test-armed) (- until (nth 1 techo-sync-test-armed)))))
+      (should (< (abs (- due expected)) 0.1)))
+    (setq techo-sync-test-now (max techo-sync-test-now until))
+    (cancel-timer timer)
+    (apply (timer--function timer) (timer--args timer))))
+
+(defmacro techo-sync-test-down-real (&rest body)
+  "Run BODY in a session whose client-wide wait is on, on the real clock.
+For a command that waits for its answer, a login or a keys listing:
+on a stopped clock its deadline never comes.  The first wait is a
+minute, so no wait BODY starts ends while it runs.  A login's key goes
+to an auth-source file of the spec's own."
+  (declare (indent 0) (debug t))
+  `(techo-sync-test-session
+     (let ((techo-sync-backoff 60) (techo-sync-backoff-most 300)
+           (auth-sources (list (expand-file-name "authinfo")))
+           (auth-source-save-behavior t))
+       ,@body)))
+
+(defconst techo-sync-test-k2 "0193a5c0-8000-7000-8000-000000000002"
+  "The ID of the key a login in a spec of the wait makes.")
+
+(defun techo-sync-test-log-in ()
+  "Log in with a password, from a script: the login, then the account.
+The cursor is kept, so the feed's end is not asked.  Fail unless the
+session signs in."
+  (let ((techo-sync-test-script (seq-take (techo-sync-test-login-script
+                                           techo-sync-test-k2 techo-sync-test-key)
+                                          2)))
+    (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in))))
+
+(defun techo-sync-test-unavailable (&optional seconds)
+  "Return a 503 `unavailable', with a `Retry-After' of SECONDS when given."
+  (apply #'techo-sync-test-answer 503 '((code . "unavailable")) nil
+         (and seconds (list (cons "retry-after" (number-to-string seconds))))))
+
+(defun techo-sync-test-probe (answer)
+  "Answer the probe, the oldest request on the wire, with ANSWER; return it.
+Fail unless it is the probe: the feed's end, `latest', sent as one."
+  (should (eq (plist-get techo-sync--out :kind) 'probe))
+  (let ((probe (techo-sync-test-reply answer)))
+    (should (equal (list (plist-get probe :method) (plist-get probe :url))
+                   (list "GET" techo-sync-test-latest)))
+    probe))
+
+(defun techo-sync-test-probe-answer (&optional mark)
+  "Return the feed's end, `latest', showing MARK, the one synced to by default."
+  (techo-sync-test-marked (or mark techo-sync-test-m0)
+                          (techo-sync-test-answer 200 '((cursor . "z") (seq . 7)))))
+
+(defun techo-sync-test-applied (body)
+  "Answer the oldest request, a PUT, with revision 2 of the Note, holding BODY."
+  (let ((put (techo-sync-test-reply
+              (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 2
+                                                                `((body . ,body)))))))
+    (should (equal (plist-get put :method) "PUT"))
+    put))
+
+(defun techo-sync-test-lines-shown ()
+  "Return the lines shown to the person, newest first."
+  (mapcar (lambda (l) (nth 2 l))
+          (seq-filter (lambda (l) (memq (nth 1 l) '(stop wait refused user)))
+                      techo-sync-log)))
+
+(defun techo-sync-test-till (until)
+  "Return the clock time UNTIL, a number of seconds, as the wait's words say it."
+  (format-time-string "%T" until))
+
+(ert-deftest techo-sync-test-failure-classes ()
+  "The server fails when it answers any 5xx or a 429, or not at all.
+No answer is any transport error but the client's own refusal to send,
+which never reached the server.  No other answer is a failure."
+  (should (equal (mapcar #'techo-sync-failure
+                         (list (techo-sync-test-answer 500 '((code . "internal")))
+                               (techo-sync-test-answer 502)
+                               (techo-sync-test-unavailable 5)
+                               (techo-sync-test-answer 504 '((code . "timeout")))
+                               (techo-sync-test-answer 599)
+                               (techo-sync-test-answer 429 '((code . "rate_limited")))))
+                 '("the server answered 500 internal" "the server answered 502"
+                   "the server answered 503 unavailable" "the server answered 504 timeout"
+                   "the server answered 599" "the server answered 429 rate_limited")))
+  (should (equal (mapcar #'techo-sync-failure
+                         '((:error timeout) (:error no-answer :detail "connection refused")
+                           (:error curl :detail "Failed to connect") (:error not-sent)
+                           (:error malformed)))
+                 '("no answer from the server (timeout)"
+                   "no answer from the server (no-answer: connection refused)"
+                   "no answer from the server (curl: Failed to connect)"
+                   "no answer from the server (not-sent)"
+                   "no answer from the server (malformed)")))
+  (should-not (techo-sync-failure '(:error refused :detail "the URL is not ASCII")))
+  (dolist (status '(200 201 204 400 401 403 404 409 410 412 413 415 428 499 600))
+    (should-not (techo-sync-failure (techo-sync-test-answer status '((code . "x")))))))
+
+(ert-deftest techo-sync-test-down-after-doubles-to-its-most ()
+  "Each failure doubles the client's own wait, up to `techo-sync-backoff-most'.
+The first is `techo-sync-backoff'.  The jitter makes it from 1 to 1.25
+times as long, never past the most, and no count of failures
+overflows it.  No `Retry-After': no floor."
+  (let ((techo-sync-backoff 1) (techo-sync-backoff-most 300) (down nil) (waits nil)
+        (answer (techo-sync-test-answer 500 '((code . "internal")))))
+    (cl-flet ((until (down) (float (plist-get down :until))))
+      (dotimes (_ 11)
+        (setq down (techo-sync-down-after down answer 1000 0))
+        (push (- (until down) 1000) waits))
+      (should (equal (nreverse waits) '(1.0 2.0 4.0 8.0 16.0 32.0 64.0 128.0 256.0 300.0 300.0)))
+      (should (equal (list (plist-get down :fails) (plist-get down :floor) (plist-get down :why))
+                     '(11 nil "the server answered 500 internal")))
+      (should (= (until (techo-sync-down-after nil answer 1000 1)) 1001.25))
+      (should (= (until (techo-sync-down-after '(:fails 3) answer 1000 0.5)) 1009))
+      (should (= (until (techo-sync-down-after '(:fails 8) answer 1000 1)) 1300))
+      (should (equal (condition-case nil (until (techo-sync-down-after '(:fails 100000)
+                                                                     answer 1000 0))
+                       (overflow-error 'overflowed))
+                     1300.0)))))
+
+(ert-deftest techo-sync-test-down-after-takes-retry-after-as-a-floor ()
+  "A `Retry-After' of whole seconds is a floor on the client's own wait.
+The longer wins: the server's 5 s over the client's first 1 s, the
+client's 8 s over the server's 1 s.  When it passes is kept, and the
+words say what the server asked for.  A 429's counts as a 503's."
+  (let ((techo-sync-backoff 1) (techo-sync-backoff-most 300))
+    (let ((down (techo-sync-down-after nil (techo-sync-test-unavailable 5) 1000 0)))
+      (should (equal (list (float (plist-get down :until)) (float (plist-get down :floor))
+                           (plist-get down :why))
+                     '(1005.0 1005.0
+                              "the server answered 503 unavailable and asked Techo to wait 5 s"))))
+    (let ((down (techo-sync-down-after '(:fails 3) (techo-sync-test-unavailable 1) 1000 0)))
+      (should (equal (list (float (plist-get down :until)) (float (plist-get down :floor)))
+                     '(1008.0 1001.0))))
+    ;; Jittered as the client's own wait is, so clients told the same do
+    ;; not all come back at once.
+    (let ((down (techo-sync-down-after nil (techo-sync-test-unavailable 8) 1000 1)))
+      (should (equal (list (float (plist-get down :until)) (float (plist-get down :floor))
+                           (plist-get down :why))
+                     '(1010.0 1010.0
+                              "the server answered 503 unavailable and asked Techo to wait 8 s"))))
+    (should (= (plist-get (techo-sync-down-after
+                           nil (techo-sync-test-answer 429 '((code . "rate_limited")) nil
+                                                       '("retry-after" . "30"))
+                           1000 0)
+                          :until)
+               1030))))
+
+(ert-deftest techo-sync-test-down-after-caps-retry-after-and-ignores-a-date ()
+  "A `Retry-After' past 900 s is 900 s, jittered or not; a date is none.
+So is anything but whole seconds.  With none, the client's own wait
+holds, and there is no floor."
+  (let ((techo-sync-backoff 1) (techo-sync-backoff-most 300))
+    (dolist (jitter '(0 1))
+      (let ((down (techo-sync-down-after nil (techo-sync-test-unavailable 86400) 1000 jitter)))
+        (should (equal (list jitter (float (plist-get down :until)) (float (plist-get down :floor)))
+                       (list jitter 1900.0 1900.0)))))
+    (dolist (value '("Wed, 21 Oct 2026 07:28:00 GMT" "0" "1.5" "-5" "soon" ""))
+      (let ((down (techo-sync-down-after
+                   nil (techo-sync-test-answer 503 nil nil (cons "retry-after" value)) 1000 0)))
+        (should (equal (list value (float (plist-get down :until)) (plist-get down :floor)
+                             (plist-get down :why))
+                       (list value 1001.0 nil "the server answered 503")))))))
+
+(ert-deftest techo-sync-test-the-wait-in-words ()
+  "The wait runs till its end; once a probe was answered it holds nothing back.
+Its words say why and till when, then that the server is tried again."
+  (let ((down '(:fails 1 :until 1005 :floor 1005
+                       :why "the server answered 503 unavailable and asked Techo to wait 5 s")))
+    (should (equal (list (techo-sync-down-p down 1004.9) (techo-sync-down-p down 1005)
+                         (techo-sync-down-p '(:fails 2 :until nil) 1000)
+                         (techo-sync-down-p nil 1000))
+                   '(t nil nil nil)))
+    (should (equal (techo-sync-down-words down 1000)
+                   (format "the server answered 503 unavailable and asked Techo to wait 5 s: \
+nothing is sent till %s, then one request tries the server again" (techo-sync-test-till 1005))))
+    (should (equal (techo-sync-down-words down 1005)
+                   "the server answered 503 unavailable and asked Techo to wait 5 s: one \
+request tries the server again now"))
+    (should-not (techo-sync-down-words '(:fails 2 :until nil :why "x") 1000))))
+
+(ert-deftest techo-sync-test-the-jitter-is-a-fraction ()
+  "The jitter the shell draws is a fraction from 0 to 1, and not always the same."
+  (let ((draws (cl-loop repeat 300 collect (techo-sync--jitter))))
+    (should (cl-every (lambda (j) (and (floatp j) (<= 0 j 1))) draws))
+    (should (< 10 (length (delete-dups (copy-sequence draws)))))))
+
+(ert-deftest techo-sync-test-a-503-holds-every-request-till-its-wait-ends ()
+  "While the client-wide wait is on nothing is sent; the work owed keeps it busy.
+n.org's PUT is answered 503: its resend is owed, and waits; o.org's
+save waits too; a pump before the wait's end sends nothing.  At its end
+the timer sends the probe alone; answered, n.org's PUT goes again,
+then o.org's."
+  (techo-sync-test-down
+    (techo-sync-test-two-notes)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-record) :owed)
+                         (techo-sync-busy-p) (float (plist-get techo-sync--down :until)))
+                   '(nil put t 1001.0)))
+    (techo-sync-test-save (concat (techo-sync-test-other-text) "* two\n") "o/o.org")
+    (setq techo-sync-test-now 1000.9)
+    (techo-sync--pump-timer)
+    (should (equal (list techo-sync-test-wire (techo-sync-busy-p)) '(nil t)))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-applied "* one\n")
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-other-url))))))
+
+(ert-deftest techo-sync-test-a-failed-probe-doubles-the-wait ()
+  "Each failed probe makes the wait twice as long; no answer to it does too.
+A floor the server gives holds.  The probe is the feed's end, `latest',
+and spends no Note's budget."
+  (techo-sync-test-down
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (let ((sends (plist-get (techo-sync-test-record) :sends)) (waits nil))
+      (dolist (answer (list (techo-sync-test-unavailable) '(:error timeout)
+                            (techo-sync-test-unavailable 30)
+                            (techo-sync-test-answer 500 '((code . "internal")))))
+        (techo-sync-test-wait-out)
+        (techo-sync-test-probe answer)
+        (should-not techo-sync-test-wire)
+        (push (- (plist-get techo-sync--down :until) techo-sync-test-now) waits))
+      (should (equal (mapcar #'float (nreverse waits)) '(2.0 4.0 30.0 16.0)))
+      (should (equal (list (plist-get techo-sync--down :fails)
+                           (plist-get (techo-sync-test-record) :sends))
+                     (list 5 sends))))))
+
+(ert-deftest techo-sync-test-an-outage-costs-a-note-one-request ()
+  "Through an outage a Note spends one request of its budget, not four.
+Its PUT is answered 503; four probes fail; the fifth is answered; the
+PUT goes again, its second request, and lands.  It never stalls."
+  (techo-sync-test-down
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (dotimes (_ 4)
+      (techo-sync-test-wait-out)
+      (techo-sync-test-probe (techo-sync-test-unavailable))
+      (should-not techo-sync-test-wire))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (should (equal (list (plist-get (techo-sync-test-record) :sends) (techo-sync-test-urls))
+                   (list 2 (list (techo-sync-test-node-url)))))
+    (techo-sync-test-applied "* one\n")
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get record :stopped)
+                           techo-sync--down techo-sync-test-wire)
+                     '(idle nil nil nil))))))
+
+(ert-deftest techo-sync-test-a-sync-due-waits-out-an-outage-without-stalling ()
+  "A sync due waits out an outage, its read counted once, and never stalls.
+Its read's 503 starts the wait; five probes fail; once one is answered
+its read goes again, its second, and decides."
+  (techo-sync-test-down
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1 (techo-sync-test-echoed 412 '((code . "restored")))))
+    (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (dotimes (_ 5)
+      (techo-sync-test-wait-out)
+      (techo-sync-test-probe (techo-sync-test-unavailable)))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer techo-sync-test-m1))
+    (should (equal (list (techo-sync-test-urls) (plist-get techo-sync--out :kind)
+                         (techo-sync-test-sync :stalled) (techo-sync-test-sync :sends))
+                   (list (list techo-sync-test-latest) nil nil 2)))
+    (techo-sync-test-read-mark techo-sync-test-m1)
+    (should (equal (list (techo-sync-test-sync :suspect) (techo-sync-test-sync :synced))
+                   (list nil techo-sync-test-m1)))))
+
+(ert-deftest techo-sync-test-a-probe-answered-while-a-sync-is-due-changes-nothing ()
+  "While a sync is due, a probe's 200 changes neither the sync nor the Note.
+Its mark, the one synced to, the one the sync is due for, or another,
+goes through the client's sync as any answer's; the sync, due, stays as
+it was.  The pump is held while the probe is answered, to see the
+state before it runs: then the sync's own read goes, to decide."
+  (dolist (mark (list techo-sync-test-m0 techo-sync-test-m1 "00000000000000a2"))
+    (techo-sync-test-down
+      (techo-sync-test-created)
+      (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1 (techo-sync-test-echoed 412 '((code . "restored")))))
+      (techo-sync-test-reply (techo-sync-test-unavailable))
+      (techo-sync-test-wait-out)
+      (let ((sync (techo-store-sync techo-sync--store)) (record (techo-sync-test-record)))
+        (setq techo-sync-log nil)
+        (let ((techo-sync--hold t))
+          (techo-sync-test-probe (techo-sync-test-probe-answer mark)))
+        ;; The sync's table took it, as any answer, and kept its state.
+        (should (techo-sync-test-logged "\\`the sync: due, answer .* -> due nil\\'"))
+        (should (equal (list mark (techo-store-sync techo-sync--store) (techo-sync-test-record)
+                             techo-sync-test-wire)
+                       (list mark sync record nil)))
+        (techo-sync--pump)
+        (should (equal (list (techo-sync-test-urls) (plist-get techo-sync--out :kind)
+                             (techo-sync-test-sync :sends))
+                       (list (list techo-sync-test-latest) nil 2)))))))
+
+(ert-deftest techo-sync-test-a-probe-showing-another-mark-brings-a-sync ()
+  "A probe's answer goes through the client's sync as any answer's does.
+Showing another mark than the one synced to, it brings a sync: the next
+request is the sync's own read, and the PUT stays owed."
+  (techo-sync-test-down
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer techo-sync-test-m1))
+    (should (equal (list (techo-sync-test-sync :suspect) (techo-sync-test-urls)
+                         (plist-get techo-sync--out :kind)
+                         (plist-get (techo-sync-test-record) :owed))
+                   (list techo-sync-test-m1 (list techo-sync-test-latest) nil 'put)))))
+
+(ert-deftest techo-sync-test-reads-but-not-writes-still-doubles ()
+  "A probe answered ends the wait, but its failures stay counted.
+Only a real request answered sets them back: a server that answers
+reads but fails writes still doubles its waits.  Once one is answered,
+the next failure starts again at the first wait."
+  (techo-sync-test-down
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (should (equal (list (plist-get techo-sync--down :fails) (plist-get techo-sync--down :until)
+                         (techo-sync-down))
+                   '(1 nil nil)))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (should (= (- (plist-get techo-sync--down :until) techo-sync-test-now) 2))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (techo-sync-test-applied "* one\n")
+    (should-not techo-sync--down)
+    (techo-sync-test-save (techo-sync-test-text nil "* two\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (should (= (- (plist-get techo-sync--down :until) techo-sync-test-now) 1))))
+
+(ert-deftest techo-sync-test-a-login-s-503-holds-nothing-back ()
+  "A command's answers neither start the client-wide wait nor wait for it.
+A login answered 503 starts none.  During a wait a keys listing goes at
+once, and its 500 leaves the wait as it was.  On the real clock
+\(`techo-sync-test-down-real')."
+  (techo-sync-test-down-real
+    (setq techo-sync--key nil techo-sync--key-server nil)
+    (let ((techo-sync-test-script (list (lambda (_) (techo-sync-test-unavailable 5)))))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'unavailable))
+      (should-not techo-sync--down))
+    (techo-sync-test-key-again)
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (let ((down techo-sync--down)
+          (techo-sync-test-script
+           (list (lambda (_) (techo-sync-test-answer 500 '((code . "internal")))))))
+      (should (eq (techo-sync-keys) 'failed))
+      (should (equal (list (car (last (techo-sync-test-paths))) techo-sync--down)
+                     (list "/v1/keys" down))))))
+
+(ert-deftest techo-sync-test-a-502-or-429-to-a-head-read-is-a-fault ()
+  "Any 5xx or a 429 to a node read or a lookup is a fault: asked again.
+Neither stops the Note any more.  A held write's node read answered 502
+is read again."
+  (dolist (kind '(get lookup))
+    (should (equal (mapcar (lambda (status)
+                             (techo-sync-answer-event 'upload kind (techo-sync-test-answer status)))
+                           '(500 502 503 504 429))
+                   '(fault fault fault fault fault))))
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1 (techo-sync-test-echoed 412 '((code . "restored")))))
+    (techo-sync-test-read-mark techo-sync-test-m1)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-answer 502 '((code . "bad_gateway"))))
+    (should (equal (list (techo-sync-test-urls) (plist-get (techo-sync-test-record) :stopped)
+                         (plist-get (techo-sync-test-record) :held))
+                   (list (list (techo-sync-test-node-url)) nil t)))))
+
+(ert-deftest techo-sync-test-a-page-s-5xx-pauses-the-feed ()
+  "Any 5xx or a 429 to a page pauses the feed, as no answer does; it does not stop.
+The cursor stays, no Note is behind, one line says to poll again, and
+the next poll asks the same page."
+  (dolist (page (list (techo-sync-test-answer 500 '((code . "internal")))
+                      (techo-sync-test-answer 502)
+                      (techo-sync-test-unavailable 5)
+                      (techo-sync-test-answer 429 '((code . "rate_limited")))))
+    (techo-sync-test-session
+      (techo-sync-test-two-notes)
+      (techo-sync-poll)
+      (techo-sync-test-reply page)
+      (should (equal (list (plist-get page :status) (techo-sync-feed-stop)
+                           (techo-sync-field :cursor) techo-sync-test-wire
+                           (techo-sync-test-behind) (techo-sync-busy-p))
+                     (list (plist-get page :status) nil "c0" nil nil nil)))
+      (should (= 1 (techo-sync-test-told
+                    (format "\\`the feed's page: the server answered %d.*; poll again later\\'"
+                            (plist-get page :status)))))
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c0")))))))
+
+(ert-deftest techo-sync-test-the-wait-is-said-once-and-its-end ()
+  "One line when the wait starts, saying why and till when; one when it ends.
+A failed probe and an answered one say nothing more; the end is said
+once a real request is answered.  For a 503 with `Retry-After', a 500,
+and no answer at all.  `techo-sync-down' says the wait while it holds
+anything back."
+  (dolist (case (list (list (techo-sync-test-unavailable 5) 5
+                            "the server answered 503 unavailable and asked Techo to wait 5 s")
+                      (list (techo-sync-test-answer 500 '((code . "internal"))) 1
+                            "the server answered 500 internal")
+                      (list '(:error timeout) 1 "no answer from the server (timeout)")))
+    (techo-sync-test-down
+      (techo-sync-test-created)
+      (setq techo-sync-log nil)
+      (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+      (techo-sync-test-reply (car case))
+      (let ((words (format "%s: nothing is sent till %s, then one request tries the server again"
+                           (nth 2 case) (techo-sync-test-till (+ 1000 (nth 1 case))))))
+        (should (equal (list (techo-sync-down) (techo-sync-test-lines-shown))
+                       (list words (list (concat words ".  Edits are kept"))))))
+      (techo-sync-test-wait-out)
+      (should (equal (techo-sync-down)
+                     (concat (nth 2 case) ": one request tries the server again now")))
+      (techo-sync-test-probe (car case))
+      (techo-sync-test-wait-out)
+      (techo-sync-test-probe (techo-sync-test-probe-answer))
+      (should (equal (list (techo-sync-down) (length (techo-sync-test-lines-shown))) '(nil 1)))
+      (techo-sync-test-applied "* one\n")
+      (should (equal (techo-sync-test-lines-shown)
+                     (list "the server answers again: syncing goes on"
+                           (concat (nth 2 case) ": nothing is sent till "
+                                   (techo-sync-test-till (+ 1000 (nth 1 case)))
+                                   ", then one request tries the server again.  Edits are kept")))))))
+
+(ert-deftest techo-sync-test-the-wait-ends-with-the-session ()
+  "Closing the session, or logging out, ends the client-wide wait and its timer.
+It is in memory only: a new session starts with none."
+  (dolist (end (list #'techo-sync--close #'techo-sync-logout))
+    (techo-sync-test-down
+      (techo-sync-test-created)
+      (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+      (techo-sync-test-reply (techo-sync-test-unavailable))
+      (let ((timer techo-sync--down-timer))
+        (should (and techo-sync--down (memq timer timer-list)))
+        (funcall end)
+        (should (equal (list end techo-sync--down techo-sync--down-timer
+                             (and (memq timer timer-list) t))
+                       (list end nil nil nil)))))))
+
+(ert-deftest techo-sync-test-a-command-during-the-wait ()
+  "A command the person runs during the wait tries the server at once: one probe.
+Poll, push, resume and resolve do so.  Its failure is said, with the
+next wait.  While the `Retry-After' the server gave still runs, nothing
+is sent, and the person is told till when; once it has passed, before
+the client's own wait ends, the command's probe goes."
+  (dolist (command (list #'techo-sync-poll #'techo-sync-push
+                         (lambda () (techo-sync-resume "n.org"))
+                         (lambda () (techo-sync-resolve "n.org"))))
+    (techo-sync-test-down
+      (techo-sync-test-created)
+      (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+      (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+      (setq techo-sync-log nil techo-sync-test-now 1000.5)
+      (let ((timer techo-sync--down-timer))
+        (funcall command)
+        (should-not (memq timer timer-list)))
+      ;; Its own pump sent the probe, or the wait's timer, armed for now, does.
+      (unless techo-sync-test-wire (techo-sync-test-wait-out))
+      (should (equal (list techo-sync-test-now (techo-sync-test-urls))
+                     (list 1000.5 (list techo-sync-test-latest))))
+      (techo-sync-test-probe (techo-sync-test-answer 500 '((code . "internal"))))
+      (should (equal (car (techo-sync-test-lines-shown))
+                     (format "the server answered 500 internal: nothing is sent till %s, \
+then one request tries the server again" (techo-sync-test-till 1002.5))))))
+  (techo-sync-test-down
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable 5))
+    (setq techo-sync-log nil techo-sync-test-now 1003)
+    (techo-sync-poll)
+    (should-not techo-sync-test-wire)
+    (should (equal (techo-sync-test-lines-shown)
+                   (list (format "the server answered 503 unavailable and asked Techo to wait 5 s: \
+nothing is sent till %s; after that, a command tries the server at once"
+                                 (techo-sync-test-till 1005)))))
+    ;; A probe at the wait's end: the server asks for 1 s, the client's own wait is 2 s.
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-unavailable 1))
+    (should (equal (list (float (plist-get techo-sync--down :floor))
+                         (float (plist-get techo-sync--down :until)))
+                   '(1006.0 1007.0)))
+    (setq techo-sync-test-now 1006.5)
+    (techo-sync-push)
+    (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))))
+
+;;;; The client backs off as a whole: the review's round (M2c2)
+
+(ert-deftest techo-sync-test-the-wait-is-never-shorter-than-a-second ()
+  "However the options are set, the wait is a positive number of seconds.
+A first wait that is not positive counts as 1 s, and still doubles; a
+most that is not positive counts as the first wait.  With a first wait
+of 0, two failed probes still leave the next wait in the future: no
+probe goes at network speed."
+  (let ((answer (techo-sync-test-answer 500 '((code . "internal")))))
+    (cl-flet ((waits (first most n)
+                (let ((techo-sync-backoff first) (techo-sync-backoff-most most) (down nil) (waits nil))
+                  (dotimes (_ n (mapcar #'float (nreverse waits)))
+                    (setq down (techo-sync-down-after down answer 1000 0))
+                    (push (- (plist-get down :until) 1000) waits)))))
+      (should (equal (list (waits 0 300 3) (waits -1 300 3) (waits 1 0 3) (waits 2 -5 3)
+                           (waits 0 0 3))
+                     '((1.0 2.0 4.0) (1.0 2.0 4.0) (1.0 1.0 1.0) (2.0 2.0 2.0) (1.0 1.0 1.0))))))
+  (techo-sync-test-down
+    (setq techo-sync-backoff 0)
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (dotimes (_ 2)
+      (techo-sync-test-wait-out)
+      (techo-sync-test-probe (techo-sync-test-unavailable)))
+    (should (equal (list (- (plist-get techo-sync--down :until) techo-sync-test-now)
+                         techo-sync-test-wire)
+                   '(4.0 nil)))))
+
+(ert-deftest techo-sync-test-the-shell-draws-the-jitter ()
+  "The wait the shell keeps is stretched by the jitter it draws.
+At the most, 1.25 times as long."
+  (techo-sync-test-down
+    (setq techo-sync-test-jitter 1)
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+    (should (= (- (plist-get techo-sync--down :until) techo-sync-test-now) 1.25))))
+
+(ert-deftest techo-sync-test-the-wait-signed-out-waits-for-a-login ()
+  "Signed out, the wait's words say the server is tried after a login.
+Nothing is sent before one, whenever the wait ends."
+  (techo-sync-test-down
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+    (setq techo-sync--key nil)
+    (dolist (now '(1000.5 1002))
+      (setq techo-sync-test-now now)
+      (should (equal (techo-sync-down)
+                     "the server answered 500 internal: the server is tried again after you \
+log in")))))
+
+(ert-deftest techo-sync-test-a-command-during-the-server-s-wait-is-told-its-end ()
+  "During the `Retry-After' the server gave, a command is told when that ends.
+Not the client's own longer wait: once the server's has passed, a
+command tries the server at once."
+  (techo-sync-test-down
+    (setq techo-sync-backoff 10)
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable 5))
+    (should (equal (list (float (plist-get techo-sync--down :floor))
+                         (float (plist-get techo-sync--down :until)))
+                   '(1005.0 1010.0)))
+    (setq techo-sync-log nil techo-sync-test-now 1003)
+    (techo-sync-poll)
+    (should (equal (list techo-sync-test-wire (techo-sync-test-lines-shown))
+                   (list nil (list (format "the server answered 503 unavailable and asked Techo \
+to wait 5 s: nothing is sent till %s; after that, a command tries the server at once"
+                                           (techo-sync-test-till 1005))))))
+    (setq techo-sync-test-now 1006)
+    (techo-sync-push)
+    (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))))
+
+(ert-deftest techo-sync-test-a-401-or-a-refusal-says-no-end ()
+  "The end of the wait is said only when the server answers a real request.
+Not after a 401: the key is gone, and the wait with it, unsaid.  Not
+after an answer the client refused to send, which tells nothing of
+the server: a refused probe waits again as long, and a refused PUT
+leaves the wait's count as it was."
+  (techo-sync-test-down
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (techo-sync-test-reply (techo-sync-test-answer 401 '((code . "unauthorized"))))
+    (should (equal (list techo-sync--key techo-sync--down
+                         (techo-sync-test-logged "the server answers again"))
+                   '(nil nil nil))))
+  (techo-sync-test-down
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe '(:error refused :detail "the URL is not ASCII"))
+    (should (equal (list (plist-get techo-sync--down :fails)
+                         (let ((until (plist-get techo-sync--down :until)))
+                           (and until (- until techo-sync-test-now)))
+                         techo-sync-test-wire (techo-sync-test-logged "the server answers again"))
+                   '(1 1.0 nil nil)))
+    (techo-sync-test-wait-out)
+    (should (equal (techo-sync-test-urls) (list techo-sync-test-latest))))
+  (techo-sync-test-down
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (techo-sync-test-reply '(:error refused :detail "the body is not UTF-8 bytes"))
+    (should (equal (list (plist-get techo-sync--down :fails) (plist-get techo-sync--down :until)
+                         (techo-sync-test-logged "the server answers again"))
+                   '(1 nil nil)))))
+
+(ert-deftest techo-sync-test-a-page-s-5xx-starts-the-wait-and-its-probe-asks-no-page ()
+  "A page's 5xx starts the wait and pauses the feed: nothing more goes.
+At the wait's end the probe goes alone.  Answered, with nothing owed,
+nothing due and no page wanted, the wait ends, and the person is
+told; no page is asked till the next poll."
+  (techo-sync-test-down
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+    (should (equal (list (and techo-sync--down t) techo-sync-test-wire (techo-sync-feed-stop)
+                         (techo-sync-field :cursor))
+                   '(t nil nil "c0")))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (should (equal (list techo-sync-test-wire techo-sync--down (car (techo-sync-test-lines-shown)))
+                   '(nil nil "the server answers again: syncing goes on")))))
+
+(ert-deftest techo-sync-test-a-catch-up-read-s-5xx-holds-the-page-till-the-probe ()
+  "A catch-up read's 5xx starts the wait; the page it would ask next waits too.
+The Note stays behind; once the probe is answered the page is asked."
+  (techo-sync-test-down
+    (techo-sync-test-two-notes)
+    (let ((n (techo-sync-test-edited "n.org")) (o (techo-sync-test-edited "o/o.org")))
+      (unwind-protect
+          (progn (techo-sync-poll)
+                 (techo-sync-test-reply (techo-sync-test-both-changed)))
+        (techo-sync-test-kill n)
+        (techo-sync-test-kill o)))
+    (let ((behind (techo-sync-test-behind)))
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+      (should (equal (list techo-sync-test-wire (techo-sync-test-behind) (and techo-sync--down t)
+                           (techo-sync-busy-p))
+                     (list nil behind t t)))
+      (techo-sync-test-wait-out)
+      (techo-sync-test-probe (techo-sync-test-probe-answer))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2")))))))
+
+(ert-deftest techo-sync-test-a-poll-during-the-wait-probes-then-asks-the-page ()
+  "A poll during the wait sends the probe at once; answered, the page goes.
+While the server's `Retry-After' runs, a poll sends nothing and says
+till when."
+  (techo-sync-test-down
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+    (setq techo-sync-test-now 1000.5)
+    (techo-sync-poll)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c0")))))
+  (techo-sync-test-down
+    (techo-sync-test-two-notes)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-unavailable 30))
+    (setq techo-sync-log nil techo-sync-test-now 1005)
+    (techo-sync-poll)
+    (should (equal (list techo-sync-test-wire (techo-sync-test-lines-shown))
+                   (list nil (list (format "the server answered 503 unavailable and asked Techo \
+to wait 30 s: nothing is sent till %s; after that, a command tries the server at once"
+                                           (techo-sync-test-till 1030))))))))
+
+(ert-deftest techo-sync-test-a-lost-create-waits-for-its-own-wait-and-the-client-s ()
+  "A lost create goes again once its own wait and the client's are over.
+With its one request ID.  Its own ends at 1001, the client's, a probe
+failed, at 1003: it goes after that probe is answered.  Or a push
+probes at 1000.5: answered, with nothing to send yet, the client's
+wait ends; the create goes at 1001, when its own does."
+  (techo-sync-test-down
+    (techo-sync-test-save (techo-sync-test-text))
+    (let ((rid (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id")))
+      (techo-sync-test-reply '(:error timeout))
+      (should (equal (list (float (plist-get (techo-sync-test-record) :retry-at))
+                           (float (plist-get techo-sync--down :until)))
+                     '(1001.0 1001.0)))
+      (techo-sync-test-wait-out)
+      (techo-sync-test-probe (techo-sync-test-unavailable))
+      (setq techo-sync-test-now 1002)
+      (techo-sync--pump-timer)
+      (should-not techo-sync-test-wire)
+      (techo-sync-test-wait-out)
+      (techo-sync-test-probe (techo-sync-test-probe-answer))
+      (should (equal (list (plist-get (techo-sync-test-request) :method)
+                           (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id"))
+                     (list "PUT" rid)))))
+  (techo-sync-test-down
+    (techo-sync-test-save (techo-sync-test-text))
+    (let ((rid (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id")))
+      (techo-sync-test-reply '(:error timeout))
+      (setq techo-sync-test-now 1000.5)
+      (techo-sync-push)
+      (techo-sync-test-probe (techo-sync-test-probe-answer))
+      (should (equal (list techo-sync-test-wire techo-sync--down) '(nil nil)))
+      (setq techo-sync-test-now 1001)
+      (techo-sync--pump-timer)
+      (should (equal (techo-sync-test-header (techo-sync-test-request) "Techo-Request-Id") rid)))))
+
+(ert-deftest techo-sync-test-a-new-address-ends-the-wait ()
+  "A wait is its server's: when the address changes it ends.
+After the login at the new address the owed PUT goes there at once,
+though the old server's `Retry-After' had five minutes to run."
+  (techo-sync-test-down-real
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable 300))
+    (should techo-sync--down)
+    (let ((techo-sync-server "http://other.test"))
+      (techo-sync-test-log-in)
+      (should (equal (list techo-sync--down (techo-sync-test-urls))
+                     (list nil (list (concat "http://other.test/v1/nodes/" techo-sync-test-id))))))))
+
+(ert-deftest techo-sync-test-a-sign-in-during-the-wait-tries-the-server-now ()
+  "A sign-in is the person's: during a wait it tries the server at once.
+As a poll does.  The key was refused to a command, which leaves the
+wait.  With no `Retry-After' running, the probe goes at once, then the
+owed PUT; with one, nothing is sent and the person is told till when."
+  (dolist (floor '(nil 300))
+    (techo-sync-test-down-real
+      (techo-sync-test-created)
+      (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+      (techo-sync-test-reply (if floor (techo-sync-test-unavailable floor)
+                               (techo-sync-test-answer 500 '((code . "internal")))))
+      (let ((techo-sync-test-script
+             (list (lambda (_) (techo-sync-test-answer 401 '((code . "unauthorized")))))))
+        (should (eq (techo-sync-keys) 'failed)))
+      (should (and (null techo-sync--key) techo-sync--down))
+      (setq techo-sync-log nil)
+      (techo-sync-test-log-in)
+      (if floor
+          (should (equal (list techo-sync-test-wire (car (techo-sync-test-lines-shown)))
+                         (list nil (format "the server answered 503 unavailable and asked Techo \
+to wait 300 s: nothing is sent till %s; after that, a command tries the server at once"
+                                           (techo-sync-test-till
+                                            (plist-get techo-sync--down :floor))))))
+        (techo-sync-test-probe (techo-sync-test-probe-answer))
+        (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))))))
+
+(ert-deftest techo-sync-test-a-probe-answered-401-waits-for-a-login ()
+  "A probe answered 401 drops the key, and the wait with it; nothing more goes.
+The end is not said.  After a login the owed PUT goes."
+  (techo-sync-test-down-real
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+    (techo-sync-push)
+    (techo-sync-test-probe (techo-sync-test-answer 401 '((code . "unauthorized"))))
+    (should (equal (list techo-sync--key techo-sync--down techo-sync-test-wire
+                         (techo-sync-test-logged "the server answers again"))
+                   '(nil nil nil nil)))
+    (techo-sync-test-log-in)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))))
 
 (provide 'techo-sync-test)
 

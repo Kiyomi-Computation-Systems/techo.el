@@ -138,7 +138,7 @@ carries it on):
 | A state the slice does not carry on from | `stalled` (a `401`, or a budget of 4 requests spent), `dead`, `stopped`, `handoff`, `fetching`; a create's `looking`, but for the restore mark's reads |
 | After a `412`, a request given up found landed | reading that revision back is beyond M2b: nothing is written or sent; a resume says the same |
 | After a `412`, a lookup that fails where no row takes it | the words name the request; one resume looks it up again, with a new budget |
-| An answer no event names | e.g. `415`, `428`, `502` |
+| An answer no event names | e.g. `415`, `428`, a read's `400` |
 | A `413` with no request-ID echo | the server's size limit, or a proxy's before it: nothing is given up, nothing is sent again, and the words say so. A resume sends the same request; forget and enrol the Note to send a smaller one |
 | A write that would carry no mark | a `PUT` whose base holds no mark, or a create while none is synced to: nothing is sent. No record this build makes meets it; one an earlier build kept can |
 | A `201` or `200` with no revision | not taken |
@@ -219,7 +219,30 @@ answer, a `401`, a `429` or a `5xx` ends the feed's turn. The Note is
 not behind for it, the cursor is not kept, and the next poll asks the
 page again; items already applied are skipped, their base at the
 item's revision. After a `401` the person logs in again. A read that
-fails at every poll holds the page there: the back-off is M2c's.
+fails at every poll holds the page there, and its failure starts the
+client-wide wait.
+
+<a id="the-client-wide-wait"></a>**The client backs off as a whole**
+(M2c2). Any `5xx`, a `429` or no answer at all to a request of the
+session's own starts one wait for the whole client, kept in memory:
+
+| During the wait | |
+|---|---|
+| a request to send | stays owed; nothing is sent, nothing is dropped |
+| the wait's end | one probe goes, `GET /v1/changes/latest`; it spends no Note's budget, and its mark goes through the sync |
+| a failed probe | the wait doubles, from `techo-sync-backoff` (never under 1 s) to `techo-sync-backoff-most` (300 s), with jitter |
+| a server's `Retry-After` | a floor on the wait, whole seconds, to 900 s, with jitter |
+| an answered probe | the wait is lifted; with nothing real to send it ends and is said; else the next real answer sets the count back |
+| poll, push, resume, resolve, a sign-in | one probe at once, unless the server's `Retry-After` still runs: then the words say till when |
+| a command's own requests (login, keys) | neither start nor obey the wait |
+| a new server address, a `401`, signing out | end the wait, silently |
+| an answer the client refused to take | changes nothing; a refused probe waits as long again |
+
+So an outage costs a Note one request of its budget, not all four.
+The person is told once when a wait starts (why, and till when) and
+once when the server answers again; `techo-sync-down` says the same.
+A node read's or a lookup's `5xx` or `429` is a fault, read again
+within the budget; a page's pauses the feed. Neither stops anything.
 
 **A catch-up read the server did not answer** (none, a `429`, a `5xx`)
 leaves that Note as it was, drops the rest of that poll's catch-up
@@ -707,7 +730,8 @@ decide each Note's step; around them:
   server's version (M2b1), and recovery reads the buffers (M2c1); each
   0i case's production twin is listed in
   [local-boundary.md](local-boundary.md#production-twins-slice-m2c1).
-- **Polling:** a scheduler with back-off (M2c); the directory sync and the
+- **Polling:** the client-wide back-off is built (M2c2); the
+  scheduler is M2c3's; the directory sync and the
   1 MiB projection off the main thread (M5c).
 
 ## Decisions to revisit
@@ -750,10 +774,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 474 shell ERT specifications: the shell with a fake
+- `make test` runs 505 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 761 mutants: 759 killed, 2
+- [The mutation record](shell-mutations.md): 832 mutants: 830 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
@@ -799,15 +823,15 @@ decide each Note's step; around them:
   build left `unknown` taken as settled; `unknown_request`'s head
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
-- `make check-e2e` (host): the round trip with url.el and with curl, 304
-  checks each, four `techo restore`s among them (the first with a hold
+- `make check-e2e` (host): the round trip with url.el and with curl, 318
+  checks each, an outage the client waits out (M2c2), four `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4; the last polled first, M2a2),
   a `410` to a 48-character cursor (what this build does, not the
   guide's promise), and one known gap
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
 - `make check-e2e-kills` (host): the round trip killed after each of its 25
   commits and file writes, with each transport, and finished ([store.md](store.md)).
-- `make check-e2e-breakages` (host): thirty deliberate breakages, each
+- `make check-e2e-breakages` (host): thirty-three deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the

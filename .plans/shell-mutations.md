@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-761 mutants: 759 killed, 2 survived.
+832 mutants: 830 killed, 2 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-756 met only the tests the previous record names for them, and one of
+827 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 5 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 474 tests.
+Baseline: `shell-ert` 505 tests.
 
 ## Survivors
 
@@ -276,7 +276,7 @@ Baseline: `shell-ert` 474 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 34 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 37 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -799,3 +799,74 @@ Baseline: `shell-ert` 474 tests.
 | `decision-made-while-ids-pending` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lookup-with-an-id-pending-merges-nothing` (its recorded tests, run alone) |
 | `unanswered-for-a-held-lookup` | `techo-sync.el` | killed | shell-ert: `sync-test-a-held-lookup-fault-keeps-the-tables-words` (its recorded tests, run alone) |
 | `life-change-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-hold-s-review-says-a-change-of-life` (its recorded tests, run alone) |
+| `backoff-429-not-a-failure` | `techo-sync.el` | killed | shell-ert: `sync-test-a-502-or-429-to-a-head-read-is-a-fault`, `sync-test-a-page-s-5xx-pauses-the-feed`, `sync-test-failure-classes` (its recorded tests, run alone) |
+| `backoff-502-not-a-failure` | `techo-sync.el` | killed | shell-ert: `sync-test-a-502-or-429-to-a-head-read-is-a-fault`, `sync-test-a-page-s-5xx-pauses-the-feed`, `sync-test-failure-classes` (its recorded tests, run alone) |
+| `backoff-4xx-a-failure` | `techo-sync.el` | killed | shell-ert: `sync-test-a-410-starts-again-latest-the-reads-then-the-page`, `sync-test-a-cursor-latest-just-gave-that-expires-stops-the-feed`, `sync-test-a-latest-with-no-cursor-ends-the-feeds-turn` (its recorded tests, run alone) |
+| `backoff-past-5xx-a-failure` | `techo-sync.el` | killed | shell-ert: `sync-test-failure-classes` (its recorded tests, run alone) |
+| `backoff-silence-not-a-failure` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-probe-doubles-the-wait`, `sync-test-failure-classes`, `sync-test-the-wait-is-said-once-and-its-end` (its recorded tests, run alone) |
+| `backoff-refusal-a-failure` | `techo-sync.el` | killed | shell-ert: `sync-test-failure-classes` (its recorded tests, run alone) |
+| `backoff-fails-not-counted` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait`, `sync-test-a-failed-probe-doubles-the-wait`, `sync-test-down-after-doubles-to-its-most` (its recorded tests, run alone) |
+| `backoff-not-doubled` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait`, `sync-test-a-failed-probe-doubles-the-wait`, `sync-test-down-after-doubles-to-its-most` (its recorded tests, run alone) |
+| `backoff-doubling-overflows` | `techo-sync.el` | killed | shell-ert: `sync-test-down-after-doubles-to-its-most` (its recorded tests, run alone) |
+| `backoff-jitter-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-down-after-doubles-to-its-most` (its recorded tests, run alone) |
+| `backoff-most-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-down-after-doubles-to-its-most` (its recorded tests, run alone) |
+| `backoff-retry-after-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait`, `sync-test-a-failed-probe-doubles-the-wait`, `sync-test-down-after-caps-retry-after-and-ignores-a-date` (its recorded tests, run alone) |
+| `backoff-floor-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait`, `sync-test-down-after-caps-retry-after-and-ignores-a-date`, `sync-test-down-after-takes-retry-after-as-a-floor` (its recorded tests, run alone) |
+| `backoff-wait-holds-at-its-end` | `techo-sync.el` | killed | shell-ert: `sync-test-a-503-holds-every-request-till-its-wait-ends`, `sync-test-a-command-during-the-wait`, `sync-test-a-failed-probe-doubles-the-wait` (its recorded tests, run alone) |
+| `backoff-jitter-past-one` | `techo-sync.el` | killed | shell-ert: `sync-test-the-jitter-is-a-fraction` (its recorded tests, run alone) |
+| `backoff-most-not-five-minutes` | `techo-sync.el` | killed | shell-ert: `sync-test-settings-and-commands-are-declared` (its recorded tests, run alone) |
+| `backoff-gate-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-503-holds-every-request-till-its-wait-ends`, `sync-test-a-command-during-the-wait`, `sync-test-a-failed-probe-doubles-the-wait` (its recorded tests, run alone) |
+| `backoff-pump-ignores-the-wait` | `techo-sync.el` | killed | shell-ert: `sync-test-a-503-holds-every-request-till-its-wait-ends`, `sync-test-a-command-during-the-wait`, `sync-test-a-failed-probe-doubles-the-wait` (its recorded tests, run alone) |
+| `backoff-wait-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-503-holds-every-request-till-its-wait-ends`, `sync-test-a-command-during-the-wait`, `sync-test-a-failed-probe-doubles-the-wait` (its recorded tests, run alone) |
+| `backoff-probe-skipped` | `techo-sync.el` | killed | shell-ert: `sync-test-a-503-holds-every-request-till-its-wait-ends`, `sync-test-a-command-during-the-wait`, `sync-test-a-failed-probe-doubles-the-wait` (its recorded tests, run alone) |
+| `backoff-owe-ignores-the-gate` | `techo-sync.el` | killed | shell-ert: `sync-test-a-503-holds-every-request-till-its-wait-ends`, `sync-test-a-command-during-the-wait`, `sync-test-a-failed-probe-doubles-the-wait` (its recorded tests, run alone) |
+| `backoff-probe-answer-unmarked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-probe-answered-while-a-sync-is-due-changes-nothing`, `sync-test-a-probe-showing-another-mark-brings-a-sync` (its recorded tests, run alone) |
+| `backoff-probe-not-marked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-503-holds-every-request-till-its-wait-ends`, `sync-test-a-command-during-the-wait`, `sync-test-a-failed-probe-doubles-the-wait` (its recorded tests, run alone) |
+| `backoff-command-not-marked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-s-503-holds-nothing-back` (its recorded tests, run alone) |
+| `backoff-command-gates` | `techo-sync.el` | killed | shell-ert: `sync-test-a-login-s-503-holds-nothing-back` (its recorded tests, run alone) |
+| `backoff-most-nil-still-waits` | `techo-sync.el` | killed | shell-ert: `sync-test-a-502-or-429-to-a-head-read-is-a-fault`, `sync-test-a-5xx-in-the-hold-reads-the-node-again` (its recorded tests, run alone) |
+| `backoff-timer-not-armed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-503-holds-every-request-till-its-wait-ends`, `sync-test-a-command-during-the-wait`, `sync-test-a-failed-probe-doubles-the-wait` (its recorded tests, run alone) |
+| `backoff-wait-said-each-time` | `techo-sync.el` | killed | shell-ert: `sync-test-the-wait-is-said-once-and-its-end` (its recorded tests, run alone) |
+| `backoff-asked-failure-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait` (its recorded tests, run alone) |
+| `backoff-reset-by-the-probe` | `techo-sync.el` | killed | shell-ert: `sync-test-reads-but-not-writes-still-doubles`, `sync-test-the-wait-is-said-once-and-its-end` (its recorded tests, run alone) |
+| `backoff-probe-success-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-503-holds-every-request-till-its-wait-ends`, `sync-test-a-probe-answered-while-a-sync-is-due-changes-nothing`, `sync-test-a-probe-showing-another-mark-brings-a-sync` (its recorded tests, run alone) |
+| `backoff-never-cleared` | `techo-sync.el` | killed | shell-ert: `sync-test-an-outage-costs-a-note-one-request`, `sync-test-reads-but-not-writes-still-doubles` (its recorded tests, run alone) |
+| `backoff-end-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-the-wait-is-said-once-and-its-end` (its recorded tests, run alone) |
+| `backoff-command-waits` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait` (its recorded tests, run alone) |
+| `backoff-command-probe-unmarked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait` (its recorded tests, run alone) |
+| `backoff-command-ignores-retry-after` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait` (its recorded tests, run alone) |
+| `backoff-command-timer-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait` (its recorded tests, run alone) |
+| `backoff-command-not-asked-now` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait` (its recorded tests, run alone) |
+| `poll-not-asked-now` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait` (its recorded tests, run alone) |
+| `push-not-asked-now` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait` (its recorded tests, run alone) |
+| `resume-not-asked-now` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait` (its recorded tests, run alone) |
+| `resolve-not-asked-now` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait` (its recorded tests, run alone) |
+| `backoff-old-timer-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait` (its recorded tests, run alone) |
+| `backoff-timer-left-at-the-end` | `techo-sync.el` | killed | shell-ert: `sync-test-the-wait-ends-with-the-session` (its recorded tests, run alone) |
+| `backoff-kept-at-close` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-wait`, `sync-test-a-command-under-way-holds-a-note-open-in-a-buffer` (its recorded tests, run alone) |
+| `backoff-kept-at-logout` | `techo-sync.el` | killed | shell-ert: `sync-test-the-wait-ends-with-the-session` (its recorded tests, run alone) |
+| `backoff-down-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-the-wait-is-said-once-and-its-end` (its recorded tests, run alone) |
+| `read-5xx-stops-the-note` | `techo-sync.el` | killed | shell-ert: `sync-test-a-502-or-429-to-a-head-read-is-a-fault` (its recorded tests, run alone) |
+| `lookup-5xx-stops-the-note` | `techo-sync.el` | killed | shell-ert: `sync-test-a-502-or-429-to-a-head-read-is-a-fault` (its recorded tests, run alone) |
+| `backoff-first-not-floored` | `techo-sync.el` | killed | shell-ert: `sync-test-the-wait-is-never-shorter-than-a-second` (its recorded tests, run alone) |
+| `backoff-most-not-floored` | `techo-sync.el` | killed | shell-ert: `sync-test-the-wait-is-never-shorter-than-a-second` (its recorded tests, run alone) |
+| `backoff-type-takes-zero` | `techo-sync.el` | killed | shell-ert: `sync-test-settings-and-commands-are-declared` (its recorded tests, run alone) |
+| `backoff-most-type-takes-zero` | `techo-sync.el` | killed | shell-ert: `sync-test-settings-and-commands-are-declared` (its recorded tests, run alone) |
+| `backoff-kept-at-a-new-address` | `techo-sync.el` | killed | shell-ert: `sync-test-a-new-address-ends-the-wait` (its recorded tests, run alone) |
+| `sign-in-not-asked-now` | `techo-sync.el` | killed | shell-ert: `sync-test-a-sign-in-during-the-wait-tries-the-server-now` (its recorded tests, run alone) |
+| `backoff-timer-armed-late` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-or-a-refusal-says-no-end`, `sync-test-a-503-holds-every-request-till-its-wait-ends`, `sync-test-a-catch-up-read-s-5xx-holds-the-page-till-the-probe` (its recorded tests, run alone) |
+| `backoff-idle-wait-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lost-create-waits-for-its-own-wait-and-the-client-s`, `sync-test-a-page-s-5xx-starts-the-wait-and-its-probe-asks-no-page` (its recorded tests, run alone) |
+| `backoff-lifted-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-or-a-refusal-says-no-end` (its recorded tests, run alone) |
+| `backoff-lift-unmarked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lost-create-waits-for-its-own-wait-and-the-client-s`, `sync-test-a-page-s-5xx-starts-the-wait-and-its-probe-asks-no-page` (its recorded tests, run alone) |
+| `backoff-floor-words-name-the-end` | `techo-sync.el` | killed | shell-ert: `sync-test-a-command-during-the-server-s-wait-is-told-its-end` (its recorded tests, run alone) |
+| `backoff-floor-not-jittered` | `techo-sync.el` | killed | shell-ert: `sync-test-down-after-takes-retry-after-as-a-floor` (its recorded tests, run alone) |
+| `backoff-jittered-floor-uncapped` | `techo-sync.el` | killed | shell-ert: `sync-test-down-after-caps-retry-after-and-ignores-a-date` (its recorded tests, run alone) |
+| `backoff-jitter-not-drawn` | `techo-sync.el` | killed | shell-ert: `sync-test-the-shell-draws-the-jitter` (its recorded tests, run alone) |
+| `backoff-signed-out-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-the-wait-signed-out-waits-for-a-login` (its recorded tests, run alone) |
+| `backoff-down-signed-out-unasked` | `techo-sync.el` | killed | shell-ert: `sync-test-the-wait-signed-out-waits-for-a-login` (its recorded tests, run alone) |
+| `backoff-signed-out-answer-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-or-a-refusal-says-no-end`, `sync-test-a-probe-answered-401-waits-for-a-login` (its recorded tests, run alone) |
+| `backoff-refusal-ends-the-wait` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-or-a-refusal-says-no-end` (its recorded tests, run alone) |
+| `backoff-refused-probe-loops` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-or-a-refusal-says-no-end` (its recorded tests, run alone) |
+| `backoff-refused-probe-not-rearmed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-or-a-refusal-says-no-end` (its recorded tests, run alone) |
+| `backoff-wait-length-lost` | `techo-sync.el` | killed | shell-ert: `sync-test-a-401-or-a-refusal-says-no-end` (its recorded tests, run alone) |
+| `page-5xx-stops-the-feed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-page-s-5xx-pauses-the-feed` (its recorded tests, run alone) |
