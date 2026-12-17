@@ -105,6 +105,14 @@ BREAKAGES = (
      "    (techo-sync--event #'techo-sync--pump-1)))"),
     (SYNC, 'backoff-probe-skipped', "        (t 'probe)))", "        (t 'open)))"),
     (SYNC, 'retry-after-ignored', '(wait (max own (or held 0)))', '(wait own)'),
+    # M2c3: the poll runs by itself.  With no timer armed the unattended phase's interval arms nothing; with one
+    # that ticks once, the first edit lands and the second never does.
+    (SYNC, 'poll-not-armed', '    (when interval\n      (setq techo-sync--timer', '    (when nil\n      (setq techo-sync--timer'),
+    (SYNC, 'poll-armed-once-only', "(run-at-time techo-sync-poll-first interval #'techo-sync--poll-timer)",
+     "(run-at-time techo-sync-poll-first nil #'techo-sync--poll-timer)"),
+    # M2c3 round 2: a page the 503 left not wanted goes only at the next tick, 30 s on, past the phase's wait.
+    (SYNC, 'poll-wanted-page-lost-in-a-wait',
+     '          (and waiting (list :wanted t :fresh (plist-get techo-sync--feed :fresh))))', '          nil)'),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.

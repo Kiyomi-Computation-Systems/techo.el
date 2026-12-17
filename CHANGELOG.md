@@ -31,6 +31,28 @@ Note round trip against a disposable server (`make check-e2e`).
   `M-x techo-sync-resolve` is the way out. A buffer with unsaved
   edits holds the merge until it is saved. A Note archived, trashed
   or moved on the server meanwhile stops, saying so.
+- Techo now polls the server by itself while you are logged in:
+  every minute, the first a second after you log in. Set
+  `techo-sync-poll-interval` to another number of seconds (never
+  under half a second), or to nil to poll only when you run `M-x
+  techo-sync-poll`. Logging out stops the polls. After the server
+  refuses the key they send nothing until you log in again.
+- What repeats at every poll is told once, not every minute: a
+  stopped or paused feed, the start of a wait for the server, a
+  Note whose write could not be finished. `M-x techo-sync-poll` or
+  a login tells it again, and `M-x techo-sync-behind` now also says
+  whether the feed is stopped or Techo is waiting for the server.
+- A server's version of a Note open in a buffer is compared only
+  where it differs, so a small change keeps your view of even a
+  1 MB Note in any script. A wide change that cannot be compared
+  in half a second is replaced outright and no longer blocks Emacs
+  (every line of a 1 MB Note took 40 minutes): point, the mark and
+  each window's place are kept; folds and narrowing there are
+  lost. Read-only text the change does not touch no longer holds
+  the Note.
+- A search under way (`C-s`), or a prefix key with its next key
+  still to come, holds a server change back from an open buffer,
+  as a command does.
 - When the server fails (a `5xx` or a `429`) or does not answer, the
   client now waits as a whole: nothing is sent until the wait ends,
   then one request tries the server. Each failed try doubles the
@@ -46,7 +68,7 @@ Note round trip against a disposable server (`make check-e2e`).
   and till when.
 - A node read's or a lookup's `429` or `502` no longer stops the
   Note: it is read again. A page's `5xx` or `429` no longer stops
-  the feed: the next poll asks again.
+  the feed: the page is asked again once the server answers.
 - When Techo has written a Note but not yet recorded the write as
   done (Emacs stopped, or the disk sync failed), it now checks the
   Note's open buffers and its auto-save file first. A buffer with

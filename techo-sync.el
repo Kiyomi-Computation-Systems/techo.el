@@ -137,6 +137,19 @@
 ;; node read's or a lookup's 5xx or 429 is a fault, and a page's pauses
 ;; the feed: neither stops anything.
 ;;
+;; The poll runs by itself (slice M2c3).  Signed in, a timer polls every
+;; `techo-sync-poll-interval' seconds, a minute unless the person sets
+;; it, the first a second after the sign-in; an interval set as
+;; Customize does arms it again, or nil disarms it, and closing the
+;; session or logging out disarms it.  A tick is no command: during the
+;; client-wide wait it marks the feed wanted and sends nothing, and a
+;; feed's request the server failed leaves the page wanted, to go once
+;; the probe is answered, with the wait's line the only one said.
+;; After a 401 the ticks send nothing, but still decide the worker's
+;; writes and judge the Notes behind.  The feed's stop or pause that
+;; comes back the same at every poll is told once
+;; (`techo-sync--say-once').
+;;
 ;; The store (slice M1a, `techo-store.el', `.plans/store.md') keeps the
 ;; records, the server's fields and the sync record in SQLite.  Each
 ;; event is one transaction (`techo-sync--event'): everything it
@@ -210,9 +223,18 @@ A create's reads count too, as its sends do."
   :type 'natnum
   :group 'techo)
 
-(defcustom techo-sync-poll-interval nil
-  "Seconds between polls of the feed once signed in; nil polls when asked."
-  :type '(choice (const :tag "Only when asked" nil) number)
+(defcustom techo-sync-poll-interval 60
+  "Seconds between polls of the feed while signed in; nil polls only when asked.
+The first poll comes `techo-sync-poll-first' seconds after the sign-in.
+Set with `customize-set-variable' or `setopt', a new interval applies
+at once to a session signed in (`techo-sync--arm-poll'); nil stops the
+polls."
+  :type '(choice (const :tag "Only when asked" nil)
+                 (restricted-sexp :tag "Seconds between polls, above 0"
+                                  :match-alternatives
+                                  ((lambda (value) (and (numberp value) (> value 0))))))
+  :initialize #'custom-initialize-default
+  :set #'techo-sync--poll-interval-set
   :group 'techo)
 
 (defcustom techo-sync-backoff 1.0
@@ -278,6 +300,13 @@ for the client-wide wait (`techo-sync-retry-after').")
 (defconst techo-sync-pending-retry 5
   "Seconds before the saves the store could not take are tried again.")
 
+(defconst techo-sync-poll-first 1
+  "Seconds from a sign-in, or a new interval, to the poll timer's first poll.
+Soon, but not inside the sign-in: its own requests go first.")
+
+(defconst techo-sync-poll-least 0.5
+  "The fewest seconds between two polls of the timer, whatever the option says.")
+
 (define-error 'techo-sync-outside-slice "Not in slice 0k")
 
 ;; Its data: (REASON DETAIL).  REASON is `data-dir', `no-scope',
@@ -324,7 +353,12 @@ the cursor `latest' gave when the feed started again, till a page is
 applied.")
 
 (defvar techo-sync--timer nil
-  "The poll timer, while one runs.")
+  "The poll timer, while one is armed (`techo-sync--arm-poll').")
+
+(defvar techo-sync--said nil
+  "What a poll told the person, for a cause that may stand at every poll.
+An alist of (KEY . WORDS), kept by `techo-sync--say-once'.  In memory
+only, and only for the session.")
 
 (defvar techo-sync--down nil
   "The client-wide wait while the server fails, or nil.
@@ -356,11 +390,12 @@ epoch.  `techo-sync--login-wait' joins it with the data directory's file.")
 
 (defun techo-sync--close ()
   "Close the session's store, then let go of its lock.
-The key, the request out, the feed, the poll timer, the client-wide
-wait and its timer, and the pending saves go from memory; the save
-hook goes.  The logs stay."
+The key, the request out, the feed and what its polls told, the poll
+timer, the client-wide wait and its timer, and the pending saves go
+from memory; the save hook goes.  The logs stay."
   (let ((store techo-sync--store) (lock techo-sync--lock))
-    (when techo-sync--timer (cancel-timer techo-sync--timer))
+    ;; So also when the lock is lost (slice M2c3).
+    (techo-sync--disarm-poll)
     (when techo-sync--pending-timer (cancel-timer techo-sync--pending-timer))
     ;; A new session starts with no wait (slice M2c2).
     (techo-sync--down-clear)
@@ -368,11 +403,45 @@ hook goes.  The logs stay."
     (setq techo-sync--store nil techo-sync--lock nil techo-sync--scope nil
           techo-sync--key nil techo-sync--key-server nil
           techo-sync--hold nil techo-sync--out nil techo-sync--feed nil
-          techo-sync--timer nil techo-sync--pending nil
+          techo-sync--said nil techo-sync--pending nil
           techo-sync--pending-timer nil)
     (unwind-protect
         (when store (techo-store-close store))
       (when lock (techo-store-lock-release lock)))))
+
+(defun techo-sync--poll-seconds ()
+  "Return the seconds between the poll timer's polls, or nil for no timer.
+`techo-sync-poll-interval' when it is a number above 0, but never under
+`techo-sync-poll-least'; nil, or a number not above 0, is none."
+  (let ((interval techo-sync-poll-interval))
+    (and (numberp interval) (> interval 0) (max interval techo-sync-poll-least))))
+
+(defun techo-sync--arm-poll ()
+  "Arm the poll timer for the session; cancel the one armed before.
+Its first poll comes `techo-sync-poll-first' seconds after, then one
+every `techo-sync--poll-seconds' (`techo-sync--poll-timer').  With
+none, the person polls.  In memory only: a sign-in arms it again
+after a restart."
+  (techo-sync--disarm-poll)
+  (let ((interval (techo-sync--poll-seconds)))
+    (when interval
+      (setq techo-sync--timer
+            (run-at-time techo-sync-poll-first interval #'techo-sync--poll-timer)))))
+
+(defun techo-sync--disarm-poll ()
+  "Cancel the poll timer, when one is armed."
+  (when techo-sync--timer
+    (cancel-timer techo-sync--timer)
+    (setq techo-sync--timer nil)))
+
+(defun techo-sync--poll-interval-set (symbol value)
+  "Set SYMBOL, `techo-sync-poll-interval', to VALUE, as Customize does.
+While the session is signed in, or a poll timer is armed (a 401 leaves
+it so), the timer is armed again at the new interval, or disarmed by
+nil (`techo-sync--arm-poll')."
+  (set-default symbol value)
+  (when (or techo-sync--key techo-sync--timer)
+    (techo-sync--arm-poll)))
 
 (defun techo-sync-reset ()
   "End the session: forget what is in memory, and close the store.
@@ -2559,9 +2628,11 @@ out, that the server is tried again after a login."
   (/ (random 1001) 1000.0))
 
 (defun techo-sync--down-clear ()
-  "End the client-wide wait, and cancel the timer armed for its end."
+  "End the client-wide wait, and cancel the timer armed for its end.
+Its cause, told once (`techo-sync--server-answered'), is forgotten."
   (when techo-sync--down-timer
     (cancel-timer techo-sync--down-timer))
+  (setq techo-sync--said (assq-delete-all 'wait techo-sync--said))
   (setq techo-sync--down nil techo-sync--down-timer nil))
 
 (defun techo-sync--down-end ()
@@ -2631,8 +2702,11 @@ answer the transport refused to send tells nothing of the server: the
 wait stays as it was, a refused probe's as long again
 \(:wait), so no probe loops.  A failure (`techo-sync-failure') starts
 the client-wide wait, or makes it longer (`techo-sync-down-after'),
-and arms the timer for its end; the person is told when a wait starts
-with none running, and when the probe a command asked for failed.  Any
+and arms the timer for its end.  The person is told when a wait
+starts for a cause not told since the last wait truly ended: a request
+that keeps failing while the probes are answered is told once, not at
+each cycle, and another cause is told (slice M2c3).  The probe a
+command asked for is told each time it fails: the person asked.  Any
 other answer to the probe ends the wait (:lifted, see
 `techo-sync--pump-gated'), but its failures stay counted: an answer to
 a real request ends it for good, and says so.  With
@@ -2648,10 +2722,13 @@ a real request ends it for good, and says so.  With
           (why
            (setq techo-sync--down (techo-sync-down-after down answer now (techo-sync--jitter)))
            (techo-sync--down-arm)
-           (techo-sync--log (if (and (plist-get down :until) (not (plist-get down :asked)))
-                                'step 'user)
-                            "%s%s" (techo-sync-down-words techo-sync--down now)
-                            (if (plist-get down :until) "" ".  Edits are kept")))
+           (let ((cause (plist-get techo-sync--down :why)))
+             (techo-sync--log (if (or (plist-get down :asked)
+                                      (not (equal cause (alist-get 'wait techo-sync--said))))
+                                  'user 'step)
+                              "%s%s" (techo-sync-down-words techo-sync--down now)
+                              (if (plist-get down :until) "" ".  Edits are kept"))
+             (setf (alist-get 'wait techo-sync--said) cause)))
           ((null down))
           (probe
            ;; The timer has run, or runs once more to no effect.
@@ -3762,10 +3839,9 @@ its key was made (`techo-sync--leave-new-key'), is left no more."
       (techo-sync--revoke-left key)
       (techo-sync--event #'techo-sync--resume-refused)
       (setq techo-sync--key key techo-sync--key-server techo-sync-server)
-      (when (and techo-sync-poll-interval (not techo-sync--timer))
-        (setq techo-sync--timer (run-at-time techo-sync-poll-interval
-                                             techo-sync-poll-interval
-                                             #'techo-sync--poll-timer)))
+      ;; The person's: what the polls told once is told again (slice M2c3).
+      (setq techo-sync--said nil)
+      (techo-sync--arm-poll)
       (techo-sync--log 'user "Signed in to %s." techo-sync-server)
       ;; A sync stalled in an earlier session is shown again, each session.
       (let ((stall (techo-sync-sync-stop)))
@@ -4306,9 +4382,9 @@ refused meanwhile, (:error signed-out), and nothing is sent."
 Decision I4.  Nothing more is sent.  If the server does not answer, the
 key is left for the next login's key to revoke.  The key is dropped
 from auth-source where the backend can; where it cannot, the person is
-told it is still there.  The client-wide wait ends.  Return
-`signed-out', or `not-signed-in'; when no store opens, why
-\(`techo-sync--command')."
+told it is still there.  The client-wide wait ends, and the poll timer
+is disarmed.  Return `signed-out', or `not-signed-in'; when no store
+opens, why \(`techo-sync--command')."
   (interactive)
   (techo-sync--command #'techo-sync--logout))
 
@@ -4320,9 +4396,7 @@ told it is still there.  The client-wide wait ends.  Return
         (progn (techo-sync--log 'user "Not logged in.") 'not-signed-in)
       ;; First, so that nothing more is sent with it.
       (setq techo-sync--key nil techo-sync--key-server nil)
-      (when techo-sync--timer
-        (cancel-timer techo-sync--timer)
-        (setq techo-sync--timer nil))
+      (techo-sync--disarm-poll)
       (let* ((id (and user (techo-sync--key-id-of user)))
              (revoked (and id (techo-sync-account-id-p id)
                            (eql (plist-get (techo-sync--ask
@@ -5054,22 +5128,49 @@ Changed in place, and only then; none is added where none was."
 First each Note behind the server is tried again.  A stopped feed
 starts again from the same cursor.  During a page, the poll is kept
 for when the page ends.  During the client-wide wait the server is
-tried now, with one request (`techo-sync--ask-now').  When no store
-opens, return why (`techo-sync--command')."
+tried now, with one request (`techo-sync--ask-now').  What the polls
+told once is told again (`techo-sync--say-once'): the person asked.
+A feed the loop guard stopped (`:fresh') starts again: the guard keeps
+the timer's polls from a loop, not the person's.  When no store opens,
+return why (`techo-sync--command')."
   (interactive)
+  (setq techo-sync--said nil)
+  (when (plist-get techo-sync--feed :fresh)
+    (setq techo-sync--feed (plist-put (copy-sequence techo-sync--feed) :fresh nil)))
   (techo-sync--command-now #'techo-sync--poll))
 
 (defun techo-sync--poll-timer ()
-  "Poll, for the poll timer: a store that cannot open is logged."
-  (techo-sync--background #'techo-sync--poll))
+  "Poll, for the poll timer: a store that cannot open is logged.
+A tick is no command of the person's: during the client-wide wait it
+marks the feed wanted and sends nothing, no probe at once, and what a
+poll told once it does not tell again (`techo-sync--say-once').  After
+a 401 its polls send nothing, but still decide the worker's writes and
+judge the Notes behind.  An interval set without Customize, so that
+the timer no longer repeats at `techo-sync--poll-seconds', is taken
+first: the tick arms the timer again, or disarms it, and polls no
+more (`techo-sync--arm-poll').  An error in the poll is told once and
+goes no further: the next tick polls again."
+  (let ((armed (and techo-sync--timer (timer--repeat-delay techo-sync--timer)))
+        (seconds (techo-sync--poll-seconds)))
+    (if (and armed (not (and seconds (= seconds armed))))
+        (techo-sync--arm-poll)
+      (condition-case problem
+          (techo-sync--background #'techo-sync--poll)
+        (error (techo-sync--say-once 'tick 'user
+                                     (format "an error in the poll: %s; %s"
+                                             (error-message-string problem)
+                                             (techo-sync--again-words))))))))
 
 (defun techo-sync--poll ()
   "Ask the feed what changed, the store open first; see `techo-sync-poll'.
 The worker's writes not acknowledged are decided before the page is
 asked (`techo-sync--recover-intents'), and then each Note behind the
-server is judged again (`techo-sync--judge-behind')."
+server is judged again (`techo-sync--judge-behind').  What the polls
+told once of a Note's cause that has cleared is forgotten
+\(`techo-sync--said-sweep')."
   (techo-sync--open)
   (techo-sync--recover-intents)
+  (techo-sync--said-sweep)
   (if (plist-get techo-sync--feed :page)
       (setq techo-sync--feed (plist-put techo-sync--feed :again t))
     (setq techo-sync--feed (list :wanted t :fresh (plist-get techo-sync--feed :fresh))))
@@ -5080,7 +5181,8 @@ server is judged again (`techo-sync--judge-behind')."
   "Return why the feed stopped, or nil."
   (plist-get techo-sync--feed :stop))
 
-(defun techo-sync-behind (file)
+;;;###autoload
+(defun techo-sync-behind (file &optional tell)
   "Return why FILE's Note does not hold the server's newest version, or nil.
 In words for the person: a write into its file held by a buffer
 \(`:held' on its intent, `techo-sync--intent-words'); in review after
@@ -5088,7 +5190,29 @@ the feed started again (`:review'), its node gone on the server
 \(`:gone'), to settle since the feed started again and held (`:settle'
 with `:behind'): its read held, or, read, its write held (`:settle'
 `read'); or a newer revision waiting (`:behind').  With no store open,
-nil: no store is opened."
+nil: no store is opened.  Interactively, on the file the current
+buffer visits, TELL is non-nil: the person is told that, and also why
+the feed stopped (`techo-sync-feed-stop') and why nothing is sent now,
+the server failing (`techo-sync-down'), whatever FILE's Note: the
+polls tell those once (slice M2c3)."
+  (interactive (list (or (buffer-file-name)
+                         (user-error "Techo: this buffer visits no file"))
+                     t))
+  (let ((why (techo-sync--behind-words file)))
+    (when tell
+      (techo-sync--log 'user "%s"
+                       (string-join
+                        (delq nil (list (format "%s: %s" (file-name-nondirectory file)
+                                                (or why "nothing of the server's waits for it"))
+                                        (and (techo-sync-feed-stop)
+                                             (concat "the feed stopped: " (techo-sync-feed-stop)))
+                                        (techo-sync-down)))
+                        "\n")))
+    why))
+
+(defun techo-sync--behind-words (file)
+  "Return why FILE's Note does not hold the server's newest version, or nil.
+See `techo-sync-behind'."
   (let ((record (and techo-sync--store (techo-sync--record-of-file file))))
     (cond ((plist-get (plist-get record :intent) :held) (techo-sync--intent-words record))
           ((plist-get record :review)
@@ -5109,9 +5233,66 @@ nil: no store is opened."
                    (plist-get (plist-get record :behind) :why))))))
 
 (defun techo-sync--feed-stop (why)
-  "Stop the feed and say WHY.  The stored cursor stays where it was."
+  "Stop the feed and say WHY.  The stored cursor stays where it was.
+The next poll starts it again; a stop that comes back the same way is
+told once (`techo-sync--say-once')."
   (setq techo-sync--feed (list :stop why))
-  (techo-sync--log 'stop "the feed stopped: %s" why))
+  (techo-sync--say-once 'feed 'stop (concat "the feed stopped: " why)))
+
+(defun techo-sync--say-once (key level words)
+  "Log WORDS at LEVEL for the cause KEY, unless they were told for it last.
+Then they go at `step', not shown: a cause that stands at every poll,
+the timer's, is told once, and again when its words change (slice
+M2c3).  The feed's words (KEY `feed') are forgotten once a page is
+applied (`techo-sync--page-done'); a Note's, KEY (KIND . ID), once its
+cause clears (`techo-sync--said-sweep'); the cause of the client-wide
+wait (KEY `wait', `techo-sync--server-answered') when the wait ends
+\(`techo-sync--down-clear'); an error in a tick (KEY `tick') never.  All
+are when the person polls or signs in, and when the session ends.
+Return WORDS."
+  (techo-sync--log (if (equal words (alist-get key techo-sync--said nil nil #'equal)) 'step level)
+                   "%s" words)
+  (setf (alist-get key techo-sync--said nil nil #'equal) words))
+
+(defun techo-sync--said-sweep ()
+  "Forget what the polls told once of a Note whose cause has cleared.
+A write not decided, or a sync that failed again (KEY (intent . ID) or
+\(synced . ID)), once the Note holds no write intent; a read to settle
+that showed no mark ((unmarked . ID)), once it is not to settle.  A
+Note forgotten meanwhile is forgotten here too."
+  (setq techo-sync--said
+        (seq-remove (lambda (entry)
+                      (let ((key (car entry)))
+                        (and (consp key)
+                             (let ((record (techo-sync-record (cdr key))))
+                               (pcase (car key)
+                                 ((or 'intent 'synced) (not (plist-get record :intent)))
+                                 ('unmarked (not (plist-get record :settle))))))))
+                    techo-sync--said)))
+
+(defun techo-sync--again-words ()
+  "Return when the feed is asked again, in words for the person.
+Signed out, after a 401, nothing is sent till a login; else, while the
+poll timer is armed, Techo polls by itself, at the interval the timer
+repeats at, whatever the option holds now; else the person polls."
+  (cond ((null techo-sync--key) "log in again, then poll")
+        (techo-sync--timer
+         (format "Techo polls again within %g s" (timer--repeat-delay techo-sync--timer)))
+        (t "poll again later")))
+
+(defun techo-sync--feed-paused (words)
+  "End the feed's turn, a request of it not answered, for WORDS.
+The stored cursor stays.  While the client-wide wait holds anything
+back, the server failed, and the feed still wants its page, which goes
+once the probe is answered, not at the next poll (slice M2c3); the
+wait's own line said why, so WORDS are not shown.  Else the next poll
+asks again, and WORDS are told once (`techo-sync--say-once')."
+  (let ((waiting (plist-get techo-sync--down :until)))
+    (setq techo-sync--feed
+          (and waiting (list :wanted t :fresh (plist-get techo-sync--feed :fresh))))
+    (if waiting
+        (techo-sync--log 'step "%s" words)
+      (techo-sync--say-once 'feed 'user words))))
 
 (defun techo-sync--settle-due-p (record)
   "Return non-nil when RECORD is to settle once the feed begins again.
@@ -5188,15 +5369,16 @@ seq: the first page's is not known.  Then each Note to settle or behind
 is judged (`techo-sync--judge-behind'), and read before the page.  The
 feed remembers the cursor (`:fresh') till a page is applied, so a 410
 to it, the mark unchanged, stops the feed rather than start again.  An
-answer with no cursor ends the feed's turn: the next poll asks again."
+answer with no cursor ends the feed's turn (`techo-sync--feed-paused'):
+the next poll asks again, or the probe's answer, the server failing."
   (when (techo-sync--feed-marked-p answer)
     (let ((position (techo-sync-latest-position answer)))
       (if (null position)
-          (progn
-            (setq techo-sync--feed nil)
-            (techo-sync--log 'user "the feed's start got no cursor (%s %s): poll again \
-later" (or (plist-get answer :status) (plist-get answer :error))
-                             (or (alist-get 'code (techo-sync--json answer)) "")))
+          (techo-sync--feed-paused
+           (format "the feed's start got no cursor (%s %s): %s"
+                   (or (plist-get answer :status) (plist-get answer :error))
+                   (or (alist-get 'code (techo-sync--json answer)) "")
+                   (techo-sync--again-words)))
         (techo-sync--event
          (lambda () (techo-store-set-field techo-sync--store :cursor (car position))))
         (setq techo-sync--feed (plist-put techo-sync--feed :fresh (car position)))
@@ -5325,24 +5507,28 @@ again" (techo-sync--name record))))
   "End the feed's turn: node ID's read, RECORD's, got ANSWER, not one to take.
 No answer, a 401, a 429 or a 5xx (`techo-sync-read-unanswered-p'): the
 Note is not behind for it, and the page's cursor is not kept, so the
-next poll asks again, as after a page with no answer.  After a 401 the
-person logs in again."
+next poll asks again, as after a page with no answer, or the probe's
+answer, the server failing (`techo-sync--feed-paused').  After a 401
+the person logs in again."
   (let ((status (plist-get answer :status))
         (code (alist-get 'code (techo-sync--json answer))))
-    (setq techo-sync--feed nil)
-    (techo-sync--log 'user "the read of %s got no answer the feed can take (%s%s): %s"
-                     (if record (techo-sync--name record) id)
-                     (or status (plist-get answer :error)) (if code (concat " " code) "")
-                     (if (eql status 401) "log in again, then poll" "poll again later"))))
+    (techo-sync--feed-paused
+     (format "the read of %s got no answer the feed can take (%s%s): %s"
+             (if record (techo-sync--name record) id)
+             (or status (plist-get answer :error)) (if code (concat " " code) "")
+             (techo-sync--again-words)))))
 
 (defun techo-sync--catch-up-unanswered (id record answer)
   "Ask the page next: node ID's catch-up read, RECORD's, got ANSWER, untaken.
 No answer, a 429 or a 5xx: the Note stays behind as it was, nothing is
 committed, and no other Note is read in this poll, so a server down
-costs one read; the next poll tries them again."
+costs one read; the next poll tries them again.  While the client-wide
+wait holds anything back, the page waits for its probe, and the wait's
+own line said why: this one is not shown (slice M2c3)."
   (let ((code (alist-get 'code (techo-sync--json answer))))
     (setq techo-sync--feed (plist-put techo-sync--feed :catch-up nil))
-    (techo-sync--log 'user "the catch-up read of %s got no answer the feed can take \
+    (techo-sync--log (if (plist-get techo-sync--down :until) 'step 'user)
+                     "the catch-up read of %s got no answer the feed can take \
 \(%s%s): the page is asked, and the next poll tries it again"
                      (if record (techo-sync--name record) id)
                      (or (plist-get answer :status) (plist-get answer :error))
@@ -5372,8 +5558,9 @@ came to the feed (its restore mark was left behind); poll again")
 
 (defun techo-sync--page-answer (answer)
   "Check the page ANSWER, then apply its items in order.
-No answer, any 5xx or a 429 (`techo-sync-failure') pauses the feed:
-the cursor stays, and the next poll asks the page again.  A 410
+No answer, any 5xx or a 429 (`techo-sync-failure') pauses the feed
+\(`techo-sync--feed-paused'): the cursor stays, and the next poll asks
+the page again, or the probe's answer, the server failing.  A 410
 starts the feed again, in an event of its own
 \(`techo-sync--start-again'), unless it answers a page after the
 cursor `latest' gave, no page applied since, the mark unchanged: that
@@ -5382,20 +5569,20 @@ that cursor (`:fresh'), so each poll's 410 to it stops again."
   (let* ((json (techo-sync--json answer)) (status (plist-get answer :status)))
     (cond ((not (techo-sync--feed-marked-p answer)))
           ((plist-get answer :error)
-           (setq techo-sync--feed nil)
-           (techo-sync--log 'user "no answer to the feed's page (%s): poll \
-again later" (plist-get answer :error)))
+           (techo-sync--feed-paused (format "no answer to the feed's page (%s): %s"
+                                            (plist-get answer :error)
+                                            (techo-sync--again-words))))
           ((techo-sync-failure answer)
            ;; The server failing pauses the feed, as no answer does (M2c2).
-           (setq techo-sync--feed nil)
-           (techo-sync--log 'user "the feed's page: %s; poll again later"
-                            (techo-sync-failure answer)))
+           (techo-sync--feed-paused (format "the feed's page: %s; %s"
+                                            (techo-sync-failure answer)
+                                            (techo-sync--again-words))))
           ((and (eql status 410) (plist-get techo-sync--feed :fresh)
                 (equal (plist-get techo-sync--feed :fresh) (techo-sync-field :cursor)))
            (let ((fresh (plist-get techo-sync--feed :fresh)))
              (techo-sync--feed-stop
               (format "410 %s to the cursor the server just gave, its mark unchanged: \
-the feed stops rather than start again in a loop; poll again later"
+the feed stops rather than start again in a loop; run M-x techo-sync-poll to start again"
                       (or (alist-get 'code json) "")))
              ;; The guard stays with its stop: the next poll's 410 to
              ;; that cursor stops again, with no start again.
@@ -5558,11 +5745,17 @@ with no properties."
 A command is under way (`this-command', which the command loop sets
 for each command and clears between them), or a recursive edit or a
 minibuffer is open: a buffer may be waiting in it, as `query-replace'
-at its prompt, on text that must not move under it.  OWN non-nil: the
-command under way is the one that writes, `techo-sync-resolve' or
-`techo-sync-undo-merge' run by the person, and only a recursive edit
-or a minibuffer counts."
-  (or (> (recursion-depth) 0) (> (minibuffer-depth) 0) (and (not own) this-command t)))
+at its prompt, on text that must not move under it.  So is an
+incremental search in the selected window's buffer (`isearch-mode'),
+and a prefix key typed with the next key still to come
+\(`this-command-keys-vector' holds keys while `this-command' is nil, as
+a timer sees it between them; slice M2c3).  OWN non-nil: the command
+under way is the one that writes, `techo-sync-resolve' or
+`techo-sync-undo-merge' run by the person, and only a recursive edit,
+a minibuffer or a search counts."
+  (or (> (recursion-depth) 0) (> (minibuffer-depth) 0)
+      (and (buffer-local-value 'isearch-mode (window-buffer (selected-window))) t)
+      (and (not own) (or this-command (> (length (this-command-keys-vector)) 0)) t)))
 
 (defun techo-sync--judge-buffers (file buffers text &optional busy)
   "Return why BUFFERS, those visiting FILE now, keep a server version out; or nil.
@@ -5796,7 +5989,7 @@ the next poll reads it again, a local edit or not."
   (let ((outcome (techo-sync-settle-outcome record node mark
                                             (techo-sync--disk-hash record))))
     (pcase (car outcome)
-      ('unmarked (techo-sync--log 'user "%s" (cdr outcome)))
+      ('unmarked (techo-sync--say-once (cons 'unmarked id) 'user (cdr outcome)))
       ('confirmed
        (techo-sync--check-lock)
        (techo-store-put-record
@@ -6488,23 +6681,28 @@ the session (`techo-sync--check-lock')."
         (condition-case problem
             (techo-sync--recover-intent id record)
           (techo-sync-not-open (signal (car problem) (cdr problem)))
-          (error (techo-sync--log 'user "%s: the write of %s into it was not \
-decided: %s; the next poll tries again"
-                                  (techo-sync--name record)
-                                  (techo-sync--intent-what (plist-get record :intent))
-                                  (error-message-string problem))))))))
+          (error (techo-sync--say-once
+                  (cons 'intent id) 'user
+                  (format "%s: the write of %s into it was not decided: %s; the next poll \
+tries again"
+                          (techo-sync--name record)
+                          (techo-sync--intent-what (plist-get record :intent))
+                          (error-message-string problem)))))))))
 
-(defun techo-sync--synced-again (file name what)
+(defun techo-sync--synced-again (id file name what)
   "Sync FILE, NAME's, and its directory again, WHAT being written in it.
 Where the write renamed it: through a link, as `techo-note-write'
-goes.  Return non-nil once synced; a sync that fails is logged."
+goes.  Return non-nil once synced; a sync that fails is logged, and
+told once for node ID's Note while it fails (`techo-sync--say-once')."
   (condition-case problem
       (let ((real (file-truename file)))
         (funcall techo-note-sync-function
                  (list real (file-name-directory real)))
         t)
-    (error (techo-sync--log 'user "%s holds %s, but its sync failed again \
-\(%s): the next poll tries again" name what (error-message-string problem))
+    (error (techo-sync--say-once
+            (cons 'synced id) 'user
+            (format "%s holds %s, but its sync failed again (%s): the next poll tries again"
+                    name what (error-message-string problem)))
            nil)))
 
 (defun techo-sync--recover-intent (id record)
@@ -6559,14 +6757,14 @@ written into it; its write intent is retired" name what))
       (techo-sync--intent-held id record held))
      ((and (plist-get intent :undo) (equal hash (plist-get intent :after)))
       ;; An undo written: acknowledged as its write would have been.
-      (when (techo-sync--synced-again file name what)
+      (when (techo-sync--synced-again id file name what)
         (techo-sync--undone id (plist-get read :text) hash)))
      ((and (plist-get intent :apply) (equal hash (plist-get intent :after)))
       ;; A merge written: acknowledged as its write would have been.
-      (when (techo-sync--synced-again file name what)
+      (when (techo-sync--synced-again id file name what)
         (techo-sync--applied id intent (plist-get read :text) hash)))
      ((equal hash (plist-get intent :after))
-      (when (techo-sync--synced-again file name what)
+      (when (techo-sync--synced-again id file name what)
         (techo-sync--acknowledge
          id (if (equal (plist-get intent :mark)
                        (plist-get (techo-store-sync techo-sync--store) :synced))
@@ -6651,7 +6849,9 @@ cursor and the seq commit together, once every item of the page is
 applied, each in a commit of its own: a kill before leaves the page
 to be read again, and an item applied already is then skipped, held,
 and a Note behind already is kept so.  A poll kept during the page
-asks again, its Notes to catch up first."
+asks again, its Notes to catch up first.  The feed works: what its
+polls told once is forgotten (`techo-sync--say-once')."
+  (setq techo-sync--said (assq-delete-all 'feed techo-sync--said))
   (let* ((page (plist-get techo-sync--feed :page))
          (items (alist-get 'items page))
          (position (techo-sync-page-position page (techo-sync-field :cursor)

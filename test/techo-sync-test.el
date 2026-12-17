@@ -131,7 +131,9 @@ its client synced to the mark `techo-sync-test-m0' already.  The specs
 of a client that holds no mark put `techo-store-fresh-sync' back.  No
 client-wide wait (`techo-sync-backoff-most' nil), so a spec's wire is
 each Note's own; the specs of that wait turn it on
-\(`techo-sync-test-down')."
+\(`techo-sync-test-down').  No poll timer (`techo-sync-poll-interval'
+nil), so the specs poll by hand and a login arms none; the specs of the
+poll arm it (`techo-sync-test-poll-every')."
   (declare (indent 0) (debug t))
   `(let ((default-directory
           (file-name-as-directory (make-temp-file "techo-sync-test" t)))
@@ -144,11 +146,14 @@ each Note's own; the specs of that wait turn it on
          (techo-data-directory nil)
          (techo-sync-backoff 0)
          (techo-sync-backoff-most nil)
+         (techo-sync-poll-interval nil)
          (techo-http-timeout 1)
          (techo-sync-test-wire nil)
          (techo-sync-test-script nil)
          (techo-sync-test-sent nil))
      (techo-sync-reset)
+     ;; No key sequence under way, however the specs are run (M2c3).
+     (clear-this-command-keys t)
      (techo-sync--open)
      (setq techo-sync--key "techo_k"
            techo-sync--key-server techo-sync-server)
@@ -4554,20 +4559,25 @@ the base, under m0, and marks the Note to settle: the poll reads it."
     (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))))
 
 (ert-deftest techo-sync-test-the-loop-guard-stays-till-a-page-is-applied ()
-  "The loop guard's stop keeps the cursor `latest' gave: polls stop again.
-Over three polls `latest' is asked once and the Note read once: each
-410 to that cursor stops the feed again, with no start again."
+  "The loop guard's stop keeps the cursor `latest' gave: the timer's polls stop.
+Over three ticks `latest' is asked once and the Note read once: each
+410 to that cursor stops the feed again, with no start again, and the
+words say how to start it.  A poll the person runs starts it again, in
+M2c3: the guard keeps the timer from a loop, not the person."
   (techo-sync-test-session
     (techo-sync-test-created)
-    (techo-sync-poll)
+    (techo-sync-test-poll-every 60)
+    (techo-sync-test-tick)
     (techo-sync-test-reply (techo-sync-test-expired))
     (techo-sync-test-reply (techo-sync-test-latest-answer "c5" 5))
     (techo-sync-test-reply (techo-sync-test-m0-node 1))
     (techo-sync-test-reply (techo-sync-test-expired))
     (dotimes (_ 2)
-      (should (techo-sync-test-said "\\`410 cursor_expired to the cursor the server just gave"
-                                    (techo-sync-feed-stop)))
-      (techo-sync-poll)
+      (should (equal (techo-sync-feed-stop)
+                     "410 cursor_expired to the cursor the server just gave, its mark \
+unchanged: the feed stops rather than start again in a loop; run M-x techo-sync-poll to \
+start again"))
+      (techo-sync-test-tick)
       (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c5"))))
       (techo-sync-test-reply (techo-sync-test-expired)))
     (should (techo-sync-test-said "\\`410 cursor_expired to the cursor" (techo-sync-feed-stop)))
@@ -4577,7 +4587,12 @@ Over three polls `latest' is asked once and the Note read once: each
                                     (techo-sync-test-sent-urls))
                          (techo-sync-field :cursor) techo-sync-test-wire)
                    ;; The create's PUT has the node's URL too.
-                   '(1 2 "c5" nil)))))
+                   '(1 2 "c5" nil)))
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c5"))))
+    (techo-sync-test-reply (techo-sync-test-expired))
+    (should (equal (list (techo-sync-feed-stop) (techo-sync-test-urls))
+                   (list nil (list techo-sync-test-latest))))))
 
 (ert-deftest techo-sync-test-a-refused-note-to-settle-is-read-and-in-review ()
   "A Note to settle with a local edit, refused, is read all the same: in review.
@@ -7525,10 +7540,14 @@ text, unmodified, and returns what UNDO, called in it after, needs."
                 (org-edit-special)
                 (prog1 (current-buffer) (goto-char (point-max)) (insert "(typed)")))
              ,(lambda (src) (with-current-buffer src (org-edit-src-abort))))
+    ;; On text the change replaces: only the middle that differs is
+    ;; changed (M2c3), so read-only text outside it holds nothing.
     (read-only-text ,(lambda ()
                        (let ((inhibit-read-only t))
                          (with-silent-modifications
-                           (put-text-property (point-min) (+ (point-min) 4) 'read-only t))))
+                           (goto-char (point-min))
+                           (search-forward "* one")
+                           (put-text-property (match-beginning 0) (point) 'read-only t))))
                     ,(lambda (_)
                        (let ((inhibit-read-only t))
                          (with-silent-modifications
@@ -11945,11 +11964,12 @@ leaves the wait's count as it was."
                          (techo-sync-test-logged "the server answers again"))
                    '(1 nil nil)))))
 
-(ert-deftest techo-sync-test-a-page-s-5xx-starts-the-wait-and-its-probe-asks-no-page ()
+(ert-deftest techo-sync-test-a-page-s-5xx-starts-the-wait-and-its-probe-asks-the-page-again ()
   "A page's 5xx starts the wait and pauses the feed: nothing more goes.
-At the wait's end the probe goes alone.  Answered, with nothing owed,
-nothing due and no page wanted, the wait ends, and the person is
-told; no page is asked till the next poll."
+At the wait's end the probe goes alone.  Answered, the page the feed
+still wants goes again at once, not at the next poll (M2c3); answered
+too, with nothing owed and nothing due, the wait ends, and the person
+is told."
   (techo-sync-test-down
     (techo-sync-test-two-notes)
     (techo-sync-poll)
@@ -11959,12 +11979,15 @@ told; no page is asked till the next poll."
                    '(t nil nil "c0")))
     (techo-sync-test-wait-out)
     (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c0"))))
+    (techo-sync-test-reply (techo-sync-test-empty-page 0))
     (should (equal (list techo-sync-test-wire techo-sync--down (car (techo-sync-test-lines-shown)))
                    '(nil nil "the server answers again: syncing goes on")))))
 
 (ert-deftest techo-sync-test-a-catch-up-read-s-5xx-holds-the-page-till-the-probe ()
   "A catch-up read's 5xx starts the wait; the page it would ask next waits too.
-The Note stays behind; once the probe is answered the page is asked."
+The Note stays behind; once the probe is answered the page is asked.
+One line is said, the wait's: not also the read's own (M2c3)."
   (techo-sync-test-down
     (techo-sync-test-two-notes)
     (let ((n (techo-sync-test-edited "n.org")) (o (techo-sync-test-edited "o/o.org")))
@@ -11976,10 +11999,11 @@ The Note stays behind; once the probe is answered the page is asked."
     (let ((behind (techo-sync-test-behind)))
       (techo-sync-poll)
       (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (setq techo-sync-log nil)
       (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
       (should (equal (list techo-sync-test-wire (techo-sync-test-behind) (and techo-sync--down t)
-                           (techo-sync-busy-p))
-                     (list nil behind t t)))
+                           (techo-sync-busy-p) (length (techo-sync-test-lines-shown)))
+                     (list nil behind t t 1)))
       (techo-sync-test-wait-out)
       (techo-sync-test-probe (techo-sync-test-probe-answer))
       (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2")))))))
@@ -12096,6 +12120,555 @@ The end is not said.  After a login the owed PUT goes."
                    '(nil nil nil nil)))
     (techo-sync-test-log-in)
     (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))))
+
+;;;; The poll runs by itself (M2c3)
+
+(defun techo-sync-test-real-now ()
+  "Return the real time: in a spec of the wait, `float-time' is stopped."
+  (funcall techo-sync-test-real-float-time))
+
+(defun techo-sync-test-poll-timers ()
+  "Return the poll timers armed now."
+  (seq-filter (lambda (timer) (eq (timer--function timer) #'techo-sync--poll-timer))
+              timer-list))
+
+(defun techo-sync-test-poll-timer (interval armed)
+  "Return the poll timer, armed at ARMED, a real time, or since.
+Fail unless it is the only one, its first tick is due
+`techo-sync-poll-first' seconds after its arming, and each after that
+INTERVAL seconds later."
+  (let ((timer techo-sync--timer) (now (techo-sync-test-real-now)))
+    (should (equal (techo-sync-test-poll-timers) (list timer)))
+    (should (equal (timer--repeat-delay timer) interval))
+    (should (<= (+ armed techo-sync-poll-first -0.01)
+                (funcall techo-sync-test-real-float-time (timer--time timer))
+                (+ now techo-sync-poll-first 0.01)))
+    timer))
+
+(defun techo-sync-test-poll-every (interval)
+  "Set the poll's INTERVAL as the person does; return the timer that arms.
+Fail unless it is armed as `techo-sync-test-poll-timer' says."
+  (let ((armed (techo-sync-test-real-now)))
+    (customize-set-variable 'techo-sync-poll-interval interval)
+    (techo-sync-test-poll-timer interval armed)))
+
+(defun techo-sync-test-tick ()
+  "Run the poll timer's function, as the timer does when it is due."
+  (should (memq techo-sync--timer timer-list))
+  (apply (timer--function techo-sync--timer) (timer--args techo-sync--timer)))
+
+(defmacro techo-sync-test-signing-in (&rest body)
+  "Run BODY in a session not signed in, a login's key kept in a file of its own.
+The poll's first tick is an hour after its arming, so none of the
+timer's own comes while a login waits for its answers, which runs
+timers."
+  (declare (indent 0) (debug t))
+  `(techo-sync-test-session
+     (let ((auth-sources (list (expand-file-name "authinfo")))
+           (auth-source-save-behavior t)
+           (techo-sync-poll-first 3600))
+       (setq techo-sync--key nil techo-sync--key-server nil)
+       ,@body)))
+
+(defun techo-sync-test-log-in-again ()
+  "Sign in again with the key a login stored: the account, from a script.
+Fail unless the session signs in."
+  (setq techo-sync--key nil techo-sync--key-server nil)
+  (let ((techo-sync-test-script (seq-take (cdr (techo-sync-test-login-script nil nil)) 1)))
+    (should (eq (techo-sync-login) 'signed-in))))
+
+(ert-deftest techo-sync-test-the-poll-s-default-interval ()
+  "The poll runs every minute unless the person sets it; nil polls only when asked.
+The interval is a number of seconds above 0, or nil.  The first poll
+comes a second after the timer is armed."
+  (should (eql (eval (car (get 'techo-sync-poll-interval 'standard-value)) t) 60))
+  (should (eql techo-sync-poll-first 1))
+  (require 'wid-edit)
+  (cl-flet ((takes (value)
+              (and (widget-apply (widget-convert (get 'techo-sync-poll-interval 'custom-type))
+                                 :match value)
+                   t)))
+    (should (equal (mapcar #'takes '(60 0.5 nil 0 -1 "60")) '(t t t nil nil nil)))))
+
+(ert-deftest techo-sync-test-sign-in-arms-the-poll ()
+  "A sign-in arms the poll timer: a first tick soon after, then one each interval.
+Soon, not a whole interval later: the sign-in's own requests go first.
+A second sign-in arms it again, and one timer is left.  With the
+interval nil, or not above 0, none is armed: the person polls."
+  (techo-sync-test-signing-in
+    (setq techo-sync-poll-interval 60)
+    (dolist (log-in (list #'techo-sync-test-log-in #'techo-sync-test-log-in-again))
+      (let ((armed (techo-sync-test-real-now)))
+        (funcall log-in)
+        (techo-sync-test-poll-timer 60 armed))))
+  (dolist (interval '(nil 0 -5))
+    (techo-sync-test-signing-in
+      (setq techo-sync-poll-interval interval)
+      (techo-sync-test-log-in)
+      (should (equal (list interval techo-sync--timer (techo-sync-test-poll-timers))
+                     (list interval nil nil))))))
+
+(ert-deftest techo-sync-test-close-and-logout-disarm-the-poll ()
+  "Closing the session, as a lost lock does, or logging out disarms the poll."
+  (dolist (end (list #'techo-sync--close #'techo-sync-logout))
+    (techo-sync-test-session
+      (let ((timer (techo-sync-test-poll-every 60)))
+        (funcall end)
+        (should (equal (list end techo-sync--timer (and (memq timer timer-list) t))
+                       (list end nil nil)))))))
+
+(ert-deftest techo-sync-test-a-new-interval-re-arms-the-poll ()
+  "Setting the interval while signed in arms the poll again at it; nil disarms it.
+The timer armed before is cancelled, so one is left, its first tick
+soon.  Signed out, with no timer, setting it arms none; after a 401,
+which leaves the timer armed, setting it arms it again."
+  (techo-sync-test-session
+    (let* ((first (techo-sync-test-poll-every 60)) (second (techo-sync-test-poll-every 30)))
+      (should-not (memq first timer-list))
+      (customize-set-variable 'techo-sync-poll-interval nil)
+      (should (equal (list techo-sync--timer (and (memq second timer-list) t)
+                           (techo-sync-test-poll-timers))
+                     '(nil nil nil)))))
+  (techo-sync-test-session
+    (setq techo-sync--key nil techo-sync--key-server nil)
+    (customize-set-variable 'techo-sync-poll-interval 30)
+    (should (equal (list techo-sync--timer (techo-sync-test-poll-timers)) '(nil nil))))
+  (techo-sync-test-session
+    (techo-sync-test-poll-every 60)
+    (techo-sync-test-save (techo-sync-test-text))
+    (techo-sync-test-reply (techo-sync-test-answer 401 '((code . "unauthorized"))))
+    (should-not techo-sync--key)
+    (techo-sync-test-poll-every 30)))
+
+(ert-deftest techo-sync-test-a-tick-polls-and-a-page-under-way-keeps-it ()
+  "Each tick of the poll timer polls: the page after the stored cursor goes.
+A tick while that page is applied, its item's node read out, is kept,
+as a poll is: once the page is applied, the page after it is asked,
+and nothing more."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-poll-every 60)
+    (techo-sync-test-tick)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c0"))))
+    (techo-sync-test-reply (techo-sync-test-page 2 2))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-tick)
+    (should (= 1 (length techo-sync-test-wire)))
+    (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 2)))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c1"))))
+    (techo-sync-test-reply (techo-sync-test-empty-page 1))
+    (should (equal (list techo-sync-test-wire (techo-sync-field :cursor)) '(nil "c1")))))
+
+(ert-deftest techo-sync-test-a-tick-during-the-wait-sends-nothing ()
+  "A tick while the client-wide wait runs marks the feed wanted, and sends nothing.
+The wait goes on as it was, its count of failures too.  Once its probe is answered, the PUT owed
+goes, then the page the tick wanted: at once, not at the next tick."
+  (techo-sync-test-down
+    (techo-sync-test-poll-every 60)
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (should-not (plist-get techo-sync--feed :wanted))
+    (let ((down (copy-sequence techo-sync--down)) (timer techo-sync--down-timer))
+      (setq techo-sync-test-now 1000.5)
+      (techo-sync-test-tick)
+      (should (equal (list techo-sync-test-wire (plist-get techo-sync--feed :wanted)
+                           techo-sync--down techo-sync--down-timer)
+                     (list nil t down timer))))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (techo-sync-test-applied "* one\n")
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c0"))))))
+
+(ert-deftest techo-sync-test-a-tick-is-no-command ()
+  "A tick is not the person's: during the wait it sends no probe at once.
+A poll the person runs then does.  Neither starts before the wait's
+end without that command."
+  (dolist (poll (list #'techo-sync-test-tick #'techo-sync-poll))
+    (techo-sync-test-down
+      (techo-sync-test-poll-every 60)
+      (techo-sync-test-created)
+      (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+      (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+      (setq techo-sync-test-now 1000.5)
+      (funcall poll)
+      (should (equal (list poll (techo-sync-test-urls))
+                     (list poll (and (eq poll #'techo-sync-poll)
+                                     (list techo-sync-test-latest))))))))
+
+(ert-deftest techo-sync-test-a-401-leaves-the-poll-to-local-work ()
+  "After a 401 the poll timer stays armed, and its ticks send nothing.
+They still do the local work: n.org, behind for its unsaved edits, is
+judged again at a tick, and told so when its words change."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-test-poll-every 60)
+    (let ((buffer (techo-sync-test-edited "n.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-test-tick)
+            (techo-sync-test-reply (techo-sync-test-both-changed))
+            (techo-sync-test-reply (techo-sync-test-other-read))
+            (should (techo-sync-test-said "unsaved edits" (techo-sync-test-behind :why)))
+            (techo-sync-test-save (concat (techo-sync-test-other-text) "* two\n") "o/o.org")
+            (techo-sync-test-reply (techo-sync-test-answer 401 '((code . "unauthorized"))))
+            (should-not techo-sync--key)
+            (with-current-buffer buffer
+              (revert-buffer t t)
+              (read-only-mode 1))
+            (setq techo-sync-log nil)
+            (techo-sync-test-tick)
+            (should (equal (list techo-sync-test-wire (and (memq techo-sync--timer timer-list) t))
+                           '(nil t)))
+            (should (techo-sync-test-said "read-only buffer" (techo-sync-test-behind :why)))
+            (should (= 1 (techo-sync-test-told "n\\.org is behind the server.*read-only buffer"))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-a-stopped-feed-is-said-once-across-ticks ()
+  "A feed that stops the same way at every tick is told once, not at each.
+Words that change are told.  Once a page is applied the stop is
+forgotten, and told again when it comes back.  A poll the person runs
+tells it again, and so does a sign-in; a session's end forgets it."
+  (techo-sync-test-signing-in
+    (techo-sync-test-log-in)
+    (techo-sync-test-poll-every 60)
+    (let ((refused (techo-sync-test-answer 403 '((code . "forbidden"))))
+          (words "\\`the feed stopped: the page was refused: 403 forbidden\\'"))
+      (dotimes (_ 3)
+        (techo-sync-test-tick)
+        (techo-sync-test-reply refused))
+      (should (= 1 (techo-sync-test-told words)))
+      (techo-sync-test-tick)
+      (techo-sync-test-reply (techo-sync-test-answer 400 '((code . "invalid_request"))))
+      (techo-sync-test-tick)
+      (techo-sync-test-reply refused)
+      (should (equal (list (techo-sync-test-told words)
+                           (techo-sync-test-told "\\`the feed stopped: .* 400 invalid_request\\'"))
+                     '(2 1)))
+      ;; A page applied: the feed works again, and its stop is forgotten.
+      (techo-sync-test-tick)
+      (techo-sync-test-reply (techo-sync-test-empty-page 0))
+      (techo-sync-test-tick)
+      (techo-sync-test-reply refused)
+      (should (= 3 (techo-sync-test-told words)))
+      ;; The person's poll tells it again.
+      (techo-sync-poll)
+      (techo-sync-test-reply refused)
+      (should (= 4 (techo-sync-test-told words)))
+      ;; So does a sign-in.
+      (techo-sync-test-log-in-again)
+      (techo-sync-test-tick)
+      (techo-sync-test-reply refused)
+      (should (= 5 (techo-sync-test-told words)))
+      (techo-sync--close)
+      (should-not techo-sync--said))))
+
+(ert-deftest techo-sync-test-one-page-failure-says-one-line ()
+  "A feed's request the server fails, the client-wide wait on, says one line.
+The wait's, not also the feed's own pause: for the page answered 503
+or not at all, for a page item's node read, and for the feed's end,
+`latest', when it starts again.  The feed still wants its page, which
+goes again once the probe is answered."
+  (dolist (case (list (list 'page (techo-sync-test-unavailable) "the server answered 503 unavailable")
+                      (list 'page '(:error timeout) "no answer from the server (timeout)")
+                      (list 'read (techo-sync-test-unavailable) "the server answered 503 unavailable")
+                      (list 'latest (techo-sync-test-unavailable)
+                            "the server answered 503 unavailable")))
+    (techo-sync-test-down
+      (techo-sync-test-created)
+      (techo-sync-test-poll-every 60)
+      (when (eq (car case) 'latest) (techo-store-set-field techo-sync--store :cursor nil))
+      (setq techo-sync-log nil)
+      (techo-sync-test-tick)
+      (when (eq (car case) 'read)
+        (techo-sync-test-reply (techo-sync-test-page 2 2)))
+      (let ((again (techo-sync-test-urls)))
+        (techo-sync-test-reply (nth 1 case))
+        (should (equal (list (car case) (techo-sync-test-lines-shown)
+                             (plist-get techo-sync--feed :wanted))
+                       (list (car case)
+                             (list (format "%s: nothing is sent till %s, then one request \
+tries the server again.  Edits are kept" (nth 2 case) (techo-sync-test-till 1001)))
+                             t)))
+        (techo-sync-test-wait-out)
+        (techo-sync-test-probe (techo-sync-test-probe-answer))
+        (should (equal (techo-sync-test-urls)
+                       (if (eq (car case) 'read) (list (techo-sync-test-page-url "c0")) again)))))))
+
+(ert-deftest techo-sync-test-the-wait-keeps-the-feed-s-loop-guard ()
+  "A page the server fails just after the feed started again keeps the loop guard.
+Once the probe is answered the page goes again; a 410 to the cursor
+`latest' just gave then stops the feed, as it does with no wait
+between: the feed does not start again, and `latest' is asked once."
+  (techo-sync-test-down
+    (techo-sync-test-created)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-expired))
+    (techo-sync-test-reply (techo-sync-test-latest-answer "c5" 5))
+    (techo-sync-test-reply (techo-sync-test-m0-node 1))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c5"))))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c5"))))
+    (techo-sync-test-reply (techo-sync-test-expired))
+    (should (techo-sync-test-said "\\`410 cursor_expired to the cursor the server just gave"
+                                  (techo-sync-feed-stop)))
+    ;; The probe is `latest' too: one start again's, one probe.
+    (should (equal (list techo-sync-test-wire
+                         (seq-count (lambda (url) (equal url techo-sync-test-latest))
+                                    (techo-sync-test-sent-urls)))
+                   '(nil 2)))))
+
+(ert-deftest techo-sync-test-a-pause-says-when-techo-polls-again ()
+  "While the timer polls, a feed's pause says Techo polls again, and within when.
+With no timer, the person is told to poll again later.  Here with no
+client-wide wait, so the pause says it."
+  (dolist (interval '(30 nil))
+    (techo-sync-test-session
+      (when interval (techo-sync-test-poll-every interval))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+      (should (equal (list interval (car (techo-sync-test-lines-shown)))
+                     (list interval
+                           (concat "the feed's page: the server answered 500 internal; "
+                                   (if interval "Techo polls again within 30 s"
+                                     "poll again later"))))))))
+
+;;;; The poll runs by itself: the review's round (M2c3)
+
+(ert-deftest techo-sync-test-a-pause-names-the-interval-the-timer-repeats-at ()
+  "A pause names the interval the armed timer repeats at, not the option's.
+The option set with no Customize, to nil or to another number, while
+a page is out: the page's 503 starts the wait, one line is said, and
+the feed still wants its page; the pause, not shown, names the 60 s
+the timer still repeats at."
+  (dolist (interval '(nil 30))
+    (techo-sync-test-down
+      (techo-sync-test-poll-every 60)
+      (techo-sync-test-tick)
+      (setq techo-sync-poll-interval interval techo-sync-log nil)
+      (techo-sync-test-reply (techo-sync-test-unavailable))
+      (should (equal (list interval (length (techo-sync-test-lines-shown))
+                           (plist-get techo-sync--feed :wanted) (techo-sync-feed-stop)
+                           (techo-sync-test-logged "\\`the feed's page: "))
+                     (list interval 1 t nil "the feed's page: the server answered 503 \
+unavailable; Techo polls again within 60 s"))))))
+
+(ert-deftest techo-sync-test-an-interval-set-without-customize-is-taken-at-the-next-tick ()
+  "The option set with no Customize: the next tick arms the timer again, or not.
+That tick sends nothing; the timer armed again polls at the new
+interval, and nil leaves no timer."
+  (techo-sync-test-session
+    (techo-sync-test-poll-every 60)
+    (setq techo-sync-poll-interval 30)
+    (let ((armed (techo-sync-test-real-now)))
+      (techo-sync-test-tick)
+      (techo-sync-test-poll-timer 30 armed))
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-tick)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c0"))))
+    (techo-sync-test-reply (techo-sync-test-empty-page 0))
+    (setq techo-sync-poll-interval nil)
+    (techo-sync-test-tick)
+    (should (equal (list techo-sync--timer (techo-sync-test-poll-timers) techo-sync-test-wire)
+                   '(nil nil nil)))))
+
+(ert-deftest techo-sync-test-the-poll-is-never-faster-than-half-a-second ()
+  "Whatever the option holds, the timer repeats no faster than every half second.
+And it ticks so: a tick does not arm it again for the option's
+smaller number."
+  (techo-sync-test-session
+    (let ((armed (techo-sync-test-real-now)))
+      (customize-set-variable 'techo-sync-poll-interval 0.01)
+      (techo-sync-test-poll-timer 0.5 armed))
+    (techo-sync-test-tick)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c0"))))))
+
+(ert-deftest techo-sync-test-a-401-to-the-feed-s-start-says-to-log-in ()
+  "Signed out by a 401, a pause says to log in, though the timer is armed.
+Its ticks send nothing till a login: they do not poll again."
+  (techo-sync-test-session
+    (techo-sync-test-poll-every 60)
+    (techo-store-set-field techo-sync--store :cursor nil)
+    (techo-sync-test-tick)
+    (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))
+    (techo-sync-test-reply (techo-sync-test-answer 401 '((code . "unauthorized"))))
+    (should (equal (list techo-sync--key
+                         (techo-sync-test-logged "\\`the feed's start got no cursor"))
+                   '(nil "the feed's start got no cursor (401 unauthorized): log in again, \
+then poll")))))
+
+(ert-deftest techo-sync-test-behind-tells-the-feed-s-stop-and-the-wait ()
+  "Asked interactively, `techo-sync-behind' tells the feed's stop and the wait.
+Whatever Note it is asked about: the polls told those once."
+  (techo-sync-test-down
+    (techo-sync-test-created)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-answer 403 '((code . "forbidden"))))
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (with-current-buffer buffer
+            (setq techo-sync-log nil)
+            (should-not (call-interactively #'techo-sync-behind))
+            (should (equal (techo-sync-test-lines-shown)
+                           (list (format "n.org: nothing of the server's waits for it
+the feed stopped: the page was refused: 403 forbidden
+the server answered 503 unavailable: nothing is sent till %s, then one request tries the \
+server again" (techo-sync-test-till 1001))))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-a-wait-that-keeps-coming-back-is-said-once ()
+  "A request that fails at each cycle while the probes are answered is told once.
+The page answers 500 four times, each after an answered probe: one
+line.  Another cause, a 503, is told.  Once the wait truly ends, and
+says so, that last cause is told again."
+  (techo-sync-test-down
+    (techo-sync-test-poll-every 60)
+    (setq techo-sync-log nil)
+    (techo-sync-test-tick)
+    (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal"))))
+    (dotimes (_ 3)
+      (techo-sync-test-wait-out)
+      (techo-sync-test-probe (techo-sync-test-probe-answer))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c0"))))
+      (techo-sync-test-reply (techo-sync-test-answer 500 '((code . "internal")))))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (should (equal (list (techo-sync-test-told "\\`the server answered 500 internal: ")
+                         (techo-sync-test-told "\\`the server answered 503 unavailable: "))
+                   '(1 1)))
+    (techo-sync-test-wait-out)
+    (techo-sync-test-probe (techo-sync-test-probe-answer))
+    (techo-sync-test-reply (techo-sync-test-empty-page 0))
+    (should (equal (list techo-sync--down (car (techo-sync-test-lines-shown)))
+                   '(nil "the server answers again: syncing goes on")))
+    (techo-sync-test-tick)
+    (techo-sync-test-reply (techo-sync-test-unavailable))
+    (should (= 2 (techo-sync-test-told "\\`the server answered 503 unavailable: ")))))
+
+(ert-deftest techo-sync-test-an-error-in-a-tick-is-told-once ()
+  "An error in a tick's poll goes no further than the tick, and is told once.
+The timer stays armed, and the next tick polls again."
+  (techo-sync-test-session
+    (techo-sync-test-poll-every 60)
+    (cl-letf (((symbol-function 'techo-sync--judge-behind)
+               (lambda () (error "A stand-in failure"))))
+      (dotimes (_ 3)
+        (should-not (condition-case problem (progn (techo-sync-test-tick) nil)
+                      (error problem)))))
+    (should (equal (list (techo-sync-test-told "\\`an error in the poll: A stand-in failure; \
+Techo polls again within 60 s\\'")
+                         (and (memq techo-sync--timer timer-list) t))
+                   '(1 t)))
+    (techo-sync-test-tick)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c0"))))))
+
+(ert-deftest techo-sync-test-a-sync-that-fails-again-is-told-once-across-ticks ()
+  "A write whose directory sync fails again at each tick is told once.
+Once it is acknowledged, what was told of it is forgotten."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (let ((techo-note-sync-function #'techo-sync-test-sync-fails-for-n))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (plist-get (techo-sync-test-record) :intent))
+      (techo-sync-test-poll-every 60)
+      (setq techo-sync-log nil)
+      (dotimes (_ 3) (techo-sync-test-tick))
+      (should (= 1 (techo-sync-test-told "\\`n\\.org holds the server's version, but its \
+sync failed again"))))
+    (should (assoc (cons 'synced techo-sync-test-id) techo-sync--said))
+    (techo-sync-test-tick)
+    (should (equal (list (plist-get (techo-sync-test-record) :intent)
+                         (assoc (cons 'synced techo-sync-test-id) techo-sync--said))
+                   '(nil nil)))))
+
+(ert-deftest techo-sync-test-a-write-not-decided-is-told-once-across-ticks ()
+  "A write intent whose decision fails at each tick is told once.
+Once it is decided, what was told of it is forgotten."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((record (techo-sync-test-record)))
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (plist-put record :intent
+                                         (list :before (plist-get record :agreed-hash)
+                                               :after "0" :node nil))))
+    (techo-sync-test-poll-every 60)
+    (setq techo-sync-log nil)
+    (let ((real (symbol-function 'techo-note-read)))
+      (cl-letf (((symbol-function 'techo-note-read)
+                 (lambda (file)
+                   (if (equal (file-name-nondirectory file) "n.org")
+                       (error "Unreadable")
+                     (funcall real file)))))
+        (dotimes (_ 3) (techo-sync-test-tick))))
+    (should (= 1 (techo-sync-test-told "\\`n\\.org: the write of the server's version into \
+it was not decided: Unreadable")))
+    (techo-sync-test-tick)
+    (should (equal (list (plist-get (techo-sync-test-record) :intent)
+                         (assoc (cons 'intent techo-sync-test-id) techo-sync--said))
+                   '(nil nil)))))
+
+(ert-deftest techo-sync-test-a-settle-read-showing-no-mark-is-told-once-across-ticks ()
+  "A read to settle that shows no mark at each tick is told once.
+Once a read settles the Note, what was told of it is forgotten."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-poll-every 60)
+    (techo-sync-test-tick)
+    (techo-sync-test-reply (techo-sync-test-expired))
+    (techo-sync-test-reply (techo-sync-test-latest-answer "c5" 5))
+    (dotimes (_ 3)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 1)))
+      (techo-sync-test-reply (techo-sync-test-empty-page 5))
+      (techo-sync-test-tick))
+    (should (= 1 (techo-sync-test-told "\\`n\\.org: its read showed no restore mark")))
+    (techo-sync-test-reply (techo-sync-test-m0-node 1))
+    (techo-sync-test-reply (techo-sync-test-empty-page 5))
+    (techo-sync-test-tick)
+    (should (equal (list (plist-get (techo-sync-test-record) :settle)
+                         (assoc (cons 'unmarked techo-sync-test-id) techo-sync--said))
+                   '(nil nil)))))
+
+(ert-deftest techo-sync-test-a-prefix-key-or-a-search-holds-a-note-open-in-a-buffer ()
+  "A prefix key typed, its next key to come, or a search under way, is a command.
+As a timer sees them between keys: `this-command' is nil, but the keys
+typed so far are there, or the selected window's buffer searches.
+n.org's clean buffer is left alone, held in words that say so; o.org,
+open in no buffer, takes its change.  The next poll, with neither,
+writes n.org and its buffer."
+  (dolist (busy (list (lambda (function)
+                        (set--this-command-keys "\C-c")
+                        (unwind-protect (funcall function) (clear-this-command-keys t)))
+                      (lambda (function)
+                        (set-window-buffer (selected-window) (get-file-buffer "n.org"))
+                        (with-current-buffer (get-file-buffer "n.org")
+                          (setq-local isearch-mode " Isearch"))
+                        (unwind-protect (funcall function)
+                          (with-current-buffer (get-file-buffer "n.org")
+                            (kill-local-variable 'isearch-mode))))))
+    (techo-sync-test-session
+      (techo-sync-test-two-notes)
+      (techo-sync-test-holds-in-a-buffer
+       "\\`Emacs is in the middle of a command: the next poll tries again\\'"
+       (lambda () (list (find-file-noselect "n.org")))
+       :read (techo-sync-test-read-answer)
+       :around busy)
+      (let ((buffer (find-file-noselect "n.org")))
+        (unwind-protect
+            (progn
+              (techo-sync-poll)
+              (techo-sync-test-reply (techo-sync-test-read-answer))
+              (with-current-buffer buffer
+                (should (equal (techo-sync-test-buffer-state) '(t t nil t nil))))
+              (should-not (techo-sync-test-behind)))
+          (techo-sync-test-kill buffer))))))
 
 (provide 'techo-sync-test)
 
