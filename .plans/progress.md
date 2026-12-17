@@ -108,10 +108,10 @@ close-out under **Close-outs**, newest first.
   does, by that session's word: under one mark revisions only
   grow, so a head at or below the revision sent comes only of a
   restore, and reading it again within the budget cannot help.
-- **For the owner: the records check forces a whole shell run a
-  slice.** It fails when the shell record's count is not the suite's,
-  so each slice that adds a mutant pays about two hours. A quick run
-  that may write the record would end that.
+- **A slice no longer pays a whole shell run for its record**
+  (2026-12-16): `make check-slice` writes each suite's record with
+  its quick run. Between whole runs the records in the tree are
+  quick records, and say so.
 - **The server's guide moved** (its `main`, `dc55c72`): seven of the
   gaps below are now its text, and the 48-character cursor's `410`
   is no longer in it. The pin moved past it, to `c2e63f0`, on
@@ -175,10 +175,10 @@ close-out under **Close-outs**, newest first.
   the suites the slice touched and the records check, then the host's
   end-to-end checks. The quick run gives each mutant the tests its
   record names first, and the whole suite to a new mutant or one those
-  tests no longer fail; it writes no record. Whole mutation suites,
-  their records and `make check-all` run before a stack of slices
-  merges and at a milestone's exit, so a slice's close-out may name
-  mutants a record does not hold yet. The records check
+  tests no longer fail; it rewrites the suite's record as a quick
+  record, so the records check holds a slice's new mutants. Whole
+  mutation suites, their whole records and `make check-all` run
+  before a stack of slices merges and at a milestone's exit. The records check
   reuses an exploration's kept output unless that model's own sources
   changed (its file and the files it names; M1d3a): a slice that edits
   the mutants, the records check or the trace export runs none again
@@ -210,6 +210,32 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### The quick run writes the record (2026-12-16)
+
+- **Why:** the records check fails when a record's count is not
+  its suite's, so every slice that added a shell mutant paid a
+  whole shell run, about 1 h 45, for one line.
+- **Delivers:** `--quick RECORD --report OUT` in
+  [mutation_runner.py](mutation_runner.py); OUT may be RECORD. A
+  mutant its recorded tests killed gets a row naming those that
+  failed now, marked "(its recorded tests, run alone)"; one that
+  met the whole suite gets a whole run's row. The record counts
+  which met which. `make check-slice` writes each suite's record.
+- **What a quick record does not give:** that every test is failed
+  by some mutant, and each mutant's full list of failing tests.
+  Both stay with the whole run, at a stack's merge and a
+  milestone's exit; the record says so.
+- **Measured:** the shell's quick run with its record, 397 s at 6
+  jobs (731 met their recorded tests only, 5 the whole suite);
+  the store's, 34 s.
+- **Left:** a fresh worktree has no kept model output, so its first
+  records check with the models runs four of them again, about
+  half an hour; `--no-models` skips them.
+- **Evidence:** 45 runner tests; the runner's own suite, every
+  mutant killed; `make check-slice`; the records
+  check. One builder, no separate review: the runner's diff is 60
+  lines and was read whole. `make check-all` was not run.
 
 ### The pin moves to c2e63f0 (2026-12-16)
 
