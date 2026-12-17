@@ -56,14 +56,14 @@ What is the create's own, and the rulings of 2026-11-30 that shape it:
   given-up ID. It takes no header and has no echo: its own code is its
   proof. A 404 with any other code is not Techo's answer: a fault, asked
   again ([below](#an-answer-that-is-not-techos)).
-- **Rule 9** is the server model's reference client's rule, adopted by this
-  client. Before any merge or identity decision on a node, settle every ID
-  given up on that node. For a create, the successor's echoed 412 is already
-  the evidence (the ID is occupied or purged for ever), so the client asks
-  the lookup about each given-up ID at once, with no head read first, and
-  reads the head once, after, when it needs it. Found: it landed, and its
-  revision 1 is the base. `unknown_request` asked after that evidence is
-  final ("never").
+- **The give-up rule** is the server model's reference client's rule,
+  adopted by this client. Before any merge or identity decision on a node,
+  settle every ID given up on that node. For a create, the successor's
+  echoed 412 is already the evidence (the ID is occupied or purged for
+  ever), so the client asks the lookup about each given-up ID at once, with
+  no head read first, and reads the head once, after, when it needs it.
+  Found: it landed, and its revision 1 is the base. `unknown_request` asked
+  after that evidence is final ("never").
 - **N1: the evidence first.** An `unknown_request` is final only if the
   evidence was known before the lookup was asked. One answered before proves
   nothing; it is never combined with later evidence. In this machine no
@@ -166,8 +166,12 @@ what is known of it (nothing yet, or landed).
   too; the models do not explore it ([Open](#open)). A crash that loses the
   refusal's record loses the give-up with it: the same create is sent again,
   which is safe.
-- **Never sent again;** settled by rule 9 with the lookup, or at once by a
-  late 201 or replay.
+- **Never sent
+  again;** settled by
+  the give-up rule
+  with the lookup, or
+  at once by a late
+  201 or replay.
 - **Dropped,** all of them, once the node exists and its maker is known: a
   201 or a replay for the current ID (the maker is that ID, and an occupied
   ID refuses every other create for ever, rule 4); a lookup that finds one;
@@ -190,7 +194,7 @@ The upload gives IDs up the same way
 | Replay, node at revision 1 | The node is ours and unchanged: adopt the node shown, with the body we sent. Drop the given-up IDs. |
 | Replay, node past revision 1 | Ours, written since. Read `/v1/nodes/{id}/revisions/1`, then the head. Drop the given-up IDs. |
 | Replay, node `null` | Ours, purged since: the ID is dead. Hand off for re-keying (O3). |
-| Final 412 | Echoed: this create did not land and never will, and the node exists. Ask the lookup about each given-up ID (rule 9); none is ever marked landed, since a late answer is taken at once (E4). With none, the node is not ours: an identity review. We never merge into a node we have not established as ours. |
+| Final 412 | Echoed: this create did not land and never will, and the node exists. Ask the lookup about each given-up ID (the give-up rule); none is ever marked landed, since a late answer is taken at once (E4). With none, the node is not ours: an identity review. We never merge into a node we have not established as ours. |
 | An answer without the echo, but a 401 | Not Techo's word ([below](#an-answer-that-is-not-techos)): a fault. Send the same create again, with the same ID; it may have landed. |
 | 400, 409, 413 | This send was not applied. Record the refusal and retire the frozen create. Give its ID up, always (D1). |
 | 503, 500, 504, timeout, restart | Send the same create again, with the same ID. A 500, a 504 or a restart may have landed it: the resend is replayed if so. |
@@ -378,52 +382,49 @@ file moved the Note to the top level; and reading revision 1 after a
 replay while the first copy's 201 is on its way. Depths are cut to keep the run near four
 minutes; seeds and actions are not.
 
-**Ground truth, and where the checks read the client.** The oracle reads
-the model's own record of the wire and the world: which of our IDs made the
-node, the creates sent under each ID, the IDs whose refusals the client took
-(given up, rolled back with a crash that loses them), the IDs an answer
-delivered to the client showed made the node (a 201, a replay, a found), the
-IDs whose lookup, asked after the evidence, said not so far, the IDs
-it has concluded will never land, the requests counted since a freeze,
-resume or a record begun at rest, the creates no "not applied" answer
-settled while deliverable, whether a restart followed a create, whether the
-ID was shown in use (by a live 412, replay or found, or a late 201 or replay
-the client takes), whether the node was shown gone (by an answer the client
-took, or any replay of a purged node). The true base and
-the tag acknowledgment are computed from these, and so is rule 9's check:
-before a decision the maker was shown, or each given-up ID shown never. The create
-the head is judged against is the create as sent, by its ID, or, for a
-record a late answer began at rest, the save the user had then, kept as a
-ghost, never the client's own record. A crash rolls back `shown` and the
-never-settled IDs with the rest. And from the ghosts: no `identity`
-review while the client was shown that one of our IDs made the
-node; a late 201 hands off only a
-parent the create, or the file, does not intend (G3). Where a check reads a
-client field, it is a check of that field: the path the client chose (its
-outcome), held to the ghosts; its given-up IDs, held to D1; its
+**Ground truth, and where the checks read the client.** The oracle reads the
+model's own record of the wire and the world: which of our IDs made the node,
+the creates sent under each ID, the IDs whose refusals the client took (given
+up, rolled back with a crash that loses them), the IDs an answer delivered to
+the client showed made the node (a 201, a replay, a found), the IDs whose
+lookup, asked after the evidence, said not so far, the IDs it has concluded will
+never land, the requests counted since a freeze, resume or a record begun at
+rest, the creates no "not applied" answer settled while deliverable, whether a
+restart followed a create, whether the ID was shown in use (by a live 412,
+replay or found, or a late 201 or replay the client takes), whether the node was
+shown gone (by an answer the client took, or any replay of a purged node). The
+true base and the tag acknowledgment are computed from these, and so is the
+give-up rule's check: before a decision the maker was shown, or each given-up ID
+shown never. The create the head is judged against is the create as sent, by its
+ID, or, for a record a late answer began at rest, the save the user had then,
+kept as a ghost, never the client's own record. A crash rolls back `shown` and
+the never-settled IDs with the rest. And from the ghosts: no `identity` review
+while the client was shown that one of our IDs made the node; a late 201 hands
+off only a parent the create, or the file, does not intend (G3). Where a check
+reads a client field, it is a check of that field: the path the client chose
+(its outcome), held to the ghosts; its given-up IDs, held to D1; its
 acknowledgment, held to the server's own folding.
 
 **Slice 10's properties**, named as in the server's plan, on every
 transition: S1, an ID is kept on the one change it made; S2, a final belief
 is true, and an ID believed never to land never does; **S4, mine is mine:
 after a final answer, the client takes the node as its own exactly when one
-of its IDs made it**, for every decision; S5, a 412 or a
-given-up ID dropped as never is final only with the echo (a refusal never
-is, D1), a lookup's answer by its own code, while an applied answer or a
-replay is true on any server (N5); rule 2, a refusal stores nothing; rule 9,
-every given-up ID is settled before a decision, and dropped as "never"
-only once the node was shown to exist; N1, a lookup is
-asked only after an echoed 412, and its answer is used only if it was asked
-then.
-S3 holds trivially: a create names no base. **No write before Established:**
+of its IDs made it**, for every decision; S5, a 412 or a given-up ID
+dropped as never is final only with the echo (a refusal never is, D1), a
+lookup's answer by its own code, while an applied answer or a replay is
+true on any server (N5); rule 2, a refusal stores nothing; the give-up
+rule, every given-up ID is settled before a decision, and dropped as
+"never" only once the node was shown to exist; N1, a lookup is asked only
+after an echoed 412, and its answer is used only if it was asked then. S3
+holds trivially: a create names no base. **No write before Established:**
 this machine sends only creates, reads and lookups (`REQUESTS`), and hands
-the upload machine a base a server answer gave, so no write goes to the node
-with a guessed `If-Match`. And ours: an ID is never sent with two different
-creates; a given-up ID is never sent again, and only a given-up ID is asked
-about; a refused create is given up; every create carries a mark, so none
-goes before the sync's read gave the first (rule 2); a late
-201 is our node as it was made; a review is only a
-merge conflict, a changed field no merge covers, or a node that is not ours.
+the upload machine a base a server answer gave, so no write goes to the
+node with a guessed `If-Match`. And ours: an ID is never sent with two
+different creates; a given-up ID is never sent again, and only a given-up
+ID is asked about; a refused create is given up; every create carries a
+mark, so none goes before the sync's read gave the first (rule 2); a late
+201 is our node as it was made; a review is only a merge conflict, a
+changed field no merge covers, or a node that is not ours.
 
 | Variant | Watched failing |
 |---|---|
@@ -472,15 +473,15 @@ The named cases are in [check-tag-nodes.py](check-tag-nodes.py). The
   takes it since M1r2 ([restore-mark.md](restore-mark.md)): one backup and
   one `techo restore` a run; the shell takes it in M1r3.
 - **A cancelled create** (a given-up ID with no successor) is never settled
-  by rule 9: it stays open until a lookup or the feed's `request` closes it.
-  This model does not explore cancel; the operation queue's
+  by the give-up rule: it stays open until a lookup or the feed's `request`
+  closes it. This model does not explore cancel; the operation queue's
   [watch](operations.md#cancel-f) does.
 - **The given-up IDs grow** by one for each refused create (D1), until the
   node exists. Nothing bounds the user's retries; the model reaches two.
-- **An identity review carries no head** when rule 9 finds none of our IDs:
-  the echoed 412 already shows the node exists, so the head is not read. A
-  purged node under our ID then reviews rather than handing off as dead;
-  both end in re-keying.
+- **An identity review carries no head** when the give-up rule finds none
+  of our IDs: the echoed 412 already shows the node exists, so the head is
+  not read. A purged node under our ID then reviews rather than handing
+  off as dead; both end in re-keying.
 - **O3, re-keying:** the model stops at a dead ID. Re-keying is slice 0h's
   design ([incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)):
   a new v7 ID in `TECHO_ID`, the Org `ID` kept and no link text changed

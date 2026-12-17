@@ -84,9 +84,10 @@ close-out under **Close-outs**, newest first.
   unmodified buffer takes the server's version; M2b2 (2026-12-16),
   `techo-sync-resolve`, the way out of every review; M2b3
   (2026-12-16), Decide and the line merge after a final `412`.
-  M2b4 (2026-12-16), undoing a merge; M2b5 (2026-12-16), rule 9's
-  lookups after a `412`, and a hold not as it was. **M2b's exit is
-  next:** `make check-all`, before the stack's last merge.
+  M2b4 (2026-12-16), undoing a merge; M2b5 (2026-12-16), the
+  give-up rule's lookups after a `412`, and a hold not as it was.
+  **M2b's exit is next:** `make check-all`, before the stack's
+  last merge.
 - **For the owner, from M2b3:** the kill sweep crosses no merge
   (about 7 more kill points a transport, and the harness must log
   each PUT's `If-Match`); a Note that missed a restore has no way
@@ -97,11 +98,9 @@ close-out under **Close-outs**, newest first.
   them): "After a `412` `precondition_failed`, a read of the node
   shows a revision past the one you expected." "`GET /v1/nodes/{id}`
   answers the whole node, `body` included."
-- **For the owner: "rule 9" names nothing in the guide now.** Its
-  request-ID rules end at 6 since the server's #47; what the code,
-  specs and records call rule 9 is the section "Giving a request
-  up" (rules 7 and 8 are gone too). Some 200 mentions; renaming
-  them is a mechanical slice of its own.
+- **Renamed 2026-12-16 to "the give-up rule",** the guide's "Giving a request
+  up" (the guide has no such number). The table fact `rule-9-due`, the mutant
+  names and the close-outs below keep the old name.
 - **M2b's four guide gaps were sent** to the server session on
   2026-12-16 and are in Techo PR #52, open: not contract until it
   is on `main`. Two sentences were reworded there. What this build

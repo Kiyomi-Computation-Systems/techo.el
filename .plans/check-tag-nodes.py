@@ -913,7 +913,7 @@ class OutgoingTests(unittest.TestCase):
     # Slice 0c, round 8: replace given-up IDs, late answers.
     def test_upload_refused_replace_that_lands_later_is_settled_by_rule_9(self):
         # N2: x1 is refused (413) while a copy is out, so it is given up; the user saves; a looser
-        # deploy lands the old copy as 8; x2's echoed 412 is final. Rule 9: the head, then the
+        # deploy lands the old copy as 8; x2's echoed 412 is final. The give-up rule: the head, then the
         # lookup finds x1, so our own write is the base, not a peer's: A merges cleanly over it.
         w = self.go(UPLOAD["World"](), *self.GIVEN_UP)
         self.assertEqual((w.client.state, w.client.given_up), ("refused", (("r1", 7, None),)))
@@ -959,7 +959,7 @@ class OutgoingTests(unittest.TestCase):
         return w
 
     def test_upload_late_200_after_rule_9_never_moves_the_base_back(self):
-        # f1a: r1 lands after a looser deploy, its 200 held; r2 (a 500) meets a peer's A. Rule 9
+        # f1a: r1 lands after a looser deploy, its 200 held; r2 (a 500) meets a peer's A. The give-up rule
         # settles r1 before the decision, so the late 200 finds nothing recorded (D2, D3).
         w = self.go(UPLOAD["World"](), *self.GIVEN_UP, "save A", "loosen", "serve 1", "dispatch", "crash 3",
                     "deliver 3", "peer A", "serve 4", "deliver 4")
@@ -1034,7 +1034,7 @@ class OutgoingTests(unittest.TestCase):
 
     def test_upload_rule_9_on_a_successor_with_every_send_answered(self):
         # f5: r1 (title Mine) lands after a looser deploy, its 200 lost; r2, every send answered:
-        # rule 9 still runs, so r1's write is ours, and the user's title Note wins.
+        # the give-up rule still runs, so r1's write is ours, and the user's title Note wins.
         w = self.go(UPLOAD["World"](), "save huge", "title Mine", "dispatch", "recover", "serve 2", "deliver 2",
                     "title Note", "loosen", "serve 1", "drop 1", "dispatch", "serve 3", "deliver 3")
         self.assertEqual((w.client.unresolved, w.client.outcome), (False, ("r2", None)))
@@ -1193,7 +1193,7 @@ class OutgoingTests(unittest.TestCase):
         # refusal): x1 adds a tag and meets a peer's write (412), and the merge becomes x2; x2's
         # second copy is refused (413) while its first is out, so it is given up; a new save
         # freezes x3; a looser deploy lands x2's first copy at 9, and a peer removes the tag at 10;
-        # x2's 200 arrives late while x3 is out; x3's 412 takes x2's copy as the base (rule 9),
+        # x2's 200 arrives late while x3 is out; x3's 412 takes x2's copy as the base (the give-up rule),
         # so the merge keeps the peer's removal: x1's edit is in the history once, never re-added.
         bounds = UPLOAD["Bounds"](peers=2, loosen=True)
         w = UPLOAD["World"]()
@@ -1422,7 +1422,7 @@ class OutgoingTests(unittest.TestCase):
     def test_create_rule_9_asks_after_the_echoed_412_then_reads_the_head(self):
         # The folder is trashed; x1 is refused invalid_parent while a copy is out; the folder
         # comes back and the copy lands, its 201 lost; the user edits, so x2 is frozen, and
-        # gets an echoed 412: rule 9's evidence. x1 is asked about, found, and only then is
+        # gets an echoed 412: the give-up rule's evidence. x1 is asked about, found, and only then is
         # the head read; A, x1's text there once, is ours.
         w = CREATE["trace"](*self.REFUSED_CHILD, "folder made", "serve 1", "drop 1", "save B", "dispatch",
                             "serve 3", "deliver 3", server=CREATE["Server"](parent_valid=False))
@@ -2496,7 +2496,7 @@ class RestoreMarkTests(unittest.TestCase):
 
     def test_create_a_sync_asks_again_a_given_up_create_found_landed_before_it(self):
         # The same for a create: c1, refused for its parent and given up, made the node from a copy; the
-        # backup holds it. c2's echoed 412 sends rule 9 to c1's lookup: found, its revision 1 to be read. A
+        # backup holds it. c2's echoed 412 sends the give-up rule to c1's lookup: found, its revision 1 to be read. A
         # restore and its sync ask c1 again under the new mark: the node is ours, not another's.
         w = CREATE["trace"](*REFUSED_CHILD_LANDED, server=CREATE["Server"](parent_valid=False),
                             bounds=self.CREATE_RESTORE)

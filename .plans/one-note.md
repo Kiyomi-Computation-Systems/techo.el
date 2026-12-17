@@ -292,15 +292,15 @@ just gave,** under the same mark, stops the feed, and stays stopped
 at each poll without another start: no loop.
 
 <a id="after-a-412"></a>**After a final `412`** (M2b3) the Note's
-head is read. Then (M2b5, the guide's rule 9) each request ID given
-up is looked up in turn; one found landed stops the Note, and a
-lookup that fails is asked again within the budget of 4 requests,
-which the `PUT`, the head's read and the lookups share. A stall
-there says how many requests are still to look up, or names the one
-not looked up; a resume goes on. When every ID is `unknown_request`,
-a pure Decide (`techo-sync-decide`) compares the base, the save and
-the head read before the lookups, which must be past every
-request's revision:
+head is read. Then (M2b5) the give-up rule (the guide's "Giving a
+request up") each request ID given up is looked up in turn; one
+found landed stops the Note, and a lookup that fails is asked again
+within the budget of 4 requests, which the `PUT`, the head's read
+and the lookups share. A stall there says how many requests are
+still to look up, or names the one not looked up; a resume goes on.
+When every ID is `unknown_request`, a pure Decide
+(`techo-sync-decide`) compares the base, the save and the head read
+before the lookups, which must be past every request's revision:
 
 | The head shows | The Note |
 |---|---|

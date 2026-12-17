@@ -891,7 +891,7 @@ def upload_decide_facts(c, head):
 
 
 def upload_settle_facts(c, given_up, head):
-    """`settle` (rule 9), then `judge`, on the record with GIVEN-UP and HEAD."""
+    """`settle` (the give-up rule), then `judge`, on the record with GIVEN-UP and HEAD."""
     U = UPLOAD_NS
     facts = set()
     if c.attempt is not None and c.sends >= U['ATTEMPT_BUDGET']:

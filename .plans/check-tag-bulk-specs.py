@@ -138,14 +138,14 @@ class BulkTests(unittest.TestCase):
     def test_a_carrier_learnt_after_the_loop_finished_owes_the_sweep(self):
         w = go(M["seed"]("rename", copies=2), "refuse X1", "deliver X1 409", "dispatch", "serve 1", "deliver 1")
         self.assertEqual((w.bulk.phase, write(w, "X").live.carrier), ("finished", True))
-        w = go(w, "serve X1", "drop ack X1", "learn X")       # its answer lost: rule 9, a lookup or the feed
+        w = go(w, "serve X1", "drop ack X1", "learn X")       # its answer lost: the give-up rule, a lookup or the feed
         self.assertEqual((w.bulk.phase, olds(w)), ("ready", [1]))
         w = go(w, "dispatch", "serve 2", "deliver 2")
         self.assertEqual((w.bulk.phase, olds(w)), ("finished", []))
 
     def test_a_retry_while_the_old_copy_is_out_learns_which_landed(self):
         # X1 is refused with a second copy out; X is retried from its save before the first 200
-        # (so the new request holds the name too), X1's copy lands, X2 meets a 412 and rule 9
+        # (so the new request holds the name too), X1's copy lands, X2 meets a 412 and the give-up rule
         # finds X1. Both were recorded before the loop finished: the sweep takes the name off.
         w = go(M["seed"]("rename", copies=2), "refuse X1", "deliver X1 409", "retry X", "serve X1", "serve X2")
         self.assertEqual(sorted(m.kind for m in w.wire if m.kind != "call"), ["ack", "stale"])

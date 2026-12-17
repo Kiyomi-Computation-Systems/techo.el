@@ -741,7 +741,7 @@ def hold(c, n):
 
 
 def read_again(r):
-    """A recovery (rule 9's read or look) the sync met: its head, any copy and any landing it learnt were
+    """A recovery (the give-up rule's read or look) the sync met: its head, any copy and any landing it learnt were
     read under the old mark, so none is used. Every given-up ID is asked anew. A landing it took is a
     request sent with the old mark (rule 5): held again, its step frozen again, the head read and the
     lookup asked under the new mark; sent again on the node as it was, else rebased as after a 412. Else
@@ -872,7 +872,7 @@ def on_live(c, n, a):
         # Echoed: final. It did not land and never will.
         r = r._replace(frozen=None, sends=0, queue=(sent.step,) + r.queue)
         if sent.step.op == "create":
-            # The ID is in use: rule 9 asks about every given-up ID, with no head read first.
+            # The ID is in use: the give-up rule asks about every given-up ID, with no head read first.
             return setrec(c, n, r._replace(ph="look" if r.given else "review", why=None if r.given else "identity"))
         return setrec(c, n, r._replace(ph="read", tb=r.base, head=None))
     if a.status == 404:
@@ -915,7 +915,7 @@ def on_late(c, n, a, g):
     if a.replayed and a.now is None:
         return gone(c, n)
     if r.ph in OPEN:
-        # Marked landed; rule 9 uses it after the frozen request's 412.
+        # Marked landed; the give-up rule uses it after the frozen request's 412.
         node = a.now if not a.replayed or a.now.rev == a.rev else None
         mark = node if node is not None else effect(r.base, g.step)._replace(rev=a.rev) if r.base else None
         given = tuple(x._replace(landed=mark or x.landed) if x.rid == g.rid else x for x in r.given)
@@ -927,7 +927,7 @@ def on_late(c, n, a, g):
     own = bool(r.queue) and r.queue[0] == g.step
     stays = r.ph == "refused" and not own
     if stays and a.replayed and a.now.rev != a.rev:
-        # Marked landed, as while a request is out: the retry's 412 and rule 9 recover it.
+        # Marked landed, as while a request is out: the retry's 412 and the give-up rule recover it.
         given = tuple(x._replace(landed=effect(r.base, g.step)._replace(rev=a.rev)) if x.rid == g.rid else x
                       for x in r.given)
         return owe(setrec(c, n, r._replace(given=given)), g)
@@ -1011,7 +1011,7 @@ def look_held(w, n):
     sent = r.frozen
     landed = [g for g in r.given if g.landed is not None]
     if landed:
-        # A given-up write landed: it took the base's revision; the held request never lands. Rule 9 reads.
+        # A given-up write landed: it took the base's revision; the held request never lands. The give-up rule reads.
         r = r._replace(held=False, frozen=None, sends=0, queue=(sent.step,) + r.queue, ph="look")
         return setrec(c, n, r)
     found = lookup(s, sent.rid) if sent.rid is not None else None
@@ -1049,7 +1049,7 @@ def ask_edge(w, edge):
 
 
 def look(w, n):
-    """Rule 9, one lookup: about the first given-up ID at the base still unsettled."""
+    """The give-up rule, one lookup: about the first given-up ID at the base still unsettled."""
     c, s = w.client, w.server
     r = rec(c, n)
     if r.held:
@@ -1393,7 +1393,7 @@ def cancel(c, n):
         return None
     if r.ph == "refused" and r.queue and r.queue[0].op != "create":
         # A refused step that is no create: dropped, with the rest of its compound. Its given-up ID stays,
-        # the node Unsettled until a late answer, rule 9 or the feed settles it. A folder purge's remaining
+        # the node Unsettled until a late answer, the give-up rule or the feed settles it. A folder purge's remaining
         # loop, trash and DELETE go with it, and nothing untrashes or trashes the folder on its own: it stays
         # as the compound left it, which the user sees.
         head = r.queue[0]
@@ -1870,7 +1870,7 @@ def purged_anywhere(w, n):
 
 
 def recovering(r):
-    """The request whose landing record R is recovering (rule 9's read or look, a copy or an effect still to
+    """The request whose landing record R is recovering (the give-up rule's read or look, a copy or an effect still to
     take as its true base), or None. From the record's shape, whatever field holds the request."""
     if r.ph not in ("read", "look") or r.held:
         return None
@@ -1879,7 +1879,7 @@ def recovering(r):
 
 
 def shapes(c):
-    """Every record's shape, whatever the lineage (the M1r2 review, round 4): rule 9's read decides from a true
+    """Every record's shape, whatever the lineage (the M1r2 review, round 4): the give-up rule's read decides from a true
     base or a copy, so a record reads with one of them, or with its base to read from."""
     for n, r in c.recs:
         if r.ph == "read" and not r.held and r.base is None and r.tb is None and r.copy is None:
@@ -2221,7 +2221,7 @@ def observe(before, label, after):
         if label.startswith("deliver") and any(g.landed for g in ra.given) and not any(g.landed for g in rb.given):
             STATS["a given-up ID marked landed while a request is out"] += 1
         if rb.ph == "look" and len(ra.given) < len(rb.given):
-            STATS["rule 9: a lookup settled a given-up ID"] += 1
+            STATS["the give-up rule: a lookup settled a given-up ID"] += 1
         if ra.ph == "review" and ra.settled and not rb.settled:
             STATS["a review learnt a late answer: settled"] += 1
         if label.startswith("recheck"):
@@ -2510,10 +2510,10 @@ RESTORED = Config(
     peer=(("edit", "N"),), peers=1, losses=1, resends=True, restores=1, precise=False)
 
 # The M1r2 review's case: a move refused (its parent trashed), retried, refused again by a peer's edit, so
-# rule 9 reads the head and looks up the given-up ID; the restore undoes the edit and the trash; B's answer
+# the give-up rule reads the head and looks up the given-up ID; the restore undoes the edit and the trash; B's answer
 # brings the sync; a peer's tag after the restore uses A's revision again. Three peer acts, either side.
 RESTORED_LOOK = Config(
-    "restore: a move refused and retried, rule 9's read and look across a restore, three peer acts",
+    "restore: a move refused and retried, the give-up rule's read and look across a restore, three peer acts",
     seeds=(seed({"A": note(), "P": folder(), "B": note()}),),
     script=(("move", "A", "P"), ("retry", "A"), ("save", "B", body("b1"))),
     peer=(("trash", "P"), ("edit", "A"), ("tag", "A", "t")), peers=3, losses=1, restores=1, precise=False)
@@ -2528,23 +2528,23 @@ STRIPPED = Config(
     script=(("save", "N", body("n1")),), losses=1, resends=True, restores=1, precise=False)
 
 
-# Round 4 of the M1r2 review: rule 9's recovery of a create across a restore. A create refused once (409, its
+# Round 4 of the M1r2 review: the give-up rule's recovery of a create across a restore. A create refused once (409, its
 # folder trashed by a peer), its ID given up and still unsettled, retried after the folder is untrashed; its
-# retry's 412 (the given-up copy landed) sends it to rule 9's look; B's answer brings the sync. Two peer acts,
+# retry's 412 (the given-up copy landed) sends it to the give-up rule's look; B's answer brings the sync. Two peer acts,
 # a resend; the backup may be taken before the first landing or after it.
 RESTORED_CREATE = Config(
-    "restore: a create refused, retried, in rule 9's look across a restore, two peer acts",
+    "restore: a create refused, retried, in the give-up rule's look across a restore, two peer acts",
     seeds=(seed({"F": folder(), "B": note()}),),
     script=(("make", "P", "note", "F", body("p0"), None), ("retry", "P"), ("save", "B", body("b1"))),
     peer=(("trash", "F"), ("untrash", "F")), peers=2, crashes=1, resends=True, restores=1, precise=False)
 
 
-# Round 4: rule 9's recovery of every other kind of step across a restore, one run each. A step with an If-Match
-# a peer's act outdates is answered 412: rule 9 reads the head (its read) and decides; the restore can come at
+# Round 4: the give-up rule's recovery of every other kind of step across a restore, one run each. A step with an If-Match
+# a peer's act outdates is answered 412: the give-up rule reads the head (its read) and decides; the restore can come at
 # any point, the backup before or after our write lands. A replace, a lifecycle command, a Task command. The
 # move's refusal, given-up ID and look are RESTORED_LOOK's; the create's are RESTORED_CREATE's.
 def restored_kind(name, nodes, script, peer):
-    return Config(f"restore, rule 9 across it: {name}", seeds=(seed(nodes),), script=script, peer=peer,
+    return Config(f"restore, the give-up rule across it: {name}", seeds=(seed(nodes),), script=script, peer=peer,
                   peers=len(peer), losses=1, crashes=1, resends=True, restores=1, precise=False)
 
 
@@ -2560,8 +2560,8 @@ RESTORED_KINDS = (
     restored_kind("a Task's done a peer's edit outdates", {"T": TASK_NODE}, (("done", "T"),), (("edit", "T"),)),
 )
 # Every (phase, kind of step) a sync's restore must meet in the restore runs together (COVER, printed as a
-# table): each kind of step queued, out, stalled and in rule 9's read; the kinds a 409 can refuse with the
-# revision unchanged (a create, a move: their parent or target) refused, given up, and in rule 9's look; a
+# table): each kind of step queued, out, stalled and in the give-up rule's read; the kinds a 409 can refuse with the
+# revision unchanged (a create, a move: their parent or target) refused, given up, and in the give-up rule's look; a
 # create's landing taken in its read. A cell none of the runs reaches fails them.
 COVER_REQUIRED = frozenset(
     [(ph, k) for k in ("create", "replace", "move", "archive", "done") for ph in ("idle", "out", "read")]

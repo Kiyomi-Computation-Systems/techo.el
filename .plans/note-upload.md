@@ -43,7 +43,7 @@ K7:
 - **One ID per frozen request.** `Techo-Request-Id`, a lower-case UUID, on
   the PUT. It is written to disk with the request before the first send. A
   new freeze, for new content or a retry after a refusal, takes a new ID
-  (rule 8). The same ID is only ever sent with the same request.
+  (the guide: "A new request gets a new ID"). The same ID is only ever sent with the same request.
 - **Replayed, not repeated.** In the job, before the node is read, so
   before 404, 412 and every 409: an ID already on a change this request
   would have made (same node, `update`, the change's revision is
@@ -57,12 +57,12 @@ K7:
   answer without it "may be a proxy's" (the guide, "The echo"): it is not
   Techo's word, and the client takes it as a fault
   ([below](#an-answer-that-is-not-techos)).
-- **Final answers.** An answer that applied, or a replay, is true on any
-  server (E1). A 412 is final only with the echo (N5), and a lookup's
-  `unknown_request` only when asked after the head read (rule 9); no answer
-  without the echo, a 404 included (L2). A refusal is never final: it says only "not
-  at that moment", and its ID is given up (D1). A 404 says the node is gone,
-  never whether our request landed.
+- **Final answers.** An answer that applied, or a replay, is true on any server
+  (E1). A 412 is final only with the echo (N5), and a lookup's `unknown_request`
+  only when asked after the head read (the give-up rule, the guide's "Giving a
+  request up"); no answer without the echo, a 404 included (L2). A refusal is
+  never final: it says only "not at that moment", and its ID is given up (D1). A
+  404 says the node is gone, never whether our request landed.
 - **`409 request_id_reused`** is final for that ID and the client's own
   fault: the node stops, with the error recorded. The client never causes
   one, since each freeze takes a new ID.
@@ -71,9 +71,9 @@ K7:
   own, `unknown_request`: "not so far" (the plan, J7 and K3). It takes no
   header, so it has no echo: its own code is its proof (S5). A 404 with
   another code (`not_found`, no such route) or none is not Techo's answer: a
-  fault. Its 200, 400, 401
-  and 404 carry `Cache-Control: no-store`, so no cache answers rule 9 with a
-  stale "not so far" (the guide, "`GET /v1/requests/{id}`").
+  fault. Its 200, 400, 401 and 404 carry `Cache-Control: no-store`, so no
+  cache answers the give-up rule with a stale "not so far" (the guide, "`GET
+  /v1/requests/{id}`").
 - **Given-up IDs.** A refused request's ID is always given up, whatever was
   answered (D1). It is never sent again while its refusal is recorded (a
   crash that loses that record sends it once more, which is safe), and is
@@ -119,7 +119,7 @@ stateDiagram-v2
     Fetching --> Checking: Our write as stored is the base
     Fetching --> Dead: a read's 404: a tombstone, then the feed's purge row
     Checking --> Checking: 503, 500, 504, timeout or restart, read again
-    Checking --> Looking: The head, given-up IDs to settle (rule 9)
+    Checking --> Looking: The head, given-up IDs to settle (the give-up rule)
     Checking --> Fetching: The head, a given-up ID known to have landed
     Checking --> Decide: The head, no given-up ID
     Checking --> Dead: a read's 404: a tombstone, then the feed's purge row
@@ -200,7 +200,7 @@ ID's `If-Match` is the base's revision: none outlives a base advance (D2).
 | Fetching or checking, 404 | A read's 404 makes a read tombstone ([incoming.md](incoming.md#purges-and-a-reads-404)): the read waits; the feed's purge row then makes the node Dead, and a caught-up page with no such row makes the read again. The model takes the 404 straight to Dead, which stands for "a tombstone, then the purge row". | Waits, then Dead |
 | Any read or lookup, 503, 500, 504 | Nothing learned. Send the same read again; never a `PUT`. | The same |
 | Any request, 401 | Not applied. Keep the request; record why. | Stalled |
-| Checking, the head, given-up IDs | Rule 9, whatever the 412 carried: the head is past `e`. One known to have landed: read its copy; it is the true base, and no other ID at `e`, this request's included, landed. Else ask the lookup about each in turn. | Fetching or looking |
+| Checking, the head, given-up IDs | The give-up rule, whatever the 412 carried: the head is past `e`. One known to have landed: read its copy; it is the true base, and no other ID at `e`, this request's included, landed. Else ask the lookup about each in turn. | Fetching or looking |
 | Checking, the head, no given-up ID | Decide on the true base: our write, or `e`. | Decide |
 | Looking, found | That write landed at `r`: read its copy, then the head. Drop the given-up IDs. Node `null`: dead. | Fetching or dead |
 | Looking, `unknown_request` | Asked after the head read: never; drop it. Ask about the next; after the last, decide on the head. | Looking or decide |
@@ -210,12 +210,12 @@ ID's `If-Match` is the base's revision: none outlives a base advance (D2).
 | At rest (clean, unsettled, pending, refused), a late 200 for a given-up ID | That write is the base: it took `e` to `e+1`, so the other IDs are dropped (E2). The acknowledgment from that request's own answer, as a live 200 gives it (H3, D4). Refused stays Refused while the latest save is the refused request and not provably the new base, unless the 200 is the refused request's own (G5, H2). | Clean, pending or refused |
 | At rest, a late replay for a given-up ID | Recover that request, kept as sent: node at `r`, adopt it with the body sent; past `r`, read its copy, then the head, then decide (E2). Begun in Refused, it ends Refused while the latest save is still the refused request and not provably the base; a merge it applies takes the refusal with it, so the merged content is not sent on its own (H2). | Clean, pending, refused or fetching |
 | Looking, a late 200 or replay for a given-up ID | The lookup's found; the lookup's own answer is then stale (D5). | Fetching |
-| Waiting, checking, fetching or stalled, a late 200 or replay for a given-up ID | Marked landed at `r`; rule 9 uses it after the 412. Refused after it, the marked write is recovered at once, its request the one that landed (E2, G6), ending Refused while the latest save is still refused (G5). | The same, or fetching |
+| Waiting, checking, fetching or stalled, a late 200 or replay for a given-up ID | Marked landed at `r`; the give-up rule uses it after the 412. Refused after it, the marked write is recovered at once, its request the one that landed (E2, G6), ending Refused while the latest save is still refused (G5). | The same, or fetching |
 | Merging, review or handoff, a late 200 or replay | No news: a record is reached only by Decide, with the true base known and every ID given up at `e` settled (D3, G4). It stays (E5). | The same |
 | Any state but Dead and Stopped, a replay whose node is `null` | Purged: the ID is dead, whatever ID of ours it names (E3). | Dead |
 | Dead or Stopped, any late answer | Nothing (E5): 0h re-keys from the file ([incoming.md](incoming.md#purged-with-unsent-edits-re-key-or-keep-local)), so no record is kept. | The same |
 | Any state, a late 200 or replay for an ID no longer recorded, or naming a revision at or below the base, or a landing already known | No news (D3). | The same |
-| Unsettled | The latest save equals the base, but a given-up ID's copy may still land. Settled by the next write's rule 9, a late answer (as above, at rest), or the feed (slice 0h, [incoming.md](incoming.md#our-own-writes-in-the-feed)), which names our request ID on the change (D6). Never rests with a given-up ID known to have landed. | Unsettled |
+| Unsettled | The latest save equals the base, but a given-up ID's copy may still land. Settled by the next write's give-up rule, a late answer (as above, at rest), or the feed (slice 0h, [incoming.md](incoming.md#our-own-writes-in-the-feed)), which names our request ID on the change (D6). Never rests with a given-up ID known to have landed. | Unsettled |
 | Dead, save | Keep the save. Nothing is sent; the node is never clean or pending. | Dead |
 | Decide, state or parent changed | Hand on the true base, the head, the request and the latest save. Never PUT. | Handoff |
 | Decide | Merge the true base, the latest save and the head. A conflict reviews. A merge equal to the latest save rebases: the head becomes the base, the save stays pending. Otherwise record the true base, the head and the merge. | Clean, pending, merging or review |
@@ -375,12 +375,14 @@ rebase, an apply), every ID given up at `e` is settled:
   late 200 or replay for, another ID. Only one write can take `e` to `e+1`;
 - **landed at `r`,** by a lookup's found, a late 200 or a late replay: that
   write is the true base, its copy read if the head is past it;
-- **never,** by rule 9: the head is read past `e` first,
-  then the lookup answers `unknown_request`.
+- **never,** by the give-up rule: the head
+  is read past `e` first, then the lookup
+  answers `unknown_request`.
 
-**Rule 9** is the server model's reference client's rule, adopted here. It
-runs after every 412 of a successor at `e`:
-the head is past `e`, so no copy at `e` can land any more.
+**The give-up rule** is the server model's reference
+client's rule, adopted here. It runs after every 412 of a
+successor at `e`: the head is past `e`, so no copy at `e`
+can land any more.
 
 **Late answers (E1 to E5, D3, D5).** A 200 or replay for an ID the client
 still records is taken, by any copy (see the transitions):
@@ -397,7 +399,7 @@ still records is taken, by any copy (see the transitions):
   after a differing save or a retry (G5, H2). The refused request's own 200
   ends it, with that answer's acknowledgment (H3);
 - in Looking it is the lookup's found (D5); while a request is out, it is
-  marked for rule 9;
+  marked for the give-up rule;
 - a record (merging, review, handoff) already knows its true base: a late
   answer is no news to it, and it stays (E5, G4);
 - a replay whose node is `null` is a dead ID, whatever ID of ours it names
@@ -414,17 +416,17 @@ for its successor.
 
 **Unsettled (D6).** A node whose latest save equals the base while an ID is
 given up is not clean: a copy may still land, after a looser
-deploy. It is settled by the next write's rule 9, a late answer (which
+deploy. It is settled by the next write's give-up rule, a late answer (which
 recovers the write at once, E2), or the feed (slice 0h, [incoming.md](incoming.md#our-own-writes-in-the-feed)), which names our
 request ID on the change. Its landed write is ours, never merged as a
 peer's.
 
-**A review's resolution or a hand-off drops the IDs.** Rule 9 read the head
-past `e`, so no copy can land later, and the human (or the queue's
-[rebase](operations.md#the-rebase-d)) judges the
-content.
+**A review's resolution or a hand-off drops the IDs.** The give-up
+rule read the head past `e`, so no copy can land later, and the
+human (or the queue's [rebase](operations.md#the-rebase-d)) judges
+the content.
 
-**Assumptions.** A cached lookup 404 would defeat rule 9;
+**Assumptions.** A cached lookup 404 would defeat the give-up rule;
 the lookup's answers carry `Cache-Control: no-store`, which the guide
 promises ("`GET /v1/requests/{id}`").
 
@@ -599,7 +601,7 @@ refused while a copy was out, landed after a looser deploy, its
 successor's echoed 412 answered. The given-up run starts from fifteen, each
 just before a step a review found wrong: N2 with the given-up write's 200
 kept, late; N2 with the successor's tags another set; that 200 late while a
-successor, its send unresolved, is out; rule 9 for a
+successor, its send unresolved, is out; the give-up rule for a
 successor whose every send was answered; a proxy's duplicate of the given-up
 write on the wire after its first copy landed (a late replay); two IDs given
 up at once; an unsettled node with a copy out; Refused with the given-up
@@ -649,7 +651,7 @@ answer has settled while deliverable, whether a restart has happened since,
 whether the client took an answer showing a purge (or was delivered any
 replay of a purged node). A crash rolls back the
 records the lost transitions made, `shown` among them. The true base, the head and the tag
-acknowledgment are computed from these, and so are rule 9's checks: a
+acknowledgment are computed from these, and so are the give-up rule's checks: a
 decision is a base move or the start of a record, judged from the ghosts,
 not from the client's own marking. Where a check reads a client field, it is
 a check of that field: the path the client chose (its outcome and "may have
@@ -667,7 +669,7 @@ modelled and verified"), each a check on every transition:
 | S3 | A write of ours names a base the client has seen, and so does one that applies. |
 | S5 | A 412 is final only with the echo (a refusal is never final, D1). |
 | Rule 2 | A refusal stores nothing. |
-| Rule 9 | No merge, adopt, rebase or hand-off while an ID given up at the base is unsettled; `unknown_request` is final only if asked after a head read past its `If-Match`. |
+| The give-up rule | No merge, adopt, rebase or hand-off while an ID given up at the base is unsettled; `unknown_request` is final only if asked after a head read past its `If-Match`. |
 | D1, D2 | A refused request is given up; every given-up ID's `If-Match` is the base's revision, and, from the ghosts, no given-up ID the client was not shown settled is below the base; a given-up ID is never sent again; a lookup asks only about a given-up ID. |
 | D6 | Our own landed write is the base, never merged as a peer's. |
 | E1 | A refused request was not applied, as far as the client was told: never refused for an ID whose applied answer it was shown. |
@@ -741,7 +743,7 @@ run against the whole suite: [mutation record](tag-model-mutations.md),
   redeploy; a deploy that tightens it is not explored.
 - **A given-up ID with no successor** (the user reverted after the refusal)
   leaves the node unsettled, not clean: a copy may still land. Nothing is
-  sent for it; the next write's rule 9, a late answer or the feed's request
+  sent for it; the next write's give-up rule, a late answer or the feed's request
   ID (slice 0h, [incoming.md](incoming.md#our-own-writes-in-the-feed)) settles it. Until then the mark stays visible.
 - **The echo on faults** is said by the guide ("The echo"): none on a
   500, 503 or 504, the router's own 404 or 405, or a request unreadable or

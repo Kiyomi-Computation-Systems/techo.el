@@ -27,7 +27,8 @@ A row is `(STATE EVENT GUARD NEXT EFFECTS)`.
 - **Guard**: a list of facts and `(not FACT)`s; the row matches when all
   hold. Two rows of one state and event can never both match: one negates a
   fact the other names, or each names a different fact of one `:exclusive`
-  group (a stall's stage, rule 9's four outcomes, Decide's four outcomes).
+  group (a stall's stage, the give-up rule's four outcomes, Decide's four
+  outcomes).
 - **Effects**: one per durable field the step writes, named for the value
   written: `set-F` or `clear-F` when the value is a flag, or a value against
   none; `write-F` for any other value. Sorted, then the request sent.
@@ -319,11 +320,11 @@ both has its row. These are outside.
   - **The upload**
     ([techo-upload-trace-test.el](../test/techo-upload-trace-test.el)):
     all 1,089 named steps, 1,025 with an effect, compared as the
-    create's are. Eight exceptions: Decide and rule 9's judgement on a
-    head, a late answer, a landing read back, a revision read, a
-    merge's apply (M2b); a purged replay (M3e); the
-    canonical write (M4a); and by design the token, which the shell
-    takes on the wire and the model at the step.
+    create's are. Eight exceptions: Decide and the give-up rule's
+    judgement on a head, a late answer, a landing read back, a revision
+    read, a merge's apply (M2b); a purged replay (M3e); the canonical
+    write (M4a); and by design the token, which the shell takes on the
+    wire and the model at the step.
   - **The upload's findings,** listed apart from the exceptions in the
     specs file. A lookup that finds its ID landed on a
     purged node writes 200 as the refusal's code where the models

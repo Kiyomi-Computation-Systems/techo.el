@@ -8,7 +8,7 @@ in the header of techo's scripts/request-traces.sps (generated at techo
 show beyond the guide is what that build does. This check drives the server half of
 check-note-upload.py and check-note-create.py, and for moves, links and two
 nodes check-operations.py's, through the same server-side steps (each copy's
-arrival, the peer's acts, the lookups, rule 9's head read) and holds our
+arrival, the peer's acts, the lookups, the give-up rule's head read) and holds our
 answer at each to the trace's: status, code, replayed, echo and the item's
 revision; and the nodes at the end, their revision and state. Client steps
 only say which request a later arrival carries; the reference client's

@@ -533,7 +533,7 @@ def apply_settle(w, decision):
         c, _ = F["answered"](c, c.epoch, request, revision, h.updated if h.revision == revision else 0)
         return w._replace(client=c, local=ours(l, request, revision, h, c.mark))
     if l.frozen:
-        # It never lands in this lineage (settle's rule 9): retired.
+        # It never lands in this lineage (settle's give-up rule): retired.
         c = F["forget"](c, l.frozen)
         l = l._replace(frozen=None)
     for request, _, expected in l.kept:

@@ -172,7 +172,7 @@ class Client:
         sends = self.sends + 1 if self.frozen else 1
         c = self
         if self.frozen is None:
-            # A new freeze takes a new ID (rule 8), recorded with the create before it is sent.
+            # A new freeze takes a new ID (the guide: "A new request gets a new ID"), recorded with the create before it is sent.
             c = replace(self, frozen=self.local, rid=f"c{self.ids + 1}", ids=self.ids + 1, error=None,
                         unresolved=False, outcome=None, under=None, phase="creating")
         if c.phase in READS:
@@ -185,7 +185,7 @@ class Client:
         return c, Message("create", token, self.uid, c.frozen, c.rid, mark=c.synced)
 
     def asking(self):
-        """The given-up ID rule 9 asks about next; then, held back after a sync,
+        """The given-up ID the give-up rule asks about next; then, held back after a sync,
         the frozen create's own (rule 5)."""
         pending = next((rid for rid, _, landed in self.given_up if landed is None), None)
         return pending if pending is not None else self.rid
@@ -346,7 +346,7 @@ class Client:
             return c.took(msg)
         if msg.kind == "412":
             # No given-up ID is ever marked landed here: a late answer is taken at once (E4).
-            # This create did not land and never will: the echoed 412 is rule 9's evidence.
+            # This create did not land and never will: the echoed 412 is the give-up rule's evidence.
             c = replace(c, outcome=(c.rid, None))
             if any(g[2] is None for g in c.given_up):
                 return replace(c, phase="looking")
@@ -425,7 +425,7 @@ class Client:
 
     def refuse(self, code):
         """Retire a refused create and give its ID up, always: a copy may still be
-        out, or a proxy may have sent one twice (D1). Rule 9's lookup settles it."""
+        out, or a proxy may have sent one twice (D1). The give-up rule's lookup settles it."""
         held = self.holds(self.frozen)
         c = replace(self, given_up=self.given_up + ((self.rid, self.frozen.parent, None),))
         return replace(c, phase="refused" if held else "queued", frozen=None, sends=0,
@@ -875,10 +875,10 @@ def check_decision(w, v, msg):
         if c.phase == "fetching" and d.phase == "checking":
             assert d.base == truth, "create: revision 1 as our create made it is the true base"
         return
-    # Rule 9, from the ghosts: before a decision every given-up ID is settled, the maker shown
+    # The give-up rule, from the ghosts: before a decision every given-up ID is settled, the maker shown
     # to the client, or each shown never.
     pending = set() if v.maker is not None and v.maker in v.shown else v.abandoned - v.nevered
-    assert not pending, "Rule 9: every given-up ID is settled before a decision"
+    assert not pending, "The give-up rule: every given-up ID is settled before a decision"
     if msg.kind in ("404", "norev"):
         assert dead(d), "create: a 404 to a read of the node hands off a dead ID"
     if dead(d):
@@ -1053,7 +1053,7 @@ def check(w, event, v):
             assert msg.rid in w.abandoned, "create: ask only about a given-up ID"
             assert w.evidence, "N1: a lookup is asked only once an echoed 412 showed the ID in use"
     if w.dead:
-        # A lookup asks about a request ID, not the node: rule 9 still settles given-up IDs.
+        # A lookup asks about a request ID, not the node: the give-up rule still settles given-up IDs.
         assert all(m.kind == "lookup" for m in new), "create: no request is sent to a dead ID"
     sent = [rid for rid, _ in v.requests]
     assert len(sent) == len(set(sent)), "create: an ID is never sent with two different creates"
@@ -1133,7 +1133,7 @@ def check(w, event, v):
         landed = d.outcome is not None and d.outcome[1] is not None
         if {g[0] for g in c.given_up} - {g[0] for g in d.given_up} and not landed:
             assert w.taken or msg.kind in ("201", "replay", "found"), \
-                "Rule 9: a given-up ID is settled as never only once the node was shown to exist"
+                "The give-up rule: a given-up ID is settled as never only once the node was shown to exist"
         if d.outcome != c.outcome and d.outcome[1] is not None:
             assert v.maker == d.outcome[0], "S2: a final belief is true"
     assert v.maker is None or v.maker not in v.never, "S2: an ID believed never to land never does"
