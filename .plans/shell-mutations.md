@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-891 mutants: 889 killed, 2 survived.
+992 mutants: 990 killed, 2 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-886 met only the tests the previous record names for them, and one of
+987 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 5 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 534 tests.
+Baseline: `shell-ert` 623 tests.
 
 ## Survivors
 
@@ -54,7 +54,7 @@ Baseline: `shell-ert` 534 tests.
 | `note-mode-not-kept` | `techo-note.el` | killed | shell-ert: `note-test-writes-exact-bytes-with-no-hook` (its recorded tests, run alone) |
 | `note-changed-underneath-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-write-refuses-a-file-changed-since-the-read` (its recorded tests, run alone) |
 | `note-no-directory-sync` | `techo-note.el` | killed | shell-ert: `note-test-a-failed-sync-says-the-file-is-replaced`, `note-test-a-sync-program-that-exits-non-zero-has-failed`, `note-test-refresh-marks-the-buffer-saved` (its recorded tests, run alone) |
-| `note-failed-sync-is-a-failed-write` | `techo-note.el` | killed | shell-ert: `note-test-a-failed-sync-says-the-file-is-replaced`, `note-test-a-sync-program-that-exits-non-zero-has-failed`, `note-test-a-write-inside-a-write-is-refused` and 10 more |
+| `note-failed-sync-is-a-failed-write` | `techo-note.el` | killed | shell-ert: `note-test-a-failed-sync-says-the-file-is-replaced`, `note-test-a-sync-program-that-exits-non-zero-has-failed`, `note-test-a-write-inside-a-write-is-refused` and 11 more |
 | `note-buffers-by-name` | `techo-note.el` | killed | shell-ert: `note-test-finds-a-buffer-by-the-file-its-name-holds-now`, `note-test-finds-a-buffer-through-a-symlink`, `sync-test-a-resolve-refused-changes-nothing` (its recorded tests, run alone) |
 | `note-buffers-by-the-recorded-number` | `techo-note.el` | killed | shell-ert: `note-test-finds-a-buffer-by-the-file-its-name-holds-now` (its recorded tests, run alone) |
 | `note-sync-failure-ignored` | `techo-note.el` | killed | shell-ert: `note-test-a-sync-program-that-exits-non-zero-has-failed` (its recorded tests, run alone) |
@@ -134,7 +134,7 @@ Baseline: `shell-ert` 534 tests.
 | `sync-cursor-not-moved` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-found-at-the-write-stops-it-before-the-intent`, `sync-test-a-block-is-kept-till-its-cause-is-gone`, `sync-test-a-blocked-write-holds-its-note-before-the-read` (its recorded tests, run alone) |
 | `sync-key-under-the-account` | `techo-sync.el` | killed | shell-ert: `sync-test-a-first-login-makes-the-scope`, `sync-test-a-key-a-login-replaces-is-revoked`, `sync-test-a-login-reads-no-key-the-store-does-not-name` (its recorded tests, run alone) |
 | `sync-forgets-every-cached-secret` | `techo-sync.el` | killed | shell-ert: `sync-test-logs-in-and-keeps-the-key-out-of-logs` (its recorded tests, run alone) |
-| `sync-stored-key-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-a-login-replaces-is-revoked`, `sync-test-a-later-session-uses-the-stored-key`, `sync-test-a-login-reads-the-stores-own-key` and 7 more |
+| `sync-stored-key-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-key-a-login-replaces-is-revoked`, `sync-test-a-later-session-uses-the-stored-key`, `sync-test-a-login-reads-the-stores-own-key` and 8 more |
 | `sync-refused-key-is-lost` | `techo-sync.el` | killed | shell-ert: `sync-test-a-new-key-is-left-for-revoking-till-it-signs-in`, `sync-test-a-refused-stored-key-logs-in-again` (its recorded tests, run alone) |
 | `sync-wrong-password-lost` | `techo-sync.el` | killed | shell-ert: `sync-test-a-failed-first-login-leaves-no-scope`, `sync-test-a-wrong-password-is-told` (its recorded tests, run alone) |
 | `sync-enrol-without-hook` | `techo-sync.el` | killed | shell-ert: `sync-test-enrolment-adds-a-drawer-and-a-save-sends` (its recorded tests, run alone) |
@@ -276,7 +276,7 @@ Baseline: `shell-ert` 534 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 39 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 57 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -929,3 +929,104 @@ Baseline: `shell-ert` 534 tests.
 | `refresh-suffix-not-trimmed` | `techo-note.el` | killed | shell-ert: `note-test-a-refresh-past-its-time-limit-replaces-the-text`, `note-test-a-small-change-of-a-large-note-keeps-the-view`, `note-test-the-middle-of-two-texts` (its recorded tests, run alone) |
 | `refresh-view-after-the-middle-not-moved` | `techo-note.el` | killed | shell-ert: `note-test-a-refresh-past-its-time-limit-replaces-the-text` (its recorded tests, run alone) |
 | `refresh-view-lost-at-a-cancel` | `techo-note.el` | killed | shell-ert: `note-test-a-failed-write-past-the-limit-leaves-the-view` (its recorded tests, run alone) |
+| `trash-kept-behind` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-at-its-new-name-is-acknowledged-whatever-its-bytes`, `sync-test-a-cut-move-at-its-old-name-is-retired`, `sync-test-a-cut-move-at-two-different-files-deletes-neither` (its recorded tests, run alone) |
+| `archive-taken-as-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-poll-during-a-catch-up-read-reads-the-note-once`, `sync-test-an-archive-or-a-move-holds-only-its-note`, `sync-test-an-archived-note-is-read-once-per-revision` (its recorded tests, run alone) |
+| `write-target-refuses-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-from-before-the-trash-moves-it-back` (its recorded tests, run alone) |
+| `trashed-hold-not-kept-by-the-judge` | `techo-sync.el` | killed | shell-ert: `sync-test-a-trashed-note-with-a-local-edit-stays-behind-saying-so` (its recorded tests, run alone) |
+| `agenda-asks-a-remote-name` | `techo-sync.el` | killed | shell-ert: `sync-test-the-trashed-words-say-org-agenda-files-names-it` (its recorded tests, run alone) |
+| `trash-with-an-edit-not-said` | `techo-sync.el` | killed | shell-ert: `sync-test-a-trashed-note-with-a-local-edit-stays-behind-saying-so`, `sync-test-what-the-feed-does-with-an-item` (its recorded tests, run alone) |
+| `move-owed-ignores-a-local-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-purged-note-with-an-unsent-edit-stays`, `sync-test-move-owed-none-while-the-note-holds-itself` (its recorded tests, run alone) |
+| `move-owed-ignores-settle` | `techo-sync.el` | killed | shell-ert: `sync-test-move-owed-none-while-to-settle` (its recorded tests, run alone) |
+| `move-owed-never-untrash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-waits-for-a-buffer-on-the-target`, `sync-test-a-note-reached-through-a-link-moves-its-target`, `sync-test-a-purged-note-read-again-after-a-restore-comes-back` (its recorded tests, run alone) |
+| `move-owed-ignores-an-intent` | `techo-sync.el` | killed | shell-ert: `sync-test-move-owed-none-while-an-intent-stands` (its recorded tests, run alone) |
+| `trash-name-ignores-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-taken-trash-name-takes-the-id`, `sync-test-trash-name-none-when-both-are-taken`, `sync-test-trash-name-takes-the-id-when-taken` (its recorded tests, run alone) |
+| `read-404-marked-purged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-read-404-moves-nothing` (its recorded tests, run alone) |
+| `purged-not-marked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-a-file-changed-on-disk-stays-at-a-purge`, `sync-test-a-gone-note-is-not-undone-nor-taken` (its recorded tests, run alone) |
+| `gone-said-at-a-purge` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-a-purged-note-moves-to-its-local-trash` (its recorded tests, run alone) |
+| `purged-kept-after-come-back` | `techo-sync.el` | killed | shell-ert: `sync-test-a-purged-note-shown-alive-comes-back-and-moves-back` (its recorded tests, run alone) |
+| `purged-kept-after-settle` | `techo-sync.el` | killed | shell-ert: `sync-test-a-purged-note-read-again-after-a-restore-comes-back` (its recorded tests, run alone) |
+| `purge-moves-nothing-at-once` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-a-file-changed-on-disk-stays-at-a-purge`, `sync-test-a-gone-note-is-not-undone-nor-taken` (its recorded tests, run alone) |
+| `purged-in-the-trash-not-said` | `techo-sync.el` | killed | shell-ert: `sync-test-a-purge-of-a-note-in-the-trash-moves-nothing` (its recorded tests, run alone) |
+| `purged-held-not-said` | `techo-sync.el` | killed | shell-ert: `sync-test-a-purged-note-with-an-unsent-edit-stays` (its recorded tests, run alone) |
+| `owed-moves-not-run-at-poll` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-at-its-old-name-is-retired`, `sync-test-a-cut-move-whose-names-or-directory-are-gone-keeps-its-intent`, `sync-test-a-deleted-node-marks-its-note-gone` (its recorded tests, run alone) |
+| `move-after-the-write-not-at-once` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-from-before-the-trash-moves-it-back` (its recorded tests, run alone) |
+| `move-ignores-a-gone-directory` | `techo-sync.el` | killed | shell-ert: `sync-test-move-problem-a-directory-gone` (its recorded tests, run alone) |
+| `move-ignores-a-gone-file` | `techo-sync.el` | killed | shell-ert: `sync-test-move-problem-the-file-gone` (its recorded tests, run alone) |
+| `move-ignores-both-names-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-taken-trash-name-takes-the-id`, `sync-test-move-problem-both-trash-names-taken` (its recorded tests, run alone) |
+| `move-ignores-buffers` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-a-move-waits-for-an-open-buffer` (its recorded tests, run alone) |
+| `move-ignores-the-target-buffer` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-waits-for-a-buffer-on-the-target` (its recorded tests, run alone) |
+| `move-ignores-auto-save` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-waits-for-a-newer-auto-save`, `sync-test-move-problem-a-newer-auto-save` (its recorded tests, run alone) |
+| `move-ignores-a-hard-link` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-waits-for-a-second-name-or-a-read-only-directory`, `sync-test-move-problem-a-second-name` (its recorded tests, run alone) |
+| `move-ignores-a-read-only-directory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-waits-for-a-second-name-or-a-read-only-directory`, `sync-test-move-problem-a-read-only-directory` (its recorded tests, run alone) |
+| `move-ignores-changed-bytes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-changed-on-disk-stays-at-a-purge`, `sync-test-move-problem-bytes-not-those-agreed` (its recorded tests, run alone) |
+| `move-back-ignores-a-taken-name` | `techo-sync.el` | killed | shell-ert: `sync-test-move-problem-a-taken-name-is-never-overwritten`, `sync-test-untrash-never-overwrites-a-file-on-its-name` (its recorded tests, run alone) |
+| `edited-trash-words-not-said` | `techo-sync.el` | killed | shell-ert: `sync-test-an-edited-trash-file-holds-a-write-into-it-saying-the-way-out` (its recorded tests, run alone) |
+| `move-inside-a-transaction` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-inside-a-transaction-is-refused` (its recorded tests, run alone) |
+| `move-lock-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-the-move-is-lost-with-the-lock` (its recorded tests, run alone) |
+| `move-before-its-intent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kill-after-the-move-intent-is-taken-up`, `sync-test-a-kill-inside-the-move-is-acknowledged-at-open`, `sync-test-a-move-intent-is-recovered-at-open-and-at-the-poll` (its recorded tests, run alone) |
+| `move-sync-failure-acknowledged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-intent-is-recovered-at-open-and-at-the-poll` (its recorded tests, run alone) |
+| `failed-move-left-undecided` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-put-at-the-old-name-during-the-move-is-kept`, `sync-test-a-move-the-file-system-refuses-waits-for-a-person-s-poll` (its recorded tests, run alone) |
+| `trash-file-enrolled` | `techo-sync.el` | killed | shell-ert: `sync-test-a-purged-note-moves-to-its-local-trash`, `sync-test-a-trashed-note-moves-to-its-local-trash`, `sync-test-an-untrashed-note-moves-back` (its recorded tests, run alone) |
+| `untrash-not-enrolled` | `techo-sync.el` | killed | shell-ert: `sync-test-an-untrashed-note-moves-back` (its recorded tests, run alone) |
+| `untrash-hook-not-added` | `techo-sync.el` | killed | shell-ert: `sync-test-an-untrashed-note-moves-back` (its recorded tests, run alone) |
+| `move-ack-keeps-no-origin` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-a-gone-note-is-not-undone-nor-taken`, `sync-test-a-kill-after-the-move-acknowledgement-reads-the-page-again` (its recorded tests, run alone) |
+| `move-intent-recovered-as-a-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kill-inside-the-move-is-acknowledged-at-open`, `sync-test-a-move-intent-is-recovered-at-open-and-at-the-poll` (its recorded tests, run alone) |
+| `move-recovery-keeps-the-second-name` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kill-inside-the-move-is-acknowledged-at-open` (its recorded tests, run alone) |
+| `move-recovery-sync-skipped` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kill-inside-the-move-is-acknowledged-at-open`, `sync-test-a-move-intent-is-recovered-at-open-and-at-the-poll` (its recorded tests, run alone) |
+| `move-recovery-lock-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-recovery-decides-nothing-once-the-lock-is-lost` (its recorded tests, run alone) |
+| `move-intent-words-as-a-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-intent-is-recovered-at-open-and-at-the-poll` (its recorded tests, run alone) |
+| `name-is-the-trash-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-a-gone-note-is-not-undone-nor-taken`, `sync-test-a-kill-inside-the-move-is-acknowledged-at-open` (its recorded tests, run alone) |
+| `behind-not-found-by-the-old-name` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-the-words-keep-the-persons-file-name` (its recorded tests, run alone) |
+| `agenda-never-said` | `techo-sync.el` | killed | shell-ert: `sync-test-the-trashed-words-say-org-agenda-files-names-it` (its recorded tests, run alone) |
+| `agenda-said-though-skipped` | `techo-sync.el` | killed | shell-ert: `sync-test-the-trashed-words-say-org-agenda-files-names-it` (its recorded tests, run alone) |
+| `leftovers-only-beside-enrolled` | `techo-sync.el` | killed | shell-ert: `sync-test-leftovers-are-removed-beside-a-local-trash` (its recorded tests, run alone) |
+| `trash-taken-from-the-op` | `techo-sync.el` | killed | shell-ert: `sync-test-a-trash-and-untrash-in-one-page-move-nothing` (its recorded tests, run alone) |
+| `note-move-reentry-unguarded` | `techo-note.el` | killed | shell-ert: `note-test-move-inside-a-write-is-refused` (its recorded tests, run alone) |
+| `move-clobbers` | `techo-note.el` | killed | shell-ert: `note-test-move-never-clobbers` (its recorded tests, run alone) |
+| `move-no-directory-sync` | `techo-note.el` | killed | shell-ert: `note-test-a-failed-sync-after-the-move-signals-moved`, `note-test-move-inside-a-write-is-refused`, `note-test-move-renames-and-syncs-the-directory` (its recorded tests, run alone) |
+| `move-leaves-the-old-name` | `techo-note.el` | killed | shell-ert: `note-test-a-failed-sync-after-the-move-signals-moved`, `note-test-move-inside-a-write-is-refused`, `note-test-move-renames-and-syncs-the-directory` (its recorded tests, run alone) |
+| `move-owed-purged-not-away` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-a-file-changed-on-disk-stays-at-a-purge`, `sync-test-a-gone-note-is-not-undone-nor-taken` (its recorded tests, run alone) |
+| `trash-name-not-as-org-archive` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-a-gone-note-is-not-undone-nor-taken`, `sync-test-a-kill-after-the-move-acknowledgement-reads-the-page-again` (its recorded tests, run alone) |
+| `move-held-by-one-name` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-a-file-changed-on-disk-stays-at-a-purge`, `sync-test-a-gone-note-is-not-undone-nor-taken` (its recorded tests, run alone) |
+| `move-problem-ignores-buffers` | `techo-sync.el` | killed | shell-ert: `sync-test-a-deleted-node-marks-its-note-gone`, `sync-test-a-move-waits-for-a-buffer-on-the-target`, `sync-test-a-move-waits-for-an-open-buffer` (its recorded tests, run alone) |
+| `move-recovery-one-file-not-finished` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-on-one-file-is-finished`, `sync-test-a-kill-inside-the-move-is-acknowledged-at-open`, `sync-test-move-recovery-finishes-one-file` (its recorded tests, run alone) |
+| `move-recovery-new-name-retired` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-at-its-new-name-is-acknowledged-whatever-its-bytes`, `sync-test-a-kill-inside-the-move-is-acknowledged-at-open`, `sync-test-a-move-intent-is-recovered-at-open-and-at-the-poll` (its recorded tests, run alone) |
+| `move-recovery-old-name-acknowledged` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-at-its-old-name-is-retired`, `sync-test-a-kill-after-the-move-intent-is-taken-up`, `sync-test-a-move-the-file-system-refuses-waits-for-a-person-s-poll` (its recorded tests, run alone) |
+| `move-recovery-two-files-retired` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-at-two-different-files-deletes-neither`, `sync-test-a-file-put-at-the-old-name-during-the-move-is-kept`, `sync-test-move-recovery-keeps-an-intent-with-two-files` (its recorded tests, run alone) |
+| `move-recovery-nothing-there-retired` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-whose-names-or-directory-are-gone-keeps-its-intent`, `sync-test-move-recovery-keeps-an-intent-with-nothing-there` (its recorded tests, run alone) |
+| `move-recovery-same-file-by-presence` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-at-two-different-files-deletes-neither`, `sync-test-a-file-put-at-the-old-name-during-the-move-is-kept` (its recorded tests, run alone) |
+| `move-recovery-two-files-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-at-two-different-files-deletes-neither`, `sync-test-a-file-put-at-the-old-name-during-the-move-is-kept` (its recorded tests, run alone) |
+| `move-recovery-absence-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-whose-names-or-directory-are-gone-keeps-its-intent` (its recorded tests, run alone) |
+| `absence-words-ignore-the-directory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-whose-names-or-directory-are-gone-keeps-its-intent` (its recorded tests, run alone) |
+| `moved-back-edit-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-at-its-new-name-is-acknowledged-whatever-its-bytes`, `sync-test-a-save-during-an-unacknowledged-move-back-is-told` (its recorded tests, run alone) |
+| `note-move-unlinks-another-file` | `techo-note.el` | killed | shell-ert: `note-test-move-never-unlinks-a-file-put-at-the-old-name`, `sync-test-a-file-put-at-the-old-name-during-the-move-is-kept` (its recorded tests, run alone) |
+| `state-only-item-written` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-put-at-the-old-name-during-the-move-is-kept`, `sync-test-a-kill-after-the-page-is-read-reads-it-again`, `sync-test-a-move-back-onto-a-note-s-file-says-whose-it-is` (its recorded tests, run alone) |
+| `state-only-ignores-the-tags` | `techo-sync.el` | killed | shell-ert: `sync-test-a-tags-item-is-written-not-taken-as-state-alone` (its recorded tests, run alone) |
+| `state-only-taken-over-an-intent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-trash-item-waits-for-a-write-not-acknowledged` (its recorded tests, run alone) |
+| `state-taken-without-the-lock` | `techo-sync.el` | killed | shell-ert: `sync-test-the-state-is-taken-only-under-the-lock` (its recorded tests, run alone) |
+| `state-taken-keeps-the-behind` | `techo-sync.el` | killed | shell-ert: `sync-test-a-trash-after-an-archive-settles-the-note-behind`, `sync-test-a-trash-read-at-a-catch-up-writes-nothing` (its recorded tests, run alone) |
+| `state-only-read-written` | `techo-sync.el` | killed | shell-ert: `sync-test-a-trash-read-at-a-catch-up-writes-nothing` (its recorded tests, run alone) |
+| `state-only-read-ignores-the-body` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-found-at-the-write-stops-it-before-the-intent`, `sync-test-a-block-is-kept-till-its-cause-is-gone`, `sync-test-a-blocked-write-holds-only-its-note` (its recorded tests, run alone) |
+| `state-only-read-over-an-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-trash-read-after-the-note-changed-is-not-taken-so` (its recorded tests, run alone) |
+| `state-only-read-over-an-intent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-trash-read-after-the-note-changed-is-not-taken-so` (its recorded tests, run alone) |
+| `trashed-refusal-said-as-any` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-of-a-note-trashed-while-open-says-it-is-in-the-trash` (its recorded tests, run alone) |
+| `trashed-held-unsaid-behind` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-of-a-note-trashed-while-open-says-it-is-in-the-trash` (its recorded tests, run alone) |
+| `forget-misses-a-note-in-its-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-forget-finds-a-note-in-its-trash-by-either-name` (its recorded tests, run alone) |
+| `forget-says-a-stranger-was-synced` | `techo-sync.el` | killed | shell-ert: `sync-test-forget-finds-a-note-in-its-trash-by-either-name` (its recorded tests, run alone) |
+| `resume-misses-a-note-in-its-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-commands-find-a-note-in-its-trash-by-its-own-name` (its recorded tests, run alone) |
+| `resolve-misses-a-note-in-its-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-commands-find-a-note-in-its-trash-by-its-own-name` (its recorded tests, run alone) |
+| `undo-misses-a-note-in-its-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-commands-find-a-note-in-its-trash-by-its-own-name` (its recorded tests, run alone) |
+| `purge-after-a-404-not-confirmed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-purge-confirmed-after-a-read-404-moves-the-file` (its recorded tests, run alone) |
+| `trash-name-ignores-other-records` | `techo-sync.el` | killed | shell-ert: `sync-test-a-trash-name-another-note-holds-is-not-taken-again` (its recorded tests, run alone) |
+| `claimer-counts-its-own-record` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cut-move-at-its-new-name-is-acknowledged-whatever-its-bytes`, `sync-test-a-cut-move-at-its-old-name-is-retired`, `sync-test-a-cut-move-at-two-different-files-deletes-neither` (its recorded tests, run alone) |
+| `taken-kind-same-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-back-onto-a-note-s-file-says-whose-it-is` (its recorded tests, run alone) |
+| `taken-kind-note-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-back-onto-a-note-s-file-says-whose-it-is` (its recorded tests, run alone) |
+| `taken-kind-claimed-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-back-onto-a-note-s-file-says-whose-it-is` (its recorded tests, run alone) |
+| `refused-move-tried-every-tick` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-the-file-system-refuses-waits-for-a-person-s-poll` (its recorded tests, run alone) |
+| `refused-move-not-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-the-file-system-refuses-waits-for-a-person-s-poll` (its recorded tests, run alone) |
+| `person-poll-not-retrying` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-the-file-system-refuses-waits-for-a-person-s-poll` (its recorded tests, run alone) |
+| `sign-in-not-retrying` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-the-file-system-refuses-waits-for-a-person-s-poll` (its recorded tests, run alone) |
+| `unmoved-unsaid-behind` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-the-file-system-refuses-waits-for-a-person-s-poll` (its recorded tests, run alone) |
+| `kept-words-of-a-review-are-its-ways-out` | `techo-sync.el` | killed | shell-ert: `sync-test-the-purge-of-a-note-in-review-says-its-ways-out-no-longer-work` (its recorded tests, run alone) |
+| `trash-file-gone-unsaid` | `techo-sync.el` | killed | shell-ert: `sync-test-a-trash-file-gone-from-disk-is-said-so` (its recorded tests, run alone) |
+| `move-error-said-as-a-write` | `techo-sync.el` | killed | shell-ert: `sync-test-an-error-deciding-a-move-says-the-move` (its recorded tests, run alone) |

@@ -1362,3 +1362,39 @@ rule that avoids it.
   passes in 11 s. Reproduced 2026-12-17.
 - **Rule:** a spec that runs a command which waits for the server
   keeps the real clock.
+
+## `rename-file` can replace a file that appears at the target
+
+- **Expected:** `(rename-file FROM TO nil)` never replaces a file at
+  TO.
+- **Happened:** Emacs 30.2 asks `renameat2` with `RENAME_NOREPLACE`,
+  which refuses atomically. Where the file system refuses that call
+  (NFS, CIFS, FUSE without it), Emacs checks TO and then calls plain
+  `rename`, which replaces a file made between the two.
+  `add-name-to-file` is one `link` call and refuses.
+- **See it again:** on the host, with the container's Emacs first on
+  `PATH`, in a new directory: `echo MINE > c`, then `strace -f -o
+  /dev/null -e inject=renameat2:error=EINVAL -e
+  inject=rename:delay_enter=3000000 emacs -Q --batch --eval
+  '(rename-file "c" "d" nil)' &`, then `sleep 1.5; echo OTHER > d;
+  sleep 5; cat d`: it prints MINE, and OTHER is lost. With
+  `add-name-to-file` and `inject=linkat:delay_enter=3000000`, `d`
+  keeps OTHER and Emacs signals `file-already-exists`. Reproduced
+  2026-12-17.
+- **Rule:** move a person's file by a second name and an unlink,
+  never by `rename-file`.
+
+## A fixture made to fit the code hides what the code does to real files
+
+- **Expected:** "a change of state writes the same bytes" holds for
+  every Note.
+- **Happened:** the write added `:TECHO_TAGS: []` to any file made
+  by enrolment, and emptied an open buffer's undo list. The specs
+  and the round trip built their Notes with that line already in
+  place, "so a change of state only writes the same bytes", and
+  passed. A read-only review found it by trashing a Note made the
+  way a person makes one. Reported by M2d1's reviewer, 2026-12-17;
+  the fix writes nothing, and the fixtures are now made by
+  enrolment.
+- **Rule:** a fixture is made the way a person makes the thing. One
+  shaped so that a claim holds is evidence of nothing.

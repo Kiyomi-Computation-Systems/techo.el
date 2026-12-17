@@ -752,13 +752,256 @@ read."
                           (plist-put (copy-sequence clean) :state 'refused)))
       (should (eq (car (techo-sync-item-action (funcall item "update" 4 4) edited))
                   'behind)))
+    ;; A trash is taken as any change, no read (M2d1); an archive is not.
     (should (equal (techo-sync-item-action
                     (funcall item "trash" 4 3 '((id . "a") (state . "trashed")
                                                 (parent . :null) (revision . 4)
                                                 (snapshot . 3)))
                     clean)
-                   '(behind . "the Note was trash on the server; that is not in this \
-slice")))))
+                   '(apply)))
+    (should (equal (techo-sync-item-action
+                    (funcall item "archive" 4 3 '((id . "a") (state . "archived")
+                                                  (parent . :null) (revision . 4)
+                                                  (snapshot . 3)))
+                    clean)
+                   '(behind . "the Note was archive on the server; that is not in this \
+slice")))
+    ;; A trash that meets a local edit is behind, saying so; any other hold
+    ;; in its own words.
+    (dolist (held (list (cons (plist-put (copy-sequence clean) :state 'refused)
+                              "the Note was trashed on the server while it holds an edit \
+not sent: kept here")
+                        (cons (plist-put (copy-sequence clean) :stopped "x")
+                              "the Note is stopped")))
+      (should (equal (techo-sync-item-action
+                      (funcall item "trash" 4 3 '((id . "a") (state . "trashed")
+                                                  (parent . :null) (revision . 4)
+                                                  (snapshot . 3)))
+                      (car held))
+                     (cons 'behind (cdr held)))))))
+
+;;;; The local trash (M2d1): the pure parts
+
+(ert-deftest techo-sync-test-state-takeable-trash-and-untrash-not-archive-or-move ()
+  "A trash or an untrash is taken as any change; an archive or a move is not.
+The same state and parent is taken too."
+  (cl-flet ((takes (was now &optional parent)
+              (and (techo-sync-state-takeable-p (list :state was :parent nil)
+                                                (list :state now :parent parent))
+                   t)))
+    (should (equal (list (takes "active" "active") (takes "active" "trashed")
+                         (takes "trashed" "active") (takes "trashed" "trashed"))
+                   '(t t t t)))
+    (should (equal (list (takes "active" "archived") (takes "archived" "trashed")
+                         (takes "archived" "active") (takes "active" "active" "p")
+                         (takes "active" "trashed" "p"))
+                   '(nil nil nil nil nil)))))
+
+(defun techo-sync-test-at-rest (&rest changes)
+  "Return a clean upload record at rest on an active base.
+CHANGES, a plist, change it."
+  (let ((record (list :id "a" :file "/n/n.org" :machine 'upload :state 'idle
+                      :base '(:revision 3 :state "active" :parent nil)
+                      :save '(:body "b\n" :title "t" :tags [])
+                      :agreed '(:body "b\n" :title "t" :tags []) :agreed-hash "h3")))
+    (cl-loop for (key value) on changes by #'cddr
+             do (setq record (plist-put record key value)))
+    record))
+
+(defconst techo-sync-test-trashed-base '(:revision 4 :state "trashed" :parent nil)
+  "A base the server trashed.")
+
+(ert-deftest techo-sync-test-move-owed-trash-when-away-and-not-in-the-trash ()
+  "A Note trashed or purged on the server, its text not in its trash, owes a trash.
+At rest, its node active, and in the trash and trashed, it owes nothing."
+  (should (eq (techo-sync-move-owed (techo-sync-test-at-rest :base techo-sync-test-trashed-base))
+              'trash))
+  (should (eq (techo-sync-move-owed (techo-sync-test-at-rest :gone "deleted" :purged t)) 'trash))
+  (should-not (techo-sync-move-owed (techo-sync-test-at-rest)))
+  (should-not (techo-sync-move-owed (techo-sync-test-at-rest :gone "a 404")))
+  (dolist (away (list (techo-sync-test-at-rest :base techo-sync-test-trashed-base)
+                      (techo-sync-test-at-rest :purged t :gone "deleted")))
+    (should-not (techo-sync-move-owed (plist-put away :trash '(:from "/n/n.org"))))))
+
+(ert-deftest techo-sync-test-move-owed-none-while-the-note-holds-itself ()
+  "A Note that holds itself owes no trash; its file stays where it is.
+A local edit, a request out, a review, a stop or a second file."
+  (dolist (hold '((:save (:body "mine\n" :title "t" :tags [])) (:state refused)
+                  (:in-flight 7) (:review (:words "w")) (:stopped "x") (:conflict "/n/m.org")))
+    (dolist (away '((:base (:revision 4 :state "trashed" :parent nil)) (:purged t)))
+      (should-not (techo-sync-move-owed
+                   (apply #'techo-sync-test-at-rest (append hold away)))))))
+
+(ert-deftest techo-sync-test-move-owed-none-while-to-settle ()
+  "A Note to read again since the feed started again owes no trash yet."
+  (should-not (techo-sync-move-owed
+               (techo-sync-test-at-rest :base techo-sync-test-trashed-base :settle t)))
+  (should-not (techo-sync-move-owed
+               (techo-sync-test-at-rest :base techo-sync-test-trashed-base :settle 'read))))
+
+(ert-deftest techo-sync-test-move-owed-none-while-an-intent-stands ()
+  "A write or a move not acknowledged holds a move either way: recovery is first."
+  (should-not (techo-sync-move-owed (techo-sync-test-at-rest :base techo-sync-test-trashed-base
+                                                             :intent '(:before "a"))))
+  (should-not (techo-sync-move-owed (techo-sync-test-at-rest :trash '(:from "/n/n.org")
+                                                             :intent '(:move trash)))))
+
+(ert-deftest techo-sync-test-move-owed-untrash-when-in-the-trash-and-not-away ()
+  "In the trash, its node active and not purged: a move back is owed.
+A local edit does not hold it: the trash file sends nothing."
+  (should (eq (techo-sync-move-owed (techo-sync-test-at-rest :trash '(:from "/n/n.org")))
+              'untrash))
+  (should (eq (techo-sync-move-owed (techo-sync-test-at-rest :trash '(:from "/n/n.org")
+                                                             :stopped "x"))
+              'untrash))
+  (should-not (techo-sync-move-owed (techo-sync-test-at-rest :trash '(:from "/n/n.org")
+                                                             :purged t :gone "deleted"))))
+
+(ert-deftest techo-sync-test-trash-name-beside-the-file ()
+  "The trash file is NAME_trash beside the file, as Org's `_archive'."
+  (should (equal (techo-sync-trash-name "/n/todo.org" "id" #'ignore) "/n/todo.org_trash"))
+  (should (equal (techo-sync-trash-names "/n/todo" "id") '("/n/todo_trash" "/n/todo-id_trash"))))
+
+(ert-deftest techo-sync-test-trash-name-takes-the-id-when-taken ()
+  "A taken trash name takes the Note's ID after the file's base."
+  (should (equal (techo-sync-trash-name "/n/todo.org" "id"
+                                        (lambda (name) (equal name "/n/todo.org_trash")))
+                 "/n/todo-id.org_trash")))
+
+(ert-deftest techo-sync-test-trash-name-none-when-both-are-taken ()
+  "Both trash names taken: none, and the move waits."
+  (should-not (techo-sync-trash-name "/n/todo.org" "id" #'always)))
+
+(defun techo-sync-test-move-facts (&rest changes)
+  "Return the facts of a trash that nothing stops: n.org to n.org_trash in /n/.
+CHANGES, a plist, change them."
+  (let ((facts (list :direction 'trash :event "was trashed on the server" :name "n.org"
+                     :from "/n/n.org" :to "/n/n.org_trash"
+                     :names '("/n/n.org_trash" "/n/n-a.org_trash")
+                     :shown "/n/n.org_trash" :dir t :where "/n/" :exists t :buffers nil
+                     :auto-save nil :links 1 :writable t :hash "h3" :agreed "h3" :taken nil)))
+    (cl-loop for (key value) on changes by #'cddr
+             do (setq facts (plist-put facts key value)))
+    facts))
+
+(defun techo-sync-test-back-facts (&rest changes)
+  "Return the facts of a move back that nothing stops: n.org_trash to n.org.
+CHANGES, a plist, change them."
+  (apply #'techo-sync-test-move-facts
+         (append changes (list :direction 'untrash :event "is on the server again"
+                               :from "/n/n.org_trash" :to "/n/n.org" :shown "/n/n.org"))))
+
+(ert-deftest techo-sync-test-move-problem-none ()
+  "A trash, a purge or an untrash nothing holds moves."
+  (should-not (techo-sync-move-problem (techo-sync-test-move-facts)))
+  (should-not (techo-sync-move-problem
+               (techo-sync-test-move-facts :event "was purged on the server")))
+  (should-not (techo-sync-move-problem (techo-sync-test-back-facts))))
+
+(ert-deftest techo-sync-test-move-problem-a-directory-gone ()
+  "A directory not there (unmounted?) holds the move, which goes once it is back."
+  (should (equal (techo-sync-move-problem (techo-sync-test-move-facts :dir nil :exists nil))
+                 "n.org was trashed on the server, but /n/ is not there (unmounted?): it \
+moves once that is back")))
+
+(ert-deftest techo-sync-test-move-problem-the-file-gone ()
+  "A file gone from disk: nothing moves."
+  (should (equal (techo-sync-move-problem (techo-sync-test-move-facts :exists nil))
+                 "n.org was trashed on the server, but n.org is gone from disk: nothing moves"))
+  (should (equal (techo-sync-move-problem (techo-sync-test-back-facts :exists nil))
+                 "n.org is on the server again, but n.org_trash is gone from disk: nothing \
+moves")))
+
+(ert-deftest techo-sync-test-move-problem-both-trash-names-taken ()
+  "Both trash names taken hold the move, naming both."
+  (should (equal (techo-sync-move-problem (techo-sync-test-move-facts :to nil :shown nil))
+                 "n.org was trashed on the server, but n.org_trash and n-a.org_trash are \
+both taken: move one away, then poll again")))
+
+(ert-deftest techo-sync-test-move-problem-a-buffer-on-either-name ()
+  "A buffer that visits the file, or its new name, holds the move, and is named."
+  (should (equal (techo-sync-move-problem
+                  (techo-sync-test-move-facts :buffers '(("n.org<2>" . "/n/n.org"))))
+                 "n.org was trashed on the server: n.org is open in buffer n.org<2>: close \
+it, then poll, and n.org moves to /n/n.org_trash"))
+  (should (equal (techo-sync-move-problem
+                  (techo-sync-test-back-facts :buffers '(("n.org" . "/n/n.org"))))
+                 "n.org is on the server again: n.org is open in buffer n.org: close it, \
+then poll, and n.org_trash moves to /n/n.org")))
+
+(ert-deftest techo-sync-test-move-problem-a-newer-auto-save ()
+  "An auto-save file newer than the file holds the move (J10)."
+  (should (equal (techo-sync-move-problem (techo-sync-test-move-facts :auto-save "/n/#n.org#"))
+                 "n.org was trashed on the server: n.org has unsaved work in its auto-save \
+file, /n/#n.org#: recover it with M-x recover-file, or delete the auto-save file, then \
+poll again")))
+
+(ert-deftest techo-sync-test-move-problem-a-second-name ()
+  "A second name, a hard link, holds the move, which would leave it behind."
+  (should (equal (techo-sync-move-problem (techo-sync-test-move-facts :links 2))
+                 "n.org was trashed on the server: n.org has a second name, a hard link, \
+which a move would leave behind: remove the other name, then poll again")))
+
+(ert-deftest techo-sync-test-move-problem-a-read-only-directory ()
+  "A read-only directory holds the move, which makes a new name there."
+  (should (equal (techo-sync-move-problem (techo-sync-test-move-facts :writable nil))
+                 "n.org was trashed on the server: n.org is in a read-only directory, where \
+a move makes a new name: make the directory writable, then poll again")))
+
+(ert-deftest techo-sync-test-move-problem-bytes-not-those-agreed ()
+  "Bytes not those agreed stop the move: an edit not sent, or a trash edited.
+Each direction says so in its own words, and the way out; a purge's
+words say the text is kept and why it cannot be sent."
+  (should (equal (techo-sync-move-problem (techo-sync-test-move-facts :hash "h4"))
+                 "n.org was trashed on the server while it holds an edit not sent: kept \
+here"))
+  (should (equal (techo-sync-move-problem
+                  (techo-sync-test-move-facts :hash nil :event "was purged on the server"))
+                 "n.org was purged on the server: it holds an edit not sent; its text is \
+kept here, and Techo cannot send it, since the Note no longer exists on the server"))
+  (should (equal (techo-sync-move-problem (techo-sync-test-back-facts :hash "h4"))
+                 "n.org is on the server again: n.org_trash, where its text is kept, \
+changed on disk since it was trashed: put back what it held and poll again, or forget \
+the Note with M-x techo-sync-forget in its buffer")))
+
+(ert-deftest techo-sync-test-move-problem-a-taken-name-is-never-overwritten ()
+  "A move back onto a name taken waits, never overwriting; the words say by what.
+Another file; another Note's file, which renaming stops syncing; a
+file holding this same Note; a name another Note's record holds."
+  (dolist (case '((file "n.org is on the server again, but another file is at n.org: move \
+it away, then poll again, and n.org_trash moves back")
+                  (note "n.org is on the server again, but n.org is the file of another \
+Note Techo syncs: rename it, which stops syncing it, or forget that Note, then poll \
+again, and n.org_trash moves back")
+                  (same "n.org is on the server again, but n.org holds this same Note \
+already, saved there since its trash: keep one of n.org and n.org_trash and remove the \
+other, then poll again")
+                  (claimed "n.org is on the server again, but another Note Techo syncs \
+names n.org: forget that Note, then poll again, and n.org_trash moves back")))
+    (should (equal (list (car case)
+                         (techo-sync-move-problem (techo-sync-test-back-facts :taken (car case))))
+                   case))))
+
+(ert-deftest techo-sync-test-move-recovery-finishes-one-file ()
+  "Both names on one file, as a kill between the two steps leaves it: finished."
+  (should (eq (techo-sync-move-recovery '(:from t :to t :same t)) 'finish)))
+
+(ert-deftest techo-sync-test-move-recovery-acknowledges-the-new-name-alone ()
+  "Only the new name there: it moved, acknowledged whatever its bytes."
+  (should (eq (techo-sync-move-recovery '(:to t)) 'acknowledge)))
+
+(ert-deftest techo-sync-test-move-recovery-retires-the-old-name-alone ()
+  "Only the old name there: it never moved, retired, owed again."
+  (should (eq (techo-sync-move-recovery '(:from t)) 'retire)))
+
+(ert-deftest techo-sync-test-move-recovery-keeps-an-intent-with-nothing-there ()
+  "Neither name there, their directory there or not (unmounted?): the intent stays."
+  (should (eq (techo-sync-move-recovery nil) 'absent)))
+
+(ert-deftest techo-sync-test-move-recovery-keeps-an-intent-with-two-files ()
+  "Both names there as two different files: the intent stays, nothing deleted.
+Never dropped, whatever the bytes at either name."
+  (should (eq (techo-sync-move-recovery '(:from t :to t)) 'both)))
 
 (ert-deftest techo-sync-test-a-note-behind-is-settled-by-its-base ()
   "The highest revision known to wait is kept, with the newest words.
@@ -3828,8 +4071,9 @@ written in Org's form."
                (lambda (&rest _) (error "Something unexpected"))))
       (techo-sync-poll)
       (techo-sync-test-reply (techo-sync-test-page 2 2))
-      (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
-                                                          techo-sync-test-id 2))))
+      ;; A new body, so the read goes the write's way (M2d1: a read that
+      ;; changes nothing but the revision writes nothing).
+      (techo-sync-test-reply (techo-sync-test-read-answer)))
     (should (techo-sync-test-said "Something unexpected" (techo-sync-feed-stop)))
     (should (= 1 (cl-count-if (lambda (l) (techo-sync-test-said "the feed stopped"
                                                                 (nth 2 l)))
@@ -6773,17 +7017,22 @@ the Note still in review, and says so; keeping the file then sends it."
   "A Note whose node is gone on the server: its merge is not undone.
 Undone before the node went, its review does not take the server's
 version, which the server no longer holds.  Either way nothing changes,
-nothing is sent, and the person is told why."
+nothing is sent, and the person is told why.  At rest, the purge moved
+its file to its local trash, where the record finds it; in review, it
+stayed (M2d1)."
   (dolist (undone '(nil t))
     (techo-sync-test-session
       (techo-sync-test-merged t)
       (when undone (techo-sync-undo-merge "n.org"))
       (techo-sync-test-gone)
-      (let ((record (techo-sync-test-record)) (bytes (techo-sync-test-bytes "n.org")))
+      (let* ((record (techo-sync-test-record)) (file (plist-get record :file))
+             (bytes (techo-sync-test-bytes file)))
+        (should (equal (list undone (file-name-nondirectory file))
+                       (list undone (if undone "n.org" "n.org_trash"))))
         (if undone
-            (let ((this-command 'techo-sync-resolve)) (techo-sync-resolve "n.org" t))
-          (techo-sync-undo-merge "n.org"))
-        (should (equal (list undone (techo-sync-test-record) (techo-sync-test-bytes "n.org")
+            (let ((this-command 'techo-sync-resolve)) (techo-sync-resolve file t))
+          (techo-sync-undo-merge file))
+        (should (equal (list undone (techo-sync-test-record) (techo-sync-test-bytes file)
                              techo-sync-test-wire)
                        (list undone record bytes nil)))
         (should (equal (list undone
@@ -7769,9 +8018,11 @@ The revision that waits is its item's."
 
 (ert-deftest techo-sync-test-a-deleted-node-marks-its-note-gone ()
   "An item whose node is null marks its Note gone on the server; the feed goes on.
-The person is told once; the file and the base stay.  A later poll
-does not try the Note again, though it was behind, and passes over
-its items that show no node."
+Gone and purged (M2d1): its file is owed a move to its local trash,
+which its open buffer holds, and the person is told so once; the
+base stays.  Once the buffer is killed, the next poll moves the file.
+A later poll does not try the Note again, though it was behind, and
+passes over its items that show no node."
   (techo-sync-test-session
     (techo-sync-test-two-notes)
     (let ((bytes (techo-sync-test-bytes "n.org")) (buffer (techo-sync-test-edited "n.org")))
@@ -7790,21 +8041,28 @@ its items that show no node."
         (techo-sync-test-kill buffer))
       (should (string-search "bread" (techo-sync-test-bytes "o/o.org")))
       (should (techo-sync-test-said "deleted" (plist-get (techo-sync-test-record) :gone)))
-      (should (= 1 (techo-sync-test-told "\\`n\\.org is gone on the server")))
-      (should (techo-sync-test-said "\\`gone on the server: " (techo-sync-behind "n.org")))
+      (should (plist-get (techo-sync-test-record) :purged))
+      (should (= 0 (techo-sync-test-told "\\`n\\.org is gone on the server")))
+      (should (= 1 (techo-sync-test-told "\\`n\\.org was purged on the server: n\\.org is open \
+in buffer n\\.org: close it, then poll, and n\\.org moves to .*n\\.org_trash\\'")))
+      (should (techo-sync-test-said "\\`n\\.org was purged on the server: it moves to \
+.*n\\.org_trash at the next poll\\'" (techo-sync-behind "n.org")))
       (should (equal (list (techo-sync-field :cursor) (techo-sync-feed-stop)
                            (techo-sync-test-bytes "n.org")
                            (plist-get (plist-get (techo-sync-test-record) :base) :revision))
                      (list "c3" nil bytes 1)))
-      ;; Closed now, but gone: not tried again, and its later items with
-      ;; no node are passed over.
+      ;; Closed now: the poll moves it.  Gone: not tried again, and its
+      ;; later items with no node are passed over.
       (techo-sync-poll)
       (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c3"))))
       (techo-sync-test-reply (techo-sync-test-items
                               (techo-sync-test-item 4 techo-sync-test-id 4 "purge" :null)))
       (should (equal (list (techo-sync-field :cursor) techo-sync-test-wire
-                           (techo-sync-test-bytes "n.org"))
-                     (list "c4" nil bytes))))))
+                           (file-exists-p "n.org") (techo-sync-test-bytes "n.org_trash")
+                           (plist-get (techo-sync-test-record) :file))
+                     (list "c4" nil nil bytes (file-truename "n.org_trash"))))
+      (should (techo-sync-test-said "\\`n\\.org was purged on the server: its text is kept in \
+.*n\\.org_trash\\'" (techo-sync-behind "n.org"))))))
 
 (ert-deftest techo-sync-test-a-read-answering-404-marks-its-note-gone ()
   "A 404 to the read of n.org's node marks it gone on the server.
@@ -7821,6 +8079,897 @@ o.org's change after it is taken, and the cursor moves on."
     (should-not (techo-sync-test-behind))
     (should (string-search "bread" (techo-sync-test-bytes "o/o.org")))
     (should (equal (list (techo-sync-field :cursor) (techo-sync-feed-stop)) '("c2" nil)))))
+
+;;;; The local trash (M2d1): the shell
+
+(defun techo-sync-test-trash-item (seq revision &optional op fields)
+  "Return the item SEQ, by OP, `trash' by default: n.org's node REVISION, trashed.
+As the list shows a node, its body unchanged since revision 1 (snapshot
+1).  FIELDS, an alist, change it."
+  (techo-sync-test-item seq techo-sync-test-id revision (or op "trash")
+                        (append `((kind . "note") (state . "trashed") (snapshot . 1)
+                                  (props . ,(make-hash-table)))
+                                fields)))
+
+(defun techo-sync-test-untrash-item (seq revision)
+  "Return the item SEQ, an untrash: n.org's node at REVISION, active again."
+  (techo-sync-test-trash-item seq revision "untrash" '((state . "active"))))
+
+(defun techo-sync-test-purge-item (seq revision)
+  "Return the item SEQ, a purge of n.org's node at REVISION: no node."
+  (techo-sync-test-item seq techo-sync-test-id revision "purge" :null))
+
+(defun techo-sync-test-enrolled-note ()
+  "Create n.org, enrolled as a file the person enrolled is.
+Its drawer is enrolment's, with no tags line: a write of the server's
+version would add one, so its bytes show that nothing is written."
+  (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))
+  (techo-sync-test-created))
+
+(defun techo-sync-test-inode (file)
+  "Return FILE's inode and device."
+  (file-attribute-file-identifier (file-attributes file)))
+
+(defun techo-sync-test-polled (&rest items)
+  "Poll, and answer the page of ITEMS."
+  (techo-sync-poll)
+  (techo-sync-test-reply (apply #'techo-sync-test-items items)))
+
+(defun techo-sync-test-trashed ()
+  "Create n.org, enrolled, and poll a page that trashes it; return its bytes.
+The page moves it to its trash."
+  (techo-sync-test-enrolled-note)
+  (let ((bytes (techo-sync-test-bytes "n.org")))
+    (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+    (should (equal (list (file-exists-p "n.org") (techo-sync-test-bytes "n.org_trash"))
+                   (list nil bytes)))
+    bytes))
+
+(defun techo-sync-test-bytes-or-nil (file)
+  "Return FILE's bytes decoded from UTF-8, or nil when it is not there."
+  (and (file-exists-p file) (techo-sync-test-bytes file)))
+
+(defun techo-sync-test-told-once (regexp)
+  "Check that exactly one line shown to the person matches REGEXP."
+  (should (equal (list regexp (techo-sync-test-told regexp)) (list regexp 1))))
+
+(ert-deftest techo-sync-test-a-trashed-note-moves-to-its-local-trash ()
+  "A trash item changes the state alone: nothing is written, the file moves.
+To NAME_trash.  Only the page is asked; the file made by enrolment,
+with no tags line, moves whole, its bytes and its inode; the base is
+the trashed node; the record keeps where the text came from, and the
+trash file is not enrolled.  The person is told once, by its name."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")) (sent (length techo-sync-test-sent)))
+      (let ((inode (techo-sync-test-inode "n.org")))
+        (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+        (should (equal (techo-sync-test-inode "n.org_trash") inode)))
+      (should (equal (mapcar (lambda (r) (plist-get r :url)) (nthcdr sent techo-sync-test-sent))
+                     (list (techo-sync-test-page-url "c0"))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (file-exists-p "n.org") (techo-sync-test-bytes "n.org_trash")
+                             (plist-get (plist-get record :base) :state)
+                             (plist-get (plist-get record :base) :revision)
+                             (plist-get record :file) (plist-get record :trash)
+                             (plist-get record :intent) (techo-sync-field :enrolled)
+                             (techo-sync-field :cursor) (techo-sync-feed-stop) techo-sync-test-wire)
+                       (list nil bytes "trashed" 2 (file-truename "n.org_trash")
+                             (list :from (file-truename "n.org")) nil nil "c1" nil nil))))
+      (techo-sync-test-told-once "\\`n\\.org was trashed on the server: its text is in \
+.*/n\\.org_trash, and it comes back if untrashed\\'")
+      ;; Nothing is owed now: a poll moves nothing more.
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 1))
+      (should (equal (list (techo-sync-test-bytes "n.org_trash") (file-exists-p "n.org"))
+                     (list bytes nil))))))
+
+(ert-deftest techo-sync-test-an-untrashed-note-moves-back ()
+  "An untrash item changes the state alone: nothing is written; it moves back.
+Byte for byte, its inode kept, the trash file gone; the base active;
+the name enrolled again, with the save hook; the person told once.  An
+edit of the server's then lands in the file as any does."
+  (techo-sync-test-session
+    (let ((bytes (techo-sync-test-trashed)))
+      (remove-hook 'after-save-hook #'techo-sync--after-save)
+      (let ((inode (techo-sync-test-inode "n.org_trash")))
+        (techo-sync-test-polled (techo-sync-test-untrash-item 2 3))
+        (should (equal (techo-sync-test-inode "n.org") inode)))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (techo-sync-test-bytes "n.org") (file-exists-p "n.org_trash")
+                             (plist-get (plist-get record :base) :state)
+                             (plist-get (plist-get record :base) :revision)
+                             (plist-get record :file) (plist-get record :trash)
+                             (techo-sync-field :enrolled)
+                             (and (memq #'techo-sync--after-save after-save-hook) t))
+                       (list bytes nil "active" 3 (file-truename "n.org") nil
+                             (list (file-truename "n.org")) t))))
+      (techo-sync-test-told-once "\\`n\\.org is on the server again: it is back from \
+n\\.org_trash\\'")
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-item 3 techo-sync-test-id 4)))
+      (techo-sync-test-reply (techo-sync-test-read-answer))
+      (should (string-search "bread" (techo-sync-test-bytes "n.org"))))))
+
+(ert-deftest techo-sync-test-a-trash-and-untrash-in-one-page-move-nothing ()
+  "A trash and an untrash in one page: each item shows the node now, active.
+The trash item is taken as the node is, active; the untrash's is held.
+Nothing moves."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-polled (techo-sync-test-trash-item 1 2 nil '((state . "active")
+                                                                    (revision . 3)))
+                              (techo-sync-test-untrash-item 2 3))
+      (should (equal (list (techo-sync-test-bytes-or-nil "n.org") (file-exists-p "n.org_trash")
+                           (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                           (plist-get (plist-get (techo-sync-test-record) :base) :state)
+                           (techo-sync-field :cursor) techo-sync-test-wire)
+                     (list bytes nil 3 "active" "c2" nil))))))
+
+(ert-deftest techo-sync-test-a-purged-note-moves-to-its-local-trash ()
+  "A purge of a Note at rest marks it gone and purged, and moves its file.
+The base stays; the person is told once, the purge's words, not gone's."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (file-exists-p "n.org") (techo-sync-test-bytes "n.org_trash")
+                             (and (plist-get record :gone) t) (plist-get record :purged)
+                             (plist-get record :trash) (techo-sync-field :enrolled)
+                             (plist-get (plist-get record :base) :revision)
+                             (techo-sync-field :cursor) (techo-sync-feed-stop))
+                       (list nil bytes t t (list :from (file-truename "n.org")) nil 1 "c1"
+                             nil))))
+      (techo-sync-test-told-once "\\`n\\.org was purged on the server: its text is kept in \
+.*/n\\.org_trash\\'")
+      (should (= 0 (techo-sync-test-told "is gone on the server"))))))
+
+(ert-deftest techo-sync-test-a-purge-of-a-note-in-the-trash-moves-nothing ()
+  "A purge of a Note whose text is in its trash moves nothing, and says it is kept."
+  (techo-sync-test-session
+    (let ((bytes (techo-sync-test-trashed)))
+      (techo-sync-test-polled (techo-sync-test-purge-item 2 3))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (file-exists-p "n.org") (techo-sync-test-bytes "n.org_trash")
+                             (plist-get record :purged) (plist-get record :file)
+                             (directory-files "." nil "\\`n"))
+                       (list nil bytes t (file-truename "n.org_trash") '("n.org_trash")))))
+      (techo-sync-test-told-once "\\`n\\.org was purged on the server: its text is kept in \
+.*/n\\.org_trash\\'"))))
+
+(ert-deftest techo-sync-test-a-purged-note-with-an-unsent-edit-stays ()
+  "A purge of a Note with an edit not sent: it stays, gone and purged, saying so.
+Its file keeps the edit; a later poll moves nothing."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 1))
+      (should (equal (list (techo-sync-test-bytes "n.org") (file-exists-p "n.org_trash")
+                           (plist-get (techo-sync-test-record) :purged))
+                     (list bytes nil t)))
+      (let ((words "\\`n\\.org was purged on the server: it holds an edit not sent; its \
+text is kept here, and Techo cannot send it, since the Note no longer exists on the \
+server\\'"))
+        (techo-sync-test-told-once words)
+        (should (techo-sync-test-said words (techo-sync-behind "n.org")))))))
+
+(ert-deftest techo-sync-test-a-file-changed-on-disk-stays-at-a-purge ()
+  "A purge of a Note whose file another program changed: it stays, saying so."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (with-temp-file "n.org" (insert (techo-sync-test-text nil "* theirs\n")))
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+      (should (equal (list (techo-sync-test-bytes "n.org") (file-exists-p "n.org_trash"))
+                     (list bytes nil)))
+      (techo-sync-test-told-once "\\`n\\.org was purged on the server: it holds an edit not \
+sent; its text is kept here, and Techo cannot send it, since the Note no longer exists \
+on the server\\'"))))
+
+(ert-deftest techo-sync-test-a-read-404-moves-nothing ()
+  "A read that answers 404 marks the Note gone, never purged: the file stays.
+A later poll moves nothing."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2))
+      (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 1))
+      (should (equal (list (and (plist-get (techo-sync-test-record) :gone) t)
+                           (plist-get (techo-sync-test-record) :purged)
+                           (techo-sync-test-bytes-or-nil "n.org") (file-exists-p "n.org_trash"))
+                     (list t nil bytes nil))))))
+
+(ert-deftest techo-sync-test-a-move-waits-for-an-open-buffer ()
+  "A Note open in a buffer is trashed: nothing is written, and its move waits.
+Nothing is done to the buffer: its text, its modified flag and its undo
+history stay, and the file its bytes and its inode, though the file
+was made by enrolment, with no tags line.  The words name the buffer,
+once, a tick telling nothing again; closed, the next poll moves the
+file."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let* ((bytes (techo-sync-test-bytes "n.org")) (buffer (techo-sync-test-seeded "n.org"))
+           (inode (techo-sync-test-inode "n.org"))
+           (undo (buffer-local-value 'buffer-undo-list buffer))
+           (words "\\`n\\.org was trashed on the server: n\\.org is open in buffer n\\.org: \
+close it, then poll, and n\\.org moves to .*/n\\.org_trash\\'"))
+      (unwind-protect
+          (progn
+            (should undo)
+            (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+            (techo-sync--background #'techo-sync--poll)
+            (techo-sync-test-reply (techo-sync-test-empty-page 1))
+            (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-inode "n.org")
+                                 (file-exists-p "n.org_trash")
+                                 (plist-get (plist-get (techo-sync-test-record) :base) :state)
+                                 (with-current-buffer buffer
+                                   (list (buffer-string) (buffer-modified-p) buffer-file-name
+                                         (eq buffer-undo-list undo))))
+                           (list bytes inode nil "trashed"
+                                 (list bytes nil (expand-file-name "n.org") t))))
+            (techo-sync-test-told-once words)
+            (should (techo-sync-test-said words (techo-sync-behind "n.org"))))
+        (kill-buffer buffer))
+      (techo-sync-poll)
+      (should (equal (list (file-exists-p "n.org") (techo-sync-test-bytes "n.org_trash"))
+                     (list nil bytes))))))
+
+(ert-deftest techo-sync-test-a-move-waits-for-a-buffer-on-the-target ()
+  "A buffer on the name a file moves to holds the move, either way."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((buffer (find-file-noselect "n.org_trash")))
+      (unwind-protect
+          (progn
+            (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+            (should (file-exists-p "n.org"))
+            (techo-sync-test-told-once "\\`n\\.org was trashed on the server: n\\.org_trash is \
+open in buffer n\\.org_trash: close it, then poll, and n\\.org moves to .*/n\\.org_trash\\'"))
+        (kill-buffer buffer)))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-empty-page 1))
+    (should (file-exists-p "n.org_trash"))
+    (let ((buffer (find-file-noselect "n.org")))
+      (unwind-protect
+          (progn
+            (techo-sync-test-polled (techo-sync-test-untrash-item 2 3))
+            (should (equal (list (file-exists-p "n.org") (file-exists-p "n.org_trash"))
+                           '(nil t)))
+            (techo-sync-test-told-once "\\`n\\.org is on the server again: n\\.org is open \
+in buffer n\\.org: close it, then poll, and n\\.org_trash moves to .*/n\\.org\\'"))
+        (kill-buffer buffer)))))
+
+(ert-deftest techo-sync-test-a-move-waits-for-a-newer-auto-save ()
+  "An auto-save file newer than the file holds its move (J10), till it goes.
+A purge's: a trash's write is held by it before (J10)."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((auto-save (with-temp-buffer
+                       (let ((buffer-file-name (expand-file-name "n.org")))
+                         (make-auto-save-file-name)))))
+      (write-region "unsaved\n" nil auto-save nil 'silent)
+      (set-file-times auto-save (time-add nil 60))
+      (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+      (should (file-exists-p "n.org"))
+      (techo-sync-test-told-once "\\`n\\.org was purged on the server: n\\.org has unsaved \
+work in its auto-save file, .*: recover it with M-x recover-file, or delete the \
+auto-save file, then poll again\\'")
+      (delete-file auto-save)
+      (techo-sync-poll)
+      (should (equal (list (file-exists-p "n.org") (file-exists-p "n.org_trash")) '(nil t))))))
+
+(ert-deftest techo-sync-test-a-move-waits-for-a-second-name-or-a-read-only-directory ()
+  "A real hard link, or a read-only directory, holds the move, saying so.
+A purge's: a trash's write is held by them before (J3, J7)."
+  (dolist (cause '(link directory))
+    (techo-sync-test-session
+      (techo-sync-test-enrolled-note)
+      (if (eq cause 'link) (add-name-to-file "n.org" "other.org")
+        (set-file-modes default-directory #o555))
+      (unwind-protect
+          (progn
+            (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+            (should (equal (list cause (file-exists-p "n.org") (file-exists-p "n.org_trash"))
+                           (list cause t nil)))
+            (techo-sync-test-told-once
+             (if (eq cause 'link) "\\`n\\.org was purged on the server: n\\.org has a second \
+name, a hard link, which a move would leave behind"
+               "\\`n\\.org was purged on the server: n\\.org is in a read-only directory")))
+        (set-file-modes default-directory #o755)))))
+
+(ert-deftest techo-sync-test-untrash-never-overwrites-a-file-on-its-name ()
+  "A move back onto a name another file took waits, and never overwrites it.
+Once that file is gone, the next poll moves the text back."
+  (techo-sync-test-session
+    (let ((bytes (techo-sync-test-trashed)))
+      (write-region "a new file\n" nil "n.org" nil 'silent)
+      (techo-sync-test-polled (techo-sync-test-untrash-item 2 3))
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-bytes "n.org_trash")
+                           (plist-get (plist-get (techo-sync-test-record) :base) :state))
+                     (list "a new file\n" bytes "active")))
+      (techo-sync-test-told-once "\\`n\\.org is on the server again, but another file is at \
+n\\.org: move it away, then poll again, and n\\.org_trash moves back\\'")
+      (rename-file "n.org" "mine.org")
+      (techo-sync-poll)
+      (should (equal (list (techo-sync-test-bytes "n.org") (file-exists-p "n.org_trash")
+                           (techo-sync-test-bytes "mine.org"))
+                     (list bytes nil "a new file\n"))))))
+
+(ert-deftest techo-sync-test-a-taken-trash-name-takes-the-id ()
+  "A taken trash name takes the Note's ID; both taken, the move waits, naming both.
+The file at a taken name is never touched."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org"))
+          (second (format "n-%s.org_trash" techo-sync-test-id)))
+      (write-region "other\n" nil "n.org_trash" nil 'silent)
+      (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+      (should (equal (list (file-exists-p "n.org") (techo-sync-test-bytes second)
+                           (techo-sync-test-bytes "n.org_trash")
+                           (plist-get (techo-sync-test-record) :file))
+                     (list nil bytes "other\n" (file-truename second))))))
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (write-region "other\n" nil "n.org_trash" nil 'silent)
+    (make-symbolic-link "nowhere" (format "n-%s.org_trash" techo-sync-test-id))
+    (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+    (should (file-exists-p "n.org"))
+    (techo-sync-test-told-once (format "\\`n\\.org was trashed on the server, but n\\.org_trash \
+and n-%s\\.org_trash are both taken: move one away, then poll again\\'" techo-sync-test-id))))
+
+(ert-deftest techo-sync-test-the-trash-file-is-not-enrolled-and-its-save-sends-nothing ()
+  "A save of the trash file is not taken: nothing is sent to a trashed node."
+  (techo-sync-test-session
+    (techo-sync-test-trashed)
+    (let ((record (techo-sync-test-record)) (sent (length techo-sync-test-sent))
+          (buffer (find-file-noselect "n.org_trash")))
+      (add-hook 'after-save-hook #'techo-sync--after-save)
+      (unwind-protect
+          (with-current-buffer buffer
+            (goto-char (point-max))
+            (insert "* by hand\n")
+            (let ((make-backup-files nil)) (save-buffer)))
+        (kill-buffer buffer)
+        (remove-hook 'after-save-hook #'techo-sync--after-save))
+      (should (equal (list (techo-sync-field :enrolled) (length techo-sync-test-sent)
+                           techo-sync-test-wire (techo-sync-test-record))
+                     (list nil sent nil record))))))
+
+(ert-deftest techo-sync-test-an-edited-trash-file-holds-its-untrash-saying-the-way-out ()
+  "A trash file edited by hand holds its move back, saying how to get out.
+The untrash is taken, writing nothing.  Put back as it was, the next
+poll moves it back."
+  (techo-sync-test-session
+    (let ((bytes (techo-sync-test-trashed))
+          (words "\\`n\\.org is on the server again: n\\.org_trash, where its text is kept, \
+changed on disk since it was trashed: put back what it held and poll again, or forget the \
+Note with M-x techo-sync-forget in its buffer\\'"))
+      (write-region (concat bytes "* by hand\n") nil "n.org_trash" nil 'silent)
+      (techo-sync-test-polled (techo-sync-test-untrash-item 2 3))
+      (should (equal (list (file-exists-p "n.org")
+                           (plist-get (plist-get (techo-sync-test-record) :base) :state))
+                     '(nil "active")))
+      (techo-sync-test-told-once words)
+      (should (techo-sync-test-said words (techo-sync-behind "n.org")))
+      (write-region bytes nil "n.org_trash" nil 'silent)
+      (techo-sync-poll)
+      (should (equal (list (techo-sync-test-bytes "n.org") (file-exists-p "n.org_trash"))
+                     (list bytes nil))))))
+
+(ert-deftest techo-sync-test-an-edited-trash-file-holds-a-write-into-it-saying-the-way-out ()
+  "A trash file edited by hand holds a write of the server's version into it.
+An untrash with an edit, read: the words say how to get out, not that
+merging is not done."
+  (techo-sync-test-session
+    (let ((bytes (techo-sync-test-trashed)))
+      (write-region (concat bytes "* by hand\n") nil "n.org_trash" nil 'silent)
+      (techo-sync-test-polled (techo-sync-test-trash-item 2 3 "untrash"
+                                                          '((state . "active") (snapshot . 3))))
+      (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :state)
+                           techo-sync-test-wire)
+                     '("trashed" nil)))
+      (should (equal (techo-sync-test-behind :why)
+                     "n.org_trash, where the text of n.org is kept, changed on disk since it was \
+trashed: put back what it held and poll again, or forget the Note with M-x techo-sync-forget \
+in its buffer")))))
+
+(ert-deftest techo-sync-test-a-trashed-note-with-a-local-edit-stays-behind-saying-so ()
+  "A trash item for a Note with an edit not sent: behind, its file kept, saying so.
+The next poll's judge keeps those words, and `techo-sync-behind' says them."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+      (should (equal (list (techo-sync-test-bytes "n.org") (file-exists-p "n.org_trash")
+                           (plist-get (plist-get (techo-sync-test-record) :base) :state)
+                           (techo-sync-test-behind :why))
+                     (list bytes nil "active" "the Note was trashed on the server while it \
+holds an edit not sent: kept here")))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 1))
+      (should (equal (list (techo-sync-test-behind :why) (techo-sync-behind "n.org")
+                           techo-sync-test-wire)
+                     (list "the Note was trashed on the server while it holds an edit not sent: \
+kept here"
+                           "revision 2 waits: the Note was trashed on the server while it holds \
+an edit not sent: kept here"
+                           nil))))))
+
+(ert-deftest techo-sync-test-a-tags-item-is-written-not-taken-as-state-alone ()
+  "An item that changes the tags, its body unchanged, is written, not taken as state."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2 "tags"
+                                                  `((kind . "note") (snapshot . 1)
+                                                    (tags . ["home"])
+                                                    (props . ,(make-hash-table)))))
+    (should (string-search ":TECHO_TAGS: [\"home\"]" (techo-sync-test-bytes "n.org")))))
+
+(ert-deftest techo-sync-test-a-trash-item-waits-for-a-write-not-acknowledged ()
+  "A trash while a write into the file is not acknowledged: behind, nothing moved.
+The base stays; the words are the write's."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((techo-note-sync-function (lambda (_) (signal 'techo-note-write-failed '(sync)))))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2))
+      (techo-sync-test-reply (techo-sync-test-read-answer)))
+    (should (plist-get (techo-sync-test-record) :intent))
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :behind nil))
+    (cl-letf (((symbol-function 'techo-sync--recover-intents) #'ignore))
+      (techo-sync-test-polled (techo-sync-test-trash-item 2 3)))
+    (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :state)
+                         (file-exists-p "n.org_trash"))
+                   '("active" nil)))
+    (should (techo-sync-test-said "\\`a write of the server's version into n\\.org is not \
+acknowledged yet" (techo-sync-test-behind :why)))))
+
+(ert-deftest techo-sync-test-a-trash-after-an-archive-settles-the-note-behind ()
+  "A Note behind an archive it does not take is settled by a later trash it takes.
+Its read showed the archive (`:tried'), so no read goes for it; the
+trash, a change of state alone, takes the base past it."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :behind
+                                       '(:revision 2 :why "archived" :tried 2)))
+    (techo-sync-test-polled (techo-sync-test-trash-item 1 3))
+    (should (equal (list (techo-sync-test-behind)
+                         (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                         (file-exists-p "n.org_trash"))
+                   '(nil 3 t)))))
+
+(ert-deftest techo-sync-test-a-trash-read-at-a-catch-up-writes-nothing ()
+  "A Note behind, read and found trashed, its content the base's: nothing written.
+Not the file, made by enrolment with no tags line, nor its open buffer,
+whose undo history stays; the move waits for the buffer."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :behind
+                                       '(:revision 2 :why "a stand-in")))
+    (let* ((bytes (techo-sync-test-bytes "n.org")) (inode (techo-sync-test-inode "n.org"))
+           (buffer (techo-sync-test-seeded "n.org"))
+           (undo (buffer-local-value 'buffer-undo-list buffer)))
+      (unwind-protect
+          (progn
+            (techo-sync-poll)
+            (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+            (techo-sync-test-reply (techo-sync-test-answer
+                                    200 (techo-sync-test-node techo-sync-test-id 2
+                                                              '((state . "trashed")))))
+            (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-inode "n.org")
+                                 (plist-get (plist-get (techo-sync-test-record) :base) :state)
+                                 (techo-sync-test-behind)
+                                 (with-current-buffer buffer
+                                   (list (buffer-modified-p) (eq buffer-undo-list undo))))
+                           (list bytes inode "trashed" nil '(nil t)))))
+        (kill-buffer buffer)))))
+
+(ert-deftest techo-sync-test-a-trash-read-after-the-note-changed-is-not-taken-so ()
+  "A trashed node read while the Note took an edit, or a write not acknowledged:
+the read goes the write's way, which holds it."
+  (dolist (change '(edit intent))
+    (techo-sync-test-session
+      (techo-sync-test-enrolled-note)
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (plist-put (techo-sync-test-record) :behind
+                                         '(:revision 2 :why "a stand-in")))
+      (techo-sync-poll)
+      (pcase change
+        ('edit (techo-sync-test-save (techo-sync-test-text nil "* mine\n")))
+        (_ (techo-store-put-record techo-sync--store techo-sync-test-id
+                                   (plist-put (techo-sync-test-record) :intent
+                                              '(:before "x" :after "y")))))
+      (techo-sync-test-reply (techo-sync-test-answer
+                              200 (techo-sync-test-node techo-sync-test-id 2
+                                                        '((state . "trashed")))))
+      (should (equal (list change
+                           (plist-get (plist-get (techo-sync-test-record) :base) :state)
+                           (techo-sync-test-behind :revision))
+                     (list change "active" 2))))))
+
+(ert-deftest techo-sync-test-commands-find-a-note-in-its-trash-by-its-own-name ()
+  "Resume, resolve and undo, by the Note's own name, find it in its trash.
+None says it is not synced."
+  (techo-sync-test-session
+    (techo-sync-test-trashed)
+    (let ((file (expand-file-name "n.org")))
+      (should-not (condition-case nil (progn (techo-sync-resume file) nil) (user-error t)))
+      (techo-sync-resolve file)
+      (techo-sync-undo-merge file)
+      (should (= 0 (techo-sync-test-told "is not synced"))))))
+
+(ert-deftest techo-sync-test-a-file-put-at-the-old-name-during-the-move-is-kept ()
+  "Another program's file put at the old name during the move keeps that name.
+Between the new name and the old one's removal: the move stops, both
+files stay as they are, and the intent waits, its words naming both."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")) (link (symbol-function 'add-name-to-file)))
+      (cl-letf (((symbol-function 'add-name-to-file)
+                 (lambda (&rest args)
+                   (apply link args)
+                   (write-region "theirs\n" nil "n.org.new" nil 'silent)
+                   (rename-file "n.org.new" "n.org" t))))
+        (techo-sync-test-polled (techo-sync-test-trash-item 1 2)))
+      (should (equal (list (techo-sync-test-bytes-or-nil "n.org")
+                           (techo-sync-test-bytes-or-nil "n.org_trash")
+                           (plist-get (plist-get (techo-sync-test-record) :intent) :move))
+                     (list "theirs\n" bytes 'trash)))
+      (techo-sync-test-told-once "\\`the move of n\\.org to n\\.org_trash is not acknowledged \
+yet: n\\.org and n\\.org_trash are both there, as two different files: Techo deletes \
+neither; remove the one that is not the Note's, then poll again\\'"))))
+
+(ert-deftest techo-sync-test-a-save-of-a-note-trashed-while-open-says-it-is-in-the-trash ()
+  "A Note trashed while open, then edited and saved: its words say it is trashed.
+The trash takes the base, writing nothing; the move waits for the
+buffer.  The save goes, and the server refuses it, `wrong_state': the
+words say the Note is in the server's trash and its text is kept, not
+to change it and save again; `techo-sync-behind' says it is kept."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((buffer (find-file-noselect "n.org")))
+      (add-hook 'after-save-hook #'techo-sync--after-save)
+      (unwind-protect
+          (progn
+            (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+            (should (equal (plist-get (plist-get (techo-sync-test-record) :base) :state)
+                           "trashed"))
+            (with-current-buffer buffer
+              (goto-char (point-max))
+              (insert "* mine\n")
+              (let ((make-backup-files nil)) (save-buffer)))
+            (should (equal (techo-sync-test-header (techo-sync-test-request) "If-Match")
+                           "\"2\""))
+            (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "wrong_state")))))
+        (kill-buffer buffer)
+        (remove-hook 'after-save-hook #'techo-sync--after-save))
+      (techo-sync-test-told-once "\\`n\\.org is in the server's trash, which refused the \
+save: its text is kept here, and nothing can be sent to it while it is trashed\\'")
+      (should (= 0 (techo-sync-test-told "Change the Note and save again")))
+      (should (equal (techo-sync-behind "n.org")
+                     "n.org was trashed on the server while it holds an edit not sent: kept \
+here"))
+      (techo-sync-poll)
+      (should (equal (list (file-exists-p "n.org") (file-exists-p "n.org_trash")) '(t nil))))))
+
+(ert-deftest techo-sync-test-forget-finds-a-note-in-its-trash-by-either-name ()
+  "Forgetting a Note in its trash by its trash file's name or its own forgets it.
+Its text stays; a later untrash moves nothing.  A file never synced
+is said to be so."
+  (dolist (name '("n.org_trash" "n.org"))
+    (techo-sync-test-session
+      (techo-sync-test-trashed)
+      (techo-sync-forget (expand-file-name name))
+      (should (equal (list name (techo-sync-test-record)) (list name nil)))
+      (techo-sync-test-told-once "\\`n\\.org is no longer synced\\'")
+      (techo-sync-test-polled (techo-sync-test-untrash-item 2 3))
+      (should (equal (list name (file-exists-p "n.org") (file-exists-p "n.org_trash"))
+                     (list name nil t)))
+      (techo-sync-forget (expand-file-name "other.org"))
+      (techo-sync-test-told-once "\\`other\\.org was not synced\\'"))))
+
+(ert-deftest techo-sync-test-a-purge-confirmed-after-a-read-404-moves-the-file ()
+  "A Note a read's 404 marked gone is purged when the feed shows its node null.
+The feed's action stays the model's, the item passed over; the shell
+marks it purged, and its file moves to its trash."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-page 2 2))
+      (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+      (should (equal (list (and (plist-get (techo-sync-test-record) :gone) t)
+                           (plist-get (techo-sync-test-record) :purged) (file-exists-p "n.org"))
+                     '(t nil t)))
+      (techo-sync-test-polled (techo-sync-test-purge-item 2 3))
+      (should (equal (list (plist-get (techo-sync-test-record) :purged)
+                           (file-exists-p "n.org") (techo-sync-test-bytes-or-nil "n.org_trash"))
+                     (list t nil bytes)))
+      (techo-sync-test-told-once "\\`n\\.org was purged on the server: its text is kept in \
+.*/n\\.org_trash\\'"))))
+
+(ert-deftest techo-sync-test-a-trash-name-another-note-holds-is-not-taken-again ()
+  "A trash name another Note's record holds is not free, its file gone or not.
+A Note purged into n.org_trash, that file deleted; a second Note at
+n.org, trashed, takes the name with its ID; the first keeps its own."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+    (delete-file "n.org_trash")
+    (techo-sync-test-save (techo-sync-test-other-text) "n.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                        techo-sync-test-other-id 1)))
+    (techo-sync-test-polled
+     (techo-sync-test-item 2 techo-sync-test-other-id 2 "trash"
+                           `((kind . "note") (state . "trashed") (snapshot . 1)
+                             (props . ,(make-hash-table)))))
+    (let ((second (file-truename (format "n-%s.org_trash" techo-sync-test-other-id))))
+      (should (equal (list (plist-get (techo-sync-test-record) :file)
+                           (plist-get (techo-sync-record techo-sync-test-other-id) :file)
+                           (file-exists-p "n.org") (file-exists-p "n.org_trash")
+                           (file-exists-p second))
+                     (list (file-truename "n.org_trash") second nil nil t))))))
+
+(ert-deftest techo-sync-test-a-move-back-onto-a-note-s-file-says-whose-it-is ()
+  "A move back onto a taken name says what took it, and never overwrites it.
+A file holding this same Note; another Note's file; another Note's
+record, its file gone."
+  (dolist (case '(same note claimed))
+    (techo-sync-test-session
+      (techo-sync-test-trashed)
+      (pcase case
+        ('same (copy-file "n.org_trash" "n.org"))
+        (_ (techo-sync-test-save (techo-sync-test-other-text) "n.org")
+           (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                               techo-sync-test-other-id 1)))
+           (when (eq case 'claimed) (delete-file "n.org"))))
+      (let ((there (and (file-exists-p "n.org") (techo-sync-test-bytes "n.org"))))
+        (techo-sync-test-polled (techo-sync-test-untrash-item 2 3))
+        (should (equal (list case (techo-sync-test-bytes-or-nil "n.org")
+                             (file-exists-p "n.org_trash"))
+                       (list case there t))))
+      (techo-sync-test-told-once
+       (pcase case
+         ('same "\\`n\\.org is on the server again, but n\\.org holds this same Note already")
+         ('note "\\`n\\.org is on the server again, but n\\.org is the file of another Note")
+         (_ "\\`n\\.org is on the server again, but another Note Techo syncs names n\\.org"))))))
+
+(ert-deftest techo-sync-test-the-purge-of-a-note-in-review-says-its-ways-out-no-longer-work ()
+  "A purged Note in review is kept, its words not the review's ways out."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :review
+                                       '(:revision 1 :words "resolve it")))
+    (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+    (should (file-exists-p "n.org"))
+    (techo-sync-test-told-once "\\`n\\.org was purged on the server: it was in review; its \
+text is kept here, and Techo cannot send it, since the Note no longer exists on the \
+server\\'")))
+
+(ert-deftest techo-sync-test-a-trash-file-gone-from-disk-is-said-so ()
+  "A local trash deleted by hand: the words say it is gone, not that it keeps text.
+Trashed, then purged, its words say so; on the server again, nothing
+moves back, and the words say why."
+  (techo-sync-test-session
+    (techo-sync-test-trashed)
+    (delete-file "n.org_trash")
+    (should (techo-sync-test-said "\\`n\\.org was trashed on the server, and .*/n\\.org_trash, \
+where its text was kept, is gone from disk\\'" (techo-sync-behind "n.org")))
+    (techo-sync-test-polled (techo-sync-test-purge-item 2 3))
+    (techo-sync-test-told-once "\\`n\\.org was purged on the server, and .*/n\\.org_trash, \
+where its text was kept, is gone from disk\\'"))
+  (techo-sync-test-session
+    (techo-sync-test-trashed)
+    (delete-file "n.org_trash")
+    (techo-sync-test-polled (techo-sync-test-untrash-item 2 3))
+    (should-not (file-exists-p "n.org"))
+    (techo-sync-test-told-once "\\`n\\.org is on the server again, but n\\.org_trash is gone \
+from disk: nothing moves\\'")))
+
+(ert-deftest techo-sync-test-an-error-deciding-a-move-says-the-move ()
+  "An error in a move's recovery is told once, in a move's words, not a write's."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (catch 'techo-sync-test-killed
+      (cl-letf (((symbol-function 'techo-note-move)
+                 (lambda (&rest _) (throw 'techo-sync-test-killed t))))
+        (techo-sync-test-polled (techo-sync-test-trash-item 1 2))))
+    (cl-letf (((symbol-function 'techo-sync--recover-move)
+               (lambda (&rest _) (error "Something unexpected"))))
+      (techo-sync-poll))
+    (techo-sync-test-told-once "\\`n\\.org: its move from n\\.org to n\\.org_trash was not \
+decided: Something unexpected; the next poll tries again\\'")
+    (should (= 0 (techo-sync-test-told "the write of")))))
+
+(ert-deftest techo-sync-test-a-note-reached-through-a-link-moves-its-target ()
+  "A Note enrolled through a symbolic link: its file, the link's target, moves.
+The text is never out of reach: it moves beside the target, the words
+give its whole path, and the link, dangling meanwhile, leads to the
+text again once untrashed."
+  (techo-sync-test-session
+    (make-directory "real")
+    (techo-sync-test-save (techo-sync-test-text nil nil "[]") "real/n.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                        techo-sync-test-id 1)))
+    (make-symbolic-link (expand-file-name "real/n.org") "n.org")
+    (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+      (should (equal (list (file-exists-p "n.org") (file-symlink-p "n.org")
+                           (techo-sync-test-bytes "real/n.org_trash"))
+                     (list nil (expand-file-name "real/n.org") bytes)))
+      (techo-sync-test-told-once (format "\\`n\\.org was trashed on the server: its text is \
+in %s, and it comes back if untrashed\\'"
+                                         (regexp-quote (abbreviate-file-name
+                                                        (file-truename "real/n.org_trash")))))
+      (techo-sync-test-polled (techo-sync-test-untrash-item 2 3))
+      (should (equal (list (techo-sync-test-bytes "n.org") (file-exists-p "real/n.org_trash"))
+                     (list bytes nil))))))
+
+(defvar org-agenda-files)
+(defvar org-agenda-skip-unavailable-files)
+(defvar org-directory)
+
+(ert-deftest techo-sync-test-the-trashed-words-say-org-agenda-files-names-it ()
+  "A Note named by name in the variable `org-agenda-files': the words say so.
+Org's agenda asks about a file it names that is gone.  Named by its
+directory, or with unavailable files skipped, it is not said."
+  (dolist (case '(name directory skipped))
+    (techo-sync-test-session
+      (let ((org-agenda-files (list (if (eq case 'directory) default-directory "n.org")))
+            (org-directory default-directory)
+            (org-agenda-skip-unavailable-files (eq case 'skipped)))
+        (techo-sync-test-enrolled-note)
+        (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+        (should (equal (list case (techo-sync-test-told "; org-agenda-files names .*/n\\.org: \
+take it out there, or the agenda asks about it\\'"))
+                       (list case (if (eq case 'name) 1 0)))))))
+  ;; A remote name in the list is never looked up.
+  (techo-sync-test-session
+    (let ((org-agenda-files (list "/ssh:host.invalid:/notes/n.org" "n.org"))
+          (org-directory default-directory) (org-agenda-skip-unavailable-files nil)
+          (asked nil) (truename (symbol-function 'file-truename)))
+      (techo-sync-test-enrolled-note)
+      (cl-letf (((symbol-function 'file-truename)
+                 (lambda (name &rest args)
+                   (when (file-remote-p name) (push name asked))
+                   (apply truename name args))))
+        (techo-sync-test-polled (techo-sync-test-trash-item 1 2)))
+      (should (equal (list asked (techo-sync-test-told "; org-agenda-files names "))
+                     '(nil 1))))))
+
+(ert-deftest techo-sync-test-the-words-keep-the-persons-file-name ()
+  "A Note in its trash is named by its file's name, not the trash file's.
+`techo-sync-behind' answers for either name, and the gone words name it
+so too."
+  (techo-sync-test-session
+    (techo-sync-test-trashed)
+    (should (equal (techo-sync--name (techo-sync-test-record)) "n.org"))
+    (let ((words "\\`n\\.org was trashed on the server: its text is in .*/n\\.org_trash, and \
+it comes back if untrashed\\'"))
+      (should (techo-sync-test-said words (techo-sync-behind "n.org")))
+      (should (techo-sync-test-said words (techo-sync-behind "n.org_trash"))))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-items
+                            (techo-sync-test-trash-item 2 3 "update" '((snapshot . 3)))))
+    (techo-sync-test-reply (techo-sync-test-answer 404 '((code . "not_found"))))
+    (should (= 1 (techo-sync-test-told "\\`n\\.org is gone on the server")))))
+
+(ert-deftest techo-sync-test-a-start-again-confirms-a-note-in-the-trash ()
+  "After a 410, a Note in its trash is read again: as it was, it stays there.
+Nothing is written or moved, and it is settled."
+  (techo-sync-test-session
+    (let ((bytes (techo-sync-test-trashed)))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-expired))
+      (techo-sync-test-reply (techo-sync-test-latest-answer "c5" 5))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m0
+                              (techo-sync-test-answer
+                               200 (techo-sync-test-node techo-sync-test-id 2
+                                                         '((state . "trashed"))))))
+      (techo-sync-test-reply (techo-sync-test-empty-page 5))
+      (should (equal (list (file-exists-p "n.org") (techo-sync-test-bytes "n.org_trash")
+                           (plist-get (techo-sync-test-record) :settle)
+                           (plist-get (plist-get (techo-sync-test-record) :base) :state))
+                     (list nil bytes nil "trashed"))))))
+
+(ert-deftest techo-sync-test-a-restore-from-before-the-trash-moves-it-back ()
+  "A start again whose read shows the Note active, before its trash: it moves back.
+The settle's read is written as any read is, then the file moves back;
+the words say the Note is on the server again."
+  (techo-sync-test-session
+    (techo-sync-test-trashed)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-expired))
+    (techo-sync-test-reply (techo-sync-test-latest-answer "c5" 5))
+    (techo-sync-test-reply (techo-sync-test-m0-node 1))
+    (let ((record (techo-sync-test-record)) (bytes (techo-sync-test-bytes-or-nil "n.org")))
+      (should (equal (list (and bytes (techo-sync-test-hash bytes)) (file-exists-p "n.org_trash")
+                           (plist-get record :settle) (plist-get (plist-get record :base) :state)
+                           (and bytes (string-suffix-p "#+title: Shopping\n* apples\n" bytes) t))
+                     (list (plist-get record :agreed-hash) nil nil "active" t))))
+    (techo-sync-test-told-once "\\`n\\.org is on the server again: it is back from \
+n\\.org_trash\\'")))
+
+(ert-deftest techo-sync-test-a-note-in-the-trash-whose-settle-read-answers-404-stays-purged ()
+  "A purged Note in its trash, read again after a 410: a 404 keeps it purged there."
+  (techo-sync-test-session
+    (let ((bytes (techo-sync-test-trashed)))
+      (techo-sync-test-polled (techo-sync-test-purge-item 2 3))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-expired))
+      (techo-sync-test-reply (techo-sync-test-latest-answer "c5" 5))
+      (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m0
+                                                     (techo-sync-test-answer
+                                                      404 '((code . "not_found")))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :purged) (and (plist-get record :gone) t)
+                             (plist-get record :settle) (techo-sync-test-bytes "n.org_trash")
+                             (file-exists-p "n.org"))
+                       (list t t nil bytes nil)))))))
+
+(ert-deftest techo-sync-test-a-purged-note-read-again-after-a-restore-comes-back ()
+  "A Note moved to its trash by a purge, read again after a 410: alive, it is back.
+The read settles it: gone and purged no more."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+      (should (file-exists-p "n.org_trash"))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-expired))
+      (techo-sync-test-reply (techo-sync-test-latest-answer "c5" 5))
+      (techo-sync-test-reply (techo-sync-test-m0-node 1))
+      (should (equal (list (plist-get (techo-sync-test-record) :purged)
+                           (plist-get (techo-sync-test-record) :gone))
+                     '(nil nil)))
+      (techo-sync-poll)
+      (should (equal (list (techo-sync-test-bytes "n.org") (file-exists-p "n.org_trash"))
+                     (list bytes nil))))))
+
+(ert-deftest techo-sync-test-a-purged-note-shown-alive-comes-back-and-moves-back ()
+  "A purged Note in its trash whose node an item shows alive comes back.
+Gone and purged no more, its file moves back."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-polled (techo-sync-test-purge-item 1 3))
+      (should (equal (list (file-exists-p "n.org") (techo-sync-test-bytes "n.org_trash"))
+                     (list nil bytes)))
+      (techo-sync-test-polled (techo-sync-test-untrash-item 2 4))
+      (should (equal (list (plist-get (techo-sync-test-record) :purged)
+                           (plist-get (techo-sync-test-record) :gone)
+                           (techo-sync-test-bytes-or-nil "n.org") (file-exists-p "n.org_trash"))
+                     (list nil nil bytes nil))))))
+
+(ert-deftest techo-sync-test-a-move-inside-a-transaction-is-refused ()
+  "A move is never made inside a store transaction: it signals, and nothing moves."
+  (techo-sync-test-session
+    (techo-sync-test-enrolled-note)
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (plist-put (techo-sync-test-record) :purged t))
+    (should-error (techo-sync--event
+                   (lambda () (techo-sync--move techo-sync-test-id 'trash))))
+    (should (equal (list (file-exists-p "n.org") (file-exists-p "n.org_trash")
+                         (plist-get (techo-sync-test-record) :intent))
+                   '(t nil nil)))))
 
 (ert-deftest techo-sync-test-link-items-are-passed-over ()
   "A `link' or `unlink' item is passed over: no read, no hold, and the feed goes on."
@@ -8147,7 +9296,7 @@ more."
                              (techo-sync-test-bytes "n.org")
                              (plist-get (plist-get (techo-sync-test-record) :base) :state))
                        (list 1 2 bytes "active")))
-        (should (techo-sync-test-said "archived, trashed or moved"
+        (should (techo-sync-test-said "archived or moved"
                                       (techo-sync-test-behind :why)))
         ;; Nor judged again: a file cause that comes meanwhile leaves the
         ;; read's words.
@@ -8157,7 +9306,7 @@ more."
                 (techo-sync-poll)
                 (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2"))))
                 (techo-sync-test-reply (techo-sync-test-empty-page 2))
-                (should (techo-sync-test-said "archived, trashed or moved"
+                (should (techo-sync-test-said "archived or moved"
                                               (techo-sync-test-behind :why))))
             (techo-sync-test-kill buffer)))
         (techo-sync-poll)
@@ -12669,6 +13818,526 @@ writes n.org and its buffer."
                 (should (equal (techo-sync-test-buffer-state) '(t t nil t nil))))
               (should-not (techo-sync-test-behind)))
           (techo-sync-test-kill buffer))))))
+
+;;;; The local trash (M2d1) across a restart
+
+(ert-deftest techo-sync-test-leftovers-are-removed-beside-a-local-trash ()
+  "The open removes a write's leftover beside a Note's file that is not enrolled.
+A local trash in a directory of its own is never enrolled."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (make-directory "t")
+    (write-region "x\n" nil "t/n.org_trash" nil 'silent)
+    (write-region "x\n" nil "t/.techo-write-cut" nil 'silent)
+    (techo-store-put-record techo-sync--store techo-sync-test-id
+                            (thread-first (techo-sync-test-record)
+                                          (plist-put :file (file-truename "t/n.org_trash"))
+                                          (plist-put :trash (list :from (file-truename "n.org")))))
+    (techo-sync-test-reopened)
+    (should-not (file-exists-p "t/.techo-write-cut"))))
+
+(ert-deftest techo-sync-test-the-move-is-lost-with-the-lock ()
+  "A lock lost before the move's intent ends the session: nothing moves.
+The store's record holds no intent, and the next session owes the move."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let ((lost nil) (held (symbol-function 'techo-store-lock-held-p))
+          (judge (symbol-function 'techo-sync-move-problem)))
+      (cl-letf (((symbol-function 'techo-store-lock-held-p)
+                 (lambda (lock) (and (not lost) (funcall held lock))))
+                ((symbol-function 'techo-sync-move-problem)
+                 (lambda (facts) (setq lost t) (funcall judge facts))))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-page 2 1 10 10 '((state . "trashed")))))
+      (should (equal (list lost techo-sync--store (file-exists-p "n.org")
+                           (file-exists-p "n.org_trash"))
+                     '(t nil t nil)))
+      (techo-sync-test-restart)
+      (let ((store (techo-store-open (expand-file-name "store.db" (techo-sync-test-scope)))))
+        (unwind-protect
+            (let ((record (techo-store-record store techo-sync-test-id)))
+              (should (equal (list (plist-get record :intent)
+                                   (plist-get (plist-get record :base) :state)
+                                   (techo-sync-move-owed record))
+                             '(nil "trashed" trash))))
+          (techo-store-close store))))))
+
+;;;; The local trash (M2d1): what a kill at each step leaves
+
+(defmacro techo-sync-test-killed-in (function &rest body)
+  "Run BODY with FUNCTION cut short as a kill would: a throw, nothing after it.
+FUNCTION, a symbol, does nothing when called.  Return non-nil when the
+kill came."
+  (declare (indent 1) (debug t))
+  `(catch 'techo-sync-test-killed
+     (cl-letf (((symbol-function ,function)
+                (lambda (&rest _) (throw 'techo-sync-test-killed t))))
+       ,@body
+       nil)))
+
+(defun techo-sync-test-trash-page ()
+  "Return the page that trashes n.org, in a store on disk: seq 10."
+  (techo-sync-test-items (techo-sync-test-trash-item 10 2)))
+
+(defun techo-sync-test-way (direction)
+  "Return (PAGE FROM TO CURSOR) of a move in DIRECTION, in a store on disk."
+  (if (eq direction 'trash)
+      (list (techo-sync-test-trash-page) "n.org" "n.org_trash" "c10")
+    (list (techo-sync-test-items (techo-sync-test-untrash-item 11 3)) "n.org_trash" "n.org"
+          "c11")))
+
+(defun techo-sync-test-ready (direction)
+  "In a store on disk, make n.org; for a move back in DIRECTION, trash it first."
+  (techo-sync-test-on-disk)
+  (when (eq direction 'untrash)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-trash-page))
+    (should (file-exists-p "n.org_trash"))))
+
+(defun techo-sync-test-way-page (direction)
+  "Poll, and answer the page of DIRECTION's move."
+  (techo-sync-poll)
+  (techo-sync-test-reply (car (techo-sync-test-way direction))))
+
+(defun techo-sync-test-moved-at-poll (direction)
+  "Poll, and answer DIRECTION's page if asked; check where the text ends.
+The file holds the bytes last agreed, the Note's own: nothing was
+written."
+  (pcase-let ((`(,page ,from ,to ,cursor) (techo-sync-test-way direction)))
+    (techo-sync-test-key-again)
+    (techo-sync-poll)
+    (when techo-sync-test-wire (techo-sync-test-reply page))
+    (let ((record (techo-sync-test-record)) (bytes (techo-sync-test-bytes to)))
+      (should (equal (list direction (file-exists-p from) (techo-sync-test-hash bytes)
+                           (plist-get record :intent) (plist-get record :file)
+                           (plist-get (plist-get record :base) :state)
+                           (and (plist-get record :trash) t)
+                           (and (member (file-truename "n.org") (techo-sync-field :enrolled)) t)
+                           (techo-sync-field :cursor) techo-sync-test-wire)
+                     (list direction nil (plist-get record :agreed-hash) nil (file-truename to)
+                           (if (eq direction 'trash) "trashed" "active")
+                           (eq direction 'trash) (eq direction 'untrash) cursor nil))))))
+
+(defun techo-sync-test-moved-words (direction)
+  "Return the words told once n.org is moved in DIRECTION, in a store on disk."
+  (if (eq direction 'trash)
+      (format "n.org was trashed on the server: its text is in %s, and it comes back if \
+untrashed" (abbreviate-file-name (file-truename "n.org_trash")))
+    "n.org is on the server again: it is back from n.org_trash"))
+
+(ert-deftest techo-sync-test-a-kill-after-the-page-is-read-reads-it-again ()
+  "Killed after a trash's or an untrash's page is read, before its base: read again."
+  (dolist (direction '(trash untrash))
+    (techo-sync-test-scoped
+      (techo-sync-test-ready direction)
+      (let ((cursor (techo-sync-field :cursor)))
+        (should (techo-sync-test-killed-in 'techo-sync--state-taken
+                  (techo-sync-test-way-page direction)))
+        (should (equal (list direction (techo-sync-field :cursor)) (list direction cursor))))
+      (techo-sync-test-reopened)
+      (techo-sync-test-moved-at-poll direction))))
+
+(ert-deftest techo-sync-test-a-move-is-owed-again-after-a-kill-after-the-base ()
+  "Killed after the base takes the trash or the untrash, before the move: owed again."
+  (dolist (direction '(trash untrash))
+    (techo-sync-test-scoped
+      (techo-sync-test-ready direction)
+      (should (techo-sync-test-killed-in 'techo-sync--move (techo-sync-test-way-page direction)))
+      (should (equal (list direction (plist-get (plist-get (techo-sync-test-record) :base) :state))
+                     (list direction (if (eq direction 'trash) "trashed" "active"))))
+      (techo-sync-test-reopened)
+      (techo-sync-test-moved-at-poll direction))))
+
+(ert-deftest techo-sync-test-a-kill-after-the-move-intent-is-taken-up ()
+  "Killed after the move's intent: the old name alone is there, so it is retired.
+The poll owes the move again, and makes it.  Either way."
+  (dolist (direction '(trash untrash))
+    (techo-sync-test-scoped
+      (techo-sync-test-ready direction)
+      (should (techo-sync-test-killed-in 'techo-note-move (techo-sync-test-way-page direction)))
+      (should (eq (plist-get (plist-get (techo-sync-test-record) :intent) :move) direction))
+      (techo-sync-test-reopened)
+      (should (equal (list direction (plist-get (techo-sync-test-record) :intent)
+                           (file-exists-p (nth 1 (techo-sync-test-way direction))))
+                     (list direction nil t)))
+      (techo-sync-test-moved-at-poll direction))))
+
+(ert-deftest techo-sync-test-a-kill-inside-the-move-is-acknowledged-at-open ()
+  "Killed between the new name and the old one's removal, or after: acknowledged.
+The new name is there: a second name the kill left on the file goes,
+the directory is synced, and the move is acknowledged at the open, its
+words told then.  The poll moves nothing more.  Either way."
+  (dolist (direction '(trash untrash))
+    (dolist (where '(unlink ack))
+      (techo-sync-test-scoped
+        (techo-sync-test-ready direction)
+        (let* ((way (techo-sync-test-way direction)) (from (file-truename (nth 1 way)))
+               (synced nil) (real-delete (symbol-function 'delete-file)))
+          (should (if (eq where 'ack)
+                      (techo-sync-test-killed-in 'techo-sync--moved
+                        (techo-sync-test-way-page direction))
+                    (catch 'techo-sync-test-killed
+                      (cl-letf (((symbol-function 'delete-file)
+                                 (lambda (file &rest args)
+                                   (if (equal file from) (throw 'techo-sync-test-killed t)
+                                     (apply real-delete file args)))))
+                        (techo-sync-test-way-page direction)
+                        nil))))
+          (should (equal (list direction where (file-exists-p from))
+                         (list direction where (eq where 'unlink))))
+          (let ((techo-note-sync-function (lambda (paths) (push paths synced))))
+            (should (equal (techo-sync-test-reopened)
+                           (list (techo-sync-test-moved-words direction)))))
+          (should (equal synced (list (list (file-name-directory from)))))
+          (techo-sync-test-moved-at-poll direction))))))
+
+(ert-deftest techo-sync-test-a-kill-after-the-move-acknowledgement-reads-the-page-again ()
+  "Killed after the move's acknowledgement, before the cursor: the page again.
+Its item is held, so skipped, and nothing is owed.  Either way."
+  (dolist (direction '(trash untrash))
+    (techo-sync-test-scoped
+      (techo-sync-test-ready direction)
+      (should (techo-sync-test-killed-in 'techo-sync--page-done
+                (techo-sync-test-way-page direction)))
+      (should-not (file-exists-p (nth 1 (techo-sync-test-way direction))))
+      (techo-sync-test-reopened)
+      (techo-sync-test-moved-at-poll direction))))
+
+(ert-deftest techo-sync-test-a-kill-after-the-purge-mark-owes-the-move ()
+  "Killed after the purge's mark, before its move: the next poll owes it."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (should (techo-sync-test-killed-in 'techo-sync--purged
+                (techo-sync-poll)
+                (techo-sync-test-reply (techo-sync-test-items
+                                        (techo-sync-test-purge-item 10 3)))))
+      (should (equal (list (plist-get (techo-sync-test-record) :purged) (file-exists-p "n.org"))
+                     '(t t)))
+      (techo-sync-test-reopened)
+      (techo-sync-test-key-again)
+      (techo-sync-poll)
+      (should (equal (list (file-exists-p "n.org") (techo-sync-test-bytes "n.org_trash"))
+                     (list nil bytes))))))
+
+(ert-deftest techo-sync-test-a-move-intent-is-recovered-at-open-and-at-the-poll ()
+  "A move whose sync failed keeps its intent, its words on it; at the open too.
+`techo-sync-behind' says the move's own words, by the Note's name.  The
+open says them once; the poll's recovery, the sync working,
+acknowledges it.  Either way."
+  (dolist (direction '(trash untrash))
+    (techo-sync-test-scoped
+      (techo-sync-test-ready direction)
+      (pcase-let* ((`(,_ ,from ,to ,_) (techo-sync-test-way direction))
+                   (words (format "\\`the move of %s to %s is not acknowledged yet: its \
+directory's sync failed" (regexp-quote from) (regexp-quote to))))
+        (let ((techo-note-sync-function
+               (lambda (_) (signal 'techo-note-write-failed '(sync)))))
+          (techo-sync-test-way-page direction)
+          (should (equal (list direction (file-exists-p from) (file-exists-p to)
+                               (plist-get (plist-get (techo-sync-test-record) :intent) :move))
+                         (list direction nil t direction)))
+          (techo-sync-test-told-once words)
+          (should (techo-sync-test-said words (techo-sync-behind (expand-file-name "n.org"))))
+          (let ((told (techo-sync-test-reopened)))
+            (should (equal (length told) 1))
+            (should (techo-sync-test-said words (car told))))
+          (should (plist-get (techo-sync-test-record) :intent)))
+        (techo-sync-test-key-again)
+        (techo-sync-poll)
+        (should (equal (list direction (plist-get (techo-sync-test-record) :intent)
+                             (plist-get (techo-sync-test-record) :file))
+                       (list direction nil (file-truename to))))))))
+
+;;;; The local trash (M2d1): a move's recovery, by presence and identity
+
+(defmacro techo-sync-test-in-notes (&rest body)
+  "Run BODY in notes/, a directory of its own beside the store's data."
+  (declare (indent 0) (debug t))
+  `(progn (make-directory "notes")
+          (let ((default-directory (file-name-as-directory (expand-file-name "notes"))))
+            ,@body)))
+
+(defun techo-sync-test-cut-intent (direction)
+  "Make n.org, then cut DIRECTION's move after its intent: nothing moved.
+Return (FROM . TO), truenames."
+  (techo-sync-test-ready direction)
+  (should (techo-sync-test-killed-in 'techo-note-move (techo-sync-test-way-page direction)))
+  (let ((intent (plist-get (techo-sync-test-record) :intent)))
+    (should (eq (plist-get intent :move) direction))
+    (cons (plist-get intent :from) (plist-get intent :to))))
+
+(defun techo-sync-test-recovered (where)
+  "Decide a cut move WHERE: at the store's `open', or at a `poll'.
+Return the lines the person was told."
+  (if (eq where 'open)
+      (prog1 (techo-sync-test-reopened) (techo-sync-test-key-again))
+    (setq techo-sync-log nil)
+    (techo-sync-test-key-again)
+    (techo-sync-poll)
+    (mapcar (lambda (l) (nth 2 l))
+            (seq-filter (lambda (l) (memq (nth 1 l) '(stop wait refused user))) techo-sync-log))))
+
+(defun techo-sync-test-moved-to (direction to)
+  "Check n.org's record: its file at TO, moved in DIRECTION, no intent left."
+  (let ((record (techo-sync-test-record)))
+    (should (equal (list direction (plist-get record :intent) (plist-get record :file)
+                         (and (plist-get record :trash) t)
+                         (and (member (file-truename "n.org") (techo-sync-field :enrolled)) t))
+                   (list direction nil to (eq direction 'trash) (eq direction 'untrash))))))
+
+(ert-deftest techo-sync-test-a-cut-move-on-one-file-is-finished ()
+  "Both names on one file: the old name goes, and the move is acknowledged.
+Either way, at the open or at the poll."
+  (dolist (direction '(trash untrash))
+    (dolist (where '(open poll))
+      (techo-sync-test-scoped
+        (techo-sync-test-in-notes
+          (pcase-let ((`(,from . ,to) (techo-sync-test-cut-intent direction)))
+            (add-name-to-file from to)
+            (techo-sync-test-recovered where)
+            (should (equal (list direction where (file-exists-p from) (file-exists-p to))
+                           (list direction where nil t)))
+            (techo-sync-test-moved-to direction to)))))))
+
+(ert-deftest techo-sync-test-a-cut-move-at-its-new-name-is-acknowledged-whatever-its-bytes ()
+  "The new name alone, edited since: acknowledged, never dropped.
+Moved back, its edit is no save Techo took: the person is told to save
+it, and the save is then sent.  In its trash, the edit stays, and a
+later move back holds on it.  Either way, at the open or at the poll."
+  (dolist (direction '(trash untrash))
+    (dolist (where '(open poll))
+      (techo-sync-test-scoped
+        (techo-sync-test-in-notes
+          (pcase-let ((`(,from . ,to) (techo-sync-test-cut-intent direction)))
+            (rename-file from to)
+            (write-region "* edited meanwhile\n" nil to t 'silent)
+            (let ((told (techo-sync-test-recovered where)))
+              (techo-sync-test-moved-to direction to)
+              (should (equal (list direction where
+                                   (and (seq-find (lambda (l) (techo-sync-test-said
+                                                               "\\`n\\.org holds other bytes \
+than Techo last took, changed while its move back was not acknowledged: save it to send \
+them\\'" l))
+                                                  told)
+                                        t))
+                             (list direction where (eq direction 'untrash)))))
+            (when (eq direction 'untrash)
+              (setq techo-sync-test-wire nil)
+              (techo-sync-saved to)
+              (should (equal (list where (length (techo-sync-test-puts))) (list where 1))))))))))
+
+(ert-deftest techo-sync-test-a-cut-move-at-its-old-name-is-retired ()
+  "The old name alone: retired, never dropped; at a poll, made again.
+At the open the file stays, for the next poll.  Either way."
+  (dolist (direction '(trash untrash))
+    (dolist (where '(open poll))
+      (techo-sync-test-scoped
+        (techo-sync-test-in-notes
+          (pcase-let ((`(,from . ,to) (techo-sync-test-cut-intent direction)))
+            (techo-sync-test-recovered where)
+            (if (eq where 'poll)
+                (techo-sync-test-moved-to direction to)
+              (should (equal (list direction (plist-get (techo-sync-test-record) :intent)
+                                   (plist-get (techo-sync-test-record) :file)
+                                   (file-exists-p from) (file-exists-p to))
+                             (list direction nil from t nil))))))))))
+
+(ert-deftest techo-sync-test-a-cut-move-whose-names-or-directory-are-gone-keeps-its-intent ()
+  "Neither name there, or not their directory (unmounted?): the intent stays.
+Its words say so, and `techo-sync-behind' says them by the Note's own
+name; once the file, or its directory, is back, a poll decides it.
+Either way, at the open or at the poll."
+  (dolist (direction '(trash untrash))
+    (dolist (where '(open poll))
+      (dolist (gone '(names directory))
+        (techo-sync-test-scoped
+          (techo-sync-test-in-notes
+            (pcase-let* ((`(,from . ,to) (techo-sync-test-cut-intent direction))
+                         (bytes (techo-sync-test-bytes from))
+                         (notes (directory-file-name default-directory))
+                         (words (if (eq gone 'names)
+                                    (format "neither %s nor %s is there: put the Note's file \
+back under either name, then poll again, or forget the Note"
+                                            (file-name-nondirectory from)
+                                            (file-name-nondirectory to))
+                                  (format "their directory, %s, is not there (unmounted?): a \
+later poll decides it once it is back"
+                                          (abbreviate-file-name (file-name-directory from)))))
+                         (case (list direction where gone)))
+              (if (eq gone 'names) (delete-file from)
+                (rename-file notes (concat notes "-away")))
+              (let ((told (techo-sync-test-recovered where)))
+                (when (eq gone 'directory) (rename-file (concat notes "-away") notes))
+                (should (equal (list case (plist-get (plist-get (techo-sync-test-record) :intent)
+                                                     :held))
+                               (list case words)))
+                (should (equal (list case (seq-filter (lambda (l) (string-search words l)) told))
+                               (list case (list (concat (format "the move of %s to %s is not \
+acknowledged yet: " (file-name-nondirectory from) (file-name-nondirectory to)) words))))))
+              (should (string-search words (techo-sync-behind (expand-file-name "n.org"))))
+              (when (eq gone 'names) (write-region bytes nil from nil 'silent))
+              (techo-sync-test-recovered 'poll)
+              (should (equal (list case (plist-get (techo-sync-test-record) :intent)
+                                   (plist-get (techo-sync-test-record) :file))
+                             (list case nil to))))))))))
+
+(ert-deftest techo-sync-test-a-cut-move-at-two-different-files-deletes-neither ()
+  "Both names there as two different files: the intent stays, nothing deleted.
+A copy at the new name; or, killed between the new name and the old
+one's removal, the old name then given another file, its bytes equal or
+not.  The words name both files.  Either way, at the open or at the
+poll."
+  (dolist (direction '(trash untrash))
+    (dolist (where '(open poll))
+      (dolist (how '(copy equal other))
+        (techo-sync-test-scoped
+          (techo-sync-test-in-notes
+            (techo-sync-test-ready direction)
+            (pcase-let* ((`(,_ ,from ,to ,_) (techo-sync-test-way direction))
+                         (from (file-truename from)) (to (file-truename to))
+                         (bytes (techo-sync-test-bytes from)) (real (symbol-function 'delete-file))
+                         (case (list direction where how)))
+              (should (catch 'techo-sync-test-killed
+                        (cl-letf (((symbol-function (if (eq how 'copy) 'techo-note-move
+                                                      'delete-file))
+                                   (lambda (&rest args)
+                                     (if (or (eq how 'copy) (equal (car args) from))
+                                         (throw 'techo-sync-test-killed t)
+                                       (apply real args)))))
+                          (techo-sync-test-way-page direction)
+                          nil)))
+              (pcase how
+                ('copy (copy-file from to))
+                (_ (delete-file from)
+                   (write-region (if (eq how 'equal) bytes "another file\n") nil from nil
+                                 'silent)))
+              (let ((there (list (techo-sync-test-bytes from) (techo-sync-test-bytes to))))
+                (techo-sync-test-recovered where)
+                (should (equal (list case (techo-sync-test-bytes-or-nil from)
+                                     (techo-sync-test-bytes-or-nil to)
+                                     (plist-get (plist-get (techo-sync-test-record) :intent)
+                                                :held))
+                               (list case (car there) (cadr there)
+                                     (format "%s and %s are both there, as two different \
+files: Techo deletes neither; remove the one that is not the Note's, then poll again"
+                                             (file-name-nondirectory from)
+                                             (file-name-nondirectory to)))))))))))))
+
+(ert-deftest techo-sync-test-a-save-during-an-unacknowledged-move-back-is-told ()
+  "A save of a file moved back, its move not acknowledged, is told, then sent.
+Its directory's sync fails: the move waits, and a save then is not
+taken, the name not enrolled yet.  Once a poll acknowledges the move,
+the person is told the file holds what Techo did not take, and the
+next save sends it."
+  (techo-sync-test-scoped
+    (techo-sync-test-ready 'untrash)
+    (let ((techo-note-sync-function (lambda (_) (signal 'techo-note-write-failed '(sync)))))
+      (techo-sync-test-way-page 'untrash)
+      (should (equal (list (file-exists-p "n.org")
+                           (plist-get (plist-get (techo-sync-test-record) :intent) :move))
+                     '(t untrash)))
+      (setq techo-sync-test-wire nil)
+      (write-region "* saved while it moved back\n" nil "n.org" t 'silent)
+      (techo-sync--take-save (expand-file-name "n.org"))
+      (should-not (techo-sync-test-puts)))
+    (setq techo-sync-log nil)
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-empty-page 11))
+    (should-not (plist-get (techo-sync-test-record) :intent))
+    (techo-sync-test-told-once "\\`n\\.org holds other bytes than Techo last took, changed \
+while its move back was not acknowledged: save it to send them\\'")
+    (setq techo-sync-test-wire nil)
+    (techo-sync--take-save (expand-file-name "n.org"))
+    (should (= 1 (length (techo-sync-test-puts))))))
+
+(ert-deftest techo-sync-test-the-state-is-taken-only-under-the-lock ()
+  "A lock lost before a trash's base commits ends the session: the base stays."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (let ((lost nil) (held (symbol-function 'techo-store-lock-held-p))
+          (only (symbol-function 'techo-sync-state-only-p)))
+      (cl-letf (((symbol-function 'techo-store-lock-held-p)
+                 (lambda (lock) (and (not lost) (funcall held lock))))
+                ((symbol-function 'techo-sync-state-only-p)
+                 (lambda (&rest args) (setq lost t) (apply only args))))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-trash-page)))
+      (should (equal (list lost techo-sync--store) '(t nil)))
+      (techo-sync-test-restart)
+      (let ((store (techo-store-open (expand-file-name "store.db" (techo-sync-test-scope)))))
+        (unwind-protect
+            (should (equal (plist-get (plist-get (techo-store-record store techo-sync-test-id)
+                                                 :base)
+                                      :state)
+                           "active"))
+          (techo-store-close store))))))
+
+(ert-deftest techo-sync-test-a-move-recovery-decides-nothing-once-the-lock-is-lost ()
+  "A move's recovery checks the scope's lock first: lost, the intent stays.
+The session ends, and nothing is retired, synced or moved."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (should (techo-sync-test-killed-in 'techo-note-move
+              (techo-sync-poll)
+              (techo-sync-test-reply (techo-sync-test-trash-page))))
+    (let ((inhibit-file-name-handlers '(techo-store--guard))
+          (inhibit-file-name-operation 'delete-file))
+      (delete-file (expand-file-name "lock.db" (techo-sync-test-scope))))
+    (should (eq (techo-sync-poll) 'lock-lost))
+    (should (file-exists-p "n.org"))
+    (let ((store (techo-store-open (expand-file-name "store.db" (techo-sync-test-scope)))))
+      (unwind-protect
+          (should (eq (plist-get (plist-get (techo-store-record store techo-sync-test-id) :intent)
+                                 :move)
+                      'trash))
+        (techo-store-close store)))))
+
+(ert-deftest techo-sync-test-a-move-the-file-system-refuses-waits-for-a-person-s-poll ()
+  "A move the file system refuses, no second name to be had, changes nothing.
+Its intent is retired at once, the refusal kept on the record, and the
+person told once.  The poll timer's ticks do not try it again; a
+sign-in does, and a person's poll; once the file system takes it, it
+moves."
+  (techo-sync-test-signing-in
+    (techo-sync-test-log-in)
+    (techo-sync-test-poll-every 60)
+    (techo-sync-test-enrolled-note)
+    (let ((tries 0) (refuse t) (link (symbol-function 'add-name-to-file))
+          (words "\\`n\\.org was trashed on the server, but its move from n\\.org to \
+n\\.org_trash failed (Adding new name: Operation not permitted): this file system cannot \
+give a file the second name Techo's move needs so that it never replaces a file, so it \
+stays here; Techo tries again when you poll\\'"))
+      (cl-letf (((symbol-function 'add-name-to-file)
+                 (lambda (&rest args)
+                   (cl-incf tries)
+                   (if refuse (signal 'file-error '("Adding new name" "Operation not permitted"))
+                     (apply link args)))))
+        (techo-sync-test-polled (techo-sync-test-trash-item 1 2))
+        (should (equal (list tries (file-exists-p "n.org") (file-exists-p "n.org_trash")
+                             (plist-get (techo-sync-test-record) :intent)
+                             (plist-get (techo-sync-test-record) :trash))
+                       '(1 t nil nil nil)))
+        (dotimes (_ 3)
+          (techo-sync-test-tick)
+          (techo-sync-test-reply (techo-sync-test-empty-page 1)))
+        (should (equal tries 1))
+        (techo-sync-test-told-once words)
+        (should (techo-sync-test-said words (techo-sync-behind "n.org")))
+        (techo-sync-test-log-in-again)
+        (techo-sync-test-tick)
+        (techo-sync-test-reply (techo-sync-test-empty-page 1))
+        (should (equal tries 2))
+        (techo-sync-test-tick)
+        (techo-sync-test-reply (techo-sync-test-empty-page 1))
+        (techo-sync-poll)
+        (techo-sync-test-reply (techo-sync-test-empty-page 1))
+        (should (equal (list tries (file-exists-p "n.org")) '(3 t)))
+        (setq refuse nil)
+        (techo-sync-poll)
+        (should (equal (list tries (file-exists-p "n.org") (file-exists-p "n.org_trash")
+                             (plist-get (techo-sync-test-record) :unmoved))
+                       '(4 nil t nil)))))))
 
 (provide 'techo-sync-test)
 

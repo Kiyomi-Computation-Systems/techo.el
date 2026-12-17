@@ -132,6 +132,17 @@ place of step 2:
   reaches `:revision`.
 - **`:gone WORDS`**: the node was deleted, or its read answered `404`.
   Lifted, in a commit of its own, when an item shows the node alive.
+- **`:purged t`** (M2d1): set with `:gone`, or after it, only by an
+  item with no node; cleared with `:gone`.
+- **`:trash (:from TRUENAME)`** (M2d1): the text is in its local
+  trash file; `:file` is that file's truename.
+- **`:unmoved (:direction D :from A :words W)`** (M2d1): a move the
+  file system refused; tried again at a person's poll or a sign-in.
+- **The intent `(:move trash|untrash :from A :to B)`** (M2d1): in a
+  commit of its own, the lock checked, before the move; one commit
+  acknowledges it, changing `:file`, `:trash` and the enrolment.
+  Recovery reads the two names
+  ([one-note.md](one-note.md#the-local-trash)).
 
 Each is a commit of its own with the scope's lock checked first, but a
 `:behind` set while the pump picks the feed's next read, which is part

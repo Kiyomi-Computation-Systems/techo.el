@@ -406,6 +406,122 @@ function: the write says the file is replaced, not synced."
      (should (equal (directory-files "." nil "\\`[^.]\\|\\`\\.[^.]")
                     '("n.org"))))))
 
+;;;; The move to and from a local trash (slice M2d1)
+
+(ert-deftest techo-note-test-move-renames-and-syncs-the-directory ()
+  "The move gives the file its new name, keeps it whole, and syncs the directory.
+One file, its inode, bytes and mode kept, under the new name only; no
+hook runs."
+  (techo-note-test-in-directory
+    (with-temp-file "n.org" (set-buffer-multibyte nil)
+                    (insert (encode-coding-string "日本\n" 'utf-8)))
+    (set-file-modes "n.org" #o640)
+    (let* ((synced nil) (hooked nil)
+           (identity (file-attribute-file-identifier (file-attributes "n.org")))
+           (techo-note-sync-function (lambda (paths) (push paths synced)))
+           (write-file-functions (list (lambda () (setq hooked t) nil))))
+      (techo-note-move (expand-file-name "n.org") (expand-file-name "n.org_trash"))
+      (let ((attributes (file-attributes "n.org_trash")))
+        (should (equal (list (file-exists-p "n.org") (techo-note-test-bytes "n.org_trash")
+                             (file-attribute-file-identifier attributes)
+                             (file-attribute-link-number attributes)
+                             (file-modes "n.org_trash") hooked synced)
+                       (list nil "日本\n" identity 1 #o640 nil
+                             (list (list (file-name-as-directory
+                                          (expand-file-name default-directory)))))))))))
+
+(ert-deftest techo-note-test-move-never-clobbers ()
+  "A file, or a dangling link, at the new name refuses the move; nothing changes.
+Also one another program makes there after the name was judged free:
+the refusal is the link's own, not a check before it."
+  (dolist (there '(file link raced))
+    (techo-note-test-in-directory
+      (write-region "mine\n" nil "n.org" nil 'silent)
+      (pcase there
+        ('file (write-region "theirs\n" nil "n.org_trash" nil 'silent))
+        ('link (make-symbolic-link "nowhere" "n.org_trash")))
+      (let* ((synced nil) (techo-note-sync-function (lambda (paths) (push paths synced)))
+             (link (symbol-function 'add-name-to-file)))
+        (cl-letf (((symbol-function 'add-name-to-file)
+                   (lambda (&rest args)
+                     ;; Made just before the link: no check could see it.
+                     (when (eq there 'raced)
+                       (write-region "theirs\n" nil "n.org_trash" nil 'silent))
+                     (apply link args))))
+          (should (eq (car (should-error (techo-note-move (expand-file-name "n.org")
+                                                          (expand-file-name "n.org_trash"))
+                                         :type 'file-already-exists))
+                      'file-already-exists)))
+        (should (equal (list there (techo-note-test-bytes "n.org")
+                             (if (eq there 'link) (file-symlink-p "n.org_trash")
+                               (techo-note-test-bytes "n.org_trash"))
+                             (file-attribute-link-number (file-attributes "n.org")) synced)
+                       (list there "mine\n" (if (eq there 'link) "nowhere" "theirs\n")
+                             1 nil)))))))
+
+(ert-deftest techo-note-test-move-never-unlinks-a-file-put-at-the-old-name ()
+  "A file another program puts at the old name between its two steps keeps it.
+The move signals `techo-note-move-raced': the other file keeps the old
+name, the moved file the new one, and nothing is synced."
+  (techo-note-test-in-directory
+    (write-region "mine\n" nil "n.org" nil 'silent)
+    (let* ((synced nil) (techo-note-sync-function (lambda (paths) (push paths synced)))
+           (link (symbol-function 'add-name-to-file)))
+      (cl-letf (((symbol-function 'add-name-to-file)
+                 (lambda (&rest args)
+                   (apply link args)
+                   (write-region "theirs\n" nil "n.org.new" nil 'silent)
+                   (rename-file "n.org.new" "n.org" t))))
+        (should (eq (car (should-error (techo-note-move (expand-file-name "n.org")
+                                                        (expand-file-name "n.org_trash"))
+                                       :type 'techo-note-move-raced))
+                    'techo-note-move-raced)))
+      (should (equal (list (techo-note-test-bytes "n.org") (techo-note-test-bytes "n.org_trash")
+                           synced)
+                     '("theirs\n" "mine\n" nil))))))
+
+(ert-deftest techo-note-test-move-inside-a-write-is-refused ()
+  "A move begun inside a worker's write is refused, and touches nothing.
+So is a write begun inside a move.  Here the outer one's directory sync
+starts the inner one."
+  (techo-note-test-in-directory
+    (write-region "a\n" nil "a.org" nil 'silent)
+    (write-region "b\n" nil "b.org" nil 'silent)
+    (let* ((techo-note-sync-function
+            (lambda (_) (techo-note-move (expand-file-name "b.org") (expand-file-name "b.org_trash"))))
+           (problem (condition-case problem (techo-note-write "a.org" "outer\n")
+                      (techo-note-not-synced problem))))
+      (should (equal (list (car problem) (car (nth 3 problem)) (file-exists-p "b.org")
+                           (file-exists-p "b.org_trash"))
+                     (list 'techo-note-not-synced 'techo-note-reentered t nil))))
+    (let* ((techo-note-sync-function (lambda (_) (techo-note-write "b.org" "inner\n")))
+           (problem (condition-case problem
+                        (techo-note-move (expand-file-name "a.org") (expand-file-name "a.org_trash"))
+                      (techo-note-not-synced problem))))
+      (should (equal (list (car problem) (car (nth 3 problem)) (techo-note-test-bytes "b.org")
+                           (file-exists-p "a.org") (file-exists-p "a.org_trash"))
+                     (list 'techo-note-not-synced 'techo-note-reentered "b\n" nil t))))))
+
+(ert-deftest techo-note-test-a-failed-sync-after-the-move-signals-moved ()
+  "A directory sync that fails after the move says the file has its new name.
+The signal carries both names and the sync's failure."
+  (techo-note-test-in-directory
+    (write-region "x\n" nil "n.org" nil 'silent)
+    (let* ((techo-note-sync-function (lambda (_) (signal 'techo-note-write-failed '(sync))))
+           (from (expand-file-name "n.org")) (to (expand-file-name "n.org_trash"))
+           (problem (condition-case problem (progn (techo-note-move from to) 'synced)
+                      (techo-note-not-synced problem))))
+      (should (equal (list problem (file-exists-p "n.org") (techo-note-test-bytes "n.org_trash"))
+                     (list (list 'techo-note-not-synced from to '(techo-note-write-failed sync))
+                           nil "x\n"))))))
+
+(defun techo-note-test-bytes (file)
+  "Return FILE's bytes decoded from UTF-8."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally file)
+    (decode-coding-string (buffer-string) 'utf-8)))
+
 (ert-deftest techo-note-test-blocked-names-each-cause-in-order ()
   "A hard link, another owner, a read-only file, a read-only directory.
 Each blocks the worker's write, in that order, judged on the file a

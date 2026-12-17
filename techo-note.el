@@ -724,6 +724,9 @@ From `techo-body-merge'."
 (define-error 'techo-note-not-synced
               "The file is replaced, but its directory sync failed"
               'techo-note-error)
+(define-error 'techo-note-move-raced
+              "The old name came to name another file during the move"
+              'techo-note-error)
 (define-error 'techo-note-buffer-refused
               "The buffer visiting the file would not take the change"
               'techo-note-error)
@@ -893,6 +896,45 @@ TEXT, but its durability is not confirmed."
           receipt)
       (when (and temp (file-exists-p temp))
         (delete-file temp)))))
+
+(defun techo-note--one-file-p (a b)
+  "Return non-nil when A and B name one file: one inode on one device."
+  (let ((x (file-attributes a)) (y (file-attributes b)))
+    (and x y (equal (file-attribute-file-identifier x) (file-attribute-file-identifier y)))))
+
+(defun techo-note-move (from to)
+  "Give the file FROM the name TO, never over a file there; sync the directory.
+FROM and TO are truenames in one directory: a Note and its local
+trash beside it (slice M2d1).  The file gets its new name first, as a
+second hard link (`add-name-to-file'), which fails if anything is at
+TO, a dangling link too, so a file another program makes there
+meanwhile is never replaced; then FROM's name goes.  `rename-file'
+refuses atomically only where the file system takes `renameat2' with
+RENAME_NOREPLACE: where it does not (NFS, FUSE), Emacs 30 checks TO,
+then renames, and a file made between the two is replaced.  The file
+keeps its inode, its bytes and its mode.  Right before the old name
+goes, both names must still be the one file (one inode on one
+device): if another program put a file at FROM meanwhile, both names
+stay and `techo-note-move-raced' is signalled, for the move's recovery
+to hold.  A kill between the two steps leaves both names on the one
+file, which the move's recovery finishes.  A file system with no hard
+links refuses the move with a `file-error', and nothing changes.  A
+move begun inside a worker's write signals `techo-note-reentered', as
+a write inside a move does.  A directory sync that fails after the move signals
+`techo-note-not-synced' with (FROM TO PROBLEM): the file has its new
+name, but that is not confirmed durable.  No hook runs."
+  (when techo-note--writing
+    ;; A move begun inside a worker's write, or inside another move.
+    (signal 'techo-note-reentered (list techo-note--writing from)))
+  (let ((non-essential t) (techo-note--writing from))
+    (add-name-to-file from to nil)
+    ;; Never the name of a file another program put at FROM meanwhile.
+    (unless (techo-note--one-file-p from to)
+      (signal 'techo-note-move-raced (list from to)))
+    (delete-file from)
+    (condition-case problem
+        (funcall techo-note-sync-function (list (file-name-directory to)))
+      (error (signal 'techo-note-not-synced (list from to problem))))))
 
 (defun techo-note-buffers (file)
   "Return every live buffer visiting FILE under any name.

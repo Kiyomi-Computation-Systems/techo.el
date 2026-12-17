@@ -54,6 +54,13 @@
 ;; requests on every route, 503s with `Retry-After', then 500s with none;
 ;; a.org's save waits them out, one probe at a time, and never stalls.
 ;;
+;; The local trash (slice M2d1): the other device trashes, untrashes and
+;; deletes; a closed Note's file moves to NAME_trash and back, and a
+;; purged one's stays there; one open in a buffer waits till it is
+;; closed; one holding a refused save stays where it is.  The kill
+;; sweep's second trip (`techo-e2e-kills-trash-trip') takes a Note
+;; through the same, killed after each commit, write and move.
+;;
 ;; The poll runs by itself (slice M2c3): the round trip and the kill
 ;; sweep poll by hand, the interval nil, but for one phase near the end,
 ;; with the timer on and no call to `techo-sync-poll': an edit of the
@@ -246,6 +253,9 @@ The buffer is killed after the save is sent."
     (let ((coding-system-for-write 'utf-8-unix)) (write-region text nil file nil 'silent))
     (with-current-buffer (find-file-noselect file)
       (techo-sync-enrol)
+      ;; A drawer already whole is not changed by the enrolment: saved
+      ;; all the same, as the person saves it.
+      (set-buffer-modified-p t)
       (save-buffer)
       (kill-buffer))
     (techo-e2e-wait)
@@ -982,39 +992,189 @@ The Note's node is read and its edit written; the feed goes on."
       (techo-sync-feed-stop) (techo-e2e-bytes file))
     (techo-sync-forget file)))
 
-(defun techo-e2e-purge ()
-  "A Note deleted on the server is marked gone, and the feed carries on."
-  (let* ((id (techo-e2e-new-note "c.org" "#+title: Doomed\nbody\n"))
-         (file (techo-e2e-file "c.org")) (cursor nil))
+(defun techo-e2e-plain-text (title)
+  "Return a new Note's text, TITLE its title: enrolment gives it its drawer.
+Enrolment writes no tags line, which a write of the server's version
+would add: the bytes show that a change of state writes nothing."
+  (format "#+title: %s %s\n* body %s\n" title techo-e2e-scripts techo-e2e-scripts))
+
+(defun techo-e2e-inode (file)
+  "Return FILE's inode and device."
+  (file-attribute-file-identifier (file-attributes file)))
+
+(defun techo-e2e-put-away (id route)
+  "As the other device, put node ID away by ROUTE at its revision; return status.
+ROUTE is \"trash\" or \"untrash\", a POST, or \"delete\", the DELETE."
+  (let ((revision (alist-get 'revision (techo-e2e-node id))))
+    (plist-get (if (equal route "delete")
+                   (techo-e2e-other "DELETE" (concat "/v1/nodes/" id) nil
+                                    (list (cons "If-Match" (format "\"%d\"" revision))))
+                 (techo-e2e-other "POST" (concat "/v1/nodes/" id "/" route) nil
+                                  (list (cons "If-Match" (format "\"%d\"" revision)))))
+               :status)))
+
+(defun techo-e2e-told-since (start regexp)
+  "Return how many lines shown to the person since START match REGEXP."
+  (seq-count (lambda (l) (and (>= (car l) start) (memq (nth 1 l) '(stop wait refused user))
+                              (string-match-p regexp (nth 2 l))))
+             techo-sync-log))
+
+(defun techo-e2e-trash ()
+  "The local trash (slice M2d1): the other device trashes, untrashes and purges.
+t.org, at rest and closed, is trashed: the poll reads the page only,
+and the file moves to t.org_trash, its bytes whole; untrashed, it
+moves back, enrolled again, and an edit then lands; trashed and
+deleted, null items come and the text is kept in t.org_trash, gone and
+purged.  u.org, open in a buffer, is trashed: the move waits, the
+words naming the buffer; killed, the next poll moves it.  p.org holds
+a refused save when it is trashed and deleted: it stays, with its
+edit, gone and purged, saying so.  Nothing is ever sent but reads and
+p.org's refused save.  Every Note of the phase is forgotten at its
+end, so no later listing holds it."
+  (let* ((start (float-time))
+         (t-id (techo-e2e-new-note "t.org" (techo-e2e-plain-text "Trash")))
+         (t-file (techo-e2e-file "t.org")) (t-trash (concat (techo-e2e-file "t.org") "_trash"))
+         (t-text (techo-e2e-bytes t-file)) (t-inode (techo-e2e-inode t-file))
+         (u-id (techo-e2e-new-note "u.org" (techo-e2e-plain-text "Open")))
+         (u-file (techo-e2e-file "u.org")) (u-trash (concat (techo-e2e-file "u.org") "_trash"))
+         (p-id (techo-e2e-new-note "p.org" (techo-e2e-plain-text "Purged")))
+         (p-file (techo-e2e-file "p.org"))
+         (mark nil) (wire (techo-e2e-mark)))
     (techo-sync-poll)
     (techo-e2e-wait)
-    (setq cursor (techo-sync-field :cursor))
-    (techo-e2e-check "trashed"
-      (eql (plist-get (techo-e2e-other "POST" (concat "/v1/nodes/" id "/trash") nil
-                                       '(("If-Match" . "\"1\"")))
-                      :status)
-           200))
-    (techo-e2e-check "deleted"
-      (eql (plist-get (techo-e2e-other "DELETE" (concat "/v1/nodes/" id) nil
-                                       '(("If-Match" . "\"2\"")))
-                      :status)
-           204))
+    (techo-e2e-check "trash: t.org is as enrolment made it, with no tags line"
+      (and (string-prefix-p ":PROPERTIES:\n:ID: " t-text)
+           (not (string-search ":TECHO_TAGS:" t-text)))
+      t-text)
+    ;; 1. Trashed, closed: the page only; the file moves whole.
+    (techo-e2e-check "trash: the other device trashes t.org" (eql (techo-e2e-put-away t-id "trash") 200))
+    (setq mark (techo-e2e-mark))
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "purge: the Note is gone on the server, saying deleted, the feed not stopped"
-      (and (string-match-p "deleted" (or (plist-get (techo-sync-record id) :gone) ""))
-           (string-prefix-p "gone on the server: " (or (techo-sync-behind file) ""))
-           (null (techo-sync-feed-stop)))
-      (techo-sync-record id) (techo-sync-feed-stop))
-    (techo-e2e-check "purge: an item with node null came"
-      (cl-some (lambda (i) (eq (alist-get 'node i) :null))
-               (alist-get 'items (plist-get (car techo-e2e-pages) :json))))
-    (techo-e2e-check "purge: the cursor moves on, the file is kept"
-      (and (not (equal (techo-sync-field :cursor) cursor)) (file-exists-p file)))
-    (techo-sync-forget file)
+    (let ((record (techo-sync-record t-id)))
+      (techo-e2e-check "trash: the poll reads the page only"
+        (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200)))
+        (techo-e2e-since mark))
+      (techo-e2e-check "trash: t.org is gone, t.org_trash holds its bytes and inode exactly, the \
+base trashed"
+        (and (not (file-exists-p t-file)) (equal (techo-e2e-bytes t-trash) t-text)
+             (equal (techo-e2e-inode t-trash) t-inode)
+             (equal (plist-get (plist-get record :base) :state) "trashed")
+             (equal (plist-get record :file) (file-truename t-trash))
+             (equal (plist-get record :trash) (list :from (file-truename t-file)))
+             (not (member (file-truename t-file) (techo-sync-field :enrolled)))
+             (null (techo-sync-feed-stop)))
+        record (techo-sync-field :enrolled))
+      (techo-e2e-check "trash: the person is told where the text is, by the Note's name"
+        (= 1 (techo-e2e-told-since start "\\`t\\.org was trashed on the server: its text is in \
+.*t\\.org_trash, and it comes back if untrashed\\'"))))
+    ;; 2. Untrashed: back byte for byte, enrolled again; an edit then lands.
+    (techo-e2e-check "trash: the other device untrashes t.org" (eql (techo-e2e-put-away t-id "untrash") 200))
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "forgotten, the feed goes on" (null (techo-sync-feed-stop)))))
+    (let ((record (techo-sync-record t-id)))
+      (techo-e2e-check "untrash: t.org is back byte for byte, its inode kept, t.org_trash gone, \
+enrolled again, the person told"
+        (and (equal (techo-e2e-bytes t-file) t-text) (not (file-exists-p t-trash))
+             (equal (techo-e2e-inode t-file) t-inode)
+             (= 1 (techo-e2e-told-since start "\\`t\\.org is on the server again: it is back \
+from t\\.org_trash\\'"))
+             (equal (plist-get (plist-get record :base) :state) "active")
+             (equal (plist-get record :file) (file-truename t-file))
+             (null (plist-get record :trash))
+             (member (file-truename t-file) (techo-sync-field :enrolled)))
+        record))
+    (techo-e2e-edit t-id (concat "Trash " techo-e2e-scripts) "* edited after the untrash\n")
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "untrash: an edit of the other device then lands in t.org"
+      (string-suffix-p "\n* edited after the untrash\n" (techo-e2e-bytes t-file))
+      (techo-e2e-bytes t-file))
+    ;; 3. Trashed and deleted: null items; the text kept in t.org_trash.
+    (let ((bytes (techo-e2e-bytes t-file)))
+      (techo-e2e-check "purge: the other device trashes t.org" (eql (techo-e2e-put-away t-id "trash") 200))
+      (techo-e2e-check "purge: the other device deletes t.org" (eql (techo-e2e-put-away t-id "delete") 204))
+      (setq mark (techo-e2e-mark))
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (let ((record (techo-sync-record t-id)))
+        (techo-e2e-check "purge: null items came, and the page only was asked"
+          (and (cl-some (lambda (i) (eq (alist-get 'node i) :null))
+                        (alist-get 'items (plist-get (car techo-e2e-pages) :json)))
+               (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200))))
+          (techo-e2e-since mark))
+        (techo-e2e-check "purge: the text is in t.org_trash; gone and purged; the feed not stopped"
+          (and (not (file-exists-p t-file)) (equal (techo-e2e-bytes t-trash) bytes)
+               (plist-get record :gone) (plist-get record :purged)
+               (equal (plist-get record :trash) (list :from (file-truename t-file)))
+               (null (techo-sync-feed-stop)))
+          record)
+        (techo-e2e-check "purge: the person is told the text is kept"
+          (= 1 (techo-e2e-told-since start "\\`t\\.org was purged on the server: its text is kept \
+in .*t\\.org_trash\\'")))))
+    ;; 4. Open in a buffer with undo history: nothing done to it; the move
+    ;; waits, naming it; closed, it moves.
+    (let* ((buffer (find-file-noselect u-file))
+           (undo (with-current-buffer buffer
+                   (save-excursion (goto-char (point-max)) (insert "x") (delete-char -1))
+                   (let ((after-save-hook nil) (make-backup-files nil)) (save-buffer))
+                   buffer-undo-list))
+           (bytes (techo-e2e-bytes u-file)) (inode (techo-e2e-inode u-file)))
+      (techo-e2e-check "open: the other device trashes u.org" (eql (techo-e2e-put-away u-id "trash") 200))
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (techo-e2e-check "open: u.org stays while open in its buffer, nothing written into it or \
+the file, its undo history kept, the words naming it"
+        (and (file-exists-p u-file) (not (file-exists-p u-trash)) undo
+             (equal (techo-e2e-bytes u-file) bytes) (equal (techo-e2e-inode u-file) inode)
+             (equal (plist-get (plist-get (techo-sync-record u-id) :base) :state) "trashed")
+             (with-current-buffer buffer
+               (and (not (buffer-modified-p)) (eq buffer-undo-list undo)
+                    (equal (buffer-string) bytes)))
+             (= 1 (techo-e2e-told-since start "\\`u\\.org was trashed on the server: u\\.org is \
+open in buffer u\\.org: close it, then poll, and u\\.org moves to .*u\\.org_trash\\'")))
+        (techo-sync-record u-id))
+      (kill-buffer buffer)
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (techo-e2e-check "open: closed, the next poll moves u.org"
+        (and (not (file-exists-p u-file)) (equal (techo-e2e-bytes u-trash) bytes))))
+    ;; 5. A refused save, then trashed and deleted: it stays, saying so.
+    (with-current-buffer (find-file-noselect p-file)
+      (goto-char (point-min))
+      (re-search-forward "^#\\+title: .*$")
+      (replace-match (concat "#+title: " (make-string 1001 ?x)))
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (techo-e2e-check "kept: p.org's save is refused"
+      (eq (plist-get (techo-sync-record p-id) :state) 'refused))
+    (let ((bytes (techo-e2e-bytes p-file)))
+      (techo-e2e-check "kept: the other device trashes p.org" (eql (techo-e2e-put-away p-id "trash") 200))
+      (techo-e2e-check "kept: the other device deletes p.org" (eql (techo-e2e-put-away p-id "delete") 204))
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (let ((record (techo-sync-record p-id)))
+        (techo-e2e-check "kept: p.org stays with its edit, gone and purged, saying so"
+          (and (equal (techo-e2e-bytes p-file) bytes)
+               (not (file-exists-p (concat p-file "_trash")))
+               (plist-get record :gone) (plist-get record :purged)
+               (= 1 (techo-e2e-told-since start "\\`p\\.org was purged on the server: it holds an \
+edit not sent; its text is kept here, and Techo cannot send it, since the Note no longer \
+exists on the server\\'"))
+               (null (techo-sync-feed-stop)))
+          record)))
+    (techo-e2e-check "trash: nothing was sent but reads and p.org's refused save"
+      (cl-every (lambda (r) (or (equal (car r) "GET") (equal r '("PUT" "/v1/nodes/ID" 400))))
+                (techo-e2e-since wire))
+      (techo-e2e-since wire))
+    (dolist (file (list t-trash u-trash p-file)) (techo-sync-forget file))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "trash: forgotten, the feed goes on"
+      (and (null (techo-sync-feed-stop))
+           (cl-notany #'techo-sync-record (list t-id u-id p-id)))
+      (techo-sync-feed-stop))))
 
 (defun techo-e2e-refusal (id)
   "Check the Note ID: a refused save stops with a message; a new save is sent.
@@ -1973,7 +2133,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-given-up)
     (techo-e2e-pending-edit)
     (techo-e2e-unknown-op)
-    (techo-e2e-purge)
+    (techo-e2e-trash)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)
@@ -2033,8 +2193,10 @@ Before the kill the file killed in TECHO_E2E_DIR names AT."
 
 (defun techo-e2e-kills-advise (at)
   "Count the kill points; with AT, SIGKILL this Emacs after the AT-th.
-A point is a commit that writes, or a worker's write of a Note file
-that returned: the next point after it is its acknowledgement's commit."
+A point is a commit that writes, or a worker's write or move of a Note
+file that returned: the next point after it is its acknowledgement's
+commit.  A move's new name made, before its old one's removal, is one
+too."
   (advice-add 'techo-store--exec :before
               (lambda (&rest _) (setq techo-e2e-kills-wrote t)))
   (advice-add 'techo-store-call-in-transaction :around
@@ -2043,7 +2205,11 @@ that returned: the next point after it is its acknowledgement's commit."
                 (prog1 (funcall transaction store function)
                   (when techo-e2e-kills-wrote
                     (techo-e2e-kills-point at)))))
-  (advice-add 'techo-note-write :after (lambda (&rest _) (techo-e2e-kills-point at))))
+  (advice-add 'techo-note-write :after (lambda (&rest _) (techo-e2e-kills-point at)))
+  ;; A move of a Note file, before its acknowledgement's commit, and
+  ;; between its new name and its old one's removal (M2d1).
+  (advice-add 'techo-note-move :after (lambda (&rest _) (techo-e2e-kills-point at)))
+  (advice-add 'add-name-to-file :after (lambda (&rest _) (techo-e2e-kills-point at))))
 
 (defun techo-e2e-kills-wait ()
   "Wait until nothing is out or due, and no Note or sync waits out a backoff.
@@ -2165,18 +2331,123 @@ the feed's end; and no write of this session met a 412."
       (cl-notany (lambda (r) (eql (plist-get r :status) 412)) techo-sync-requests)
       (techo-e2e-since 0))))
 
+(defun techo-e2e-kills-trash-file (&optional trash)
+  "Return the path of kt.org, the trash trip's Note; with TRASH, its trash file's."
+  (concat (techo-e2e-file "kt.org") (if trash "_trash" "")))
+
+(defconst techo-e2e-kills-trash-plain
+  (concat "#+title: Kill trash " techo-e2e-scripts "\n* body\n")
+  "The text of kt.org before its enrolment.")
+
+(defun techo-e2e-kills-trash-text (id)
+  "Return kt.org's text once enrolled, node ID's: enrolment's drawer, no tags line.
+A change of state writes nothing, so the end holds these bytes."
+  (format ":PROPERTIES:\n:ID: %s\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n:END:\n%s"
+          id techo-e2e-kills-trash-plain))
+
+(defun techo-e2e-kills-trash-id ()
+  "Return the ID of kt.org, from the file or from its local trash; or nil."
+  (let ((file (seq-find #'file-exists-p (list (techo-e2e-kills-trash-file)
+                                             (techo-e2e-kills-trash-file t)))))
+    (and file (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))))
+
+(defun techo-e2e-kills-step (id state revision route)
+  "Put node ID away by ROUTE when the server has it in STATE at REVISION.
+As the other device; each step reads the server's state first, so a
+run after a kill does again only what is not done yet."
+  (let ((node (techo-e2e-node id)))
+    (when (and (equal (alist-get 'state node) state)
+               (eql (alist-get 'revision node) revision))
+      (techo-e2e-check (format "kills: the other device's %s" route)
+        (memql (techo-e2e-put-away id route) '(200 204))))))
+
+(defun techo-e2e-kills-trash-trip ()
+  "The trash trip (M2d1), each step done again unless it is done.
+Log in; make kt.org, its drawer whole, and enrol and save it, which
+creates it; the other device trashes it, and a poll moves it to
+kt.org_trash; untrashes it, and a poll moves it back; trashes and
+deletes it, and a poll moves it to its trash again, gone and purged."
+  (let ((file (techo-e2e-kills-trash-file)) (id nil))
+    (techo-e2e-check "kills: signed in"
+      (eq (techo-sync-login (techo-e2e-getenv "EMAIL") (techo-e2e-password)) 'signed-in)
+      techo-sync-log)
+    (techo-e2e-kills-wait)
+    (let ((answer (techo-e2e-other "POST" "/v1/login"
+                                   `((email . ,(techo-e2e-getenv "EMAIL"))
+                                     (password . ,(techo-e2e-password))
+                                     (name . "other device")))))
+      (setq techo-e2e-other-key (alist-get 'key (techo-http-json answer))))
+    (make-directory (file-name-directory file) t)
+    (unless (techo-e2e-kills-trash-id)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region techo-e2e-kills-trash-plain nil file nil 'silent)))
+    ;; Made once: once it has a record, kt.org is the trash trip's, and
+    ;; may be in its trash.  Enrolment gives it its drawer.
+    (unless (and (techo-e2e-kills-trash-id) (techo-sync-record (techo-e2e-kills-trash-id)))
+      (with-current-buffer (find-file-noselect file)
+        (techo-sync-enrol)
+        (set-buffer-modified-p t)
+        (save-buffer)
+        (kill-buffer)))
+    (techo-e2e-kills-wait)
+    (setq id (techo-e2e-kills-trash-id))
+    (techo-e2e-kills-step id "active" 1 "trash")
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)
+    (techo-e2e-kills-step id "trashed" 2 "untrash")
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)
+    (techo-e2e-kills-step id "active" 3 "trash")
+    (techo-e2e-kills-step id "trashed" 4 "delete")
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-trash-end ()
+  "Check the trash trip's end: kt.org's text kept in its trash, the Note purged.
+kt.org is absent and kt.org_trash holds its text; the server holds no
+node; the record is gone and purged, its text in its trash, nothing
+written or moved not acknowledged, nothing stopped; the cursor at the
+feed's end."
+  (let* ((id (techo-e2e-kills-trash-id))
+         (record (techo-sync-record id))
+         (latest (techo-http-json (techo-e2e-other "GET" "/v1/changes/latest"))))
+    (techo-e2e-check "kills: kt.org is absent, kt.org_trash holds its text"
+      (and id (not (file-exists-p (techo-e2e-kills-trash-file)))
+           (equal (techo-e2e-bytes (techo-e2e-kills-trash-file t)) (techo-e2e-kills-trash-text id)))
+      id)
+    (techo-e2e-check "kills: the server holds no node"
+      (eql (plist-get (techo-e2e-other "GET" (concat "/v1/nodes/" id)) :status) 404))
+    (techo-e2e-check "kills: the record is gone, purged and in its trash, nothing undecided"
+      (and (plist-get record :gone) (plist-get record :purged)
+           (equal (plist-get record :file) (file-truename (techo-e2e-kills-trash-file t)))
+           (equal (plist-get record :trash)
+                  (list :from (file-truename (techo-e2e-kills-trash-file))))
+           (not (or (plist-get record :intent) (plist-get record :stopped)
+                    (plist-get record :in-flight) (plist-get record :settle)))
+           (not (member (file-truename (techo-e2e-kills-trash-file))
+                        (techo-sync-field :enrolled))))
+      record (techo-sync-field :enrolled))
+    (techo-e2e-check "kills: the feed is not stopped, its cursor at the feed's end"
+      (and (null (techo-sync-feed-stop))
+           (eql (techo-sync-field :seq) (alist-get 'seq latest)))
+      (techo-sync-feed-stop) (techo-sync-field :seq) latest)))
+
 (defun techo-e2e-kills-batch ()
   "Run the kill sweep's round trip in batch, to be killed at TECHO_E2E_KILL_AT.
-Print TECHO_E2E_KILLS with the kill points passed and exit 0, or the
-failure and exit 1."
+TECHO_E2E_KILL_TRIP \"trash\" runs the trash trip
+\(`techo-e2e-kills-trash-trip') instead of slice 0k's.  Print
+TECHO_E2E_KILLS with the kill points passed and exit 0, or the failure
+and exit 1."
   (condition-case problem
       (progn
         (techo-e2e-settings)
         (setq techo-sync-backoff 0.2)
         (techo-e2e-kills-advise (and (getenv "TECHO_E2E_KILL_AT")
                                      (string-to-number (getenv "TECHO_E2E_KILL_AT"))))
-        (techo-e2e-kills-trip)
-        (techo-e2e-kills-end)
+        (if (equal (getenv "TECHO_E2E_KILL_TRIP") "trash")
+            (progn (techo-e2e-kills-trash-trip) (techo-e2e-kills-trash-end))
+          (techo-e2e-kills-trip)
+          (techo-e2e-kills-end))
         (princ (format "TECHO_E2E_KILLS %s\n"
                        (json-encode `((ok . t) (points . ,techo-e2e-kills-points)
                                       (checks . ,techo-e2e-checks)))))

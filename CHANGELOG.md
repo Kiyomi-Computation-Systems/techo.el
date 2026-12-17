@@ -31,6 +31,19 @@ Note round trip against a disposable server (`make check-e2e`).
   `M-x techo-sync-resolve` is the way out. A buffer with unsaved
   edits holds the merge until it is saved. A Note archived, trashed
   or moved on the server meanwhile stops, saying so.
+- A Note trashed on another device now leaves your notes. Its file
+  is renamed beside it to `NAME_trash` (`todo.org` →
+  `todo.org_trash`), as Org's `_archive` files are, and comes back
+  under its own name if the Note is untrashed. A Note deleted for
+  good on the server is moved the same way, its text kept. Nothing
+  is sent for it, saving the trash file sends nothing, and nothing
+  is written into the file or an open buffer. A Note open in a
+  buffer moves once you close it and poll; one with an edit not
+  sent stays where it is. A file already at a name is never
+  replaced. Techo says which of these happened, and `M-x
+  techo-sync-behind` says it again. If `org-agenda-files` names
+  the file, Org's agenda asks about it once moved; Techo says so.
+  On a file system without hard links the file stays where it is.
 - Techo now polls the server by itself while you are logged in:
   every minute, the first a second after you log in. Set
   `techo-sync-poll-interval` to another number of seconds (never

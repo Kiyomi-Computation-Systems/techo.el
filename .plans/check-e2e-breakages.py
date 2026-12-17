@@ -113,6 +113,15 @@ BREAKAGES = (
     # M2c3 round 2: a page the 503 left not wanted goes only at the next tick, 30 s on, past the phase's wait.
     (SYNC, 'poll-wanted-page-lost-in-a-wait',
      '          (and waiting (list :wanted t :fresh (plist-get techo-sync--feed :fresh))))', '          nil)'),
+    # M2d1: the local trash.  A trash kept behind leaves t.org where it is; a move back never owed leaves it in
+    # its trash; a purge never marked leaves the deleted Note's file where it is.
+    (SYNC, 'trash-not-moved',
+     "(and (member now '(\"active\" \"trashed\")) (member was '(\"active\" \"trashed\"))\n                  t)",
+     'nil'),
+    (SYNC, 'untrash-not-moved-back', "          ((and in (not away)) 'untrash))))",
+     "          ((and nil in (not away)) 'untrash))))"),
+    (SYNC, 'purge-not-moved', '    (when (and record purged) (setq record (plist-put record :purged t)))',
+     '    (when (and nil record purged) (setq record (plist-put record :purged t)))'),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.
@@ -133,6 +142,11 @@ KILL_BREAKAGES = (
     (SYNC, 'kills-intent-not-recovered-at-open',
      '        (progn (techo-sync--restarted)\n               (techo-sync--recover-intents)\n',
      '        (progn (techo-sync--restarted)\n'),
+    # M2d1: a move killed before its acknowledgement, taken as a write's intent, is retired with the record on
+    # a file no longer there; the Note never reaches its trash, which the trash trip's end checks.
+    (SYNC, 'kills-move-intent-not-recovered',
+     '            (if (plist-get (plist-get record :intent) :move)\n                (techo-sync--recover-move id record)',
+     '            (if nil\n                (techo-sync--recover-move id record)'),
 )
 
 SUITE = Suite(
