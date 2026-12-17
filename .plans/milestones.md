@@ -442,9 +442,18 @@ kind.
 ### M3d. Contacts, bodies that are not Org, links
 
 - **Delivers:** the Contact block and its JSContact checks; a body that is
-  not Org shown read-only in a source block (decision 7); `mentions` from
-  the body's `id:` links and `related` and `blocks` from properties, sent
-  as link steps (decision 8); edges into a node shown from the store.
+  not Org shown read-only in a source block (decision 7); `mentions`,
+  `related` and `blocks` from properties, sent as link steps (decision
+  8); edges into a node shown from the store; backlinks for a body's
+  `id:` links worked out from the bodies held.
+- **Re-cut 2026-12-16, by the owner:** a body's `id:` links make no
+  link on the server, as the guide says ("Do not make or remove
+  `mentions`, `related` or `blocks` from what a body says"). A
+  `mentions` link is made only on purpose: a `TECHO_MENTIONS`
+  property beside `TECHO_RELATED` and `TECHO_BLOCKS`, unless M3d's
+  own design finds a better explicit act. M3d starts by re-cutting
+  [body-contract.md](body-contract.md#links-and-the-parent), which
+  still makes `mentions` from the body in four places.
 - **Done when:** `make check-e2e` adds and removes a link both ways, and a
   Markdown Note made by another client stays read-only and unchanged.
 

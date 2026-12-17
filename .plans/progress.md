@@ -139,13 +139,13 @@ close-out under **Close-outs**, newest first.
   the slice that writes links in bodies: Org follows an `id:` link to
   a file it has not opened only if `org-id-locations` knows the file,
   so that slice registers each Note's file and tests the link.
-- **For the owner, before M3d:** M3d plans `mentions` made from a
-  body's `id:` links (decision 8,
-  [milestones.md](milestones.md#m3d-contacts-bodies-that-are-not-org-links)).
-  The guide at the pin forbids it: "Do not make or remove `mentions`,
-  `related` or `blocks` from what a body says." M3d needs re-cutting:
-  a body's links stay in the body, and backlinks for them are worked
-  out from the bodies held.
+- **M3d is re-cut** (the owner, 2026-12-16;
+  [milestones.md](milestones.md#m3d-contacts-bodies-that-are-not-org-links)):
+  the guide forbids making `mentions` from a body's `id:` links, so
+  a body's links stay in the body and send nothing, backlinks for
+  them are worked out from the bodies held, and a `mentions` link
+  is made only on purpose, from a property. The body contract is
+  re-cut when M3d starts.
 - **For M2b:** an edit not yet sent when a restore is learnt is sent
   once with the old mark and refused; the guide says to hold it back and
   read first ([restore-mark.md](restore-mark.md#open-for-the-owner)).
