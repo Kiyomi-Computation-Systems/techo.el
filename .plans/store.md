@@ -46,15 +46,16 @@ or one holding a table the store did not make, beside ours or not, is refused
 with its version and this one's. The check runs before WAL is set, so a
 refused file is left as it was: its journal mode, and no log beside it.
 SQLite's own tables (`sqlite_stat1`, which `ANALYZE` makes) are not judged.
-Nothing is migrated. Fields an earlier build stored that this one does
-not read are kept and ignored: a record's `:covered`, `:bare` and `:reading`,
-the server's `:fresh` and `:keeps`. A given-up ID an earlier build left
-`:landed unknown` is asked again (rule 9). A record left in `probing`
-takes no step: a save or a resume stops it, visibly
+Nothing is migrated. Fields an earlier build stored that this one does not
+read are kept and ignored: a record's `:covered`, `:bare` and `:reading`, the
+server's `:fresh` and `:keeps`. A given-up ID an earlier build left
+`:landed unknown` is asked again (the give-up rule). A record left in
+`probing` takes
+no step: a save or a resume stops it, visibly
 ([one-note.md](one-note.md#the-stops)); the file keeps the edit, and only
 forgetting the file and enrolling it again moves it on. An upload record
-whose base an earlier build kept with no mark is stopped at its next
-write, nothing sent: no write goes without a mark.
+whose base an earlier build kept with no mark is stopped at its next write,
+nothing sent: no write goes without a mark.
 
 ## The floors
 

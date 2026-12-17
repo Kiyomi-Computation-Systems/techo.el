@@ -3314,7 +3314,8 @@ answered 502, which no event names."
     (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))))
 
 (ert-deftest techo-sync-test-a-held-lookup-asks-the-given-up-ids-first ()
-  "Rule 9 before rule 5: a given-up ID not yet settled is asked before the own.
+  "The give-up rule before rule 5: an unsettled given-up ID is asked first.
+It is asked before the own.
 One an earlier build left `unknown' (an `unknown_request' to a copy
 sent with no mark) is not settled: it is asked again."
   (should (equal (techo-sync--asking '(:machine upload :attempt (:rid "own")
@@ -3327,7 +3328,8 @@ sent with no mark) is not settled: it is asked again."
   (should (equal (techo-sync--asking '(:machine upload :attempt (:rid "own")
                                                 :given-up ((:rid "g1" :landed 2))))
                  "own"))
-  ;; Rule 9's settle: the one left `unknown' is still to ask, never landed.
+  ;; The give-up rule's settle: the one left `unknown' is still to ask,
+  ;; never landed.
   (should (equal (techo-sync--settle-facts '(:machine upload :attempt (:rid "own"))
                                            '((:rid "g1" :landed unknown)) nil)
                  '(given-up-open)))
@@ -3376,7 +3378,7 @@ No named trace of the models reaches it; their explorations do."
 
 (ert-deftest techo-sync-test-unknown-request-drops-a-given-up-id ()
   "A given-up ID's `unknown_request' is final: it never lands, and is dropped.
-Every copy carried a mark (rule 2), whatever was synced since: rule 9
+Every copy carried a mark (rule 2), whatever was synced since: the give-up rule
 settles it, a create's or a PUT's, and the others stay to be asked in
 turn.  One an earlier build left `unknown' is dropped the same way."
   (let ((left (list :synced techo-sync-test-m1 :left (list techo-sync-test-m0))))
@@ -5808,7 +5810,8 @@ head after a 412."
   (should-not (techo-sync--sendable '(:machine create) 'send-get))
   (should (eq (techo-sync--sendable '(:machine create :held t) 'send-get) 'get))
   (should (eq (techo-sync--sendable '(:machine upload) 'send-get) 'get))
-  ;; Rule 9's lookups: an upload's after its 412 (M2b5); a create's only held.
+  ;; The give-up rule's lookups: an upload's after its 412 (M2b5); a
+  ;; create's only held.
   (should (eq (techo-sync--sendable '(:machine upload) 'send-lookup) 'lookup))
   (should-not (techo-sync--sendable '(:machine create) 'send-lookup))
   (should (eq (techo-sync--sendable '(:machine create :held t) 'send-lookup) 'lookup)))
@@ -5828,7 +5831,7 @@ resume to try again" nil)))
     (techo-sync-resume "n.org")
     (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))))
 
-;;;; Rule 9 after a final 412, and a hold not as it was (M2b5)
+;;;; The give-up rule after a final 412, and a hold not as it was (M2b5)
 
 (defun techo-sync-test-given-up-412 (body &rest titles)
   "Give up a request for each of TITLES, then save BODY and answer its PUT 412.
@@ -5865,7 +5868,8 @@ last."
   (techo-sync-test-answer 404 '((code . "unknown_request"))))
 
 (ert-deftest techo-sync-test-a-412-looks-up-the-id-given-up-before-it-merges ()
-  "Rule 9 after a final 412: the head is read, then the ID given up is looked up.
+  "The give-up rule after a final 412: the head is read, then the lookup.
+The ID given up is looked up.
 A save refused 400 gave its request ID up; the next save's PUT meets a
 412.  The head is read first, then that ID is asked, and nothing is
 decided till its lookup says `unknown_request': then the file takes
@@ -6044,7 +6048,7 @@ answer; resume to try again" given)
 
 (ert-deftest techo-sync-test-a-head-not-past-an-id-given-up-decides-nothing ()
   "A head not past the revision a given-up request was sent on decides nothing.
-Rule 9: its `unknown_request' is final only when the read shows the
+The give-up rule: its `unknown_request' is final only when the read shows the
 request can no longer apply.  The Note stops before the step, saying
 so; a 412's head past it decides."
   (let* ((record (techo-sync-test-checking-412
@@ -6131,7 +6135,8 @@ looking up the first ID given up.  Return the requests given up."
     (butlast sent)))
 
 (ert-deftest techo-sync-test-a-restore-learnt-while-looking-holds-the-request ()
-  "A restore learnt while rule 9's lookups are out holds the request: no stop.
+  "A restore learnt while the give-up rule's lookups are out holds it.
+The request is held: no stop.
 The lookup's answer shows a new mark and is set aside; the sync's read
 shows the restore.  The upload table has no row for it in `looking'
 outside a hold, so the shell takes it as in `checking': the request is
@@ -6263,7 +6268,7 @@ last one is answered, it is."
 
 (ert-deftest techo-sync-test-a-held-lookup-fault-keeps-the-tables-words ()
   "A held request's given-up lookup, a fault no row takes: the table's words.
-The words for rule 9's lookup after a 412 are for a Note held by no
+The words for the give-up rule's lookup after a 412 are for a Note held by no
 restore."
   (let ((record (techo-sync-test-checking-412
                  :state 'looking :held t :outcome nil

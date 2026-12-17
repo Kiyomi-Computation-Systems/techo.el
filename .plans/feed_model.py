@@ -616,7 +616,7 @@ def settle(base, head, current, found, copy, latest, frozen, kept=(), held=froze
     if head.revision == base.revision and current == whole:
         return "confirmed"
     if frozen is not None and head.revision > base.revision:
-        frozen = None        # asked after a read past its If-Match: it never lands (rule 9)
+        frozen = None        # asked after a read past its If-Match: it never lands (the give-up rule)
     if frozen is None and latest == current:
         return "adopt"
     if base.request is not None:

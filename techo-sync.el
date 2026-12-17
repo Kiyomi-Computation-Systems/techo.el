@@ -32,10 +32,13 @@
 ;; sent, and the Note stops with a message.  `techo-sync-resume'
 ;; carries a stopped Note on.
 ;;
+;; The give-up rule is the guide's section "Giving a request up": read the
+;; node, then look up each request ID given up, then merge or stop.
+;;
 ;; Decide (slice M2b3).  After a final 412 the head is read, then each
-;; request ID given up is looked up (rule 9, slice M2b5): one found
-;; landed stops the Note, reading it back being beyond M2b.  When none
-;; did, the head is judged against the latest save from the revision
+;; request ID given up is looked up (the give-up rule, slice M2b5): one
+;; found landed stops the Note, reading it back being beyond M2b.  When
+;; none did, the head is judged against the latest save from the revision
 ;; the request expected (`techo-sync-decide'): a head no further on is
 ;; a fault, read again; another state or parent is a hand-off, which
 ;; stops; the same lines, the title or the tags changed on both sides
@@ -217,7 +220,7 @@ At most a minute.  The waits count the requests of the create's budget
     (upload idle waiting refused checking looking merging review))
   "For each machine, the states this slice carries a Note on from.
 An upload's `checking' reads the head after a final 412 (M2b3), its
-`looking' asks rule 9's lookups after it (M2b5), its `merging' is due
+`looking' asks the give-up rule's lookups after it (M2b5), its `merging' is due
 `apply' once the file can take the merge (`techo-sync--apply-due'),
 and its `review' waits for a resolve.")
 
@@ -1010,7 +1013,7 @@ Pure."
 The facts of a merge (`life-changed', `merge-conflict', `merge-kept',
 `merge-changes', and `refusal-stands' after a merge) are the upload's
 Decide on a head read after a final 412, and its `apply' (slice M2b3,
-`techo-sync-decide'), and on that head after rule 9's lookups (M2b5);
+`techo-sync-decide'), and on that head after the give-up rule's lookups (M2b5);
 a request held back after a restore is reviewed, never merged
 \(`techo-sync--decision').  A create's are not: its head known to be
 its own is the shell's own stop, `create-merge'
@@ -1214,20 +1217,22 @@ CONTEXT is the event's data.  As `upload_answer_facts' in
 
 (defun techo-sync--unsettled-p (given)
   "Return non-nil while the given-up ID GIVEN is not known to have landed.
-Its lookup is still to ask (rule 9).  A store an earlier build left may
-hold `unknown' where the lookup said `unknown_request' of a copy sent
-with no mark: such an ID is asked again."
+Its lookup is still to ask (the give-up rule).  A store an earlier build
+left may hold `unknown' where the lookup said `unknown_request' of a
+copy sent with no mark: such an ID is asked again."
   (not (natnump (plist-get given :landed))))
 
 (defun techo-sync--pending (given-up)
-  "Return the first of GIVEN-UP not yet asked about: rule 9 asks it next."
+  "Return the first of GIVEN-UP not yet asked about.
+The give-up rule asks it next."
   (cl-find-if #'techo-sync--unsettled-p given-up))
 
 (defun techo-sync--settle-facts (record given-up head &optional sends decision)
-  "Return the facts of rule 9's settle on RECORD, with GIVEN-UP and HEAD.
-The models' `upload_settle_facts': a given-up ID landed, one still to
-ask, the held request's own lookup next, none; then, with a HEAD, the
-held request's end, as it was, or else the decision on the true base,
+  "Return the facts of the give-up rule's settle on RECORD.
+GIVEN-UP and HEAD are as in the rule.  The models'
+`upload_settle_facts': a given-up ID landed, one still to ask, the held
+request's own lookup next, none; then, with a HEAD, the held request's
+end, as it was, or else the decision on the true base,
 DECISION, Decide's judgement of HEAD (`techo-sync--decision', its
 facts `techo-sync--decision-facts').  SENDS counts the requests
 against the budget, the record's by default."
@@ -1277,7 +1282,7 @@ never meets it, for the shell takes that read as a fault
   "Return Decide's judgement for EVENT on RECORD, with CONTEXT; or nil.
 The upload's `head', its answer's node judged against the latest save
 from the base; `apply', the head recorded judged again against the
-latest save (`techo-sync-decide'); and rule 9's settle on the head
+latest save (`techo-sync-decide'); and the give-up rule's settle on the head
 recorded before it (M2b5): a lookup's answer, and a fault, a lost
 answer or a resume while looking.  Only when settle can use it:
 no given-up ID is left to ask after EVENT, so the merge is not made
@@ -1307,7 +1312,7 @@ made."
 (defun techo-sync--expected (record)
   "Return the revision a head must be past for RECORD's Decide to judge it.
 The one its request out was sent on, which the 412 refused, and the
-ones its given-up requests were sent on, the highest: rule 9's
+ones its given-up requests were sent on, the highest: the give-up rule's
 `unknown_request' is final only once the read shows the request can
 no longer apply.  No request out and none given up: 0, and a late
 head is judged as the models judge it."
@@ -1334,7 +1339,7 @@ then the refusal stands unless it landed or the merge is the head."
 (defun techo-sync--upload-read-facts (record event context)
   "Return the upload facts of an answer EVENT that is not a 200 or a replay.
 A head, a lookup and a fault: the restore mark's reads (rule 5), and
-rule 9's settle where they lead.  RECORD and CONTEXT as
+the give-up rule's settle where they lead.  RECORD and CONTEXT as
 `techo-sync-facts' takes them."
   (let* ((attempt (plist-get record :attempt))
          (state (plist-get record :state))
@@ -1388,7 +1393,7 @@ rule 9's settle where they lead.  RECORD and CONTEXT as
 (defun techo-sync--given-up-asked (given-up asked)
   "Return GIVEN-UP once ASKED's lookup said `unknown_request'.
 Every copy of it carried a mark (rule 2), so it never lands: it is
-dropped (rule 9)."
+dropped (the give-up rule)."
   (cl-remove (plist-get asked :rid) given-up
              :key (lambda (g) (plist-get g :rid)) :test #'equal))
 
@@ -1624,7 +1629,7 @@ A live refusal gives the request's ID up, always; our own live answer
 that applied drops them all.  A sync that learnt a restore, or a 412
 `restored' to a base read before it, asks every one anew; a lookup
 that found one landed drops them all, and one that said
-`unknown_request' settles the one it asked (rule 9).  Any other
+`unknown_request' settles the one it asked (the give-up rule).  Any other
 signals."
   (let ((event (plist-get context :event)) (facts (plist-get context :facts))
         (given-up (plist-get record :given-up)))
@@ -1878,19 +1883,19 @@ create known to have landed (`techo-sync--create-facts'): a create's
 read goes only in a hold, which forgets the outcome; the guard keeps
 the create table's `merging' row from being taken.  `head-not-past':
 Decide on a head that does not show every request of the Note can no
-longer apply (`techo-sync--decision-facts'), as a late head, or rule
-9's lookup on a head not past a given-up request's revision.  Every
+longer apply (`techo-sync--decision-facts'), as a late head, or the
+give-up rule's lookup on a head not past a given-up request's revision.  Every
 given-up request is sent on the base's revision, as the request a 412
 refused is, and the head read after that 412 is past it, or it is a
 fault and read again (`techo-sync--head-event'), so no model met it.
 Its stop changes nothing, so a resume asks the same lookup again and
-stops the same way: a dead end, kept as a guard of rule 9.")
+stops the same way: a dead end, kept as a guard of the give-up rule.")
 
 (defun techo-sync--table-state (record event)
   "Return the state RECORD's table judges EVENT in: RECORD's own, but one.
 A shell departure (M2b5): the upload table has rows for a restore
 learnt in `looking' only while a request is held (no model met one
-during rule 9's lookups after a 412), so an upload `looking' held by
+during the give-up rule's lookups after a 412), so an upload `looking' held by
 no restore takes `restore-learned' as `checking' does, its lookups
 not yet sent: the request is held, and its node read again, or it
 stalls when its budget is spent.  The given-up IDs are asked anew in
@@ -1966,7 +1971,7 @@ this slice cannot compute; nothing was changed"
   "Return why RECORD stops on EVENT, a fault no row takes, with FACTS; or nil.
 A stall's words, for the upload's reads after a final 412, held by
 no restore.  The head's read (`checking') with its budget spent, no
-answer having been lost (M2b3).  Rule 9's lookup (`looking'), the
+answer having been lost (M2b3).  The give-up rule's lookup (`looking'), the
 model having met no fault after a lost answer within the budget, nor
 one past it after a save (M2b5).  Either way, a resume tries again."
   (and (eq event 'fault) (eq (plist-get record :machine) 'upload)
@@ -1978,10 +1983,11 @@ requests; resume to try again" techo-sync-attempt-budget)))
          ('looking (techo-sync--unlooked record (memq 'budget-spent facts))))))
 
 (defun techo-sync--lookup-stall (record)
-  "Return why RECORD stalled in rule 9's lookups after a 412: its budget spent.
-Its last lookup answered (`:result', the stall's event), how many
-given-up requests are still to look up; else which one was not
-looked up (`techo-sync--unlooked').  Either way a resume goes on."
+  "Return why RECORD stalled in the give-up rule's lookups after a 412.
+Its budget is spent.  Its last lookup answered (`:result', the
+stall's event), how many given-up requests are still to look up; else
+which one was not looked up (`techo-sync--unlooked').  Either way a
+resume goes on."
   (if (memq (plist-get record :result) '(found not-so-far))
       (let ((left (seq-count #'techo-sync--unsettled-p (plist-get record :given-up))))
         (format "its budget of %d requests is spent, with %d request%s given up still to \
@@ -2076,7 +2082,7 @@ tried again when something changes, and M-x techo-sync-resume tries it now"
 (defun techo-sync--landed (record)
   "Return why RECORD stops with its write landed, to be read back.
 A lookup found it, or a replay showed it, at a revision since moved
-on: its own request, or one given up earlier (rule 9).  Reading it
+on: its own request, or one given up earlier (the give-up rule).  Reading it
 back is beyond M2b."
   (let ((outcome (plist-get record :outcome)))
     (format "%s%s landed at revision %s%s; reading that revision back, to \
@@ -2088,7 +2094,7 @@ take it as the base, is not in this slice, so the Note stops and nothing more is
 
 (defun techo-sync--given-up-landed-p (record)
   "Return non-nil when RECORD's outcome is a given-up request's, not its own.
-Rule 9's lookup found that request landed after all."
+The give-up rule's lookup found that request landed after all."
   (let ((outcome (plist-get record :outcome)) (attempt (plist-get record :attempt)))
     (and outcome attempt (not (equal (car outcome) (plist-get attempt :rid))))))
 
@@ -2129,7 +2135,7 @@ proxy's?), and none was taken; resume to try again" n (if (= n 1) "" "s"))))
 resume to try again" (or (plist-get record :sends) 0)))
                       ((eq (plist-get record :stage) 'fetching)
                        (techo-sync--landed record))
-                      ;; Rule 9's lookups after a 412 (M2b5).
+                      ;; The give-up rule's lookups after a 412 (M2b5).
                       ((and (eq (plist-get record :stage) 'looking) (not (plist-get record :held)))
                        (techo-sync--lookup-stall record))
                       ((or (null answer)
@@ -2173,8 +2179,8 @@ A request held back after a restore (rule 5)."
 (defun techo-sync--sendable (record send)
   "Return the kind of request the send effect SEND is, if the shell sends it.
 A create and a PUT always; an upload's read of the node, the head
-after a final 412 (M2b3) or the restore mark's, and its lookup, rule
-9's after that 412 (M2b5) or the restore mark's; a create's read and
+after a final 412 (M2b3) or the restore mark's, and its lookup, the
+give-up rule's after that 412 (M2b5) or the restore mark's; a create's read and
 lookup only as the restore mark's reads of RECORD: any other is a
 create's merge, which is not in this slice."
   (pcase send
@@ -2517,7 +2523,7 @@ event it waits on goes again only on new facts (`techo-sync--tried-again')."
          ('(upload . waiting) 'dispatch)
          ('(upload . idle) (and (techo-sync-pending-p record) 'dispatch))
          ;; The head read after a 412, its answer lost (M2b3), or the mark's;
-         ;; and rule 9's lookups after it (M2b5).
+         ;; and the give-up rule's lookups after it (M2b5).
          ('(upload . checking) 'recover)
          ('(upload . looking) 'recover))))
 
@@ -2546,7 +2552,7 @@ store is opened."
 
 (defun techo-sync--asking (record)
   "Return the request ID RECORD's next lookup asks about.
-The first given-up ID not yet settled (rule 9); then, held back after
+The first given-up ID not yet settled (the give-up rule); then, held back after
 a restore, the frozen request's own (rule 5)."
   (or (plist-get (techo-sync--pending (plist-get record :given-up)) :rid)
       (if (eq (plist-get record :machine) 'create) (plist-get record :rid)
@@ -2596,8 +2602,9 @@ and the request goes again after the shell's backoff."
          (context (append (list :answer answer :token token :rid-sent rid :kind kind
                                 :sync sync)
                           ;; What the file holds: a decision, on the head
-                          ;; read or after rule 9's lookups, may rest the
-                          ;; Note on the head, agreed as the file holds it.
+                          ;; read or after the give-up rule's lookups,
+                          ;; may rest the Note on the head, agreed as
+                          ;; the file holds it.
                           (and (memq event '(head not-so-far))
                                (eq (plist-get record :machine) 'upload)
                                (list :text (techo-sync--file-text record))))))

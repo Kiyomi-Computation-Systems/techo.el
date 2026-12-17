@@ -217,7 +217,7 @@ class AnswerRows(unittest.TestCase):
 
 
 class GivenUp(unittest.TestCase):
-    """D1, D2, E1, E2 and rule 9, for a move refused while its parent is trashed."""
+    """D1, D2, E1, E2 and the give-up rule, for a move refused while its parent is trashed."""
 
     REFUSED = ("user move N P", "peer trash P", "dispatch N move", "recover N", "serve N1 N", "deliver N1 N 409")
 
@@ -1022,7 +1022,7 @@ class RestoreMark(unittest.TestCase):
         self.assertEqual((r.w.client.sync_stalled, r.rec("A").ph, r.node("A").rev), ("unanswered", "out", 1))
         self.assertLessEqual(len(r.ops("A")), M["BUDGET"])
 
-    # Rule 9's recovery of a create across a restore (the M1r2 review, round 4, S1).
+    # The give-up rule's recovery of a create across a restore (the M1r2 review, round 4, S1).
     CREATE_LOOK = ("user make P", "dispatch P create", "recover P", "peer trash F", "serve P1 P", "deliver P1 P 409",
                    "peer untrash F", "serve P1 P")
     AFTER_LOOK = ("user retry P", "dispatch P create", "serve P2 P", "deliver P2 P 412", "restore", "user save B",
@@ -1038,7 +1038,7 @@ class RestoreMark(unittest.TestCase):
         return r
 
     def test_a_create_in_rule_9s_look_the_restore_undid_is_asked_anew_and_sent_again(self):
-        # The backup before P1 landed: the 412 that sent P to rule 9 was the replaced database's. P1 is asked
+        # The backup before P1 landed: the 412 that sent P to the give-up rule was the replaced database's. P1 is asked
         # anew: unknown, and every copy carried the mark, so it never lands; no node now: P goes again.
         r = self.create_look(False)
         self.assertEqual((r.rec("P").ph, r.rec("P").base, [g.rid for g in r.rec("P").given]), ("look", None, ["P1"]))
@@ -1091,7 +1091,7 @@ class RestoreMark(unittest.TestCase):
 
     def test_a_given_up_landing_of_the_replaced_database_is_asked_anew(self):
         # Round 4, S3-3: a refused record's given-up ID, marked landed by the replaced database's late answer:
-        # the restore forgets that landing, so rule 9 asks it anew under the new mark.
+        # the restore forgets that landing, so the give-up rule asks it anew under the new mark.
         c = seed({"A": note()}).client
         g = M["Sent"]("A1", M["Step"]("move", "P"), 1, landed=note(rev=2), mark=0)
         c = M["setrec"](c, "A", M["rec"](c, "A")._replace(ph="refused", why="invalid_parent", given=(g,),
@@ -1159,7 +1159,7 @@ class RestoreMark(unittest.TestCase):
 
     def test_a_record_in_look_living_through_a_sync_reads_the_head_again(self):
         # The M1r2 review's S1 path: A's move is refused twice (412, then a peer edit), its head read under
-        # the old mark; the restore undoes the edit; B's answer shows the new mark while A is in rule 9's look.
+        # the old mark; the restore undoes the edit; B's answer shows the new mark while A is in the give-up rule's look.
         # Nothing read under the old mark is kept: A reads its head again, under the new one, before Decide.
         r = self.run_({"A": note(), "P": folder(), "B": note()},
                       [("move", "A", "P"), ("retry", "A"), ("save", "B", body("b1"))],

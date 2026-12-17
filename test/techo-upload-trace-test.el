@@ -738,7 +738,7 @@ whether its mark sets it aside (`techo-sync-set-aside-p')."
                                               (intern event))
                       t)))
       ;; As sets: the shell may name a fact twice (`given-up-landed', from
-      ;; the answer and from rule 9's settle on a head).
+      ;; the answer and from the give-up rule's settle on a head).
       (compare 'facts (sort (append (plist-get step :facts) nil) #'string<)
                (sort (delete-dups
                       (mapcar #'symbol-name

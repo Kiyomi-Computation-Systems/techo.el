@@ -472,22 +472,22 @@ wire that loses and reorders messages and holds late copies, a 500, 503,
 401 or 404, a crash, resume and cancel. Two steps of ours were queued
 before the command, each adding the name, each request with its own ID: X,
 sent with it, perhaps with a second copy out; Y, refused before the
-command. The person may retry a refused step at any time, while an old
-copy may still be in flight: the retry freezes a new request from the save
-as it is then, rewritten or not, and the old one is a given-up ID that may
-land yet. Only one request of a step lands (they share an `If-Match`); the
-other's copy meets a 412 and rule 9 finds which landed. Every transition is
-checked: the frozen names on every call, the budget, the barrier, finishing
-only on the live call's `left` 0 with nothing owed, a retired call's
-answer changing nothing, a refused or cancelled command sending nothing,
-the count falling only at the person's resume, a resume only from a stall,
-a restart keeping the phase, the rewrite only with a live 200, and on the
-refusing server no save holding `to`. Every state is drained, with no more
-interference, to an end, and every settled end is sound: the name is left
-only where the peer gave it after the last call. Settled is a drain
-criterion that uses what only the model knows (which request landed, what
-is on the wire), not the client's rule for retiring the record, which is
-above. Each exploration runs to a fixpoint:
+command. The person may retry a refused step at any time, while an old copy
+may still be in flight: the retry freezes a new request from the save as it
+is then, rewritten or not, and the old one is a given-up ID that may land
+yet. Only one request of a step lands (they share an `If-Match`); the
+other's copy meets a 412 and the give-up rule finds which landed. Every
+transition is checked: the frozen names on every call, the budget, the
+barrier, finishing only on the live call's `left` 0 with nothing owed, a
+retired call's answer changing nothing, a refused or cancelled command
+sending nothing, the count falling only at the person's resume, a resume
+only from a stall, a restart keeping the phase, the rewrite only with a
+live 200, and on the refusing server no save holding `to`. Every state is
+drained, with no more interference, to an end, and every settled end is
+sound: the name is left only where the peer gave it after the last call.
+Settled is a drain criterion that uses what only the model knows (which
+request landed, what is on the wire), not the client's rule for retiring
+the record, which is above. Each exploration runs to a fixpoint:
 
 | Run | Explored |
 |---|---|
@@ -504,7 +504,7 @@ thirteen minutes and 3 GB.
 33 named bulk specifications, among them operations.md's finding 1 (a
 carrier's answer while a call is out), a carrier learnt after the loop
 finished, a `left` that grows from 1 to 2, a retry while the old copy is out
-(the old lands, the new meets a 412, rule 9 learns which), a retry before
+(the old lands, the new meets a 412, the give-up rule learns which), a retry before
 the first 200 carrying `from` and one after the loop carrying the rewritten
 save, a refused command that rewrites nothing, only the first call waiting
 at the barrier, a 503 keeping the count, and a restart keeping a stall. Each was watched

@@ -707,7 +707,7 @@ class Settle(unittest.TestCase):
         self.assertEqual(ask(base(body="L", request="r0"), Head("a", 3, 30, 3, "t"), ("L", "t"), {"r0": None}, None,
                              ("L", "t"), None), "adopt")
 
-    # A frozen request the head is past never lands here (rule 9): retired into a merge.
+    # A frozen request the head is past never lands here (the give-up rule): retired into a merge.
     def test_settle_a_frozen_request_the_head_is_past_is_retired(self):
         self.assertEqual(ask(base(), Head("a", 3, 30, 1, "T"), ("A", "T"), {"r1": None}, None, ("L", "t"), "r1"),
                          "merge")

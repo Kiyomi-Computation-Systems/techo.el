@@ -543,7 +543,7 @@ ROUND5 = (
     ('create-final-412-skips-the-given-up', C,
      '            if any(g[2] is None for g in c.given_up):\n                return replace(c, phase="looking")',
      '            if False:\n                return replace(c, phase="looking")'),
-    # Round 8 reversed the order (item 6): the echoed 412 is rule 9's evidence, so the
+    # Round 8 reversed the order (item 6): the echoed 412 is the give-up rule's evidence, so the
     # lookups come first. Merging on the head with the given-up IDs unsettled is the mistake.
     ('create-412-merges-without-the-lookups', C,
      '            if any(g[2] is None for g in c.given_up):\n                return replace(c, phase="looking")',

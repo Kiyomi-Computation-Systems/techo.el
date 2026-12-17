@@ -214,23 +214,24 @@ review. For the client:
 - Bulk commands refuse the header; the body, a move's parent and a
   restore's source are not judged; key and login routes ignore it.
 
-## The server's model, rule 9 and later answers (2026-11-30)
+## The server's model, the give-up rule and later answers (2026-11-30)
 
 The server session built a model of the contract with a reference client
 and explored it. What it added for the client:
 
-- **Rule 9, when to settle a given-up ID.** Before a merge or an identity
-  decision on a node: read the head, then ask the lookup for each ID given
-  up on that node. Found: it landed, and its revision is the base.
-  `unknown_request` is final only if the evidence was known **before the
-  lookup was asked**: for a replace, a head above its `If-Match`; for a
-  create, a head that shows the node, or an echoed 412 to a create of that
-  node. An earlier `unknown_request` proves nothing; ask again.
+- **The give-up rule, when to settle a given-up ID.** Before a merge or an
+  identity decision on a node: read the head, then ask the lookup for each
+  ID given up on that node. Found: it landed, and its revision is the
+  base. `unknown_request` is final only if the evidence was known **before
+  the lookup was asked**: for a replace, a head above its `If-Match`; for
+  a create, a head that shows the node, or an echoed 412 to a create of
+  that node. An earlier `unknown_request` proves nothing; ask again.
 - **A refusal is final only with the echo,** a node's 404 included. An
   applied answer or a replay is true on any server.
-- **Rule 9 covers replace and move too.** In the client's create and
-  upload models a request is given up only after a refusal, so given-up
-  IDs arise only for creates there; cancel and move are slice 0d's.
+- **The give-up rule covers replace and move too.** In the client's
+  create and upload models a request is given up only after a refusal,
+  so given-up IDs arise only for creates there; cancel and move are
+  slice 0d's.
 - **A given-up ID with no successor** (a cancelled create) is settled only
   by a lookup or the feed.
 - **`request_id_reused`** is final for that ID and a client fault.

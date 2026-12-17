@@ -760,8 +760,9 @@ then forgotten."
     (techo-sync-poll)
     (techo-e2e-wait)))
 
-(defun techo-e2e-rule-9 ()
-  "Check rule 9 after a final 412: a request given up is looked up first.
+(defun techo-e2e-given-up ()
+  "Check the give-up rule after a final 412.
+A request given up is looked up first.
 A save the server refuses (400) gives its request up.  The other
 device changes another line; the person puts the title back and
 changes a line of their own, and that save's PUT meets a 412.  The
@@ -783,7 +784,8 @@ head's revision, with both sides' lines.  The Note is then forgotten."
       (techo-e2e-wait)
       (let ((record (techo-sync-record id)))
         (setq given (plist-get (car (plist-get record :given-up)) :rid))
-        (techo-e2e-check "rule 9: the refused save's request is given up"
+        (techo-e2e-check "The give-up rule: the refused save's request is \
+given up"
           (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 400)))
                (eq (plist-get record :state) 'refused) (stringp given))
           (techo-e2e-since mark) record))
@@ -799,20 +801,22 @@ head's revision, with both sides' lines.  The Note is then forgotten."
       (kill-buffer))
     (let ((node (techo-e2e-node id)) (record (techo-sync-record id))
           (asked (seq-take techo-sync-requests (- (length techo-sync-requests) mark))))
-      (techo-e2e-check "rule 9: the PUT meets a 412; the head is read, then the request given up \
-is looked up; then the merge lands"
+      (techo-e2e-check "The give-up rule: the PUT meets a 412; the head is \
+read, then the request given up is looked up; then the merge lands"
         (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
                                         ("GET" "/v1/requests/ID" 404) ("PUT" "/v1/nodes/ID" 200)))
         (techo-e2e-since mark) record)
-      (techo-e2e-check "rule 9: the lookup asked the request given up"
+      (techo-e2e-check "The give-up rule: the lookup asked the request given up"
         (cl-some (lambda (r) (equal (plist-get r :path) (concat "/v1/requests/" given))) asked)
         given (mapcar (lambda (r) (plist-get r :path)) asked))
-      (techo-e2e-check "rule 9: both sides' lines are on the server, one revision past theirs"
+      (techo-e2e-check "The give-up rule: both sides' lines are on the server, \
+one revision past theirs"
         (and (equal (alist-get 'body node) (funcall lines "TWO, mine" "FIVE, theirs"))
              (equal (alist-get 'title node) "Rule nine")
              (eql (alist-get 'revision node) (1+ theirs)))
         node)
-      (techo-e2e-check "rule 9: at rest on the merge, nothing given up any more"
+      (techo-e2e-check "The give-up rule: at rest on the merge, nothing \
+given up any more"
         (and (eq (plist-get record :state) 'idle) (null (plist-get record :given-up))
              (not (techo-sync-pending-p record))
              (string-suffix-p (concat head (funcall lines "TWO, mine" "FIVE, theirs"))
@@ -1701,7 +1705,7 @@ file holds it, nothing is sent"
     (techo-e2e-changed-on-disk id)
     (techo-e2e-race)
     (techo-e2e-merge)
-    (techo-e2e-rule-9)
+    (techo-e2e-given-up)
     (techo-e2e-pending-edit)
     (techo-e2e-unknown-op)
     (techo-e2e-purge)

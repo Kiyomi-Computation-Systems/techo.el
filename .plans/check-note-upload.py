@@ -247,7 +247,7 @@ class Client:
                 Message(kind, token, client.attempt, mark=client.mark))
 
     def asking(self):
-        """The given-up ID rule 9 asks about next; then, held back after a sync,
+        """The given-up ID the give-up rule asks about next; then, held back after a sync,
         the frozen request's own (rule 5)."""
         pending = next((rid for rid, _, landed in self.given_up if landed is None), None)
         return pending if pending is not None else self.attempt.rid
@@ -389,7 +389,7 @@ class Client:
         if self.phase == "looking":
             # The answer the lookup was asked for: go on as found; its own answer is stale (D5).
             return replace(self, given_up=marked).settle()
-        # A request is frozen and out: rule 9 uses the mark after its 412.
+        # A request is frozen and out: the give-up rule uses the mark after its 412.
         return replace(self, given_up=marked), None
 
     def took(self, msg):
@@ -485,11 +485,11 @@ class Client:
             ours = self.base._replace(revision=copy.revision, text=copy.text, tags=copy.tags, title=copy.title)
             ack = self.acknowledge(ours) if self.outcome[0] == self.attempt.rid else None
             return replace(self, base=ours, tag_ack=ack, **self.marked()).issue("get")
-        # The head. After a 412 it is past e, so no copy at e can land any more: rule 9 first.
+        # The head. After a 412 it is past e, so no copy at e can land any more: the give-up rule first.
         return replace(self, conflict=msg.data).settle()
 
     def settle(self):
-        """Rule 9, on the head read past e: every ID given up at e is settled
+        """The give-up rule, on the head read past e: every ID given up at e is settled
         before any decision (D2). One that landed took e to e + 1: it is the
         true base, and no other ID at e, this request's included, can land."""
         landed = [(rid, r) for rid, _, r in self.given_up if r is not None]
@@ -559,7 +559,7 @@ class Client:
 
     def refuse(self, code):
         """Retire a refused request and give its ID up, always: a copy may still be
-        out, or a proxy may have sent one twice (D1). Rule 9 settles it."""
+        out, or a proxy may have sent one twice (D1). The give-up rule settles it."""
         a, held = self.attempt, self.holds(self.attempt)
         return self.retire(phase="refused" if held else "idle", refused=a if held else None, error=code,
                            conflict=None, given_up=self.given_up + ((a.rid, a.expected, None),),
@@ -713,7 +713,7 @@ class World:
     restarted: bool = False           # a restart since that request's first send
     dead: bool = False                # a delivered answer proved the node purged
     abandoned: frozenset = frozenset()  # IDs whose refusal the client took: given up (D1)
-    known: frozenset = frozenset()    # IDs an answer the client took has settled: landed, or never (rule 9)
+    known: frozenset = frozenset()    # IDs an answer the client took has settled: landed, or never (the give-up rule)
     asks: frozenset = frozenset()     # (token, ID, past) per lookup: past, asked after a head read past its If-Match
     read: Version | None = None       # the head the latest read the client took answered, for this request
     shown: frozenset = frozenset()    # IDs an answer delivered to the client showed landed: a 200, a replay, a found
@@ -1326,7 +1326,7 @@ def check(before, event, after):
         elif msg.kind == "rev":
             assert d.base == true_base(after, c.attempt), "upload: only our write's copy becomes the true base"
         else:
-            # A head read, or a lookup's answer that closes rule 9 on the head it read first.
+            # A head read, or a lookup's answer that closes the give-up rule on the head it read first.
             assert msg.kind in ("read", "unknown") and d.base == after.read, \
                 "upload: a read moves the base only to the head"
     if msg and not acted and not late:
@@ -1392,7 +1392,7 @@ def check(before, event, after):
     unsettled = {x for x in after.abandoned - after.known if sent[x].expected == c.base.revision}
     if d.base != c.base and event != "crash" or d.phase in RECORDS and c.phase not in RECORDS:
         assert not unsettled, \
-            "Rule 9: no merge, adopt, rebase or hand-off while an ID given up at the base is unsettled"
+            "The give-up rule: no merge, adopt, rebase or hand-off while an ID given up at the base is unsettled"
     # D2, from the ghosts: no given-up ID the client was not shown settled is below the base.
     assert all(sent[x].expected >= d.base.revision for x in after.abandoned - after.known) or event == "crash", \
         "upload: no given-up ID outlives a base advance (D2)"
@@ -1426,7 +1426,7 @@ def check(before, event, after):
         asked = next(x for token, x, _ in before.asks if token == msg.token)
         if asked not in {g[0] for g in d.given_up} and not (d.outcome and d.outcome[1] is not None):
             assert (msg.token, asked, True) in before.asks, \
-                "Rule 9: unknown_request is final only if asked after a head read past its If-Match"
+                "The give-up rule: unknown_request is final only if asked after a head read past its If-Match"
     if d.state == "clean" and not after.peers:
         assert after.history[-1].text == d.local, "upload: clean means the server holds the local prose"
         # The file's tags as the server would store them: ground truth, not the client's acknowledgment.
@@ -1575,7 +1575,7 @@ GIVEN_UP_SEEDS = (
     (GIVEN_UP + ("save A", "tags home", "loosen", "serve 1", "drop 1", "dispatch", "serve 3", "deliver 3"), World()),
     # The given-up write's 200 late while a successor, its send unresolved, is out.
     (GIVEN_UP + ("save A", "loosen", "serve 1", "dispatch", "crash 3", "deliver 3"), World()),
-    # Rule 9 for a successor whose every send was answered (the review's F5).
+    # The give-up rule for a successor whose every send was answered (the review's F5).
     (("save huge", "title Mine", "dispatch", "recover", "serve 2", "deliver 2", "title Note", "loosen", "serve 1",
       "drop 1", "dispatch", "serve 3", "deliver 3"), World()),
     # A proxy's duplicate of the given-up write, on the wire after its first copy landed: a late replay.

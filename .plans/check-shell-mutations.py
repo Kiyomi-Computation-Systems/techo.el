@@ -362,7 +362,7 @@ MUTANTS = (
     # M1r4: a hold met by anything but its own answers stays held and reads its node again. The shell's
     # own part (an upload's read with nothing out goes again as `recover'; a budget found spent after an
     # answer was taken says so), and the regenerated rows the hold's specs stand on.
-    # M2b5: re-pointed to the looking clause, now every upload's (a hold's read and rule 9's lookup alike).
+    # M2b5: re-pointed to the looking clause, now every upload's (a hold's read and the give-up rule's lookup alike).
     (SYNC, 'hold-read-not-due-again', "         ('(upload . looking) 'recover))))",
      "         ('(upload . looking) nil))))"),
     (SYNC, 'hold-budget-said-unanswered', '                           (not (or (plist-get answer :error)\n',
@@ -964,7 +964,7 @@ MUTANTS = (
     (SYNC, 'trace-upload-holds-attempt-always',
      "        (when (and attempt (techo-sync--holds save (plist-get attempt :value)))\n          (add 'holds-attempt))",
      "        (when attempt\n          (add 'holds-attempt))"),
-    # Rule 9's settle.
+    # The give-up rule's settle.
     (SYNC, 'trace-upload-settle-budget-ignored',
      "      (when (and attempt (>= sends techo-sync-attempt-budget)) (add 'budget-spent))\n      (cond ((cl-some",
      "      (cond ((cl-some"),
@@ -1739,7 +1739,7 @@ MUTANTS = (
      '"then poll again" "then poll again"'),
     (SYNC, 'undo-changed-review-keeps-its-words', '(techo-sync--undone-words record t)',
      '(techo-sync--undone-words record)'),
-    # M2b5: rule 9 after a 412, and a hold not as it was.  An upload's lookup is sent, carried on from and due
+    # M2b5: the give-up rule after a 412, and a hold not as it was.  An upload's lookup is sent, carried on from and due
     # again outside a hold; after the lookups the head read before them is decided, from a revision past every
     # request's, the file's text read for it; a hold is reviewed, `restored', never merged, and a restore
     # learnt ends that review; the shell's own stops; a lookup unanswered, and a given-up write found landed,

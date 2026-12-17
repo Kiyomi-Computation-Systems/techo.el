@@ -26,7 +26,7 @@ The model holds:
   retry freezes a new request from the save as it is then, and the old one
   is a given-up ID that may land yet. Only one request of a step can land
   (they share an If-Match); a copy of one that landed is replayed, and the
-  other's is a 412, after which rule 9 finds which landed;
+  other's is a 412, after which the give-up rule finds which landed;
 - a peer who adds the old name to node 0 or takes it off (`left` grows); a
   wire that loses, reorders and holds late copies, at most WIRE messages at
   once; a 500, 503, 401 or 404 for a call; a crash; resume and cancel.
@@ -240,7 +240,7 @@ def on_answer(w, m):
 
 def applied(w, name, rid):
     """Request RID of a write of ours applied, and the client is told: its
-    answer, a replay, rule 9's lookup or the feed. A carrier's, while a call
+    answer, a replay, the give-up rule's lookup or the feed. A carrier's, while a call
     is out or after the loop finished, owes one more call (operations.md
     H): the call out cannot finish the loop, and a finished loop calls again."""
     i = write_of(w, name)
@@ -341,7 +341,7 @@ def moves(w, bounds):
                                              retries=w.retries + 1)
         answered = any(m.kind in ("ack", "stale") and m.token[0] == x.name for m in w.wire)
         if x.landed and not x.known and not answered:
-            yield f"learn {x.name}", applied(w, x.name, x.landed)  # rule 9, a lookup or the feed (0h)
+            yield f"learn {x.name}", applied(w, x.name, x.landed)  # the give-up rule, a lookup or the feed (0h)
         out = any(m.kind == "write" and m.token == token(x) for m in w.wire)
         if x.state == "out" and room and (not out or w.races < bounds.races):
             # A timeout: the live request again, the same ID, landed or not; while a copy is
@@ -365,7 +365,7 @@ def moves(w, bounds):
         elif m.kind == "ack":
             yield f"deliver {m.token}", applied(replace(w, wire=remove(w.wire, m)), m.token[0], int(m.token[1:]))
         elif m.kind == "stale":
-            # Another request of this step landed; rule 9's lookup says which.
+            # Another request of this step landed; the give-up rule's lookup says which.
             x = w.writes[write_of(w, m.token[0])]
             yield f"deliver {m.token} 412", applied(replace(w, wire=remove(w.wire, m)), x.name, x.landed)
         elif m.kind == "nack":
