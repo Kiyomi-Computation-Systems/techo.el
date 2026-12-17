@@ -1206,8 +1206,9 @@ MUTANTS = (
      '    (techo-sync--check-lock)\n    (techo-store-put-record techo-sync--store id (plist-put record :gone nil))',
      '    (techo-store-put-record techo-sync--store id (plist-put record :gone nil))'),
     (SYNC, 'tried-not-kept', '            (and tried (list :tried tried)))))', '            nil)))'),
-    (SYNC, 'tried-ignored-by-the-judge', '          (when (techo-sync-catch-up-p record)',
-     '          (when (techo-sync-behind-p record)'),
+    # M2c1 round 2: re-pointed into the judge's test, which now leaves a held write to its recovery.
+    (SYNC, 'tried-ignored-by-the-judge', '(when (and (techo-sync-catch-up-p record)',
+     '(when (and (techo-sync-behind-p record)'),
     (SYNC, 'judge-error-stops-the-feed',
      '              (error (techo-sync--fall-behind\n                      id nil (format "it could not be judged: %s"',
      '              (wrong-number-of-arguments (techo-sync--fall-behind\n                      id nil (format "it could not be judged: %s"'),
@@ -1448,6 +1449,11 @@ MUTANTS = (
      '                               (nth 2 problem))))', '                              (techo-note-never-signalled nil)))'),
     (NOTE, 'refresh-by-erase-insert', '(replace-region-contents (point-min) (point-max) (lambda () text))',
      '(progn (erase-buffer) (insert text))'),
+    # M2c1 round 2: a rewrite from the first character that differs to the end.
+    (NOTE, 'refresh-from-the-first-difference', '(replace-region-contents (point-min) (point-max) (lambda () text))',
+     '(let ((at (compare-strings text nil nil (buffer-string) nil nil))) (unless (eq at t) '
+     '(save-excursion (goto-char (abs at)) (delete-region (point) (point-max)) '
+     '(insert (substring text (1- (abs at)))))))'),
     (NOTE, 'refresh-keeps-undo', '(unless (eq undo t) (setq buffer-undo-list nil))', '(ignore undo)'),
     (NOTE, 'refresh-modtime-unset',
      '          (set-visited-file-modtime (file-attribute-modification-time attributes))\n', ''),
@@ -1459,6 +1465,78 @@ MUTANTS = (
     (NOTE, 'refresh-saved-size-kept', '        (setq buffer-saved-size (buffer-size))\n', ''),
     (NOTE, 'refresh-left-modified', '        (set-buffer-modified-p nil)\n        (unless (eq undo t)',
      '        (unless (eq undo t)'),
+    # M2c1: the guards of the lookup and the write that no mutant broke: the remote skip (TRAMP asked only
+    # whether a name is remote), the lookup's unquote (a quoted buffer of a file gone), the unquote that
+    # judges a quoted buffer the file's own; and recovery's judgement of every buffer on the file before it
+    # takes a write.
+    (NOTE, 'note-buffers-look-at-remote', '              (not (file-remote-p name))\n', '              t\n'),
+    (NOTE, 'note-buffers-quoted-name-missed', '(or (equal (file-truename (file-name-unquote name)) truename)',
+     '(or (equal (file-truename name) truename)'),
+    (NOTE, 'note-buffers-by-number-only',
+     '(or (equal (file-truename (file-name-unquote name)) truename)\n                  (and identity',
+     '(or nil\n                  (and identity'),
+    # M2c1 round 2: re-pointed past the buffer's name, now first in its facts.
+    (SYNC, 'buffer-quoted-name-read-as-another', ':file (file-truename (file-name-unquote buffer-file-name))',
+     ':file (file-truename buffer-file-name)'),
+    (NOTE, 'refresh-takes-a-lock-file', '(let ((create-lockfiles nil))\n                      (replace-region-contents',
+     '(let ((create-lockfiles t))\n                      (replace-region-contents'),
+    (NOTE, 'note-write-reentry-unguarded', "  (when techo-note--writing\n    (signal 'techo-note-reentered",
+     "  (when nil\n    (signal 'techo-note-reentered"),
+    # The buffer saved as the person's save is, before the worker's write: the prototype's first live write.
+    (NOTE, 'refresh-saves-the-buffer',
+     '(setq receipt (condition-case problem\n                                (techo-note-write file text expected)',
+     '(setq receipt (condition-case problem\n'
+     '                                (progn (basic-save-buffer) (techo-note-write file text expected))'),
+    (SYNC, 'recovery-buffers-unchecked',
+     '(setq held (techo-sync--recovery-buffers-problem file (plist-get read :text))))', '(setq held nil))'),
+    (SYNC, 'recovery-first-buffer-only', "(mapcar #'techo-sync--buffer-facts (techo-note-buffers file))",
+     "(mapcar #'techo-sync--buffer-facts (seq-take (techo-note-buffers file) 1))"),
+    # M2c1 round 2: re-pointed to the buffer the words now name.
+    (SYNC, 'recovery-edited-buffer-acknowledged',
+     '(edited (seq-find (lambda (facts) (plist-get facts :modified)) buffers))', '(edited nil)'),
+    (SYNC, 'recovery-stale-buffer-acknowledged',
+     '(other (seq-find (lambda (facts) (not (equal (plist-get facts :text) text))) buffers))',
+     '(other nil)'),
+    (SYNC, 'recovery-literal-buffer-told-to-revert', '          ((not (plist-get other :multibyte))\n',
+     '          (nil\n'),
+    (SYNC, 'recovery-other-coding-told-to-revert', '          ((plist-get other :other-coding)\n',
+     '          ((and nil (plist-get other :other-coding))\n'),
+    (SYNC, 'buffer-facts-coding-unread', ':other-coding (and buffer-file-coding-system',
+     ':other-coding (and nil buffer-file-coding-system'),
+    (SYNC, 'recovery-text-by-identity', '(not (equal (plist-get facts :text) text))',
+     '(not (eq (plist-get facts :text) text))'),
+    # What holds only a write back (two buffers, another name, a command under way) does not hold recovery.
+    # M2c1 round 2: re-pointed past the auto-save check that now follows it.
+    (SYNC, 'recovery-judged-as-the-write', '(techo-sync-recovery-buffer-problem\n       (file-truename file)',
+     '(techo-sync-buffer-problem\n       (file-truename file)'),
+    # M2c1 round 2: the hold only for the bytes written; an auto-save file newer than the file holds it (J10);
+    # its words kept on the intent and said by the judge, techo-sync-behind, resume and undo, the judge
+    # leaving it to them; the drop that would take another program's bytes as the write.
+    (SYNC, 'recovery-holds-any-bytes', '((and (equal hash (plist-get intent :after))\n           (setq held',
+     '((and (setq held'),
+    (SYNC, 'recovery-auto-save-unchecked',
+     '(let ((auto-save (techo-note-newer-auto-save file)))\n        (and auto-save (techo-sync--auto-save-words',
+     '(let ((auto-save nil))\n        (and auto-save (techo-sync--auto-save-words'),
+    (SYNC, 'recovery-hold-words-not-kept',
+     '(plist-put record :intent (plist-put (copy-sequence intent) :held words))', 'record'),
+    (SYNC, 'behind-hides-the-hold',
+     '    (cond ((plist-get (plist-get record :intent) :held) (techo-sync--intent-words record))\n',
+     '    (cond\n'),
+    (SYNC, 'undo-hides-the-hold',
+     "          ;; An undo's write not acknowledged: its recovery decides it first.\n"
+     '          ((plist-get record :intent) (techo-sync--intent-words record))\n', ''),
+    (SYNC, 'resume-hides-the-hold', '(setq held (and (plist-get (plist-get record :intent) :held)',
+     '(setq held (and nil (plist-get (plist-get record :intent) :held)'),
+    (SYNC, 'judge-behind-judges-a-held-write',
+     '(when (and (techo-sync-catch-up-p record)\n                     (not (plist-get (plist-get record :intent) :held)))',
+     '(when (and (techo-sync-catch-up-p record))'),
+    (SYNC, 'recovery-takes-other-bytes',
+     "      (techo-store-put-record techo-sync--store id (plist-put record :intent nil))\n"
+     "      (techo-sync--log 'user \"%s changed after Techo began to write %s into it: that \\\n"
+     "write is dropped\" name what)))))",
+     "      (techo-sync--acknowledge id record intent (plist-get read :text) hash)\n"
+     "      (techo-sync--log 'user \"%s changed after Techo began to write %s into it: that \\\n"
+     "write is dropped\" name what)))))"),
     # M2b2: one command for every review.  A review keeps the node its read showed and that answer's mark; keep
     # mine rests the Note on them, its agreement what the node means for the file, so the file's text goes, in
     # one commit with its dispatch; take theirs writes the node through the feed's write and its
@@ -1825,7 +1903,7 @@ SUITE = Suite(
                                '-l', '{dir}/test/techo-create-trace-test.el',
                                '-l', '{dir}/test/techo-upload-trace-test.el',
                                '-l', '{dir}/test/techo-feed-trace-test.el',
-                               '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-'),),
+                               '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-', timeout=300),),
     mutants=tuple(Mutant(name, path, old, new) for path, name, old, new in MUTANTS),
     root=ROOT,
     expected_survivors={

@@ -291,6 +291,35 @@ now end `retired` and `queued`.
   only through the file-name gap. Listed in the
   [incoming-write mutation record](incoming-write-mutations.md).
 
+### Production twins (slice M2c1)
+
+Each 0i case for live buffers, and the production specs that are its
+twin. The records check (`live-buffer-twins` in
+[check-records.py](check-records.py)) fails when this table is missing,
+when one of the 0i cases has no row or a row names another, when a
+case or twin cell is blank, when a case is not an ERT spec under
+`.plans/`, or when a twin is not one under `test/`.
+
+| # | 0i case | Rule | Production twin | How production differs |
+|---|---|---|---|---|
+| 1 | `techo-in-live-apply-keeps-the-view` | L9 | `techo-note-test-refresh-keeps-point-and-narrowing`, `techo-note-test-refresh-keeps-the-mark-and-the-folds`, `techo-sync-test-an-open-unmodified-buffer-takes-the-remote-change` | |
+| 2 | `techo-in-live-apply-is-no-undo-step` | L9 | `techo-note-test-refresh-is-no-undo-step`, `techo-note-test-refresh-marks-the-buffer-saved` | |
+| 3 | `techo-in-symlinked-buffer-defers-every-step` | L11, L14 | `techo-note-test-finds-a-buffer-through-a-symlink`, `techo-sync-test-an-edited-buffer-through-a-link-holds-every-step` | Production's steps are the feed's item and a settle take, which hold the Note behind; a merge, which waits (`:apply-held`); an undo, which is refused; and recovery, which keeps the intent it found. None makes an intent. |
+| 4 | `techo-in-hard-linked-buffer-defers` | L14 | `techo-note-test-finds-a-buffer-by-the-file-its-name-holds-now`, `techo-sync-test-an-edited-buffer-through-a-hard-link-holds-its-note` | The Note is held behind for the edits; the hard link would hold it too. |
+| 5 | `techo-in-recovery-sees-a-stale-buffer-through-a-link` | L14 | `techo-sync-test-recovery-keeps-the-intent-while-a-buffer-is-stale`, `techo-sync-test-recovery-checks-every-buffer-on-the-file`, `techo-sync-test-a-held-write-names-its-buffer-in-every-command`, `techo-sync-test-a-save-from-a-held-buffer-merges-on-the-old-base` | The intent is kept, its words naming the buffer and the fix, till the buffer holds the file's text; a save from that buffer goes on the old base and merges. The prototype sent it to review. |
+| 6 | `techo-in-apply-through-a-link-updates-the-linked-buffer` | L14 | `techo-sync-test-a-buffer-through-a-link-takes-the-remote-change` | |
+| 7 | `techo-lb-buffers-are-found-under-any-name` | L11, L14 | `techo-note-test-finds-a-buffer-through-a-symlink`, `techo-note-test-finds-a-link-s-buffer-after-a-rename`, `techo-note-test-finds-a-buffer-by-the-file-its-name-holds-now` | |
+| 8 | `techo-in-remote-buffer-is-not-looked-at`, `techo-lb-buffers-unquote-names-and-skip-remote-ones` | S2, S3 | `techo-note-test-never-looks-at-a-remote-buffer`, `techo-note-test-finds-a-buffer-under-a-quoted-name`, `techo-sync-test-a-remote-buffer-is-not-looked-at`, `techo-sync-test-a-quoted-buffer-of-a-gone-file-holds-the-undo`, `techo-sync-test-the-save-hook-is-cheap` | TRAMP is asked only whether a buffer's name is remote. A quoted name's buffer is also found by the file number its name holds now; its name, unquoted, finds it when the file is gone. |
+| 9 | `techo-in-buffer-of-a-moved-file-is-not-edited` | S2 | `techo-sync-test-the-buffer-of-a-moved-file-is-not-edited` | By design: a buffer is matched by the file its name holds now, so the buffer of a moved file is not found and is left as it was, and the file is written under its new name. The prototype found it by the number it recorded and deferred (`buffer-file-moved`). |
+| 10 | `techo-in-buffer-under-a-quoted-name-is-found` | S3 | `techo-note-test-finds-a-buffer-under-a-quoted-name`, `techo-sync-test-an-edited-buffer-under-a-quoted-name-holds-its-note`, `techo-sync-test-a-buffer-under-a-quoted-name-takes-the-remote-change`, `techo-sync-test-a-quoted-buffer-of-a-gone-file-holds-the-undo` | |
+| 11 | `techo-in-two-buffers-on-one-file-defer` | S3 | `techo-sync-test-two-buffers-hold-their-note`, `techo-sync-test-buffer-problem-two-buffers` | |
+| 12 | `techo-in-recovery-checks-every-buffer-on-the-file` | S3 | `techo-sync-test-recovery-checks-every-buffer-on-the-file`, `techo-sync-test-recovery-buffer-problem-other-text` | Recovery keeps the intent, as in row 5. |
+| 13 | `techo-in-persons-save-after-a-racing-sync-is-questioned`, `techo-lb-write-returns-what-it-wrote` | S1 | `techo-note-test-a-save-after-a-racing-write-is-questioned`, `techo-note-test-refresh-marks-the-buffer-saved`, `techo-note-test-writes-exact-bytes-with-no-hook` | |
+| 14 | `techo-in-failed-write-restores-the-buffer`, `techo-lb-failed-write-restores-the-live-buffer` | L3 | `techo-sync-test-a-failed-write-leaves-the-buffer-as-it-was`, `techo-sync-test-a-failed-sync-still-refreshes-the-buffer` | |
+| 15 | `techo-in-live-apply-takes-no-lock-file` | L3 | `techo-note-test-refresh-takes-no-lock-file` | |
+| 16 | `techo-in-worker-write-runs-no-hook-and-no-timer` | L3 | `techo-note-test-refresh-runs-no-save-hook-and-no-timer`, `techo-note-test-writes-exact-bytes-with-no-hook` | |
+| 17 | `techo-lb-a-worker-write-is-never-reentered` | L3 | `techo-note-test-a-write-inside-a-write-is-refused` | |
+
 ## Promotion (B4, L6)
 
 - **One file under two names is refused**, before anything is
@@ -556,12 +585,19 @@ Each item now has a slice in [milestones.md](milestones.md).
   since M1c1 (`techo-sync--recover-intent`): it looks for leftover temporary
   files beside each enrolled Note's file, not through a tree, and a write
   that fails before its rename keeps its intent until the next poll.
+  Since M2c1 recovery reads the buffers too: a write is not
+  acknowledged while a buffer on its file, under any name, has unsaved
+  edits or other text, or while an auto-save file newer than the file
+  waits; the intent keeps the words, which name the buffer and the fix
+  ([the twins](#production-twins-slice-m2c1), rows 5 and 12).
 - **Production differs:** since M1c2 the feed checks a hard link, the
   owner, a read-only file and a read-only directory, in that order (the
   prototype's order is owner, file, directory, hard link), and keeps the
   reason, not the file's state: the check is taken afresh at each poll.
-  `buffer-read-only`, `text-read-only` and `file-encoding` are not
-  reviews there yet ([one-note.md](one-note.md#production-differs)).
+  `buffer-read-only`, `text-read-only` and `file-encoding` hold the
+  Note back the same way, in words naming the cause, tried again at
+  each poll; the owner accepted that as final (2026-12-17), so no
+  durable review is built ([one-note.md](one-note.md#production-differs)).
 - The live HTTP probe ([check-incoming-http.py](check-incoming-http.py))
   uses the new write path; it needs the host and the server, and passed
   there after slices 0i and 0k (reported at slice 0l).

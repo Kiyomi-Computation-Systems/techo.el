@@ -31,6 +31,17 @@ Note round trip against a disposable server (`make check-e2e`).
   `M-x techo-sync-resolve` is the way out. A buffer with unsaved
   edits holds the merge until it is saved. A Note archived, trashed
   or moved on the server meanwhile stops, saying so.
+- When Techo has written a Note but not yet recorded the write as
+  done (Emacs stopped, or the disk sync failed), it now checks the
+  Note's open buffers and its auto-save file first. A buffer with
+  unsaved edits or other text, or an auto-save file newer than the
+  Note, makes the write wait. `techo-sync-behind`,
+  `techo-sync-resume`, `techo-sync-resolve` and
+  `techo-sync-undo-merge` name the buffer and say what to do: save
+  or revert it; close a buffer opened literally or in another
+  coding; recover or delete the auto-save file. The next poll then
+  finishes. Before, that buffer's next save could have put the old
+  text back as your edit.
 - After a `412`, each of the Note's requests given up earlier is
   looked up before the merge. One found to have landed after all
   stops the Note, saying so. A lookup that gets no answer is asked
