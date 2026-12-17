@@ -18,18 +18,27 @@ it. The run fails on a survivor that is not listed, and on a listed one
 that is now killed, so the list cannot go stale either way.
 
 `--quick RECORD` is the short run, for a slice: each mutant first meets
-only the tests RECORD, a report an earlier whole run wrote, names as
-failing for it. One of those failing an assertion is a kill. Anything else (the tests
-pass, only error, do not load, are gone, or the record does not name the mutant, as
-for a new one) sends the mutant to the whole suite as above, so a quick
-run never calls a mutant survived, or killed, on less than a whole run
-would. It writes no report, and it does not ask that every test be
-failed by some mutant: it does not learn every test a mutant fails.
+only the tests RECORD, a report an earlier run wrote, names as failing
+for it. One of those failing an assertion is a kill (an error is too, for
+a mutant in `error_kills`). Anything else (the tests pass, only error, do
+not load, are gone, or the record does not name the mutant, as for a new
+one) sends the mutant to the whole suite as above, so a quick run never
+calls a mutant survived, or killed, on less than a whole run would. It
+does not ask that every test be failed by some mutant: it does not learn
+every test a mutant fails.
+
+With `--report`, a quick run writes a quick record, which may replace
+RECORD itself: RECORD is read whole first. A mutant its recorded tests
+killed gets a row naming those of them that failed now, marked "(its
+recorded tests, run alone)", which the next quick run reads as any other
+row; a mutant that met the whole suite gets a whole run's row. Its
+paragraph counts which met which, and says that only a whole run shows
+every test failed by some mutant. With `--only`, no run writes a report.
 """
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import os
 from pathlib import Path
 import re
@@ -39,6 +48,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
+# Ends the row, and the printed line, of a mutant its recorded tests killed in a quick run.
+RUN_ALONE = ' (its recorded tests, run alone)'
 
 
 @dataclass(frozen=True)
@@ -158,8 +169,9 @@ def selected(check, tests):
 
 
 def read_record(path):
-    """Return {mutant: (check, tests)} from the report a whole run wrote:
-    for each killed mutant, the check that failed and the tests it names."""
+    """Return {mutant: (check, tests)} from the report a run wrote, whole
+    or quick: for each killed mutant, the check that failed and the tests
+    it names."""
     recorded = {}
     for line in Path(path).read_text().splitlines():
         row = re.fullmatch(r'\| `([^`]+)` \| `[^`]+` \| killed[^|]*\| ([^:|]+): (.*) \|', line)
@@ -172,7 +184,8 @@ def read_record(path):
 
 def quick_kill(suite, mutant, directory, recorded):
     """Return (check name, Result) when a test MUTANT's record names fails
-    for it in DIRECTORY, run without the rest of its check; else None."""
+    for it in DIRECTORY, run without the rest of its check; else None.
+    The Result names only the recorded tests that failed."""
     name, tests = recorded.get(mutant.name, ('', ()))
     for check in suite.checks:
         if check.name == name and (not mutant.checks or name in mutant.checks):
@@ -181,7 +194,8 @@ def quick_kill(suite, mutant, directory, recorded):
             if result and result.verdict == 'fail' and set(result.failed) & set(tests):
                 # An error alone is weaker than the whole run may give: let it judge.
                 if result.how == 'assertion' or mutant.name in suite.error_kills:
-                    return name, result
+                    # `-k` takes a pattern, so it may run a test the record does not name.
+                    return name, replace(result, failed=tuple(test for test in result.failed if test in tests))
     return None
 
 
@@ -225,10 +239,10 @@ def main(suite, argv=None):
     parser.add_argument('--jobs', type=int, default=jobs_default())
     parser.add_argument('--only', action='append', help='run only this mutant; repeatable')
     parser.add_argument('--quick', type=Path, metavar='RECORD',
-                        help="try first the tests this report names for each mutant; writes no report")
+                        help=('try first the tests this report names for each mutant; with --report, '
+                              'write a quick record, which may replace RECORD'))
     args = parser.parse_args(argv)
-    if args.quick and args.report:
-        raise SystemExit('--quick writes no report: a record is a whole run.')
+    # Read whole before any run: the report this run writes may replace it.
     recorded = read_record(args.quick) if args.quick else None
     if not __debug__:
         raise SystemExit('Run without -O so model assertions are enabled.')
@@ -294,9 +308,9 @@ def main(suite, argv=None):
             more = f' and {len(result.failed) - 3} more' if len(result.failed) > 3 else ''
             how = '' if result.how == 'assertion' else f' ({result.how})'
             alone = f' (run against {", ".join(mutant.checks)} alone)' if mutant.checks else ''
-            rows.append((mutant, 'killed' + how, f'{check}: {shown}{more}{alone}'))
-            print(f'KILLED   {mutant.name}: {check}: {", ".join(result.failed[:3])}{more}{how}'
-                  + (' (its recorded tests, run alone)' if quick else ''), flush=True)
+            marked = RUN_ALONE if quick else ''
+            rows.append((mutant, 'killed' + how, f'{check}: {shown}{more}{alone}{marked}'))
+            print(f'KILLED   {mutant.name}: {check}: {", ".join(result.failed[:3])}{more}{how}{marked}', flush=True)
         else:
             if not expected:
                 problems.append(f'{mutant.name}: survived the whole suite')
@@ -315,11 +329,22 @@ def main(suite, argv=None):
     survived = len(rows) - killed
     summary = (f'{len(rows)} mutants: {killed} killed, {survived} survived'
                + (f'; {weak} killed only by an error, not an assertion' if weak else '') + '.')
+    by_record = sum(verdict == 'quick' for verdict, _, _ in outcomes)
     if args.report and not args.only:
-        lines = [f'# {suite.title}', '', suite.intro, '', summary, '',
-                 'Every mutant ran in its own scratch copy against the whole suite, and',
-                 'stopped at the first check that failed. A check that did not load, or ran',
-                 'a different number of tests from the baseline, would have stopped the run.',
+        if args.quick:
+            method = ['A quick run wrote this record, each mutant in its own scratch copy.',
+                      f'{by_record} met only the tests the previous record names for them, and one of',
+                      f'those failed: their rows say "{RUN_ALONE.strip()}" and name',
+                      f'only those that failed. The other {len(rows) - by_record} met the whole suite and stopped',
+                      'at the first check that failed; there, a check that did not load, or ran',
+                      'a different number of tests from the baseline, would have stopped the run.',
+                      'A quick record does not show that every test is failed by some mutant;',
+                      'a whole run does.']
+        else:
+            method = ['Every mutant ran in its own scratch copy against the whole suite, and',
+                      'stopped at the first check that failed. A check that did not load, or ran',
+                      'a different number of tests from the baseline, would have stopped the run.']
+        lines = [f'# {suite.title}', '', suite.intro, '', summary, '', *method,
                  '', 'Baseline: ' + '; '.join(
                      f'`{c.name}` ' + (f'{baseline[c.name]} tests' if baseline[c.name] is not None else 'passes')
                      for c in suite.checks) + '.', '']
@@ -332,8 +357,7 @@ def main(suite, argv=None):
         args.report.write_text('\n'.join(lines) + '\n')
     print(summary)
     if args.quick:
-        alone = sum(verdict == 'quick' for verdict, _, _ in outcomes)
-        print(f'{alone} met only the tests the record names for them; {len(rows) - alone} met the whole suite.')
+        print(f'{by_record} met only the tests the record names for them; {len(rows) - by_record} met the whole suite.')
     if problems:
         for problem in problems:
             print(f'FAILED {problem}', file=sys.stderr)
