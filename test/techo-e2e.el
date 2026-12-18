@@ -61,6 +61,15 @@
 ;; sweep's second trip (`techo-e2e-kills-trash-trip') takes a Note
 ;; through the same, killed after each commit, write and move.
 ;;
+;; The kill sweep crosses a merge: its third trip
+;; (`techo-e2e-kills-merge-trip') takes km.org through two merges after
+;; a final 412, the second after a request given up, a settle read
+;; after a 410 that writes the other device's edit, and a restore whose
+;; settle read takes the server's version; killed after each commit and
+;; write, and with each applied write's answer lost.  The harness's
+;; proxy logs the Note's node requests across the kill; the end checks
+;; the order of the writes in it, and the bytes and the revision.
+;;
 ;; The missing list and restore (slice M2d2): a Note's file deleted here
 ;; is listed, never trashed, and nothing is sent for it; restored, one
 ;; read brings the server's version back as the file.  The trash trip
@@ -2259,8 +2268,11 @@ Print the result and exit 0, or the failure and exit 1."
 ;; set; a second Emacs, on the same store, files and key, does every
 ;; step again that is not done yet, and checks the end.  A point is a
 ;; commit that writes, or a worker's write of a Note file (M1c1): a kill
-;; there lands between the write and its acknowledgement's commit.  No
-;; hook for it is in the production code.
+;; there lands between the write and its acknowledgement's commit.  The
+;; requests a commit records go out after it, so no such kill finds a
+;; request on the wire; a point of its own does: the answer to a PUT the
+;; server applied, arrived and not yet taken, a write that landed with
+;; its answer lost.  No hook for any of it is in the production code.
 
 (defconst techo-e2e-kills-remote
   (cons (concat "Errands " techo-e2e-scripts)
@@ -2272,11 +2284,16 @@ Print the result and exit 0, or the failure and exit 1."
 
 (defvar techo-e2e-kills-wrote nil "Non-nil once the open transaction wrote.")
 
-(defun techo-e2e-kills-point (at)
+(defun techo-e2e-kills-point (at &optional lost)
   "Count a kill point; at the AT-th, SIGKILL this Emacs.
-Before the kill the file killed in TECHO_E2E_DIR names AT."
+Before the kill the file killed in TECHO_E2E_DIR names AT.  LOST, the
+request ID of a write whose answer the kill takes, goes on a line of
+the file lost there first."
   (cl-incf techo-e2e-kills-points)
   (when (eql techo-e2e-kills-points at)
+    (when lost
+      (write-region (concat lost "\n") nil (expand-file-name "lost" (techo-e2e-getenv "DIR"))
+                    t 'silent))
     (with-temp-file (expand-file-name "killed" (techo-e2e-getenv "DIR"))
       (insert (number-to-string at)))
     (signal-process (emacs-pid) 9)
@@ -2288,7 +2305,9 @@ A point is a commit that writes, or a worker's write, move or create
 of a Note file that returned: the next point after it is its
 acknowledgement's commit.  A move's new name made, before its old
 one's removal, is one too, and so is a create's name made, before its
-temporary name's removal."
+temporary name's removal.  So is the answer to a PUT the server
+applied (200 or 201), arrived and not yet taken: none of it is
+committed, and the write landed."
   (advice-add 'techo-store--exec :before
               (lambda (&rest _) (setq techo-e2e-kills-wrote t)))
   (advice-add 'techo-store-call-in-transaction :around
@@ -2303,7 +2322,15 @@ temporary name's removal."
   (advice-add 'techo-note-move :after (lambda (&rest _) (techo-e2e-kills-point at)))
   ;; A restore's file made, before its acknowledgement's commit (M2d2).
   (advice-add 'techo-note-create :after (lambda (&rest _) (techo-e2e-kills-point at)))
-  (advice-add 'add-name-to-file :after (lambda (&rest _) (techo-e2e-kills-point at))))
+  (advice-add 'add-name-to-file :after (lambda (&rest _) (techo-e2e-kills-point at)))
+  ;; A write that landed with its answer lost: before the client takes it.
+  (advice-add 'techo-sync--answered :before
+              (lambda (token request _label _handler _sent answer)
+                (when (and (eql token (plist-get techo-sync--out :token))
+                           (equal (plist-get request :method) "PUT")
+                           (memql (plist-get answer :status) '(200 201)))
+                  (techo-e2e-kills-point
+                   at (cdr (assoc "Techo-Request-Id" (plist-get request :headers))))))))
 
 (defun techo-e2e-kills-wait ()
   "Wait until nothing is out or due, and no Note or sync waits out a backoff.
@@ -2323,9 +2350,10 @@ whose request was out at the kill waits one.  Nor the client-wide wait
         (signal 'techo-e2e-failed (list "kills: wait" 'timed-out techo-sync--out)))
       (accept-process-output nil 0.02))))
 
-(defun techo-e2e-kills-visit (function)
-  "Call FUNCTION in a buffer visiting kill.org, then save it and kill the buffer."
-  (with-current-buffer (find-file-noselect (techo-e2e-file "kill.org"))
+(defun techo-e2e-kills-visit (function &optional file)
+  "Call FUNCTION in a buffer visiting FILE, then save it and kill the buffer.
+FILE is kill.org unless given."
+  (with-current-buffer (find-file-noselect (or file (techo-e2e-file "kill.org")))
     (funcall function)
     (set-buffer-modified-p t)
     (save-buffer)
@@ -2607,23 +2635,518 @@ feed's end."
            (eql (techo-sync-field :seq) (alist-get 'seq latest)))
       (techo-sync-feed-stop) (techo-sync-field :seq) latest)))
 
+;;;; The merge trip
+
+;; The kill sweep's third trip (TECHO_E2E_KILL_TRIP=merge): km.org,
+;; made by enrolment, meets two merges after a final 412, the second
+;; after a request given up, then a settle read after a 410 that writes
+;; the other device's edit into the file, then a restore that the next
+;; settle read takes.  Each step, the other device's and the person's,
+;; is done once: by the server's state, or by a marker in TECHO_E2E_DIR.
+;; The harness's proxy logs each request on the Note's node, a write's
+;; `If-Match', request ID and body's hash, and the revision the server
+;; held just before it, in TECHO_E2E_DIR's nodes.jsonl: the file outlives
+;; the kill, so the end checks every write both Emacsen sent.
+
+(defun techo-e2e-kills-merge-file ()
+  "Return the path of km.org, the merge trip's Note."
+  (techo-e2e-file "km.org"))
+
+(defconst techo-e2e-kills-merge-title (concat "Kill merge " techo-e2e-scripts)
+  "The title km.org is made with, and the person puts back after the refused save.")
+
+(defconst techo-e2e-kills-merge-lines
+  (list (concat "one " techo-e2e-scripts) "two" "three" "four" "five" "six" "seven" "eight"
+        "nine")
+  "The text of km.org's nine lines, each an Org heading, as it is made.")
+
+(defun techo-e2e-kills-merge-line (n &optional text)
+  "Return km.org's line N, a heading: TEXT, or the line as it is made."
+  (concat "* " (or text (nth (1- n) techo-e2e-kills-merge-lines)) "\n"))
+
+(defun techo-e2e-kills-merge-body (&rest pairs)
+  "Return km.org's body, line N as TEXT for each (N . TEXT) of PAIRS.
+The line merge (`techo-note-merge-body') keeps the base's lines in
+their order, each side's change in place of the line it changed, so
+two sides' changes of lines with one unchanged between merge to the
+base with both."
+  (mapconcat (lambda (n) (techo-e2e-kills-merge-line n (alist-get n pairs)))
+             (number-sequence 1 (length techo-e2e-kills-merge-lines)) ""))
+
+(defun techo-e2e-kills-merge-id ()
+  "Return the ID in km.org's drawer, or nil."
+  (let ((file (techo-e2e-kills-merge-file)))
+    (and (file-exists-p file)
+         (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))))
+
+(defun techo-e2e-kills-merge-retitle (title)
+  "Make the current buffer's title line read TITLE."
+  (goto-char (point-min))
+  (re-search-forward "^#\\+title: .*$")
+  (replace-match (concat "#+title: " title) t t))
+
+(defun techo-e2e-kills-merge-marker (name)
+  "Return the path of the person's marker NAME in TECHO_E2E_DIR.
+Written just before the person's save, with no kill point between it
+and the file's write, so a later run knows the file held that edit."
+  (expand-file-name name (techo-e2e-getenv "DIR")))
+
+(defun techo-e2e-kills-merge-save (marker function)
+  "As the person, call FUNCTION in km.org's buffer, write MARKER, and save.
+MARKER is a path (`techo-e2e-kills-merge-marker')."
+  (techo-e2e-kills-visit
+   (lambda ()
+     (let ((case-fold-search nil)) (funcall function))
+     (write-region "saved\n" nil marker nil 'silent))
+   (techo-e2e-kills-merge-file)))
+
+(defun techo-e2e-kills-merge-mine (n text &optional title)
+  "As the person, make km.org's line N read TEXT, and save it, once.
+TITLE, when given, goes back as the title in the same edit.  A run
+after a kill finds the marker of that save, and the line must still be
+in the file: the person typed it, and nothing the client does may take
+it out.  It is never typed again, so a client that lost it is seen."
+  (let ((marker (techo-e2e-kills-merge-marker (format "mine-%d" n)))
+        (line (techo-e2e-kills-merge-line n text)))
+    (if (file-exists-p marker)
+        (techo-e2e-check (format "kills: the client lost the person's line %d" n)
+          (string-search line (techo-e2e-bytes (techo-e2e-kills-merge-file)))
+          (techo-e2e-bytes (techo-e2e-kills-merge-file)))
+      (techo-e2e-kills-merge-save
+       marker
+       (lambda ()
+         (when title (techo-e2e-kills-merge-retitle title))
+         (goto-char (point-min))
+         (techo-e2e-check (format "kills: km.org holds line %d as it was made" n)
+           (search-forward (techo-e2e-kills-merge-line n) nil t)
+           (buffer-string))
+         (replace-match line t t))))))
+
+(defun techo-e2e-kills-merge-theirs (id n text)
+  "As the other device, make node ID's line N read TEXT, unless it does.
+The node is read first, so a run after a kill does it once; its title
+and its other lines stay as the server holds them."
+  (let* ((node (techo-e2e-node id)) (body (alist-get 'body node)))
+    (unless (string-search (techo-e2e-kills-merge-line n text) body)
+      (techo-e2e-check (format "kills: the server's km.org holds line %d as it was made" n)
+        (string-search (techo-e2e-kills-merge-line n) body)
+        node)
+      (techo-e2e-edit id (alist-get 'title node)
+                      (string-replace (techo-e2e-kills-merge-line n)
+                                      (techo-e2e-kills-merge-line n text) body)))))
+
+(defun techo-e2e-kills-merge-undo (id revision mine merged)
+  "Check node ID's undo record, km.org being the merge of REVISION.
+MINE is the body the person saved before that merge, MERGED the
+merge's: whichever kill the merge crossed, its undo puts back MINE.
+Once the file holds anything else the record may be gone (a save that
+is not the merge drops it), and nothing is checked."
+  (let ((value (plist-get (techo-note-project (techo-e2e-bytes (techo-e2e-kills-merge-file)))
+                          :value))
+        (merge (plist-get (techo-sync-record id) :merge)))
+    (when (and (equal (plist-get value :body) merged)
+               (equal (plist-get value :title) techo-e2e-kills-merge-title))
+      (techo-e2e-check (format "kills: the merge of revision %d undoes to the person's text"
+                               revision)
+        (and (eql (plist-get merge :revision) revision)
+             (equal (plist-get (plist-get merge :local) :body) mine)
+             (equal (plist-get (plist-get merge :merged) :body) merged))
+        merge))))
+
+(defun techo-e2e-kills-merge-trip ()
+  "The merge trip, each step done again unless it is done.
+Log in; make km.org, enrol and save it, which creates it.  A merge
+after a final 412: the other device changes line 5, the person line 2
+and saves; the PUT meets a 412, the head is read, the merge goes into
+the file, then to the server, `If-Match' the head's revision.  A merge
+after a request given up: the person's title past 1,000 characters is
+refused (400), its request given up; the other device changes line 8;
+the person puts the title back and changes line 3: a 412, the head
+read, the given-up request looked up (`unknown_request'), the merge.
+A settle read: a slice-8 cursor planted once, the other device changes
+line 9 before the poll, and the poll's 410 starts the feed again; the
+read of km.org it makes writes that change into the file.  After each
+merge, while the file holds it, its undo record puts back the
+person's text (`techo-e2e-kills-merge-undo').  Each of the person's
+saves leaves a marker first, so a later run checks the file still
+holds what was typed, and never types it again.  Then a restore
+\(`techo-e2e-kills-merge-restore')."
+  (let ((file (techo-e2e-kills-merge-file)) (id nil)
+        (long (make-string 1001 ?x))
+        (planted (expand-file-name "planted" (techo-e2e-getenv "DIR"))))
+    (techo-e2e-check "kills: signed in"
+      (eq (techo-sync-login (techo-e2e-getenv "EMAIL") (techo-e2e-password)) 'signed-in)
+      techo-sync-log)
+    (techo-e2e-kills-wait)
+    (let ((answer (techo-e2e-other "POST" "/v1/login"
+                                   `((email . ,(techo-e2e-getenv "EMAIL"))
+                                     (password . ,(techo-e2e-password))
+                                     (name . "other device")))))
+      (setq techo-e2e-other-key (alist-get 'key (techo-http-json answer))))
+    (make-directory (file-name-directory file) t)
+    ;; Made once, by enrolment, as a person makes a Note.
+    (unless (file-exists-p file)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region (concat "#+title: " techo-e2e-kills-merge-title "\n"
+                              (techo-e2e-kills-merge-body))
+                      nil file nil 'silent)))
+    (unless (and (techo-e2e-kills-merge-id) (techo-sync-record (techo-e2e-kills-merge-id)))
+      (with-current-buffer (find-file-noselect file)
+        (techo-sync-enrol)
+        (set-buffer-modified-p t)
+        (save-buffer)
+        (kill-buffer)))
+    (techo-e2e-kills-wait)
+    (setq id (techo-e2e-kills-merge-id))
+    ;; A merge after a final 412.
+    (techo-e2e-kills-merge-theirs id 5 "FIVE, theirs")
+    (techo-e2e-kills-merge-mine 2 "TWO, mine")
+    (techo-e2e-kills-wait)
+    (techo-e2e-kills-merge-undo id 2 (techo-e2e-kills-merge-body '(2 . "TWO, mine"))
+                                (techo-e2e-kills-merge-body '(2 . "TWO, mine") '(5 . "FIVE, theirs")))
+    ;; A merge after a request given up.  The refused save is made once;
+    ;; till the person puts the title back, the file keeps the long one.
+    (let ((marker (techo-e2e-kills-merge-marker "title-long")))
+      (cond ((not (file-exists-p marker))
+             (techo-e2e-kills-merge-save marker (lambda () (techo-e2e-kills-merge-retitle long))))
+            ((not (file-exists-p (techo-e2e-kills-merge-marker "mine-3")))
+             (techo-e2e-check "kills: the client lost the person's long title"
+               (string-search (concat "#+title: " long "\n") (techo-e2e-bytes file))
+               (techo-e2e-bytes file)))))
+    (techo-e2e-kills-wait)
+    (techo-e2e-kills-merge-theirs id 8 "EIGHT, theirs")
+    (techo-e2e-kills-merge-mine 3 "THREE, mine" techo-e2e-kills-merge-title)
+    (techo-e2e-kills-wait)
+    (techo-e2e-kills-merge-undo id 4 (techo-e2e-kills-merge-body '(2 . "TWO, mine") '(3 . "THREE, mine")
+                                                                '(5 . "FIVE, theirs"))
+                                (techo-e2e-kills-merge-body '(2 . "TWO, mine") '(3 . "THREE, mine")
+                                                            '(5 . "FIVE, theirs") '(8 . "EIGHT, theirs")))
+    ;; A settle read.  Once: a kill right after the plant's commit plants
+    ;; it again.  Its 410 is what this build does, not the guide's promise.
+    (unless (file-exists-p planted)
+      (techo-store-set-field techo-sync--store :cursor techo-e2e-old-cursor)
+      (with-temp-file planted (insert "planted\n")))
+    (techo-e2e-kills-merge-theirs id 9 "NINE, theirs")
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)
+    ;; Checked before the restore's poll, whose revision 7 holds line 9 too.
+    (unless (file-exists-p (techo-e2e-kills-merge-marker "backed-up"))
+      (let ((record (techo-sync-record id)))
+        (techo-e2e-check "kills: the settle read wrote the other device's line 9, revision 6"
+          (and (string-search (techo-e2e-kills-merge-line 9 "NINE, theirs")
+                              (techo-e2e-bytes file))
+               (eql (plist-get (plist-get record :base) :revision) 6)
+               (null (plist-get record :settle)))
+          record (techo-e2e-bytes file))))
+    (techo-e2e-kills-merge-restore id)))
+
+(defun techo-e2e-kills-merge-restore (id)
+  "Restore the server under node ID's Note, km.org, so a settle read takes.
+A backup; the other device changes line 4 and a poll writes it into
+the file, revision 7; the server is restored to the backup, a new mark
+and no revision 7.  A poll then meets it: the feed starts again, and
+the read of km.org shows revision 6 under the new mark while the Note
+held 7 and no edit: `taken', revision 6 written into the file, whose
+acknowledgement settles the Note.  Each part once, by its marker; the
+restore's keeps the mark held before it."
+  (let ((backed (techo-e2e-kills-merge-marker "backed-up"))
+        (restored (techo-e2e-kills-merge-marker "restored"))
+        (name (concat "km-" (file-name-nondirectory
+                             (directory-file-name (techo-e2e-getenv "DIR"))))))
+    (unless (file-exists-p backed)
+      (techo-e2e-control "backup" `((name . ,name)))
+      (write-region "backed up\n" nil backed nil 'silent))
+    (unless (file-exists-p restored)
+      (techo-e2e-kills-merge-theirs id 4 "FOUR, lost to the restore")
+      (techo-sync-poll)
+      (techo-e2e-kills-wait)
+      (let ((record (techo-sync-record id)))
+        (techo-e2e-check "kills: before the restore, km.org holds revision 7, line 4 the other \
+device's"
+          (and (eql (plist-get (plist-get record :base) :revision) 7)
+               (string-search (techo-e2e-kills-merge-line 4 "FOUR, lost to the restore")
+                              (techo-e2e-bytes (techo-e2e-kills-merge-file))))
+          record))
+      (write-region (techo-e2e-sync :synced) nil restored nil 'silent)
+      (techo-e2e-control "restore" `((name . ,name)))
+      ;; A key made after the backup is not in the restored server.
+      (let ((answer (techo-e2e-other "POST" "/v1/login"
+                                     `((email . ,(techo-e2e-getenv "EMAIL"))
+                                       (password . ,(techo-e2e-password))
+                                       (name . "other device")))))
+        (setq techo-e2e-other-key (alist-get 'key (techo-http-json answer)))))
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)))
+
+(defconst techo-e2e-kills-merge-final
+  (list '(2 . "TWO, mine") '(3 . "THREE, mine") '(5 . "FIVE, theirs") '(8 . "EIGHT, theirs")
+        '(9 . "NINE, theirs"))
+  "The lines of km.org changed at the end, each (N . TEXT).
+The person's 2 and 3, the other device's 5, 8 and 9.")
+
+(defun techo-e2e-kills-merge-text (id)
+  "Return the bytes of km.org, node ID's, at the merge trip's end.
+Enrolment's drawer with `:TECHO_TAGS: []' last, the title it was made
+with, and the body with `techo-e2e-kills-merge-final''s lines, each in
+its place."
+  ;; The tags line is the client's behaviour now, pinned here: a write of
+  ;; the server's version, whose tags are `[]', into a file that has no
+  ;; tags line adds one, last in the drawer (`techo-note--drawer-set').
+  (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n"
+          ":TECHO_TAGS: []\n:END:\n#+title: " techo-e2e-kills-merge-title "\n"
+          (apply #'techo-e2e-kills-merge-body techo-e2e-kills-merge-final)))
+
+(defun techo-e2e-kills-node-log ()
+  "Return the proxy's node log, oldest first: one alist a request.
+The harness keeps it in TECHO_E2E_DIR's nodes.jsonl, which a killed
+Emacs leaves for the one that finishes the trip (`test/check-e2e.py')."
+  (let ((file (expand-file-name "nodes.jsonl" (techo-e2e-getenv "DIR"))))
+    (techo-e2e-check "kills: the proxy kept a node log" (file-exists-p file) file)
+    (with-temp-buffer
+      (insert-file-contents file)
+      (mapcar (lambda (line)
+                (json-parse-string line :object-type 'alist :null-object nil :false-object nil))
+              (split-string (buffer-string) "\n" t)))))
+
+(defun techo-e2e-kills-lost ()
+  "Return the request IDs whose applied answer a kill took, oldest first.
+`techo-e2e-kills-point' writes each in TECHO_E2E_DIR's file lost."
+  (let ((file (expand-file-name "lost" (techo-e2e-getenv "DIR"))))
+    (and (file-exists-p file)
+         (split-string (with-temp-buffer (insert-file-contents file) (buffer-string)) "\n" t))))
+
+(defun techo-e2e-kills-writes-problem (entries lost)
+  "Return what is wrong with the order of the writes in ENTRIES, or nil.
+It shows that every write the server applied was conditional on a
+revision the client had been shown, in order, and that a refused
+write's change went again on the head, changed by a merge.  It cannot
+show that nothing was lost: an applied write of the client's own text
+on the head passes it.  The end's bytes and revision checks are that
+evidence.  ENTRIES is the proxy's node log, oldest first, each line an
+alist (`node_entry' in `test/check-e2e.py'); LOST, the request IDs
+whose applied answer a kill took before the client committed any of
+it (`techo-e2e-kills-lost').  Node by node, SHOWN is the newest
+revision of it the client committed: a read's, or a write's answer
+but those LOST; a restore (`RESTORE') forgets it, revisions going
+back.
+- No write named a revision older than SHOWN.
+- A write the server applied, not a replay, named the revision the
+  server held just before it, as the server ensures; a create named
+  none, with `If-None-Match: *' on no node.  No two such writes carried
+  the same body.
+- A replay (`Techo-Replayed') repeats a write applied before it: its
+  request ID, its `If-Match' and its revision.
+- A write refused with a 412 named a revision the server no longer
+  held.  The node was read after it, and the next write the server
+  applied carried another body than the refused one.
+- The give-up rule: a write refused otherwise (a 4xx but 401 and
+  412) is given up.  After a 412, the next applied write goes only
+  once each request given up was looked up (`LOOKUP') after the read.
+Pure."
+  (let ((shown (make-hash-table :test #'equal)) (open (make-hash-table :test #'equal))
+        (given (make-hash-table :test #'equal)) (asked nil)
+        (applied nil) (bodies nil) (problem nil))
+    (dolist (entry entries)
+      (let-alist entry
+        (let ((named (format "the %s of node %s, request %s, If-Match %S, answered %s, the \
+server at revision %S just before" .method .node .rid .if_match .status .before))
+              (newest (gethash .node shown 0)))
+          (cond
+           (problem)
+           ((equal .method "RESTORE") (clrhash shown))
+           ((equal .method "LOOKUP")
+            ;; Asked after the read of a 412 open on its node, it counts.
+            (maphash (lambda (_node at) (when (plist-get at :read) (push .rid asked))) open))
+           ((equal .method "GET")
+            (when (and (eql .status 200) (integerp .revision))
+              (puthash .node (max newest .revision) shown))
+            (when (gethash .node open)
+              (puthash .node (plist-put (gethash .node open) :read t) open)))
+           (.replayed
+            (if (member (list .rid .if_match .revision) applied)
+                (puthash .node (max newest .revision) shown)
+              (setq problem (concat "a replay of no write applied before it: " named))))
+           ((and .if_match (not (integerp .if_match)))
+            (setq problem (concat "an If-Match that names no revision: " named)))
+           ((and .if_match (< .if_match newest))
+            (setq problem (format "a write against revision %d, though the client had been \
+shown revision %d: %s" .if_match newest named)))
+           ((memq .status '(200 201))
+            (let ((at-412 (gethash .node open)))
+              (cond ((if .if_match (not (eql .if_match .before))
+                       (not (and (equal .if_none_match "*") (null .before) (eql .revision 1))))
+                     (setq problem (concat "the server applied a write on a revision it did not \
+name: " named)))
+                    ((member .body bodies)
+                     (setq problem (concat "a second applied write of the same body: " named)))
+                    ((and at-412 (not (plist-get at-412 :read)))
+                     (setq problem (concat "a write after a 412 with no read of the node \
+between: " named)))
+                    ((and at-412 (equal .body (plist-get at-412 :body)))
+                     (setq problem (concat "the refused write's body sent again on the head, \
+unmerged: " named)))
+                    ((and at-412 (cl-set-difference (gethash .node given) asked :test #'equal))
+                     (setq problem (format "a write after a 412, %s given up and not looked up \
+after the read: %s" (cl-set-difference (gethash .node given) asked :test #'equal) named)))
+                    (t (remhash .node open) (remhash .node given) (setq asked nil)
+                       (push .body bodies)
+                       (push (list .rid .if_match .revision) applied)
+                       (unless (member .rid lost) (puthash .node .revision shown))))))
+           ((eql .status 412)
+            (if (and .if_match (eql .if_match .before))
+                (setq problem (concat "a 412 to a write that named the server's revision: "
+                                      named))
+              (puthash .node (list :rid .rid :head .before :body .body :read nil) open)))
+           ((and (<= 400 .status 499) (not (eql .status 401)))
+            (puthash .node (cons .rid (gethash .node given)) given))))))
+    (or problem
+        (let ((left nil))
+          (maphash (lambda (node at) (push (cons node at) left)) open)
+          (and left (format "a write refused with a 412 that no applied write followed: %S"
+                            left))))))
+
+(defun techo-e2e-kills-replay-problem (entries lost)
+  "Return what is wrong with the writes whose answer a kill took, or nil.
+ENTRIES is the proxy's node log, LOST those writes' request IDs
+\(`techo-e2e-kills-writes-problem').  Each was applied once, and the
+next session sent it again with the same request ID and `If-Match',
+which the server replayed at the same revision: never a new request,
+which would apply a second copy or meet a 412.  Pure."
+  (cl-loop
+   for rid in lost
+   for first = (cl-find-if (lambda (e) (let-alist e (and (equal .rid rid)
+                                                         (memql .status '(200 201))
+                                                         (not .replayed))))
+                           entries)
+   for again = (cdr (memq first entries))
+   unless (and first
+               (cl-find-if (lambda (e) (let-alist e
+                                         (and .replayed (equal .rid rid)
+                                              (equal .if_match (alist-get 'if_match first))
+                                              (eql .revision (alist-get 'revision first)))))
+                           again))
+   return (format "request %s, applied with its answer lost to the kill, was not sent again \
+with its ID and replayed: %S" rid (seq-filter (lambda (e) (equal (alist-get 'rid e) rid))
+                                              entries))))
+
+(defun techo-e2e-kills-merge-end ()
+  "Check the merge trip's end, byte for byte and write by write.
+One node, created once.  km.org holds the text this file works out
+\(`techo-e2e-kills-merge-text'), not one copied from a run; the
+server holds the title and the body this file works out, at revision
+6, the six writes the trip makes before the backup, the seventh gone
+with the restore: with the bytes, the evidence that nothing was lost.
+The record is at rest on it, under the restored server's new mark:
+nothing given up, no intent, no review, nothing stopped or to settle.
+The cursor is at the feed's end.  The writes either Emacs sent pass
+`techo-e2e-kills-writes-problem' on the proxy's node log, which
+replaces slice 0k's \"none met a 412\": this trip's two merges each
+meet one.  A write whose answer a kill took went again with its ID
+and was replayed (`techo-e2e-kills-replay-problem').  A run that went
+whole, never killed, sent exactly the trip's wire."
+  (let* ((id (techo-e2e-kills-merge-id))
+         (file (techo-e2e-kills-merge-file))
+         (node (techo-e2e-node id))
+         (record (techo-sync-record id))
+         (items (append (alist-get 'items (techo-http-json
+                                           (techo-e2e-other "GET" "/v1/changes?limit=100")))
+                        nil))
+         (latest (techo-http-json (techo-e2e-other "GET" "/v1/changes/latest")))
+         (text (techo-e2e-kills-merge-text id))
+         (body (apply #'techo-e2e-kills-merge-body techo-e2e-kills-merge-final))
+         (log (techo-e2e-kills-node-log)) (lost (techo-e2e-kills-lost))
+         (problem (techo-e2e-kills-writes-problem log lost))
+         (replay (techo-e2e-kills-replay-problem log lost)))
+    (techo-e2e-check "kills: exactly one node on the server, created once"
+      (and (equal (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) (list id))
+           (= 1 (seq-count (lambda (i) (equal (alist-get 'op i) "create")) items)))
+      items)
+    (techo-e2e-check "kills: km.org's bytes are the drawer, the title, and lines 2, 3, 5, 8 and \
+9 changed in place"
+      (equal (techo-e2e-bytes file) text)
+      (techo-e2e-bytes file) text)
+    (techo-e2e-check "kills: the server holds that title and body at revision 6: six writes, \
+none twice"
+      (and (equal (alist-get 'title node) techo-e2e-kills-merge-title)
+           (equal (alist-get 'body node) body)
+           (eql (alist-get 'revision node) 6) (= (length items) 6))
+      node items)
+    (techo-e2e-check "kills: the record is at rest at the server's revision, nothing undecided"
+      (and (eq (plist-get record :machine) 'upload) (eq (plist-get record :state) 'idle)
+           (eql (plist-get (plist-get record :base) :revision) (alist-get 'revision node))
+           (not (techo-sync-pending-p record))
+           (not (or (plist-get record :in-flight) (plist-get record :owed)
+                    (plist-get record :given-up) (plist-get record :intent)
+                    (plist-get record :review) (plist-get record :stopped)
+                    (plist-get record :settle) (plist-get record :behind)
+                    (plist-get record :gone) (plist-get record :apply-held))))
+      record)
+    (let ((before (with-temp-buffer
+                    (insert-file-contents (techo-e2e-kills-merge-marker "restored"))
+                    (buffer-string))))
+      (techo-e2e-check "kills: the record rests under the restored server's mark, a new one"
+        (and (equal (plist-get record :base-mark) (techo-e2e-sync :synced))
+             (stringp before) (not (equal before (techo-e2e-sync :synced))))
+        (plist-get record :base-mark) (techo-store-sync techo-sync--store) before))
+    ;; The feed started again last, and its page after `latest' was
+    ;; empty: the cursor is `latest''s, and no seq is kept
+    ;; (`techo-sync--latest-answer').
+    (techo-e2e-check "kills: the feed is not stopped, its cursor at the feed's end"
+      (and (null (techo-sync-feed-stop))
+           (equal (techo-sync-field :cursor) (alist-get 'cursor latest)))
+      (techo-sync-feed-stop) (techo-sync-field :cursor) latest)
+    (techo-e2e-check "kills: every applied write was conditional on a revision the client had \
+been shown, in order"
+      (null problem)
+      problem)
+    (techo-e2e-check "kills: a write whose answer the kill took went again with its ID, replayed"
+      (null replay)
+      replay)
+    (unless (file-exists-p (expand-file-name "killed" (techo-e2e-getenv "DIR")))
+      (techo-e2e-check "kills: the trip, run whole, crosses both merges, the settle read and \
+the restore"
+        (equal (seq-drop-while (lambda (r) (not (equal (car r) "PUT"))) (techo-e2e-since 0))
+               '(("PUT" "/v1/nodes/ID" 201)
+                 ;; A merge after a final 412.
+                 ("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+                 ("PUT" "/v1/nodes/ID" 200)
+                 ;; A merge after a request given up.
+                 ("PUT" "/v1/nodes/ID" 400) ("PUT" "/v1/nodes/ID" 412)
+                 ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/requests/ID" 404)
+                 ("PUT" "/v1/nodes/ID" 200)
+                 ;; The planted 410: latest, the settle read, the page.
+                 ("GET" "/v1/changes" 410) ("GET" "/v1/changes/latest" 200)
+                 ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/changes" 200)
+                 ;; Revision 7 polled in; then, restored, the page's 410, the
+                 ;; sync's read, latest, the read that takes, the page.
+                 ("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)
+                 ("GET" "/v1/changes" 410) ("GET" "/v1/changes/latest" 200)
+                 ("GET" "/v1/changes/latest" 200) ("GET" "/v1/nodes/ID" 200)
+                 ("GET" "/v1/changes" 200)))
+        (techo-e2e-since 0))
+      (techo-e2e-check "kills: the trip, run whole, told the person revision 7 was lost"
+        (cl-some (lambda (l) (string-prefix-p "km.org: the server no longer holds revision 7"
+                                              (nth 2 l)))
+                 techo-sync-log)
+        (seq-take techo-sync-log 8)))))
+
 (defun techo-e2e-kills-batch ()
   "Run the kill sweep's round trip in batch, to be killed at TECHO_E2E_KILL_AT.
 TECHO_E2E_KILL_TRIP \"trash\" runs the trash trip
-\(`techo-e2e-kills-trash-trip') instead of slice 0k's.  Print
-TECHO_E2E_KILLS with the kill points passed and exit 0, or the failure
-and exit 1."
+\(`techo-e2e-kills-trash-trip') instead of slice 0k's, and \"merge\"
+the merge trip (`techo-e2e-kills-merge-trip').  Print TECHO_E2E_KILLS
+with the kill points passed and exit 0, or the failure and exit 1."
   (condition-case problem
       (progn
         (techo-e2e-settings)
         (setq techo-sync-backoff 0.2)
         (techo-e2e-kills-advise (and (getenv "TECHO_E2E_KILL_AT")
                                      (string-to-number (getenv "TECHO_E2E_KILL_AT"))))
-        (if (equal (getenv "TECHO_E2E_KILL_TRIP") "trash")
-            (progn (techo-e2e-kills-trash-trip) (techo-e2e-kills-trash-end)
-                   (techo-e2e-kills-restore-end))
-          (techo-e2e-kills-trip)
-          (techo-e2e-kills-end))
+        (pcase (getenv "TECHO_E2E_KILL_TRIP")
+          ("trash" (techo-e2e-kills-trash-trip) (techo-e2e-kills-trash-end)
+           (techo-e2e-kills-restore-end))
+          ("merge" (techo-e2e-kills-merge-trip) (techo-e2e-kills-merge-end))
+          (_ (techo-e2e-kills-trip) (techo-e2e-kills-end)))
         (princ (format "TECHO_E2E_KILLS %s\n"
                        (json-encode `((ok . t) (points . ,techo-e2e-kills-points)
                                       (checks . ,techo-e2e-checks)))))

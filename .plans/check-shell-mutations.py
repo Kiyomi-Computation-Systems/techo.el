@@ -2622,7 +2622,7 @@ SUITE = Suite(
                                '-l', '{dir}/test/techo-create-trace-test.el',
                                '-l', '{dir}/test/techo-upload-trace-test.el',
                                '-l', '{dir}/test/techo-feed-trace-test.el',
-                               '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-', timeout=300),),
+                               '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-', timeout=900),),
     mutants=tuple(Mutant(name, path, old, new) for path, name, old, new in MUTANTS),
     root=ROOT,
     expected_survivors={

@@ -1412,3 +1412,17 @@ rule that avoids it.
   2026-12-18.
 - **Rule:** judge the directory, searchable and readable, before
   asking about a name in it.
+
+## One timeout voids a whole mutation run
+
+- **Expected:** a whole mutation run that shares the machine with
+  other checks only takes longer.
+- **Happened:** the runner calls a check that passes its time limit
+  invalid, "not evidence", and stops. With the kill sweep's runs on
+  the same machine one shell mutant's check passed 300 s, four
+  hours in; the run wrote no record, and the suites after it never
+  started. Alone, that mutant is killed in under four minutes.
+- **See it again:** run `make mutation-records` and `make
+  check-e2e-kills` side by side. Seen 2026-12-18.
+- **Rule:** a whole mutation run has the machine to itself; start
+  nothing else that uses its cores until its exit line.

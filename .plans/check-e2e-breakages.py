@@ -5,8 +5,10 @@ then the whole round trip against a real, disposable Techo server at the pin
 (test/check-e2e.py, url.el, then curl when url.el passes). A breakage the round
 trip passes fails this run: the end-to-end check would not have seen it.
 
-Slice M1a's breakages run against the kill sweep alone (`make check-e2e-kills`,
-url.el): each must fail it, so the sweep is seen to catch a restart done wrong.
+Slice M1a's breakages run against the kill sweep alone (`make check-e2e-kills`'s
+first two trips, slice 0k's and the trash trip, url.el): each must fail it, so the
+sweep is seen to catch a restart done wrong. The merge trip's run against that
+trip's kill sweep alone (`--trip merge`).
 
     scripts/server-env python3 -B .plans/check-e2e-breakages.py [--only NAME]
 """
@@ -160,6 +162,123 @@ KILL_BREAKAGES = (
      '     ((plist-get intent :restore)'),
 )
 
+# The condition-case handlers of the merge's write, between the intent's commit and the acknowledgement.
+MERGE_WRITE_HANDLERS = '''\
+               (techo-note-buffer-refused
+                (techo-sync--apply-held
+                 id (format "its buffer would not take the merge: %s; the next poll tries again"
+                            (error-message-string (nth 2 problem))))
+                nil)
+               (techo-note-not-synced
+                (techo-sync--apply-held
+                 id "the file holds the merge, but its sync failed: the next poll tries again")
+                nil)
+               (techo-note-changed-underneath
+                (techo-sync--apply-held
+                 id (format "%s changed while the merge was written: the next poll makes it again"
+                            (techo-sync--name merging)))
+                nil)
+               (techo-note-error
+                (techo-sync--apply-held
+                 id (format "the write of the merge failed (%s): the next poll tries again"
+                            (error-message-string problem)))
+                nil))))
+'''
+
+# The kill sweep crosses a merge. Each runs against the merge trip's kill sweep alone (url.el).
+MERGE_KILL_BREAKAGES = (
+    # A merge written, its intent dropped at the open: the merge is made again from the file, which
+    # holds it already, so the undo record puts the merge back, not the person's text.
+    (SYNC, 'kills-merge-intent-dropped',
+     '        (techo-sync--applied id intent (plist-get read :text) hash)))\n',
+     '        (techo-store-put-record techo-sync--store id (plist-put record :intent nil))))\n'),
+    # The merge sent `If-Match' its old base, not the head's revision: it meets a 412 the client
+    # had read past, and only a second merge goes on the head.
+    (SYNC, 'kills-merge-on-the-old-base',
+     '             (list :base head :agreed (techo-sync--agreed-on head text nil))))',
+     '             (list :base (plist-get record :base) :agreed (techo-sync--agreed-on head text nil))))'),
+    # The apply acknowledged in its intent's place, before the file is written: killed between the
+    # two, the record holds a merge the file does not, and the file's next save goes over the other
+    # device's line.
+    (SYNC, 'kills-merge-acknowledged-before-the-write',
+     '''\
+                  (lambda ()
+                    ;; The write intent, in a commit of its own before the write.
+                    (techo-store-put-record techo-sync--store id
+                                            (plist-put (techo-sync-record id) :intent intent))))
+''' + MERGE_WRITE_HANDLERS + '''\
+        (when receipt
+          (techo-sync--applied id intent text (plist-get receipt :hash))))))))''',
+     '''\
+                  (lambda ()
+                    (techo-sync--applied id intent text (techo-sync--text-hash text))))
+''' + MERGE_WRITE_HANDLERS + '''\
+        (ignore receipt))))))'''),
+    # The settle read's write skipped after the 410: the Note settles on its base, and the other
+    # device's edit never reaches the file.
+    (SYNC, 'kills-settle-take-skipped', '       (techo-sync--write-target id node t t)\n',
+     '       (ignore node)\n'),
+    # A merge never written, its intent recovered by writing the head into the file and resting on
+    # it: the person's line is gone, and nothing is sent. The person's marker sees the line missing.
+    (SYNC, 'kills-merge-recovery-takes-the-head',
+     '     ((equal hash (plist-get intent :before))\n'
+     '      ;; An undo never written leaves the merge as it was: no review.\n',
+     '     ((and (plist-get intent :apply) (equal hash (plist-get intent :before)))\n'
+     '      (let ((text (plist-get (techo-sync--agreed-for (plist-get intent :node) (plist-get read :text))\n'
+     '                             :text)))\n'
+     '        (techo-note-write file text)\n'
+     "        (techo-sync--acknowledge id (thread-first record (plist-put :state 'idle) (plist-put :head nil))\n"
+     '                                 intent text (techo-sync--text-hash text))))\n'
+     '     ((equal hash (plist-get intent :before))\n'
+     '      ;; An undo never written leaves the merge as it was: no review.\n'),
+    # A write whose answer was lost, sent again at the restart under a new request ID: the classic
+    # duplicate. It meets a 412, or lands twice, and the server never replays the first.
+    (SYNC, 'kills-resend-takes-a-new-request-id',
+     "           (techo-sync--note-answer id nil nil '(:error restart)\n"
+     '                                    (plist-get record :in-flight)))))',
+     '           (when (plist-get record :attempt)\n'
+     '             (techo-store-put-record\n'
+     '              techo-sync--store id\n'
+     '              (plist-put record :attempt (plist-put (copy-sequence (plist-get record :attempt))\n'
+     '                                                    :rid (techo-sync-uuid)))))\n'
+     "           (techo-sync--note-answer id nil nil '(:error restart)\n"
+     '                                    (plist-get record :in-flight)))))'),
+    # A restart that forgets the requests given up: after the next 412 the merge goes with no
+    # lookup, where a copy of a given-up write could still land (the guide, "Giving a request up").
+    (SYNC, 'kills-given-up-forgotten-at-restart',
+     '         (when (plist-get record :retry-at)\n'
+     '           (techo-store-put-record techo-sync--store id (plist-put record :retry-at nil)))\n',
+     '         (when (or (plist-get record :retry-at) (plist-get record :given-up))\n'
+     '           (techo-store-put-record techo-sync--store id\n'
+     '                                   (thread-first record (plist-put :retry-at nil)\n'
+     '                                                 (plist-put :given-up nil))))\n'),
+    # The settle read's write never made, its intent retired with the Note's settle cleared: it is
+    # never read again, and line 9 never reaches the file.
+    (SYNC, 'kills-settle-intent-retired-unsettled',
+     '                              (plist-put (if (plist-get intent :undo)\n'
+     '                                             (plist-put record :review nil)\n'
+     '                                           record)\n'
+     '                                         :intent nil))',
+     '                              (plist-put (plist-put (if (plist-get intent :undo)\n'
+     '                                                        (plist-put record :review nil)\n'
+     '                                                      record)\n'
+     '                                                    :settle nil)\n'
+     '                                         :intent nil))'),
+    # A write recorded as out but never sent, taken at the restart as answered: agreed as if it
+    # landed, at rest, nothing sent again.
+    (SYNC, 'kills-request-out-taken-as-answered',
+     "           (techo-sync--note-answer id nil nil '(:error restart)\n"
+     '                                    (plist-get record :in-flight)))))',
+     '           (if (plist-get record :attempt)\n'
+     '               (techo-store-put-record\n'
+     '                techo-sync--store id\n'
+     "                (thread-first record (plist-put :in-flight nil) (plist-put :state 'idle)\n"
+     '                              (plist-put :agreed (plist-get (plist-get record :attempt) :value))\n'
+     '                              (plist-put :attempt nil)))\n'
+     "             (techo-sync--note-answer id nil nil '(:error restart)\n"
+     '                                      (plist-get record :in-flight))))))'),
+)
+
 SUITE = Suite(
     title="Slice 0k's end-to-end check: deliberate breakages",
     intro='Each breakage must fail `make check-e2e` (url.el); see one-note.md.',
@@ -170,13 +289,20 @@ SUITE = Suite(
             Check('check-e2e curl', 'script',
                   (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--transport', 'curl'),
                   timeout=900),
+            # Slice 0k's trip and the trash trip; the merge trip is the next check's alone.
             Check('check-e2e kills', 'script',
                   (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--kills',
-                   '--transport', 'url'),
-                  timeout=1800)),
+                   '--trip', 'both', '--transport', 'url'),
+                  timeout=1800),
+            Check('check-e2e kills merge', 'script',
+                  (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--kills',
+                   '--trip', 'merge', '--transport', 'url'),
+                  timeout=1200)),
     mutants=(tuple(Mutant(name, path, old, new) for path, name, old, new in BREAKAGES)
              + tuple(Mutant(name, path, old, new, (), ('check-e2e kills',))
-                     for path, name, old, new in KILL_BREAKAGES)),
+                     for path, name, old, new in KILL_BREAKAGES)
+             + tuple(Mutant(name, path, old, new, (), ('check-e2e kills merge',))
+                     for path, name, old, new in MERGE_KILL_BREAKAGES)),
     root=ROOT,
 )
 

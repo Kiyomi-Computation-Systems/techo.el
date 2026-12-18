@@ -411,7 +411,7 @@ is first used.
   from the other device, and a deleted file is listed, not trashed.
 - Items 18, 27.
 
-**M2 exit:** two devices editing one Note in `make check-e2e` end merged
+**M2 exit, passed 2026-12-18** ([progress.md](progress.md)): two devices editing one Note in `make check-e2e` end merged
 or resolved; a 410 and a restart leave every Note confirmed, taken or in
 review; the kill matrix
 covers incoming writes.

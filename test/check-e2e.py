@@ -22,7 +22,7 @@ route.
 
     scripts/server-env python3 -B test/check-e2e.py [--transport url|curl|both]
                                                     [--report PATH] [--script FILE] [--kills]
-                                                    [--trip 0k|trash|both]
+                                                    [--trip 0k|trash|merge|both|all]
 
 --script runs FILE, an Emacs Lisp file, instead of the round trip, with the
 same environment: for reproducing what a transport does.
@@ -36,11 +36,20 @@ a second Emacs on the same store, files and key finishes it and checks the
 end. It stops at the first k past the run's points, prints how many kill
 points ran, and fails on none. A second trip (slice M2d1,
 TECHO_E2E_KILL_TRIP=trash) takes one Note through a trash, an untrash, and a
-trash and delete, its file moved each time; a move is a kill point too. Each
-trip runs for each transport, and its wall time is printed.
+trash and delete, its file moved each time; a move is a kill point too. A
+third (TECHO_E2E_KILL_TRIP=merge) crosses two merges after a final 412, one
+after a request given up, a settle read after a 410 that writes the other
+device's edit, and a restore the next settle read takes; for it the proxy
+keeps a node log (`Proxy`) in the run's directory, which the Emacs that
+finishes the trip checks: the writes in order, each conditional on a revision
+the client had been shown, and each lost answer replayed. Every trip also has
+a kill point at each answer to a PUT the server applied, before the client
+takes it. Each trip runs for each transport, and its wall time is printed.
+--script also keeps the node log, so a script can run a kill trip whole.
 """
 
 import argparse
+import hashlib
 import http.client
 import http.server
 import importlib.util
@@ -48,6 +57,7 @@ import io
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import secrets
 import shutil
 import subprocess
@@ -196,7 +206,17 @@ class Server:
 
 
 class Proxy(http.server.ThreadingHTTPServer):
-    """Forwards to the server on PORT; records each request's size, never its headers' values."""
+    """Forwards to the server on PORT; records each request's size, never its headers' values.
+
+    With `nodes_log` set to a file, each GET and PUT of a node (`/v1/nodes/ID`)
+    goes one at a time, and adds a JSON line to that file before its answer
+    goes back (`node_entry`): a PUT's `If-Match`, request ID and body's hash,
+    the node's revision the server held just before it, read first with the
+    same key, and what the server answered. A lookup of a request ID
+    (`/v1/requests/ID`) adds a line `LOOKUP`, and a restore the round trip
+    asks for a line `RESTORE`: revisions go back. The file
+    outlives an Emacs killed by the kill sweep, so the Emacs that finishes
+    the trip checks every write."""
 
     daemon_threads = True
 
@@ -210,7 +230,37 @@ class Proxy(http.server.ThreadingHTTPServer):
         self.ready.set()            # cleared while a restore stops the server
         self.log = []
         self.lock = threading.Lock()
+        self.nodes_log = None       # a Path: the node log, one JSON line a node request
+        self.nodes_lock = threading.Lock()
         super().__init__(('127.0.0.1', 0), ProxyHandler)
+
+
+NODE_PATH = re.compile(r'/v1/nodes/([0-9a-f-]{36})')
+REQUEST_PATH = re.compile(r'/v1/requests/([0-9a-f-]{36})')
+
+
+def if_match_revision(value):
+    """The revision an `If-Match` header names, an int; the text as sent when it names none."""
+    found = re.fullmatch(r'"(\d+)"', value or '')
+    return int(found.group(1)) if found else value
+
+
+def node_entry(method, node, headers, body, before, status, answer_headers, data):
+    """One line of the node log: the request, the node's revision before it, and the answer.
+    BODY is the request's bytes, kept only as a SHA-256 hash, a PUT's. BEFORE is the
+    revision a read just before a PUT showed: None for no node (404), the read's status
+    as text when it showed neither. Never a header's value but these."""
+    try:
+        json_answer = json.loads(data) if status in (200, 201) else {}
+    except ValueError:
+        json_answer = {}
+    return {'method': method, 'node': node, 'rid': headers.get('Techo-Request-Id'),
+            'if_match': if_match_revision(headers.get('If-Match')) if 'If-Match' in headers else None,
+            'if_none_match': headers.get('If-None-Match'),
+            'body': hashlib.sha256(body).hexdigest() if method == 'PUT' else None,
+            'before': before, 'status': status,
+            'replayed': (answer_headers.get('Techo-Replayed') or '').lower() == 'true',
+            'revision': json_answer.get('revision'), 'time': time.time()}
 
 
 class ProxyHandler(http.server.BaseHTTPRequestHandler):
@@ -227,8 +277,11 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             elif what == 'restore':
                 self.server.ready.clear()
                 try:
-                    said = self.server.techo.restore(args['name'])
-                    self.server.upstream = self.server.techo.port
+                    with self.server.nodes_lock:
+                        said = self.server.techo.restore(args['name'])
+                        self.server.upstream = self.server.techo.port
+                        if self.server.nodes_log:
+                            self.node_log({'method': 'RESTORE', 'name': args['name'], 'time': time.time()})
                 finally:
                     self.server.ready.set()
             elif what == 'strip':
@@ -278,11 +331,23 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                              f'Content-Length: {len(data)}\r\n\r\n'.encode('latin-1') + data)
             self.wfile.flush()
             return
-        connection = http.client.HTTPConnection('127.0.0.1', self.server.upstream, timeout=60)
-        headers = {k: v for k, v in self.headers.items() if k.lower() not in ('host', 'connection')}
-        connection.request(self.command, self.path, body=body or None, headers=headers)
-        answer = connection.getresponse()
-        data = answer.read()
+        node = NODE_PATH.fullmatch(self.path.split('?')[0])
+        lookup = REQUEST_PATH.fullmatch(self.path.split('?')[0])
+        if self.server.nodes_log and lookup and self.command == 'GET':
+            with self.server.nodes_lock:
+                answer, data = self.upstream(body)
+                self.node_log({'method': 'LOOKUP', 'node': None, 'rid': lookup.group(1),
+                               'status': answer.status, 'time': time.time()})
+        elif self.server.nodes_log and node and self.command in ('GET', 'PUT'):
+            # One node request at a time, so the read before a PUT is the revision it met.
+            with self.server.nodes_lock:
+                before = self.revision_before(node.group(1)) if self.command == 'PUT' else None
+                answer, data = self.upstream(body)
+                entry = node_entry(self.command, node.group(1), self.headers, body, before, answer.status,
+                                   answer.headers, data)
+                self.node_log(entry)
+        else:
+            answer, data = self.upstream(body)
         if self.path.startswith('/v1/changes?') and answer.status == 200:
             page = json.loads(data)
             renamed = False
@@ -310,7 +375,39 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
         lines += [f'Content-Length: {len(data)}', '', '']
         self.wfile.write('\r\n'.join(lines).encode('latin-1') + data)
         self.wfile.flush()
+
+    def node_log(self, entry):
+        """Add ENTRY to the node log, the caller holding the node lock."""
+        with open(self.server.nodes_log, 'a', encoding='utf-8') as out:
+            out.write(json.dumps(entry) + '\n')
+
+    def upstream(self, body):
+        """Send this request on to the server; return its answer and the answer's bytes."""
+        connection = http.client.HTTPConnection('127.0.0.1', self.server.upstream, timeout=60)
+        headers = {k: v for k, v in self.headers.items() if k.lower() not in ('host', 'connection')}
+        connection.request(self.command, self.path, body=body or None, headers=headers)
+        answer = connection.getresponse()
+        data = answer.read()
         connection.close()
+        return answer, data
+
+    def revision_before(self, node):
+        """Node NODE's revision on the server now, read with this request's key.
+        None when there is no node (404); what the read met, as text, otherwise."""
+        try:
+            connection = http.client.HTTPConnection('127.0.0.1', self.server.upstream, timeout=60)
+            key = self.headers.get('Authorization')
+            connection.request('GET', f'/v1/nodes/{node}', headers={'Authorization': key} if key else {})
+            answer = connection.getresponse()
+            data = answer.read()
+            connection.close()
+        except OSError as problem:
+            return f'not read: {problem}'
+        if answer.status == 404:
+            return None
+        if answer.status == 200:
+            return json.loads(data).get('revision')
+        return f'the read answered {answer.status}'
 
     do_GET = do_PUT = do_POST = do_DELETE = forward
 
@@ -337,6 +434,9 @@ def one_run(server_dir, transport, script, revision):
         directory = Path(temp)
         with Server(server_dir, revision, directory) as server:
             proxy = Proxy(server.port, server)
+            if script:
+                # A script may run a kill trip whole, whose end reads the node log.
+                proxy.nodes_log = directory / 'nodes.jsonl'
             thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             thread.start()
             try:
@@ -366,7 +466,7 @@ def one_run(server_dir, transport, script, revision):
         print(output)
         print('proxy: ' + json.dumps([(r['method'], r['path'], r['status'], r['header_names']) for r in proxy.log]))
         return {'exit': code}
-    tail = '\n'.join(output.splitlines()[-40:])
+    tail = failure_tail(output, 40)
     assert server.password not in output, f'{transport}: the password is in the output'
     assert keys, f'{transport}: no key was stored in auth-source\n{tail}'
     for key in keys:
@@ -389,9 +489,16 @@ def new_account(server, name):
     return email, password
 
 
+def failure_tail(output, lines):
+    """OUTPUT's last LINES lines, after the line that names the failed check, when there is one.
+    A failure's context can run to more lines than the tail, which then hides that line."""
+    failed = [line[:4000] for line in output.splitlines() if line.startswith('E2E FAILED')]
+    return '\n'.join((failed[-1:] + ['...'] if failed else []) + output.splitlines()[-lines:])
+
+
 def kills_result(output, what):
     """The kill sweep's result line in OUTPUT, checked; WHAT names the run in a failure."""
-    tail = '\n'.join(output.splitlines()[-30:])
+    tail = failure_tail(output, 30)
     lines = [line for line in output.splitlines() if line.startswith('TECHO_E2E_KILLS ')]
     assert lines, f'{what}: the round trip did not end right:\n{tail}'
     result = json.loads(lines[-1].removeprefix('TECHO_E2E_KILLS '))
@@ -402,8 +509,10 @@ def kills_result(output, what):
 def kill_sweep(server_dir, transport, revision, trip=None):
     """For k = 1, 2, ...: the round trip killed right after its k-th kill point, then finished.
 
-    TRIP, when given, is the trip TECHO_E2E_KILL_TRIP names: `trash` (slice M2d1).
-    One server; a new account and directory for each k. Return (kill points run, points)."""
+    TRIP, when given, is the trip TECHO_E2E_KILL_TRIP names: `trash` (slice M2d1) or
+    `merge`, whose end checks each write's `If-Match` in the proxy's node log, kept in
+    the run's directory across the kill. One server; a new account and directory for
+    each k. Return (kill points run, points)."""
     what = f'{transport}{" " + trip if trip else ""}'
     script = ROOT / 'test' / 'techo-e2e.el'
     with tempfile.TemporaryDirectory(prefix='techo-e2e-kills-') as temp:
@@ -435,6 +544,7 @@ def kill_sweep(server_dir, transport, revision, trip=None):
                                TECHO_E2E_DIR=str(run), TECHO_E2E_TRANSPORT=transport)
                     if trip:
                         env['TECHO_E2E_KILL_TRIP'] = trip
+                    proxy.nodes_log = run / 'nodes.jsonl' if trip == 'merge' else None
                     code, output = run_emacs(script, 'techo-e2e-kills-batch',
                                              dict(env, TECHO_E2E_KILL_AT=str(k)), 300)
                     assert password not in output, f'{what}: the password is in the output'
@@ -443,7 +553,7 @@ def kill_sweep(server_dir, transport, revision, trip=None):
                         points = kills_result(output, f'{what}: the whole run')['points']
                         assert points == k - 1, f'{what}: {points} kill points, but no kill at {k}'
                         break
-                    tail = '\n'.join(output.splitlines()[-30:])
+                    tail = failure_tail(output, 30)
                     assert code == -9, f'{what}: kill at {k}: Emacs exited {code}, not by the kill:\n{tail}'
                     killed = run / 'killed'
                     assert killed.exists() and killed.read_text() == str(k), \
@@ -470,8 +580,9 @@ def main():
     parser.add_argument('--report', type=Path)
     parser.add_argument('--script', type=Path)
     parser.add_argument('--kills', action='store_true')
-    parser.add_argument('--trip', choices=('0k', 'trash', 'both'), default='both',
-                        help='with --kills: the kill trip to run, slice 0k\'s, the trash trip (M2d1), or both')
+    parser.add_argument('--trip', choices=('0k', 'trash', 'merge', 'both', 'all'), default='all',
+                        help='with --kills: the kill trip to run, slice 0k\'s, the trash trip (M2d1), the merge '
+                             'trip, both of the first two, or all three')
     args = parser.parse_args()
     server = args.server.resolve()
     revision = subprocess.run(['git', '-C', str(server), 'rev-parse', args.revision],
@@ -484,13 +595,15 @@ def main():
         transports.remove('curl')
     if args.kills:
         for transport in transports:
-            for trip in {'0k': (None,), 'trash': ('trash',), 'both': (None, 'trash')}[args.trip]:
+            for trip in {'0k': (None,), 'trash': ('trash',), 'merge': ('merge',), 'both': (None, 'trash'),
+                         'all': (None, 'trash', 'merge')}[args.trip]:
                 start = time.monotonic()
                 ran, points = kill_sweep(server, transport, revision, trip)
-                print(f'check-e2e: {transport}: kill sweep{", trash trip" if trip else ""}: {ran} kill points '
+                print(f'check-e2e: {transport}: kill sweep{f", {trip} trip" if trip else ""}: {ran} kill points '
                       f'ran, one after each of the {points} commits, file writes and moves; each run finished '
                       f'right ({time.monotonic() - start:.0f} s)', flush=True)
-        trips = {'0k': "slice 0k's trip", 'trash': 'the trash trip', 'both': 'both trips'}[args.trip]
+        trips = {'0k': "slice 0k's trip", 'trash': 'the trash trip', 'merge': 'the merge trip',
+                 'both': "slice 0k's trip and the trash trip", 'all': 'all three trips'}[args.trip]
         print(f'check-e2e: {trips} survived a kill after every commit, file write and move, against Techo '
               + revision[:7] + ' with ' + ' and '.join(transports))
         return
