@@ -7,16 +7,24 @@
 ;; (`techo-queue-effect'), the rebase of a node's steps onto the head a
 ;; read found (`techo-queue-rebase', operations.md D), the event a
 ;; record takes when a session opens a store an earlier one left
-;; (`techo-queue-restart-event') and the event an answer is
-;; (`techo-queue-answer-event').
+;; (`techo-queue-restart-event'), the event an answer is
+;; (`techo-queue-answer-event'), what a command is refused for at once
+;; (`techo-queue-precheck', operations.md C), and what is lost and who
+;; waits on it (`techo-queue-lost-p', `techo-queue-dependants',
+;; `techo-queue-orphan', E).  The model's two silent specs `eligible' and
+;; `held' have their twins here.
 ;;
 ;; `techo-queue-trace-test.el' holds the whole core to the model's named
 ;; traces.  The rules no named step reaches have specs here too: what
 ;; may go (`techo-queue-eligible', operations.md E), the content slot
-;; (`techo-queue-with-slot', C), and a step of an answer, a restore, a
-;; read or a lookup built by hand.  Each such step is a combination of
-;; facts some model met (`test/traces/queue-explored.json'), or the spec
-;; says that the core stops on it, as on any combination no model met.
+;; (`techo-queue-with-slot', C), and a step of any event built by hand.
+;; Each such step is a combination of facts some model met
+;; (`test/traces/queue-explored.json'), or the spec says that the core
+;; stops on it, as on any combination no model met; where the rule is
+;; the model's all the same, the spec holds the core's own step
+;; (`techo-queue-test-own-step').  A hand-built step gives the record of
+;; every node its steps wait on: one left out is lost, and the step
+;; orphans the node.
 ;;
 ;; `make test' runs it, with the other ERT suites.
 
@@ -101,6 +109,25 @@ N9, unless CONTEXT gives its own."
   (techo-queue-take record event
                     (append context (list :sync '(:synced "m0" :left nil :suspect nil)
                                           :seq 7 :rid-new "N9"))))
+
+(defun techo-queue-test-own-step (record event &rest context)
+  "Return the core's own step of EVENT on RECORD with CONTEXT, (RECORD . SEQ).
+For a combination of facts no model met, where `techo-queue-take'
+stops for want of a row: the rule is the model's all the same, and a
+later exploration that meets it will need it.  Defaults as
+`techo-queue-test-take' has them."
+  (techo-queue--outcome record event
+                        (append context (list :sync '(:synced "m0" :left nil :suspect nil)
+                                              :seq 7 :rid-new "N9"))))
+
+(defun techo-queue-test-folder (&rest fields)
+  "Return a Project's record with FIELDS, as `techo-queue-test-record' has them.
+Node P, an active Project at revision 3 with no content."
+  (apply #'techo-queue-test-record
+         (append (list :id "P" :kind "project"
+                       :base (techo-queue-test-node :kind "project" :text "")
+                       :save (techo-queue-test-content ""))
+                 fields)))
 
 ;;;; A step's effect
 
@@ -481,7 +508,8 @@ only the fact is held here."
                                                      :sync '(:synced "m0")))))
     (should (equal (techo-queue-test-take record 'read :head (techo-queue-test-node :revision 4)
                                           :mark-facts '(mark-new))
-                   (list :record record :sends nil :next 'read :client '(:queue-seq 7))))))
+                   (list :record record :sends nil :next 'read :client '(:queue-seq 7)
+                         :event 'read :others nil)))))
 
 (ert-deftest techo-queue-test-a-held-lookup-asks-each-given-up-id-first ()
   "Held after a sync, each given-up ID is asked first: found, it is marked landed."
@@ -573,12 +601,42 @@ only the fact is held here."
 ;;;; Round 2: a re-check is never sent (item 1)
 
 (ert-deftest techo-queue-test-a-recheck-is-read-not-sent ()
-  "A re-check first in the queue is never frozen nor sent: until M3a3 the dispatch stops."
-  (let ((taken (techo-queue-test-take
-                (techo-queue-test-record :queue (list (techo-queue-test-step 'recheck)))
-                'dispatch)))
-    (should (stringp (plist-get taken :stop)))
-    (should-not (plist-get taken :sends))))
+  "A re-check first in the queue is never sent: the dispatch is the re-check.
+It reads from the base, the step done, whatever the node's base or
+the steps behind it."
+  (let* ((replace (techo-queue-test-step 'replace nil 4))
+         (record (techo-queue-test-record :base (techo-queue-test-node :state "trashed")
+                                          :queue (list (techo-queue-test-step 'recheck) replace)))
+         (taken (techo-queue-test-take record 'dispatch)))
+    (should (eq (plist-get taken :event) 'recheck))
+    (should (eq (plist-get taken :next) 'read))
+    (should-not (plist-get taken :sends))
+    (should-not (plist-get (plist-get taken :record) :attempt))
+    (should (equal (plist-get (plist-get taken :record) :queue) (list replace)))
+    (should (equal (plist-get (plist-get taken :record) :true-base)
+                   (techo-queue-test-node :state "trashed")))
+    (should (equal taken (techo-queue-test-take record 'recheck)))))
+
+(ert-deftest techo-queue-test-a-settled-review-is-dispatched-as-its-recheck ()
+  "A review a late answer settled is re-checked at its dispatch.
+It is read from the true base it learnt: never sent, and never shown
+to a person (operations.md I)."
+  (let* ((learnt (techo-queue-test-node :revision 4 :state "archived"))
+         (record (techo-queue-test-record :state 'review :reason 'unresolved :settled t
+                                          :true-base learnt
+                                          :landing-taken (techo-queue-test-request 'archive)))
+         (taken (techo-queue-test-take record 'dispatch)))
+    (should (eq (plist-get taken :event) 'recheck))
+    (should (eq (plist-get taken :next) 'read))
+    (should-not (plist-get taken :sends))
+    (should (equal (plist-get (plist-get taken :record) :true-base) learnt))
+    (should-not (plist-get (plist-get taken :record) :reason))
+    ;; Not settled, it is the person's: neither a dispatch nor a re-check takes it.
+    (dolist (event '(dispatch recheck))
+      (should (stringp (plist-get (techo-queue-test-take (plist-put (copy-sequence record)
+                                                                    :settled nil)
+                                                         event)
+                                  :stop))))))
 
 ;;;; Round 2: rules an explored combination reaches (item 2)
 
@@ -827,7 +885,9 @@ only the fact is held here."
     (should (eq (plist-get (techo-queue-test-take record 'read :head head) :next) 'review))
     (dolist (wrong (list (list (nth 0 row) (nth 1 row) (nth 2 row) 'read (nth 4 row))
                          (list (nth 0 row) (nth 1 row) (nth 2 row) (nth 3 row)
-                               (remq 'set-head (nth 4 row)))))
+                               (remq 'set-head (nth 4 row)))
+                         (list (nth 0 row) (nth 1 row) (nth 2 row) (nth 3 row)
+                               (cons 'clear-head (remq 'set-head (nth 4 row))))))
       (let ((techo-machine-queue (plist-put (copy-sequence techo-machine-queue) :rows
                                             (cons wrong (remq row rows)))))
         (should (stringp (plist-get (techo-queue-test-take record 'read :head head)
@@ -939,6 +999,819 @@ only the fact is held here."
                                          :base)
                               :text)
                    "n0"))))
+
+;;;; M3a3: what waits, and what passes it (operations.md E)
+
+(ert-deftest techo-queue-test-eligible-only-a-move-waiting-is-passed ()
+  "Only a move waiting on its new parent is passed, by a replace or a Task command.
+A move-children call waits on its target as a move does; a create
+waiting on its parent, or a move-children waiting, holds every step
+behind it; a trash or an archive passes no waiting move."
+  (let ((context (list :records (list (techo-queue-test-folder :base nil :freezes 0)
+                                      (techo-queue-test-folder
+                                       :id "G" :base (techo-queue-test-node :kind "project"
+                                                                            :text ""
+                                                                            :state "trashed"))))))
+    (should (equal (techo-queue-eligible
+                    (techo-queue-test-folder :id "F" :queue (list (techo-queue-test-step 'children "G")
+                                                                  (techo-queue-test-step 'replace)))
+                    context)
+                   '(nil . "G")))
+    (should (equal (techo-queue-eligible
+                    (techo-queue-test-record :base nil :freezes 0
+                                             :queue (list (techo-queue-test-step 'create "P")
+                                                          (techo-queue-test-step 'replace)))
+                    context)
+                   '(nil . "P")))
+    (dolist (op '(trash archive))
+      (should (equal (techo-queue-eligible
+                      (techo-queue-test-record :queue (list (techo-queue-test-step 'move "P")
+                                                            (techo-queue-test-step op)))
+                      context)
+                     '(nil . "P"))))))
+
+(ert-deftest techo-queue-test-a-landing-learnt-is-the-true-base-of-the-lookup ()
+  "The give-up rule's lookup of a given-up write it learnt landed reads no lookup.
+It takes the landing, at its revision, as the true base: a peer's
+change after it is the head's, and our step is done."
+  (let* ((archive (techo-queue-test-step 'archive nil 2))
+         (head (techo-queue-test-node :revision 5))
+         (record (techo-queue-test-record
+                  :state 'look :queue (list archive) :true-base (techo-queue-test-node)
+                  :head head
+                  :given-up (list (techo-queue-test-request
+                                   'archive :step archive
+                                   :landed (techo-queue-test-node :revision 4
+                                                                  :state "archived")))))
+         (taken (techo-queue-test-take record 'look)))
+    (should (eq (plist-get taken :next) 'idle))
+    (should (equal (plist-get (plist-get taken :record) :base) head))
+    (should-not (plist-get (plist-get taken :record) :queue))
+    (should-not (plist-get (plist-get taken :record) :given-up))))
+
+;;;; M3a3: the twins of the model's silent specs
+
+(ert-deftest techo-queue-test-twin-a-purge-does-not-pass-a-held-step-with-its-own-loop-ahead ()
+  "The twin of the model's silent spec `eligible' on the core.
+Dependencies.test_a_purge_does_not_pass_a_held_step_with_its_own_loop_ahead:
+were a folder purge's loop ever behind a held save, its DELETE must
+not pass the save and skip the loop (review 0d-1, T1)."
+  (let ((folder (techo-queue-test-folder
+                 :id "F" :base (techo-queue-test-node :kind "project" :text "" :state "trashed"
+                                                      :revision 1)
+                 :save (techo-queue-test-content "f1")
+                 :queue (list (techo-queue-test-step 'replace)
+                              (techo-queue-test-step 'children nil 0 0)
+                              (techo-queue-test-step 'trash nil 0 0)
+                              (techo-queue-test-step 'purge nil 0 0))))
+        (child (techo-queue-test-record :id "C1" :base (techo-queue-test-node :parent "F"
+                                                                            :revision 1))))
+    (should (equal (techo-queue-eligible folder (list :records (list child))) '(nil . held)))
+    (let ((taken (techo-queue-test-take folder 'dispatch :records (list child))))
+      (should (stringp (plist-get taken :stop)))
+      (should-not (plist-get taken :sends)))))
+
+(ert-deftest techo-queue-test-twin-a-task-command-on-a-trashed-task-is-never-sent ()
+  "The twin of the model's silent spec `held' on the core.
+Silent.test_a_task_command_on_a_trashed_task_is_never_sent: a Task
+trashed in its base with its done queued is held, and nothing is
+sent, whatever a server would answer."
+  (let ((task (techo-queue-test-record
+               :id "T" :kind "task" :save (techo-queue-test-content "t0")
+               :base (techo-queue-test-node :kind "task" :status "TODO" :state "trashed"
+                                            :revision 1 :text "t0")
+               :queue (list (techo-queue-test-step 'done)))))
+    (should (equal (techo-queue-eligible task nil) '(nil . held)))
+    (let ((taken (techo-queue-test-take task 'dispatch)))
+      (should (stringp (plist-get taken :stop)))
+      (should-not (plist-get taken :sends)))))
+
+;;;; M3a3: the pre-checks (operations.md C)
+
+(ert-deftest techo-queue-test-precheck-a-move ()
+  "A move is refused on a node projected trashed, to no parent of ours or one with a purge queued, to one that cannot hold it, and into a loop."
+  (let* ((context (list :records
+                        (list (techo-queue-test-folder)
+                              (techo-queue-test-folder :id "J" :kind "journal"
+                                                       :base (techo-queue-test-node :kind "journal"
+                                                                                    :text ""))
+                              (techo-queue-test-folder :id "Q"
+                                                       :queue (list (techo-queue-test-step 'purge)))
+                              (techo-queue-test-folder :id "C"
+                                                       :base (techo-queue-test-node
+                                                              :kind "project" :text ""
+                                                              :parent "K")))))
+         (project (techo-queue-test-folder :id "K"))
+         (journal (techo-queue-test-folder :id "L" :kind "journal"
+                                           :base (techo-queue-test-node :kind "journal" :text "")))
+         (task (techo-queue-test-record :id "T" :kind "task"
+                                        :base (techo-queue-test-node :kind "task" :status "TODO"))))
+    (cl-flet ((precheck (record arg) (techo-queue-precheck record 'move arg context)))
+      (should-not (precheck (techo-queue-test-record) "P"))
+      (should-not (precheck (techo-queue-test-record) "J"))
+      (should-not (precheck (techo-queue-test-record) nil))
+      (should-not (precheck journal "P"))
+      (should-not (precheck task "P"))
+      (should (eq (precheck (techo-queue-test-record) "X") 'no-parent))
+      (should (eq (precheck (techo-queue-test-record) "Q") 'no-parent))
+      (should (eq (precheck project "J") 'kind))
+      (should (eq (precheck task "J") 'kind))
+      (should (eq (precheck project "C") 'loop))
+      (should (eq (precheck project "K") 'loop))
+      (should (eq (precheck (techo-queue-test-record :queue (list (techo-queue-test-step 'trash))) "P")
+                  'trashed))
+      (should (eq (precheck (techo-queue-test-record :state 'out
+                                                     :attempt (techo-queue-test-request 'trash))
+                            "P")
+                  'trashed)))))
+
+(ert-deftest techo-queue-test-precheck-a-task-command-and-a-lifecycle-step ()
+  "A Task command goes only to a Task, not trashed, whose status it can leave; a lifecycle step only to a state it can leave."
+  (cl-flet ((task (status &optional state)
+              (techo-queue-test-record :id "T" :kind "task"
+                                       :base (techo-queue-test-node :kind "task" :status status
+                                                                    :state (or state "active"))))
+            (note (state) (techo-queue-test-record :base (techo-queue-test-node :state state))))
+    (dolist (case '(("TODO" done nil) ("WONTDO" done nil) ("DONE" done status)
+                    ("TODO" wontdo nil) ("DONE" wontdo nil) ("WONTDO" wontdo status)
+                    ("DONE" reopen nil) ("WONTDO" reopen nil) ("TODO" reopen status)))
+      (should (eq (techo-queue-precheck (task (nth 0 case)) (nth 1 case) nil nil) (nth 2 case))))
+    (should (eq (techo-queue-precheck (techo-queue-test-record) 'done nil nil) 'not-a-task))
+    (should (eq (techo-queue-precheck (task "TODO" "trashed") 'done nil nil) 'trashed))
+    ;; A Task not made yet is judged by the status it is made with.
+    (should-not (techo-queue-precheck (techo-queue-test-record
+                                       :id "T" :kind "task" :base nil :task-status "DONE"
+                                       :queue (list (techo-queue-test-step 'create)))
+                                      'reopen nil nil))
+    (dolist (case '(("active" archive nil) ("archived" archive state) ("trashed" archive state)
+                    ("archived" unarchive nil) ("active" unarchive state)
+                    ("active" trash nil) ("archived" trash nil) ("trashed" trash state)
+                    ("trashed" untrash nil) ("active" untrash state) ("archived" untrash state)))
+      (should (eq (techo-queue-precheck (note (nth 0 case)) (nth 1 case) nil nil) (nth 2 case))))))
+
+(ert-deftest techo-queue-test-precheck-a-purge-and-a-node-gone ()
+  "A purge goes only to a node projected trashed, a folder purge only to a folder, neither while another node's step depends on it; nothing goes after a purge, nor to a node gone."
+  (let* ((trashed (techo-queue-test-node :kind "project" :text "" :state "trashed"))
+         (folder (techo-queue-test-folder))
+         (waiting (list :records (list (techo-queue-test-record
+                                        :id "C" :base nil :freezes 0
+                                        :queue (list (techo-queue-test-step 'create "P")))))))
+    (should-not (techo-queue-precheck (techo-queue-test-folder :base trashed) 'purge nil nil))
+    (should (eq (techo-queue-precheck folder 'purge nil nil) 'state))
+    (should-not (techo-queue-precheck folder 'folder-purge nil nil))
+    (should-not (techo-queue-precheck (techo-queue-test-folder
+                                       :kind "journal"
+                                       :base (techo-queue-test-node :kind "journal" :text ""))
+                                      'folder-purge nil nil))
+    (should (eq (techo-queue-precheck (techo-queue-test-record) 'folder-purge nil nil) 'kind))
+    (should (eq (techo-queue-precheck folder 'folder-purge nil waiting) 'depended-on))
+    (should (eq (techo-queue-precheck (techo-queue-test-folder :base trashed) 'purge nil waiting)
+                'depended-on))
+    (should (eq (techo-queue-precheck (techo-queue-test-record
+                                       :queue (list (techo-queue-test-step 'purge)))
+                                      'archive nil nil)
+                'purge-queued))
+    (dolist (state '(dead purged watch stopped))
+      (should (eq (techo-queue-precheck (techo-queue-test-record :state state) 'archive nil nil)
+                  'no-node)))
+    (should (eq (techo-queue-precheck nil 'archive nil nil) 'no-node))
+    ;; A command refused at once changes nothing, on a node gone too.
+    (let* ((dead (techo-queue-test-record :state 'dead))
+           (taken (techo-queue-test-take dead 'command :command '(:op archive))))
+      (should (eq (plist-get taken :next) 'dead))
+      (should (equal (plist-get taken :record) dead)))))
+
+;;;; M3a3: what waits on what (operations.md E)
+
+(ert-deftest techo-queue-test-lost-is-gone-dead-purged-or-watched ()
+  "A node others wait on is lost when it has no record, or is dead, purged or watched; the top level never is."
+  (let ((context (list :records (mapcar (lambda (state)
+                                          (techo-queue-test-record :id (symbol-name state)
+                                                                   :state state))
+                                        '(idle out read look stalled refused review dead
+                                               purged watch stopped)))))
+    (should-not (techo-queue-lost-p nil nil context))
+    (should (techo-queue-lost-p "none" nil context))
+    (dolist (state '(dead purged watch))
+      (should (techo-queue-lost-p (symbol-name state) nil context)))
+    (dolist (state '(idle out read look stalled refused review stopped))
+      (should-not (techo-queue-lost-p (symbol-name state) nil context)))))
+
+(ert-deftest techo-queue-test-dependants-are-the-other-nodes-whose-steps-wait-on-it ()
+  "A node's dependants: a create, a move or a move-children into it, queued or out, and a promotion's content queued; never the node itself."
+  (let ((context
+         (list :records
+               (list (techo-queue-test-record :id "A" :base nil :freezes 0
+                                              :queue (list (techo-queue-test-step 'create "P")))
+                     (techo-queue-test-record :id "B" :state 'out
+                                              :attempt (techo-queue-test-request 'move :arg "P"))
+                     (techo-queue-test-folder :id "F"
+                                              :queue (list (techo-queue-test-step 'children "P" 0 0)))
+                     (techo-queue-test-record :id "S" :dependency "P"
+                                              :queue (list (techo-queue-test-step 'replace)))
+                     (techo-queue-test-record :id "D" :dependency "P")
+                     (techo-queue-test-record :id "E"
+                                              :queue (list (techo-queue-test-step 'move "Q")))))))
+    (should (equal (techo-queue-dependants
+                    "P" (techo-queue-test-folder :queue (list (techo-queue-test-step 'move "P")))
+                    context)
+                   '("A" "B" "F" "S")))))
+
+(ert-deftest techo-queue-test-orphan-a-node-at-rest-waiting-on-one-lost ()
+  "A node at rest whose step waits on a node lost is orphaned; a promotion's content waiting on its Task too; one busy is not."
+  (let ((waiting (techo-queue-test-record :dependency "T"
+                                          :queue (list (techo-queue-test-step 'replace)))))
+    (should (equal (techo-queue-orphan waiting nil)
+                   (plist-put (plist-put (copy-sequence waiting) :state 'review)
+                              :reason 'orphaned)))
+    (should (equal (techo-queue-orphan waiting (list :records (list (techo-queue-test-record :id "T"))))
+                   waiting))
+    (let ((busy (plist-put (copy-sequence waiting) :state 'out)))
+      (should (equal (techo-queue-orphan busy nil) busy)))))
+
+(ert-deftest techo-queue-test-a-step-queued-on-a-node-lost-is-orphaned-at-once ()
+  "A create made, or a move or a folder purge queued, to wait on a node dead, purged or watched: orphaned at once."
+  (dolist (state '(dead purged watch))
+    (let* ((lost (techo-queue-test-folder :id "G" :state state))
+           (make (list :op 'make :id "C" :kind "note" :parent "G"
+                       :save (techo-queue-test-content "c0") :status nil))
+           (made (techo-queue-test-take nil 'make :records (list lost) :command make))
+           (moved (techo-queue-test-take (techo-queue-test-record) 'command :records (list lost)
+                                         :command '(:op move :arg "G")))
+           (purged (techo-queue-test-take (techo-queue-test-folder
+                                           :id "F" :base (techo-queue-test-node
+                                                          :kind "project" :text "" :parent "G"))
+                                          'command :records (list lost)
+                                          :command '(:op folder-purge))))
+      (should (equal (techo-queue-facts nil 'make (list :records (list lost) :command make
+                                                         :sync '(:synced "m0")))
+                     '(waits-on-lost)))
+      (dolist (taken (list made moved purged))
+        (should (eq (plist-get taken :next) 'review))
+        (should (eq (plist-get (plist-get taken :record) :reason) 'orphaned)))
+      (should (equal (plist-get (plist-get made :record) :queue)
+                     (list (techo-queue-test-step 'create "G" 7))))
+      (should (equal (plist-get (plist-get moved :record) :queue)
+                     (list (techo-queue-test-step 'move "G" 7))))
+      (should (equal (plist-get (plist-get purged :record) :queue)
+                     (list (techo-queue-test-step 'children "G" 7 7)
+                           (techo-queue-test-step 'trash nil 8 7)
+                           (techo-queue-test-step 'purge "G" 9 7))))
+      (should (equal (plist-get purged :client) '(:queue-seq 10))))))
+
+;;;; M3a3: a person's commands (C, F, J)
+
+(ert-deftest techo-queue-test-a-make-its-parent-refuses-makes-nothing ()
+  "A node made under none of ours, under one that cannot hold its kind, or under one with a purge queued is refused at the command; a promotion's Task is made whatever its parent."
+  (let ((records (list (techo-queue-test-folder :id "J" :kind "journal"
+                                                :base (techo-queue-test-node :kind "journal" :text ""))
+                       (techo-queue-test-folder :id "Q" :queue (list (techo-queue-test-step 'purge))))))
+    (cl-flet ((make (parent &optional kind)
+                (list :op 'make :id "C" :kind (or kind "note") :parent parent
+                      :save (techo-queue-test-content "c0") :status nil)))
+      (dolist (command (list (make "X") (make "Q") (make "J" "task")))
+        (let ((taken (techo-queue-test-take nil 'make :records records :command command)))
+          (should (eq (plist-get taken :next) 'none))
+          (should-not (plist-get taken :record))))
+      (should (eq (plist-get (techo-queue-test-take nil 'make :records records :command (make "J"))
+                             :next)
+                  'idle)))
+    (let ((taken (techo-queue-test-take nil 'make :records records
+                                        :command (list :op 'promote :id "S" :task "T" :parent "J"
+                                                       :save (techo-queue-test-content "s1")
+                                                       :task-save (techo-queue-test-content "t0")))))
+      (should (eq (plist-get taken :next) 'idle))
+      (should (equal (plist-get (plist-get taken :record) :task-status) "TODO"))
+      (should (equal (plist-get (plist-get taken :record) :queue)
+                     (list (techo-queue-test-step 'create "J" 7)))))))
+
+(ert-deftest techo-queue-test-a-node-cancelled-takes-no-save-nor-a-second-cancel ()
+  "A create cancelled in flight takes no save and no cancel more: either stops."
+  (let ((cancelled (techo-queue-test-record
+                    :base nil :state 'out :cancelled t
+                    :attempt (techo-queue-test-request 'create :if-match nil :was nil
+                                                       :body (techo-queue-test-content "n0")))))
+    (should (stringp (plist-get (techo-queue-test-take cancelled 'save
+                                                       :command (list :op 'save :save
+                                                                      (techo-queue-test-content "n2")))
+                                :stop)))
+    (should (stringp (plist-get (techo-queue-test-take cancelled 'cancel) :stop)))))
+
+(ert-deftest techo-queue-test-a-create-cancelled-in-flight-runs-to-its-answer ()
+  "A create cancelled with a copy out runs to its answer: cancelled, its content slot gone."
+  (let* ((record (techo-queue-test-record
+                  :base nil :state 'out :save (techo-queue-test-content "n2")
+                  :queue (list (techo-queue-test-step 'replace nil 5))
+                  :attempt (techo-queue-test-request 'create :if-match nil :was nil
+                                                     :body (techo-queue-test-content "n1"))))
+         (taken (techo-queue-test-take record 'cancel)))
+    (should (eq (plist-get taken :next) 'out))
+    (should (plist-get (plist-get taken :record) :cancelled))
+    (should-not (plist-get (plist-get taken :record) :queue))))
+
+(ert-deftest techo-queue-test-cancels-and-a-retry-no-model-met ()
+  "Cancels and a retry no exploration reached, held on the core's own step.
+The take stops on each, for want of a row."
+  ;; A refused move with its ID given up: dropped alone, the steps behind it kept.
+  (let ((refused (techo-queue-test-record
+                  :state 'refused :reason 'invalid_parent
+                  :queue (list (techo-queue-test-step 'move "P" 3) (techo-queue-test-step 'archive nil 4))
+                  :given-up (list (techo-queue-test-request 'move :arg "P")))))
+    (should (stringp (plist-get (techo-queue-test-take refused 'cancel) :stop)))
+    (should (equal (plist-get (car (techo-queue-test-own-step refused 'cancel)) :queue)
+                   (list (techo-queue-test-step 'archive nil 4)))))
+  ;; A refused replace cancelled: the save still differs, so the slot takes its place again, last.
+  (let ((step (techo-queue-test-own-step
+               (techo-queue-test-record
+                :state 'refused :reason 'wrong_state :save (techo-queue-test-content "n2")
+                :queue (list (techo-queue-test-step 'replace nil 3) (techo-queue-test-step 'archive nil 4))
+                :given-up (list (techo-queue-test-request 'replace :body (techo-queue-test-content "n2"))))
+               'cancel)))
+    (should (equal (plist-get (car step) :queue)
+                   (list (techo-queue-test-step 'archive nil 4) (techo-queue-test-step 'replace nil 7))))
+    (should (eql (cdr step) 8)))
+  ;; A create at rest, sent before, nothing frozen or given up now: watched, not dropped.
+  (should (eq (plist-get (car (techo-queue-test-own-step
+                               (techo-queue-test-record :base nil
+                                                        :queue (list (techo-queue-test-step 'create)))
+                               'cancel))
+                         :state)
+              'watch))
+  ;; An identity review a late answer settled is ours: kept, cancelled, its trash to follow.
+  (should (plist-get (car (techo-queue-test-own-step
+                           (techo-queue-test-record
+                            :base nil :state 'review :reason 'identity :settled t
+                            :queue (list (techo-queue-test-step 'create))
+                            :given-up (list (techo-queue-test-request 'create :if-match nil :was nil)))
+                           'cancel))
+                     :cancelled))
+  ;; A node known and at rest has nothing to cancel; one at rest, nothing to retry.
+  (should-error (techo-queue-test-own-step (techo-queue-test-record
+                                            :queue (list (techo-queue-test-step 'archive)))
+                                           'cancel)
+                :type 'techo-queue-no-rule)
+  (should-error (techo-queue-test-own-step (techo-queue-test-record) 'retry)
+                :type 'techo-queue-no-rule))
+
+(ert-deftest techo-queue-test-a-create-in-review-cancelled-orphans-what-waits-at-rest ()
+  "A cancelled create in review orphans each node at rest depending on it, a promoted Note's included; not one busy."
+  (let* ((review (techo-queue-test-folder
+                  :base nil :state 'review :reason 'unresolved
+                  :attempt (techo-queue-test-request 'create :rid "P1" :if-match nil :was nil
+                                                     :body (techo-queue-test-content ""))))
+         (records (list (techo-queue-test-record :id "C" :base nil :freezes 0
+                                                 :queue (list (techo-queue-test-step 'create "P")))
+                        (techo-queue-test-record :id "D" :dependency "P")
+                        (techo-queue-test-record :id "E" :base nil :state 'out
+                                                 :attempt (techo-queue-test-request
+                                                           'create :rid "E1" :arg "P" :if-match nil
+                                                           :was nil))))
+         (taken (techo-queue-test-take review 'cancel :records records)))
+    (should (eq (plist-get taken :next) 'watch))
+    (should (equal (plist-get taken :others) '(("C" orphaned) ("D" orphaned))))))
+
+(ert-deftest techo-queue-test-a-resolution-takes-the-head-and-drops-the-field-in-question ()
+  "The person's resolution takes the head as the base, drops the steps on the field in question and a create, and keeps the rest."
+  (let* ((head (techo-queue-test-node :revision 5 :state "archived" :text "peer"))
+         (review (techo-queue-test-record
+                  :state 'review :reason 'state :save (techo-queue-test-content "mine")
+                  :queue (list (techo-queue-test-step 'trash nil 3) (techo-queue-test-step 'move "P" 4)
+                               (techo-queue-test-step 'replace nil 5))
+                  :given-up (list (techo-queue-test-request 'trash))))
+         (parent (list (techo-queue-test-folder)))
+         (taken (techo-queue-test-take review 'resolve :head head :records parent))
+         (after (plist-get taken :record)))
+    (should (eq (plist-get taken :next) 'idle))
+    (should (equal (plist-get after :base) head))
+    (should (equal (plist-get after :queue)
+                   (list (techo-queue-test-step 'move "P" 4) (techo-queue-test-step 'replace nil 5))))
+    (should (equal (plist-get after :save) (techo-queue-test-content "mine")))
+    (should-not (plist-get after :given-up))
+    ;; Settled, it is the queue's to re-check, not the person's.
+    (should (stringp (plist-get (techo-queue-test-take (plist-put (copy-sequence review) :settled t)
+                                                       'resolve :head head :records parent)
+                                :stop))))
+  ;; A prose review takes the head's content as the save.
+  (let ((taken (techo-queue-test-take (techo-queue-test-record
+                                       :state 'review :reason 'prose :save (techo-queue-test-content "mine")
+                                       :queue (list (techo-queue-test-step 'replace nil 3)))
+                                      'resolve :head (techo-queue-test-node :revision 5 :text "peer"
+                                                                            :tags '("t")))))
+    (should (equal (plist-get (plist-get taken :record) :save) (techo-queue-test-content "peer" '("t"))))
+    (should-not (plist-get (plist-get taken :record) :queue)))
+  ;; An identity review drops the create: the node is the head's.
+  (let ((taken (techo-queue-test-take (techo-queue-test-record
+                                       :base nil :state 'review :reason 'identity
+                                       :queue (list (techo-queue-test-step 'create "P")))
+                                      'resolve :head (techo-queue-test-node :revision 1 :text "theirs"))))
+    (should (eq (plist-get taken :next) 'idle))
+    (should (equal (plist-get (plist-get taken :record) :queue)
+                   (list (techo-queue-test-step 'replace nil 7))))))
+
+(ert-deftest techo-queue-test-a-resolution-of-has-children-lets-the-purge-go-on ()
+  "A `has_children' review resolved: the folder purge's loop goes on, from the base it has."
+  (let* ((loop (list (techo-queue-test-step 'children "G" 3 3) (techo-queue-test-step 'trash nil 4 3)
+                     (techo-queue-test-step 'purge "G" 5 3)))
+         (review (techo-queue-test-folder :state 'review :reason 'has_children :queue loop))
+         (head (techo-queue-test-node :kind "project" :text "" :revision 6))
+         (taken (techo-queue-test-take review 'resolve :head head
+                                       :records (list (techo-queue-test-folder :id "G")))))
+    (should (equal (techo-queue-facts review 'resolve (list :head head :sync '(:synced "m0")))
+                   '(has-children-review)))
+    (should (eq (plist-get taken :next) 'idle))
+    (should (equal (plist-get (plist-get taken :record) :queue) loop))
+    (should (equal (plist-get (plist-get taken :record) :base) (plist-get review :base)))))
+
+(ert-deftest techo-queue-test-a-resolution-of-a-node-gone ()
+  "A review whose node is gone at the resolution: dead, or purged.
+Purged with a purge of ours queued.  No model met it: the facts are
+held, and the core's own step; the take stops.  A resolution not
+given the head stops."
+  (let ((review (techo-queue-test-record :state 'review :reason 'state
+                                         :queue (list (techo-queue-test-step 'trash))))
+        (purging (techo-queue-test-record :state 'review :reason 'state
+                                          :queue (list (techo-queue-test-step 'purge)))))
+    (dolist (head '(nil purged))
+      (should (equal (techo-queue-facts review 'resolve (list :head head :sync '(:synced "m0")))
+                     '(head-gone)))
+      (should (equal (techo-queue-facts purging 'resolve (list :head head :sync '(:synced "m0")))
+                     '(head-gone purge-queued)))
+      (should (eq (plist-get (car (techo-queue-test-own-step review 'resolve :head head)) :state)
+                  'dead))
+      (should (eq (plist-get (car (techo-queue-test-own-step purging 'resolve :head head)) :state)
+                  'purged)))
+    (should (string-match-p "not given" (or (plist-get (techo-queue-test-take review 'resolve) :stop)
+                                            "")))))
+
+;;;; M3a3: other nodes' events
+
+(ert-deftest techo-queue-test-a-move-children-answer-rechecks-each-child-under-the-folder ()
+  "A move-children answer re-checks each child under the folder, first and once.
+Not one dead, purged or watched, nor one re-checked already, nor
+another folder's; and not on an answer set aside or refused
+`restored', nor on a folder no longer out."
+  (let* ((call (techo-queue-test-request 'children :rid nil
+                                         :step (techo-queue-test-step 'children "G" 3 3)))
+         (folder (techo-queue-test-folder :id "F" :state 'out :attempt call
+                                          :queue (list (techo-queue-test-step 'trash nil 4 3))))
+         (records (list (techo-queue-test-folder :id "G")
+                        (techo-queue-test-record :id "C1" :base (techo-queue-test-node :parent "F")
+                                                 :queue (list (techo-queue-test-step 'replace nil 2)))
+                        (techo-queue-test-record :id "C2" :base (techo-queue-test-node :parent "F")
+                                                 :state 'dead)
+                        (techo-queue-test-record :id "C3" :base (techo-queue-test-node :parent "F")
+                                                 :queue (list (techo-queue-test-step 'recheck)))
+                        (techo-queue-test-record :id "C4" :base (techo-queue-test-node :parent "G"))
+                        (techo-queue-test-record :id "C5" :base (techo-queue-test-node :parent "F")
+                                                 :state 'out
+                                                 :attempt (techo-queue-test-request 'archive :rid "C51"))))
+         (answer (list :rid nil :status 200 :code nil :replayed nil :revision nil :node nil
+                       :moved 1 :left 1))
+         (context (list :records records :answer answer :sync '(:synced "m0")))
+         (taken (techo-queue-test-take folder 'applied :records records :answer answer)))
+    (should (eq (plist-get taken :next) 'idle))
+    (should (equal (plist-get taken :others)
+                   '(("C1" recheck-queued :folder "F") ("C5" recheck-queued :folder "F"))))
+    (should-not (techo-queue-others folder 'applied (append (list :mark-facts '(mark-new)) context)
+                                    folder))
+    (should-not (techo-queue-others folder 'restored
+                                    (list :records records :sync '(:synced "m0")
+                                          :answer (list :rid nil :status 412 :code "restored"))
+                                    folder))
+    (should-not (techo-queue-others (plist-put (copy-sequence folder) :state 'dead) 'applied context
+                                    nil))
+    (let ((child (techo-queue-test-take (nth 1 records) 'recheck-queued :folder "F")))
+      (should (eq (plist-get child :next) 'idle))
+      (should (equal (plist-get (plist-get child :record) :queue)
+                     (list (techo-queue-test-step 'recheck) (techo-queue-test-step 'replace nil 2)))))
+    (dolist (other (list (nth 2 records) (nth 3 records) (nth 4 records) (car records)))
+      (should (stringp (plist-get (techo-queue-test-take other 'recheck-queued :folder "F") :stop))))
+    (should (string-match-p "not given" (or (plist-get (techo-queue-test-take (nth 1 records)
+                                                                              'recheck-queued)
+                                                       :stop)
+                                            "")))))
+
+(ert-deftest techo-queue-test-a-carrier-is-a-request-whose-tags-hold-the-old-name ()
+  "A tag command's loop finished marks each request of a node whose tags hold the old name: frozen or given up."
+  (let* ((carrying (techo-queue-test-request 'replace :rid "N2"
+                                             :body (techo-queue-test-content "n2" '("old" "x"))))
+         (other (techo-queue-test-request 'replace :rid "N1" :if-match 2
+                                          :body (techo-queue-test-content "n1" '("new"))))
+         (record (techo-queue-test-record :state 'out :attempt carrying :given-up (list other)
+                                          :save (techo-queue-test-content "n2" '("old" "x"))))
+         (taken (techo-queue-test-take record 'carrier-marked :old "old")))
+    (should (eq (plist-get taken :next) 'out))
+    (should (equal (plist-get (plist-get taken :record) :attempt)
+                   (plist-put (copy-sequence carrying) :carrier t)))
+    (should (equal (plist-get (plist-get taken :record) :given-up) (list other)))
+    (should (string-match-p "not given" (or (plist-get (techo-queue-test-take record 'carrier-marked)
+                                                       :stop)
+                                            "")))))
+
+(ert-deftest techo-queue-test-another-nodes-event-knows-only-a-landing-taken ()
+  "An event another node's step raised has one fact, a landing taken, whatever else the record holds."
+  (let ((record (techo-queue-test-record :state 'read :base-mark "m9" :held nil
+                                         :true-base (techo-queue-test-node :revision 4)
+                                         :landing-taken (techo-queue-test-request 'archive))))
+    (dolist (event '(orphaned recheck-queued carrier-marked))
+      (should (equal (techo-queue-facts record event (list :sync '(:synced "m0") :folder "P"
+                                                           :old "old"))
+                     '(took-landing))))
+    (should (eq (plist-get (techo-queue-test-take record 'carrier-marked :old "old") :next) 'read))))
+
+(ert-deftest techo-queue-test-a-step-changes-nothing-it-is-given ()
+  "No event of M3a3's changes the record or the context it is given."
+  (let* ((record (techo-queue-test-record
+                  :queue (list (techo-queue-test-step 'move "P"))
+                  :given-up (list (techo-queue-test-request 'archive
+                                                            :body (techo-queue-test-content
+                                                                   "n0" '("old"))))))
+         (context (list :records (list (techo-queue-test-folder)
+                                       (techo-queue-test-record :id "C" :base nil :freezes 0
+                                                                :queue (list (techo-queue-test-step
+                                                                              'create "P"))))
+                        :sync '(:synced "m0") :seq 7 :old "old" :folder "P"
+                        :head (techo-queue-test-node :revision 5)
+                        :command (list :op 'folder-purge)))
+         (copies (copy-tree (list record context))))
+    (dolist (event '(make save promote command cancel retry resolve recheck orphaned
+                          recheck-queued carrier-marked))
+      (techo-queue-take record event context)
+      (ignore-errors (techo-queue--outcome record event context))
+      (should (equal (list record context) copies)))))
+
+;;;; M3a3, round 2 of the review
+
+(defun techo-queue-test-stop (record event &rest context)
+  "Return the stop of EVENT on RECORD with CONTEXT, a string, or nil when taken.
+As `techo-queue-test-take', but with no step counter unless CONTEXT
+gives one; a signal escaping the take is nil too, so a spec fails by
+an assertion."
+  (ignore-errors
+    (plist-get (techo-queue-take record event
+                                 (append context (list :sync '(:synced "m0" :left nil
+                                                                        :suspect nil)
+                                                       :rid-new "N9")))
+               :stop)))
+
+(ert-deftest techo-queue-test-a-command-missing-a-datum-stops ()
+  "A command missing a datum the step reads stops: absent is never a value.
+A save with no content, a move with no parent named, a promotion with
+no Task, a make with no parent named.  A move to the top level names
+its parent, nil, and goes."
+  (let* ((record (techo-queue-test-record :base (techo-queue-test-node :parent "P")
+                                          :save (techo-queue-test-content "n1")
+                                          :queue (list (techo-queue-test-step 'replace nil 3))))
+         (records (list (techo-queue-test-folder)))
+         (context (list :records records :sync '(:synced "m0") :seq 7)))
+    (dolist (case (list (list record 'save '(:op save))
+                        (list record 'command '(:op move) 'facts)
+                        (list record 'promote (list :op 'promote :id "N" :parent "P"
+                                                    :save (techo-queue-test-content "s1")
+                                                    :task-save (techo-queue-test-content "t0")))
+                        (list nil 'make (list :op 'make :id "C" :kind "note" :status nil
+                                              :save (techo-queue-test-content "c0"))
+                              'facts)
+                        (list nil 'make (list :op 'promote :id "N" :parent "P"
+                                              :save (techo-queue-test-content "s1")
+                                              :task-save (techo-queue-test-content "t0")))))
+      (let ((given (append (list :command (nth 2 case)) context)))
+        (should (string-match-p "not given" (or (techo-queue-test-stop (nth 0 case) (nth 1 case)
+                                                                       :records records :seq 7
+                                                                       :command (nth 2 case))
+                                                "")))
+        ;; The facts of a make read its parent, those of a move its parent too.
+        (when (nth 3 case)
+          (should (eq (car (condition-case problem
+                               (progn (techo-queue-facts (nth 0 case) (nth 1 case) given) nil)
+                             (techo-queue-not-given problem)))
+                      'techo-queue-not-given)))
+        (should (eq (car (condition-case problem
+                             (progn (techo-queue--outcome (nth 0 case) (nth 1 case) given) nil)
+                           (techo-queue-not-given problem)))
+                    'techo-queue-not-given))))
+    (let ((taken (techo-queue-test-take record 'command :records records
+                                        :command '(:op move :arg nil))))
+      (should (eq (plist-get taken :next) 'idle))
+      (should (equal (plist-get (plist-get taken :record) :queue)
+                     (list (techo-queue-test-step 'replace nil 3)
+                           (techo-queue-test-step 'move nil 7)))))))
+
+(ert-deftest techo-queue-test-a-step-queued-with-no-counter-stops ()
+  "A step that queues one, given no step counter, stops: never queued at 0.
+A command's step, a save's content slot, and a cancelled create's
+trash.  A step that queues nothing needs no counter."
+  (let ((records (list (techo-queue-test-folder))))
+    (dolist (case (list (list (techo-queue-test-record) 'command '(:op archive))
+                        (list (techo-queue-test-record) 'save
+                              (list :op 'save :save (techo-queue-test-content "n2")))))
+      (should (string-match-p "not given" (or (techo-queue-test-stop (nth 0 case) (nth 1 case)
+                                                                     :records records
+                                                                     :command (nth 2 case))
+                                              ""))))
+    (should (string-match-p "not given"
+                            (or (techo-queue-test-stop
+                                 (techo-queue-test-record :base nil :state 'review :reason 'prose
+                                                          :cancelled t
+                                                          :save (techo-queue-test-content "mine"))
+                                 'resolve :head (techo-queue-test-node :revision 2 :text "theirs"))
+                                "")))
+    (let ((taken (techo-queue-take (techo-queue-test-record) 'save
+                                   (list :sync '(:synced "m0")
+                                         :command (list :op 'save
+                                                        :save (techo-queue-test-content "n0"))))))
+      (should (eq (plist-get taken :next) 'idle))
+      (should-not (plist-get (plist-get taken :client) :queue-seq)))))
+
+(ert-deftest techo-queue-test-one-answer-may-recheck-and-orphan-one-child ()
+  "One answer may raise two events on one node: a re-check, then an orphan.
+F's move-children call answered 404: F is gone, so X under it is
+re-checked; X's own folder purge waits on F, now lost, so X is
+orphaned too.  No model met it, so the take stops: the events are
+pinned on `techo-queue-others'."
+  (let* ((call (techo-queue-test-request 'children :rid nil
+                                         :step (techo-queue-test-step 'children "G" 3 3)))
+         (folder (techo-queue-test-folder :id "F" :state 'out :attempt call
+                                          :queue (list (techo-queue-test-step 'trash nil 4 3)
+                                                       (techo-queue-test-step 'purge "G" 5 3))))
+         (child (techo-queue-test-folder :id "X"
+                                         :base (techo-queue-test-node :kind "project" :text ""
+                                                                      :parent "F")
+                                         :queue (list (techo-queue-test-step 'children "F" 6 6)
+                                                      (techo-queue-test-step 'trash nil 7 6)
+                                                      (techo-queue-test-step 'purge "F" 8 6))))
+         (context (list :records (list (techo-queue-test-folder :id "G") child)
+                        :answer (list :rid nil :status 404 :code "not_found" :replayed nil
+                                      :revision nil :node nil :moved nil :left nil)
+                        :sync '(:synced "m0" :left nil :suspect nil) :seq 9))
+         (after (car (techo-queue--outcome folder 'not-found context))))
+    (should (techo-queue-lost-p "F" after nil))
+    (should (equal (techo-queue-others folder 'not-found context after)
+                   '(("X" recheck-queued :folder "F") ("X" orphaned))))))
+
+(ert-deftest techo-queue-test-a-late-orphan-stops ()
+  "An orphan is taken only while the node depends on a node lost or cancelled.
+Lost: dead, purged, watched or dropped; a create cancelled in review
+orphans what depends on it, a promoted Note's included.  An orphan
+that arrives once the node waited on is back at rest stops: the
+model raises none then."
+  (let ((waiting (techo-queue-test-record :queue (list (techo-queue-test-step 'move "G" 3))))
+        (promoted (techo-queue-test-record :dependency "T")))
+    (dolist (state '(dead purged watch))
+      (should (eq (plist-get (techo-queue-test-take waiting 'orphaned
+                                                    :records (list (techo-queue-test-folder
+                                                                    :id "G" :state state)))
+                             :next)
+                  'review)))
+    (should (eq (plist-get (techo-queue-test-take waiting 'orphaned) :next) 'review))
+    (should (eq (plist-get (techo-queue-test-take
+                            waiting 'orphaned
+                            :records (list (techo-queue-test-folder :id "G" :base nil :state 'review
+                                                                    :reason 'unresolved
+                                                                    :cancelled t)))
+                           :next)
+                'review))
+    (should (eq (plist-get (techo-queue-test-take
+                            promoted 'orphaned
+                            :records (list (techo-queue-test-record :id "T" :kind "task" :base nil
+                                                                    :state 'review :reason 'prose
+                                                                    :cancelled t)))
+                           :next)
+                'review))
+    (should (stringp (plist-get (techo-queue-test-take
+                                 waiting 'orphaned :records (list (techo-queue-test-folder :id "G")))
+                                :stop)))
+    (should-error (techo-queue-test-own-step waiting 'orphaned
+                                             :records (list (techo-queue-test-folder :id "G")))
+                  :type 'techo-queue-no-rule)
+    ;; A node busy is no orphan, whatever it waits on.
+    (should-error (techo-queue-test-own-step (plist-put (copy-sequence waiting) :state 'out)
+                                             'orphaned
+                                             :records (list (techo-queue-test-folder
+                                                             :id "G" :state 'dead)))
+                  :type 'techo-queue-no-rule)))
+
+(ert-deftest techo-queue-test-a-step-finds-each-record-by-its-id ()
+  "A step finds each node by its ID, never by a walk of every record.
+An answer whose orphan scan asks two hundred nodes what they wait on,
+and a cancel in review with two hundred dependants, walk the records
+a few times at most, not once a node: so a step stays linear in the
+records (the benchmark, `test/techo-queue-bench.el')."
+  (let* ((walks 0)
+         (real (symbol-function 'seq-find))
+         (waiting (cl-loop for i below 200
+                           collect (techo-queue-test-record
+                                    :id (format "W%03d" i) :base nil :freezes 0
+                                    :queue (list (techo-queue-test-step 'create "P" i)))))
+         (body (techo-queue-test-content "n2"))
+         (out (techo-queue-test-record :state 'out :save body
+                                       :attempt (techo-queue-test-request 'replace :body body)))
+         (review (techo-queue-test-folder
+                  :base nil :state 'review :reason 'unresolved
+                  :attempt (techo-queue-test-request 'create :rid "P1" :if-match nil :was nil
+                                                     :body (techo-queue-test-content "")))))
+    (cl-letf (((symbol-function 'seq-find)
+               (lambda (&rest args) (cl-incf walks) (apply real args))))
+      (let ((taken (techo-queue-test-take out 'applied
+                                          :records (cons (techo-queue-test-folder) waiting)
+                                          :answer (techo-queue-test-answer
+                                                   :node (techo-queue-test-node :revision 4
+                                                                                :text "n2")))))
+        (should (eq (plist-get taken :next) 'idle))
+        (should-not (plist-get taken :others)))
+      (should (< walks 20))
+      (setq walks 0)
+      (let ((taken (techo-queue-test-take review 'cancel :records waiting)))
+        (should (eq (plist-get taken :next) 'watch))
+        (should (= (length (plist-get taken :others)) 200)))
+      (should (< walks 20)))))
+
+(ert-deftest techo-queue-test-a-cancelled-orphan-keeps-its-other-steps ()
+  "An orphaned step cancelled is dropped alone: the node's other steps stay."
+  (let ((taken (techo-queue-test-take
+                (techo-queue-test-record :state 'review :reason 'orphaned :freezes 0
+                                         :queue (list (techo-queue-test-step 'move "G" 3)
+                                                      (techo-queue-test-step 'archive nil 4)))
+                'cancel :records (list (techo-queue-test-folder :id "G" :state 'dead)))))
+    (should (eq (plist-get taken :next) 'idle))
+    (should (equal (plist-get (plist-get taken :record) :queue)
+                   (list (techo-queue-test-step 'archive nil 4))))))
+
+(ert-deftest techo-queue-test-a-cancelled-create-resolved-owes-its-trash ()
+  "A cancelled create's review, resolved, takes the head and queues the trash it owes."
+  (let ((taken (techo-queue-test-take
+                (techo-queue-test-record :base nil :state 'review :reason 'prose :cancelled t
+                                         :save (techo-queue-test-content "mine"))
+                'resolve :head (techo-queue-test-node :revision 2 :text "theirs"))))
+    (should (eq (plist-get taken :next) 'idle))
+    (should (equal (plist-get (plist-get taken :record) :queue)
+                   (list (techo-queue-test-step 'trash nil 7))))
+    (should (equal (plist-get taken :client) '(:queue-seq 8)))))
+
+(ert-deftest techo-queue-test-a-parent-whose-delete-is-out-takes-nothing-into-it ()
+  "A parent whose purge is frozen, its DELETE out, takes no move nor make into it."
+  (let* ((folder (techo-queue-test-folder :id "F" :state 'out
+                                          :base (techo-queue-test-node :kind "project" :text ""
+                                                                       :state "trashed")
+                                          :attempt (techo-queue-test-request 'purge :rid "F3")))
+         (moved (techo-queue-test-take (techo-queue-test-record) 'command :records (list folder)
+                                       :command '(:op move :arg "F")))
+         (made (techo-queue-test-take nil 'make :records (list folder)
+                                      :command (list :op 'make :id "C" :kind "note" :parent "F"
+                                                     :save (techo-queue-test-content "c0")
+                                                     :status nil))))
+    (should (eq (techo-queue-precheck (techo-queue-test-record) 'move "F" (list :records (list folder)))
+                'no-parent))
+    (should (eq (plist-get moved :next) 'idle))
+    (should-not (plist-get (plist-get moved :record) :queue))
+    (should (eq (plist-get made :next) 'none))
+    (should-not (plist-get made :record))))
+
+(ert-deftest techo-queue-test-a-create-cancelled-in-flight-keeps-its-given-up-ids ()
+  "A create cancelled with a copy out keeps every ID given up: each may still land."
+  (let* ((given (techo-queue-test-request 'create :rid "N1" :if-match nil :was nil
+                                          :body (techo-queue-test-content "n0")))
+         (taken (techo-queue-test-take
+                 (techo-queue-test-record
+                  :base nil :state 'out :freezes 2 :given-up (list given)
+                  :attempt (techo-queue-test-request 'create :rid "N2" :if-match nil :was nil
+                                                     :body (techo-queue-test-content "n0")))
+                 'cancel)))
+    (should (eq (plist-get taken :next) 'out))
+    (should (equal (plist-get (plist-get taken :record) :given-up) (list given)))))
+
+(ert-deftest techo-queue-test-a-create-dropped-in-review-orphans-its-promoted-note ()
+  "A create in review dropped by its cancel orphans a Note promoted to wait on it."
+  (let ((taken (techo-queue-test-take
+                (techo-queue-test-record :id "T" :kind "task" :base nil :state 'review
+                                         :reason 'identity :queue (list (techo-queue-test-step 'create))
+                                         :given-up (list (techo-queue-test-request
+                                                          'create :rid "T1" :if-match nil :was nil)))
+                'cancel :records (list (techo-queue-test-record :id "S" :dependency "T")))))
+    (should (eq (plist-get taken :next) 'none))
+    (should (equal (plist-get taken :others) '(("S" orphaned))))))
+
+(ert-deftest techo-queue-test-an-event-another-node-raised-twice-stops-the-second-time ()
+  "An orphan or a re-check taken twice stops the second time: a retried transaction is safe."
+  (let* ((records (list (techo-queue-test-folder :id "G" :state 'dead)))
+         (once (plist-get (techo-queue-test-take
+                           (techo-queue-test-record :queue (list (techo-queue-test-step 'move "G" 3)))
+                           'orphaned :records records)
+                          :record))
+         (child (plist-get (techo-queue-test-take
+                            (techo-queue-test-record :base (techo-queue-test-node :parent "F"))
+                            'recheck-queued :folder "F")
+                           :record)))
+    (should (eq (plist-get once :state) 'review))
+    (should (stringp (plist-get (techo-queue-test-take once 'orphaned :records records) :stop)))
+    (should (equal (plist-get child :queue) (list (techo-queue-test-step 'recheck))))
+    (should (stringp (plist-get (techo-queue-test-take child 'recheck-queued :folder "F") :stop)))))
+
+(ert-deftest techo-queue-test-a-recheck-step-is-never-frozen ()
+  "The core's send never freezes a re-check, whatever calls it: a re-check is read."
+  (let ((record (techo-queue-test-record :queue (list (techo-queue-test-step 'recheck)))))
+    (should-error (techo-queue--dispatched record (list :sync '(:synced "m0") :rid-new "N9"))
+                  :type 'techo-queue-no-rule)))
 
 ;;;; Effects
 

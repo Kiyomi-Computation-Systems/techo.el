@@ -92,7 +92,14 @@ queue core's replay (test/techo-queue-trace-test.el), as the model has them
                  (`copies`, each [revision, node]), the lookup of each
                  request ID the record holds that the server knows
                  (`lookups`, each [ID, revision, the node now]) and the
-                 database's mark (`mark`)
+                 database's mark (`mark`); for `resolve` the same, of which
+                 the person's resolution reads only the head (M3a3)
+  command        for a user's event, the script's command as the model has
+                 it, its name first: what the step was given (M3a3)
+  folder         for `recheck-queued`, the folder whose move-children answer
+                 queued the re-check (M3a3)
+  old            for `carrier-marked`, the old tag of the tag command whose
+                 loop finished (M3a3)
 
 A record, a step, a request, a node and an answer leave out each field at
 its NamedTuple's default; a set is a sorted list; `client` and
@@ -1764,9 +1771,10 @@ def queue_server(s, n, r):
     return out
 
 
-def queue_values(cb, ca, n, sync=None, answer=None, server=None):
+def queue_values(cb, ca, n, sync=None, answer=None, server=None, command=None, cause=None):
     """A queue step's values on node N, from client CB to CA (the module's docstring): SYNC, the client whose sync
-    fields it read, CB unless given; ANSWER, the answer it took; SERVER, the server its read saw."""
+    fields it read, CB unless given; ANSWER, the answer it took; SERVER, the server its read saw; COMMAND, the
+    user's script command it took; CAUSE, what another node's event gave it (`folder`, `old`)."""
     M = QUEUE_NS
     rb, ra = M['rec'](cb, n), M['rec'](ca, n)
     out = {'node': n, 'before': queue_plain(rb) if rb is not None else None,
@@ -1774,8 +1782,22 @@ def queue_values(cb, ca, n, sync=None, answer=None, server=None):
            'records': {i: queue_plain(r) for i, r in cb.recs if i != n},
            'client': queue_client(cb, sync), 'client_after': queue_client(ca),
            'answer': queue_plain(answer) if answer is not None else None,
-           'server': queue_server(server, n, rb) if server is not None else None}
+           'server': queue_server(server, n, rb) if server is not None else None,
+           'command': queue_plain(command) if command is not None else None}
+    out.update(cause or {})
     return {k: v for k, v in out.items() if v}
+
+
+def queue_cause(event, w, v):
+    """What another node's EVENT, from W to V, gave the node it touched (M3a3): the folder whose move-children
+    answer queued a re-check; the old tag of the tag command whose loop finished; else nothing."""
+    M = QUEUE_NS
+    if event == 'recheck-queued':
+        return {'folder': next(m for m in (Counter(w.wire) - Counter(v.wire)).elements()
+                               if isinstance(m, M['Ans'])).node}
+    if event == 'carrier-marked':
+        return {'old': w.client.bulk.old}
+    return None
 
 
 def queue_effects(fields, rb, ra, sent):
@@ -1894,7 +1916,8 @@ def queue_watch(log_for, sync_for, explored=False):
                            ra.ph if ra else 'none', effects, rb, ra,
                            values=lambda: queue_values(
                                cb, ca, n, answer=data if head == 'deliver' else None,
-                               server=w.server if event in ('read', 'look', 'ask') else None))
+                               server=w.server if event in ('read', 'look', 'ask', 'resolve') else None,
+                               command=data if head == 'user' else None))
         for n in sorted(set(dict(cb.recs)) | set(dict(ca.recs))):
             rb, ra = M['rec'](cb, n), M['rec'](ca, n)
             # A node another node's event touched: its record stored again (`setrec`) by that event's cause,
@@ -1910,7 +1933,7 @@ def queue_watch(log_for, sync_for, explored=False):
             event = events.pop()
             facts = {'took-landing'} if rb.took is not None else set()
             log_for(n).add(rb.ph, event, facts, ra.ph, queue_effects(fields, rb, ra, []), rb, ra,
-                           values=lambda: queue_values(cb, ca, n))
+                           values=lambda: queue_values(cb, ca, n, cause=queue_cause(event, w, v)))
 
     Run = specs['Run']
     real_step = Run.step

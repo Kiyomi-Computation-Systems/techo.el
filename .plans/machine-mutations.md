@@ -12,12 +12,12 @@ table generator, [machine_tables.py](machine_tables.py), gives the committed
 tables. Table and note mutants run against the ERT alone: the generator owns the
 tables, and its check would catch any edit by comparison alone.
 
-161 mutants: 157 killed, 4 survived.
+165 mutants: 161 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
 88 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 73 met the whole suite and stopped
+only those that failed. The other 77 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
@@ -165,6 +165,10 @@ Baseline: `techo-machine-test.el` 57 tests; `machine_traces.py --check` passes; 
 | `export-queue-copies-of-every-node` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-queue-given-up-ids-not-looked-up` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `export-queue-read-unshown` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
+| `export-queue-command-dropped` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
+| `export-queue-resolve-unread` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
+| `export-queue-folder-dropped` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
+| `export-queue-old-tag-dropped` | `.plans/machine_traces.py` | killed | machine_traces.py --check: `(assertion)` |
 | `generator-tie-break-alphabetical` | `.plans/machine_tables.py` | killed | machine_tables.py --check: `(assertion)` (run against techo-machine-test.el, machine_tables.py --check alone) |
 | `generator-tie-last-wins` | `.plans/machine_tables.py` | killed | machine_tables.py --check: `(assertion)` (run against techo-machine-test.el, machine_tables.py --check alone) |
 | `generator-singleton-groups-skipped` | `.plans/machine_tables.py` | killed | machine_tables.py --check: `(assertion)` (run against techo-machine-test.el, machine_tables.py --check alone) |

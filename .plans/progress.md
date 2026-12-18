@@ -104,8 +104,12 @@ close-out under **Close-outs**, newest first.
   ([milestones.md](milestones.md#m3a-the-queue-in-production), with
   the owner's nine decisions): M3a1 (2026-12-18), the pre-checks
   and a Note's `at`; M3a2 (2026-12-18), the queue core, part I.
-  **M3a3 is next:** commands, order, dependencies, cancel, retry
-  and the re-check.
+  M3a3 (2026-12-18), the queue core, part II. **M3a4 is next:**
+  Notes on the queue, through a seam.
+- **For the owner, before M3b:** the queue table has no row for a
+  save on a node stalled, looking or in review, nor for some
+  cancels ([operations.md](operations.md#executable-verification)).
+  The core stops there. It needs the model to meet them.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -233,6 +237,38 @@ close-out under **Close-outs**, newest first.
 
 ## Close-outs
 
+### M3 slice M3a3: the queue core, part II (2026-12-18)
+
+- **Delivers:** the other eleven events in
+  [techo-queue.el](../techo-queue.el): make, save, promote,
+  command with its pre-check, cancel, retry, resolve, the re-check,
+  and the three another node raises. All 751 named steps replay,
+  one exception by design
+  ([machines.md](machines.md#what-is-outside-the-tables)). A step
+  names the events it raises on other nodes.
+- **The export changed,** against the brief: a step lacked the
+  person's command, a resolution's head, a re-check's folder and a
+  carrier's old tag. `queue-explored.json` is byte for byte
+  unchanged. No model or table change.
+- **Two rounds.** A read-only review reproduced: a scan quadratic
+  in the records, which the first benchmark's shapes missed (0.6 s
+  a save among 10,000 records; 14 ms since); a command missing a
+  datum taken as nil, a save with none erasing unsent text; one
+  answer that both re-checks and orphans a child naming only the
+  re-check; a late orphan taken; six breaks by hand no spec saw.
+  All fixed.
+- **For the owner:** the table has no row for everyday actions in
+  some states, and one review has no way out
+  ([operations.md](operations.md#executable-verification)): model
+  work, before M3b runs a node on the queue. The model's
+  `precheck` holds a test that is always true.
+- **Evidence:** 1264 ERT tests; 112 queue ERT specifications; the
+  [queue record](queue-mutations.md), a quick record, 378 mutants:
+  378 killed, 0 survived; a quick run of the machine suite, its
+  four survivors the listed equivalents; the records check; on the
+  host the round trip, the shell being untouched. The whole
+  suites, `make check-models` and `make check-all` were not run.
+
 ### M3 slice M3a2: the queue core, part I (2026-12-18)
 
 - **Delivers:** [techo-queue.el](../techo-queue.el), pure; the
@@ -252,9 +288,8 @@ close-out under **Close-outs**, newest first.
   eligibility and the content slot are here, not in M3a3.
 - **Left for M3a4:** props and the content type in the core's
   node; `:queue-seq` in the store; a head not known purged.
-- **Evidence:** 1224 ERT tests; 72 queue ERT specifications; the
-  [queue record](queue-mutations.md), 172 mutants: 172 killed, 0
-  survived; the models check once, the explored keys unchanged;
+- **Evidence:** 1224 ERT tests; its queue ERT specifications; the
+  [queue record](queue-mutations.md), made again; the models check once, the explored keys unchanged;
   the records check.
 - **The export's mutants:** a quick run of the machine suite,
   its four survivors the listed equivalents.
