@@ -126,6 +126,21 @@ Note round trip against a disposable server (`make check-e2e`).
   techo-sync-resolve`; it used to stop. A save made during that
   review is kept, and the review says when the server's version
   was archived, trashed or moved.
+- A save past one of the server's limits is kept in the file but not
+  sent: a title over 1,000 characters, a body over 1 MiB, or a write
+  over 2 MiB as sent. You are told once, with the limit and the size,
+  and `M-x techo-sync-behind` says so. Nothing of the Note goes until
+  a save within the limit.
+- If the server refuses a save because its props are too large, the
+  file is kept and you are told; nothing is sent again until a save
+  that differs.
+- A Note's `TECHO_AT` is sent with its other changes; before,
+  changing it stopped the Note. Changed here and on the server at
+  once, the Note goes to review. Undoing a merge puts the file's own
+  back.
+- If another client changes a Note away from Org, a save goes to
+  review instead of merging. Keeping your file sends it as Org; the
+  server's version cannot be taken into the file.
 - A merge can be undone: `M-x techo-sync-undo-merge` puts back what a
   Note's file held before a merge, while the file still holds the
   merge. The Note is then in review, and nothing is sent until you
@@ -159,6 +174,10 @@ Note round trip against a disposable server (`make check-e2e`).
 
 ### Fixed
 
+- A save made while a Note was stopped could be lost: at the resume
+  the save before it was sent, and the next change from the server
+  replaced the later one in the file. The latest save is now the
+  one sent.
 - A changed Note whose item does not say whether its body changed is
   read again. Before, the old body was kept as if current.
 - A save that only reorders a Note's tags no longer stops the Note

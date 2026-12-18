@@ -170,7 +170,7 @@ DIFFERENCE is (effects WANT GOT); VALUE a symbol, `base' or `outcome'."
   (equal (nth 2 difference) (list :outside (list value))))
 
 (defconst techo-create-trace-test-exceptions
-  `((decide (facts state effects) "M2b"
+  `((decide (facts state effects) "M3b"
             "A head read with the outcome known is a create's Decide, a merge \
 not in this slice.  Where the models compute `life-changed', `meta-changed', \
 `merge-conflict' or `merge-kept', the shell computes its own `create-merge' in \
@@ -187,12 +187,12 @@ write the head as the base."
                       ('state (techo-create-trace-test-stops-p
                                difference "merging into its node is not in this slice"))
                       ('effects (techo-create-trace-test-unwritten-p difference 'base))))))
-    (late-answer (state effects) "M2b"
+    (late-answer (state effects) "M3b"
                  "A 201 or a replay that is not our latest request's own live \
 answer (an older copy's, a given-up ID's), and that its mark does not set \
 aside, gives a base (a 201) or an outcome (a replay) the shell \
 cannot write: it stops (one-note.md, \"The stops\").  A landing is read back \
-in M2b."
+in M3b."
                  ,(lambda (step difference)
                     (let ((value (if (techo-create-trace-test-event-p step "created")
                                      'base
@@ -206,8 +206,8 @@ in M2b."
                                       difference (format "writes (%s)" value)))
                              ('effects (techo-create-trace-test-unwritten-p
                                         difference value)))))))
-    (revision (facts state effects) "M2b"
-              "Reading revision 1 back (`fetching') is M2b's: the shell sends no \
+    (revision (facts state effects) "M3b"
+              "Reading revision 1 back (`fetching') is M3b's: the shell sends no \
 such read, computes no `tags-acknowledged' for its answer and cannot write its \
 base."
               ,(lambda (step difference)
@@ -217,8 +217,8 @@ base."
                                  difference '("tags-acknowledged")))
                         ('state (techo-create-trace-test-stops-p difference "writes (base)"))
                         ('effects (techo-create-trace-test-unwritten-p difference 'base))))))
-    (apply (state effects) "M2b"
-           "Applying a merge is M2b's: the shell cannot write its base."
+    (apply (state effects) "M3b"
+           "Applying a create's merge is M3b's: the shell cannot write its base."
            ,(lambda (step difference)
               (and (techo-create-trace-test-event-p step "apply")
                    (pcase (car difference)
@@ -481,7 +481,7 @@ A lookup for a lookup's own answers and a 404 that names an ID; a read
 of the node for a read's and a 404 that names none; a create for the
 rest.  A fault or a 401 to any request is the same
 event to every kind.  A read of a revision is no request of the
-shell's (M2b): nil.  So is no answer."
+shell's (M3b): nil.  So is no answer."
   (let ((kind (plist-get data :kind)))
     (cond ((or (null kind) (member kind '("rev" "norev"))) nil)
           ((member kind '("found" "unknown")) 'lookup)

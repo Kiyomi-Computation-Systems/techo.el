@@ -157,7 +157,7 @@ Read their bounds before extending a claim.
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
 | [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 150 mutants: 146 killed, 4 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 692 shell ERT specifications; 1102 mutants: 1100 killed, 2 survived (each equivalent); fifty-two breakages the round trip or the kill sweep fails |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 729 shell ERT specifications; 1160 mutants: 1158 killed, 2 survived (each equivalent); fifty-four breakages the round trip or the kill sweep fails |
 | [store.md](store.md), [store-mutations.md](store-mutations.md) | 41 store ERT specifications, the round trip killed at each of its 16 commits in ERT, and at each of its 17 commits and file writes against a real server with both transports, a two-case SIGKILL probe; 70 mutants: 70 killed, 0 survived |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
 | [incoming-http-results.json](incoming-http-results.json) | Server commit and observed tag-only revision/recovery result |
@@ -207,8 +207,8 @@ scripts/guix-env make check-records    # the records against pin, versions and c
 scripts/guix-env make check-all        # all of the above
 make check-server                      # (host) both probes against a real Techo server
 make check-e2e                         # (host) one Note round trip against a real Techo server
-make check-e2e-kills                   # (host) the round trip killed after each commit, then finished
-make check-e2e-breakages               # (host) each deliberate breakage must fail check-e2e
+make check-e2e-kills                   # (host) the round trip killed after each commit, then finished; KILL_TRIPS=both runs the two shorter trips
+make check-e2e-breakages               # (host) each deliberate breakage must fail check-e2e; MERGE_TRIP=0 leaves out the merge trip's
 make check-tag-normalization          # (host) the refused lists and the fold against the server's tag library
 ```
 

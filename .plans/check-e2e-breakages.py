@@ -8,9 +8,11 @@ trip passes fails this run: the end-to-end check would not have seen it.
 Slice M1a's breakages run against the kill sweep alone (`make check-e2e-kills`'s
 first two trips, slice 0k's and the trash trip, url.el): each must fail it, so the
 sweep is seen to catch a restart done wrong. The merge trip's run against that
-trip's kill sweep alone (`--trip merge`).
+trip's kill sweep alone (`--trip merge`); with TECHO_E2E_MERGE_TRIP=0 in the
+environment (`make check-e2e-breakages MERGE_TRIP=0`) that check and its
+breakages are left out.
 
-    scripts/server-env python3 -B .plans/check-e2e-breakages.py [--only NAME]
+    [TECHO_E2E_MERGE_TRIP=0] scripts/server-env python3 -B .plans/check-e2e-breakages.py [--only NAME]
 """
 
 import os
@@ -29,11 +31,10 @@ FILES = ('techo-machine.el', 'techo-store.el', HTTP, 'techo-note.el', SYNC, 'tes
 BREAKAGES = (
     (SYNC, 'wrong-if-match', '(format "\\"%d\\"" (plist-get attempt :if-match))',
      '(format "\\"%d\\"" (1+ (plist-get attempt :if-match)))'),
+    # M3a1: re-pointed into the one request builder, a create's and a replace's.
     (SYNC, 'body-not-sent',
-     "      (append `((title . ,(plist-get value :title))\n                (body . ,(plist-get value :body))\n"
-     "                (content_type . ,(plist-get (plist-get record :base)",
-     "      (append `((title . ,(plist-get value :title))\n"
-     "                (content_type . ,(plist-get (plist-get record :base)"),
+     "  (let ((content `((title . ,(plist-get value :title)) (body . ,(plist-get value :body))\n",
+     "  (let ((content `((title . ,(plist-get value :title))\n"),
     (SYNC, 'cursor-not-advanced', '(if (> (length items) 0)', '(if nil'),
     (SYNC, 'remote-edit-to-the-wrong-file',
      '                     (car buffers) file text (plist-get read :attributes)',
@@ -94,8 +95,8 @@ BREAKAGES = (
      '(plist-put :agreed (plist-get (techo-note-project text) :value))'),
     # M2b4: undoing a merge puts back the file's text from before it, which keeping the file then sends;
     # an undo that writes the merge again leaves the server holding the merge.
-    (SYNC, 'undo-writes-the-merge', '  (plist-put (copy-sequence (plist-get merge :local)) :props',
-     '  (plist-put (copy-sequence (plist-get merge :merged)) :props'),
+    (SYNC, 'undo-writes-the-merge', '  (copy-sequence (plist-get merge :local)))',
+     '  (copy-sequence (plist-get merge :merged)))'),
     # M2b5: after a 412 every request given up is looked up before the merge goes (the give-up rule); a merge sent
     # unasked could land beside a given-up copy that landed after all.
     (SYNC, 'given-up-never-looked-up', "            ((techo-sync--pending given-up) (add 'given-up-open))",
@@ -130,6 +131,10 @@ BREAKAGES = (
      "          ((and nil (not there))\n           (cons 'deleted"),
     (SYNC, 'restore-writes-nothing', '                  (techo-note-create file text)\n',
      '                  (ignore file text)\n'),
+    # M3a1: local pre-checks and a Note's props.  A title past 1,000 characters sent, which the server
+    # refuses; a TECHO_AT changed here never sent, so the other device never reads it.
+    (SYNC, 'title-limit-unchecked', "            ((past 'title-too-long techo-sync-title-most (length title)))\n", ''),
+    (SYNC, 'at-change-not-sent', "    (unless (equal at (alist-get 'at base-props))\n", '    (unless t\n'),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.
@@ -279,30 +284,36 @@ MERGE_KILL_BREAKAGES = (
      '                                      (plist-get record :in-flight))))))'),
 )
 
+# TECHO_E2E_MERGE_TRIP=0 (`make check-e2e-breakages MERGE_TRIP=0`, what a slice runs) leaves out the merge
+# trip's kill sweep and the breakages only it can catch; unset, or anything else, keeps everything.
+MERGE_TRIP = os.environ.get('TECHO_E2E_MERGE_TRIP', '1') != '0'
+
+CHECKS = (Check('check-e2e', 'script',
+                (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--transport', 'url'),
+                timeout=900),
+          Check('check-e2e curl', 'script',
+                (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--transport', 'curl'),
+                timeout=900),
+          # Slice 0k's trip and the trash trip; the merge trip is the next check's alone.
+          Check('check-e2e kills', 'script',
+                (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--kills',
+                 '--trip', 'both', '--transport', 'url'),
+                timeout=1800))
+MERGE_CHECKS = (Check('check-e2e kills merge', 'script',
+                      (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--kills',
+                       '--trip', 'merge', '--transport', 'url'),
+                      timeout=1200),)
+
 SUITE = Suite(
     title="Slice 0k's end-to-end check: deliberate breakages",
     intro='Each breakage must fail `make check-e2e` (url.el); see one-note.md.',
     files=FILES,
-    checks=(Check('check-e2e', 'script',
-                  (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--transport', 'url'),
-                  timeout=900),
-            Check('check-e2e curl', 'script',
-                  (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--transport', 'curl'),
-                  timeout=900),
-            # Slice 0k's trip and the trash trip; the merge trip is the next check's alone.
-            Check('check-e2e kills', 'script',
-                  (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--kills',
-                   '--trip', 'both', '--transport', 'url'),
-                  timeout=1800),
-            Check('check-e2e kills merge', 'script',
-                  (sys.executable, '-B', '{dir}/test/check-e2e.py', '--server', str(SERVER), '--kills',
-                   '--trip', 'merge', '--transport', 'url'),
-                  timeout=1200)),
+    checks=CHECKS + (MERGE_CHECKS if MERGE_TRIP else ()),
     mutants=(tuple(Mutant(name, path, old, new) for path, name, old, new in BREAKAGES)
              + tuple(Mutant(name, path, old, new, (), ('check-e2e kills',))
                      for path, name, old, new in KILL_BREAKAGES)
-             + tuple(Mutant(name, path, old, new, (), ('check-e2e kills merge',))
-                     for path, name, old, new in MERGE_KILL_BREAKAGES)),
+             + (tuple(Mutant(name, path, old, new, (), ('check-e2e kills merge',))
+                      for path, name, old, new in MERGE_KILL_BREAKAGES) if MERGE_TRIP else ())),
     root=ROOT,
 )
 

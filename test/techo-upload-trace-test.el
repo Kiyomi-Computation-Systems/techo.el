@@ -242,11 +242,12 @@ the file is M4a's (`canonical-write')."
                         (not (equal (plist-get want :tags) (plist-get got :tags)))
                         (equal (plist-put (copy-sequence want) :tags nil)
                                (plist-put (copy-sequence got) :tags nil))))))
-    (late-answer (state effects) "M2b"
+    (late-answer (state effects) "M3b"
                  "A 200 or a replay that is not our latest request's own live \
 answer (an older copy's, a given-up ID's), that its mark does not set aside and that names a node, gives a base, an outcome, given-up IDs or \
 an acknowledgment the shell cannot write: it stops (one-note.md, \"The \
-stops\").  Learning a landing is M2b's."
+stops\").  Learning a landing is M3b's (the owner's decision 8, \
+2026-12-18)."
                  ,(lambda (step difference)
                     (and (techo-upload-trace-test-event-p step "applied" "replayed")
                          (not (techo-upload-trace-test-own-live-p step))
@@ -258,7 +259,7 @@ stops\").  Learning a landing is M2b's."
                                     difference 'base 'outcome 'given-up 'tag-ack))
                            ('effects (techo-upload-trace-test-unwritten-p
                                       difference 'base 'outcome 'given-up 'tag-ack))))))
-    (landing (facts state effects) "M2b"
+    (landing (facts state effects) "M3b"
              "A landing to read back (`fetching'): a given-up ID found landed by \
 a head read or a resume's settle, a refusal whose rest or a replay at rest \
 recovers a given-up write, a 200 for the ID being looked up.  Its outcome, or \
@@ -299,8 +300,8 @@ models go `dead'; a purge is M3e's."
                              ('state (techo-upload-trace-test-writes-p difference 'outcome))
                              ('effects (techo-upload-trace-test-unwritten-p
                                         difference 'outcome))))))
-    (revision (facts state effects) "M2b"
-              "Reading our write's copy back (`fetching') is M2b's: the shell \
+    (revision (facts state effects) "M3b"
+              "Reading our write's copy back (`fetching') is M3b's: the shell \
 sends no such read, computes no `tags-acknowledged' for its answer and cannot \
 write its base, nor its acknowledgment."
               ,(lambda (step difference)
@@ -366,11 +367,12 @@ re-key."
                                (techo-upload-trace-test-fact-p step "purged")
                                (equal (nth 1 difference) "not_found")
                                (eql (nth 2 difference) 200))))
-    (landed-asked-again (:given-up taken:given-up) "M2b"
+    (landed-asked-again (:given-up taken:given-up) "M3b"
                         "As the create's (M1d3b): on learning a restore the shell \
 does not give a given-up ID found landed, kept in the outcome alone, back to be \
 asked again under the new mark (M1r4).  The upload meets it only in \
-`fetching', whose landing read back is M2b's (progress.md, \"For M2b\")."
+`fetching', whose landing read back is M3b's (progress.md, \"For M2b\", moved to M3b by the \
+owner's decision 8, 2026-12-18)."
                         ,(lambda (step difference)
                            (let* ((before (plist-get step :before))
                                   (outcome (plist-get before :outcome))
@@ -571,7 +573,7 @@ BEFORE is the step's record before, the model's, which no answer's
 kind needs now.  A fault names the request it answers; a lookup's own
 answers, and a plain 404 to one, answer a lookup; a read's, and a 404
 that names no request ID, a read of the node; the rest a PUT.  A read
-of a revision is no request of the shell's (M2b): nil.  So is no
+of a revision is no request of the shell's (M3b): nil.  So is no
 answer."
   (ignore before)
   (let ((kind (plist-get data :kind)) (lookup 'lookup))
