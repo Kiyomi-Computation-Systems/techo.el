@@ -238,13 +238,14 @@ file. A store an earlier session left takes the restart first:
 - `make check-probes`: a child Emacs is killed with SIGKILL just before a
   commit and just after one; the reopened file has all of that transaction
   or none of it ([probe-store-kill.el](probe-store-kill.el)).
-- `make check-e2e-kills` (host): against a real server at the pin, the round
-  trip killed with SIGKILL after each of its 17 commits and file writes, with
-  url.el and with
-  curl; a new Emacs on the same files finishes it. One node, created once; the
-  final text on the server and in the file; the record at rest.
+- `make check-e2e-kills` (host): against a real server at the pin, three
+  trips killed with SIGKILL after each of their commits, file writes and
+  moves, and at each answer to an applied write before the client takes
+  it (28, 43 and 58 points), with url.el and with curl; a new Emacs on
+  the same files finishes each ([one-note.md](one-note.md#verification)).
 - [store-mutations.md](store-mutations.md): 70 mutants: 70 killed, 0 survived.
-  `make check-e2e-breakages` adds three the kill sweep must fail.
+  `make check-e2e-breakages` adds fifteen the kill sweep must fail, nine of
+  them the merge trip's.
 
 ## What is claimed about power loss
 

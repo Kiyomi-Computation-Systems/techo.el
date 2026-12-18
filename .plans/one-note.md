@@ -712,8 +712,18 @@ the store holds. The key is in `auth-source`.
   opens, since the save hook comes back with the store. The next save sends
   it.
 
-`make check-e2e-kills` kills the round trip after each of its commits and file writes; each
-run, finished by a new Emacs, ends right. Every write into a file is the
+`make check-e2e-kills` kills three trips after each of their commits,
+file writes and moves, and at each answer to a write the server
+applied, before the client takes it; each run, finished by a new
+Emacs, ends right. The third trip crosses two merges after a final
+`412`, the second after a request given up; a settle read after a
+`410` that writes another device's edit; and a real restore, whose
+settle read takes the server's version back. A merge cut before its
+intent is made again from the file; one cut after its write is
+acknowledged by its recovery. Either way it is sent once, on the
+head, and its undo still puts back the person's text. A write whose
+answer the kill took goes again with its request ID, and the server
+replays it. Not crossed: a review after a restore. Every write into a file is the
 worker's, and a file is never written while it holds a save the server has
 not agreed: a save made while the server's version was read stops the
 write. When the directory sync fails the server's version is in place and
@@ -942,12 +952,24 @@ decide each Note's step; around them:
   a `410` to a 48-character cursor (what this build does, not the
   guide's promise), and one known gap
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
-- `make check-e2e-kills` (host): two trips, each killed after each of its
-  commits and file writes, with each transport, and finished ([store.md](store.md)):
-  slice 0k's (26 points) and the local trash's (41, a kill between a move's
+- `make check-e2e-kills` (host): three trips, each killed after each of its
+  commits, file writes and moves, and at each answer to an applied write
+  before it is taken, with each transport, and finished ([store.md](store.md)):
+  slice 0k's (28 points); the local trash's (43, a kill between a move's
   two names among them, and a restore of a file the other device edited
-  meanwhile).
-- `make check-e2e-breakages` (host): forty-three deliberate breakages, each
+  meanwhile); and the merge trip's (58). The merge trip's end works out
+  the file's bytes and the server's title and body itself, and wants
+  the revision and the feed's items to show no write went twice. Each
+  of the person's saves leaves a marker, so a run that finishes the
+  trip checks the line is still there and never types it again. From
+  the proxy's log of the node's requests, kept across the kill: every
+  applied write was conditional on a revision the client had been
+  shown; no two applied writes carry the same body; after a `412`
+  come a read, a lookup of each request given up, then a merged body;
+  a write whose answer the kill took went again with its ID and was
+  replayed. The bytes and the revision are the evidence that nothing
+  was lost; the log shows the order.
+- `make check-e2e-breakages` (host): fifty-two deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the
@@ -959,4 +981,8 @@ decide each Note's step; around them:
   stall's words lost, and a held Note's row for a `5xx` gone (M1r4); and
   three the kill sweep alone must fail (M1a): a request out kept at a
   restart, the cursor replaced at login, the cursor kept before its page's
-  items.
+  items; and nine the merge trip alone must fail, seven of them only at
+  a kill: a merge's intent dropped, its apply acknowledged before the
+  file is written, a merge recovered by taking the head, a write resent under a new request ID, the given-up requests
+  forgotten at a restart, a settle's intent retired with its read, a
+  request out taken as answered.

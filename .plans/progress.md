@@ -96,21 +96,23 @@ close-out under **Close-outs**, newest first.
 - **M2d is built,** in two slices
   ([milestones.md](milestones.md#m2d-local-removal-and-remote-trash-for-notes)):
   M2d1 (2026-12-17), the local trash; M2d2 (2026-12-18), the
-  missing list and `techo-restore-local-copy`. **M2's exit is
-  next:** the kill sweep across a merge, whole mutation runs,
-  `make check-all`.
+  missing list and `techo-restore-local-copy`.
+- **M2 is done** (2026-12-18): its exit passed, the close-out
+  below. **M3a is next:** the queue in production.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
   sent again, up to its budget; the guide now says that head means
   a restore, so those reads cannot help. And the client caps a
   `503`'s `Retry-After` at 900 s where the guide gives no ceiling.
-- **For the owner, from M2c:** the mutation records are quick
-  records since 2026-12-16, and three slices have added to them:
-  M2's exit runs them whole.
-- **For the owner, from M2b3:** the kill sweep crosses no merge
-  (about 7 more kill points a transport, and the harness must log
-  each PUT's `If-Match`); a Note that missed a restore has no way
+- **The mutation records are whole again** (2026-12-18, M2's
+  exit). A slice's quick run writes quick records over them; the
+  next exit runs them whole.
+- **For the owner:** the host's kill sweep takes 36 minutes and
+  its breakages 34, most of it the merge trip's real restore. A
+  slice could run the two shorter trips, and the merge trip at a
+  stack's merge and an exit.
+- **For the owner, from M2b3:** a Note that missed a restore has no way
   out but forget and enrol; a head whose content type differs from
   the base's is not decided; a proxy answering `412` falsely while
   revisions rise is not capped.
@@ -223,6 +225,47 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M2's exit (2026-12-18)
+
+- **The exit's clauses** ([milestones.md](milestones.md)): two
+  devices editing one Note end merged or resolved (the round
+  trip's merge, given-up, race and restore phases); a `410` and a
+  restart leave every Note confirmed, taken or in review, with
+  Notes gone or stopped for a later milestone's case accepted by
+  the owner; the kill matrix covers incoming writes, below.
+- **The kill sweep crosses a merge.** A third trip, 58 points a
+  transport: two merges after a final `412`, the second after a
+  request given up; a settle read after a `410`; a real restore,
+  whose settle read takes the server's version back. Kills also
+  fall at the answer to an applied write, before the client takes
+  it, in all three trips: the write goes again with its request ID
+  and is replayed. No kill point ended wrong. Tests and harness
+  only ([one-note.md](one-note.md#verification)).
+- **Two rounds on the trip.** A read-only review found no defect
+  of the client that passes it, and three holes in what it showed:
+  the harness typed a lost line again on resume; its `If-Match`
+  rule could not see a lost update (the bytes and the revision
+  do); no kill fell with an answer on its way. All closed, each
+  with a breakage only a kill can kill.
+- **Whole runs.** Every mutation suite ran whole and its record is
+  whole again, the first whole shell run since 2026-12-16: no
+  test that no mutant fails, no new survivor. The probes, the
+  models and the records check pass.
+- **What went wrong:** the first whole run shared the machine with
+  the kill sweep's work; after four hours one shell mutant's check
+  passed its 300 s limit, and the run ended with no record
+  ([traps.md](traps.md)). The limit is 900 s now, and the second
+  run had the machine to itself.
+- **Left, accepted:** a review across a kill after a restore; the
+  lookup's `found` answer in the round trip (ERT holds it); the
+  host's kill sweep and breakages take 36 and 34 minutes.
+- **Evidence:** 1115 ERT tests; the lint; thirteen mutation suites
+  whole, the [shell record](shell-mutations.md), 1102 mutants: 1100
+  killed, 2 survived, among them; the runner's own suite; the
+  probes; the models; the records check; on the host the round
+  trip (360 checks a transport), three kill trips (28, 43 and 58
+  points) and 52 breakages.
 
 ### M2 slice M2d2: the missing list and restore (2026-12-18)
 

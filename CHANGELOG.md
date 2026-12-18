@@ -31,6 +31,9 @@ Note round trip against a disposable server (`make check-e2e`).
   `M-x techo-sync-resolve` is the way out. A buffer with unsaved
   edits holds the merge until it is saved. A Note archived, trashed
   or moved on the server meanwhile stops, saying so.
+- `make check-e2e-kills` now also kills Emacs in the middle of a
+  merge, of a restore of the server, and just as the answer to a
+  write arrives; each run, finished by a new Emacs, ends right.
 - A Note's file you delete is listed, and nothing is ever sent for
   it. `M-x techo-missing` lists each Note whose file is missing
   here (deleted, renamed or moved), and each the server trashed,

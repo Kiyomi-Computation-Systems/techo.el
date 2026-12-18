@@ -207,7 +207,10 @@ check-e2e: ## (host) One Note round trip, every stop and the measurements, again
 
 # For k = 1, 2, ...: the round trip killed with SIGKILL right after its k-th
 # kill point (a commit that writes, or a worker's write of a Note file), then
-# finished by a second Emacs on the same store and files.
+# finished by a second Emacs on the same store and files. Three trips: slice
+# 0k's, the local trash's, and the merge trip's, whose end checks the order of
+# the writes in the proxy's node log. A PUT's applied answer, before the client
+# takes it, is a kill point too.
 check-e2e-kills: ## (host) Kill the round trip after each of its commits and file writes in turn, against a real Techo server, and check that each finishes right
 	@scripts/require-tools "$(GOAL)" guix git
 	scripts/server-env python3 -B test/check-e2e.py --kills
