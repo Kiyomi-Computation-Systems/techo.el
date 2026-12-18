@@ -210,15 +210,20 @@ check-e2e: ## (host) One Note round trip, every stop and the measurements, again
 # finished by a second Emacs on the same store and files. Three trips: slice
 # 0k's, the local trash's, and the merge trip's, whose end checks the order of
 # the writes in the proxy's node log. A PUT's applied answer, before the client
-# takes it, is a kill point too.
-check-e2e-kills: ## (host) Kill the round trip after each of its commits and file writes in turn, against a real Techo server, and check that each finishes right
+# takes it, is a kill point too. KILL_TRIPS picks the trips, as --trip takes
+# them: `all' unless set; a slice runs `both', the two shorter ones.
+KILL_TRIPS ?= all
+check-e2e-kills: ## (host) Kill the round trip after each of its commits and file writes in turn, against a real Techo server, and check that each finishes right; KILL_TRIPS=0k|trash|merge|both|all (default all)
 	@scripts/require-tools "$(GOAL)" guix git
-	scripts/server-env python3 -B test/check-e2e.py --kills
+	scripts/server-env python3 -B test/check-e2e.py --kills --trip $(KILL_TRIPS)
 
 # Each deliberate breakage of the shell must fail check-e2e: a few minutes.
-check-e2e-breakages: ## (host) Break the shell on purpose, once per breakage, and fail unless check-e2e catches each
+# MERGE_TRIP=0 leaves out the merge trip's kill sweep and the breakages only
+# it can catch, as a slice runs them; the default keeps everything.
+MERGE_TRIP ?= 1
+check-e2e-breakages: ## (host) Break the shell on purpose, once per breakage, and fail unless check-e2e catches each; MERGE_TRIP=0 leaves out the merge trip's
 	@scripts/require-tools "$(GOAL)" guix git
-	scripts/server-env python3 -B $(PLANS)/check-e2e-breakages.py
+	TECHO_E2E_MERGE_TRIP=$(MERGE_TRIP) scripts/server-env python3 -B $(PLANS)/check-e2e-breakages.py
 
 # In this order: the probes measure time and kill processes, so they run
 # before the checks that load every core; check-records reuses what

@@ -75,6 +75,17 @@
 ;; read brings the server's version back as the file.  The trash trip
 ;; then deletes and restores rd.org, killed at each step too.
 ;;
+;; Local pre-checks and a Note's props (slice M3a1): the other device
+;; sends a request at each limit, or one past it, raw, and the server
+;; answers each (`techo-e2e-limits'); a save of l.org one past the
+;; title's, the body's or the request's limit puts nothing on the wire,
+;; the proxy's log says, and its save at the limit lands.  A TECHO_AT
+;; set here reaches the other device; set on both sides, it goes to
+;; review and a resolve sends the file's (`techo-e2e-techo-at').  A
+;; content type the other device made text/markdown is reviewed
+;; (`techo-e2e-content-type').  The phases that need a save the server
+;; refuses send an empty tag now, which the client does not judge.
+;;
 ;; The poll runs by itself (slice M2c3): the round trip and the kill
 ;; sweep poll by hand, the interval nil, but for one phase near the end,
 ;; with the timer on and no call to `techo-sync-poll': an edit of the
@@ -280,6 +291,42 @@ The buffer is killed after the save is sent."
   (let ((temp (concat file ".other")))
     (let ((coding-system-for-write 'utf-8-unix)) (write-region text nil temp nil 'silent))
     (rename-file temp file t)))
+
+(defconst techo-e2e-refused-tags "[\"\"]"
+  "A TECHO_TAGS value the server refuses with a 400, and the client sends.
+An empty tag (the guide, \"Tags\"): the client judges no tag's
+characters, which is M4a's, so the save goes and is refused.  Before
+slice M3a1 a title past 1,000 characters did that; now the client
+holds such a save back, and never sends it.")
+
+(defun techo-e2e-set-property (key value)
+  "Make the drawer at the top of the current buffer hold KEY as VALUE.
+VALUE nil takes KEY out; a KEY not there goes last, before `:END:'.
+Return the value KEY had, nil when it had none."
+  (save-excursion
+    (goto-char (point-min))
+    (let ((case-fold-search nil) (end (save-excursion (re-search-forward "^:END:$"))))
+      (if (re-search-forward (concat "^:" (regexp-quote key) ": \\(.*\\)\n") end t)
+          (prog1 (match-string 1)
+            (replace-match (if value (concat ":" key ": " value "\n") "") t t))
+        (when value
+          (goto-char end)
+          (beginning-of-line)
+          (insert ":" key ": " value "\n"))
+        nil))))
+
+(defun techo-e2e-wire ()
+  "Return how many requests the harness's proxy has logged: its own count."
+  (alist-get 'count (techo-e2e-control "wire" '((since . 1000000000)))))
+
+(defun techo-e2e-wire-since (count)
+  "Return the requests the proxy logged after its first COUNT, oldest first.
+Each (METHOD PATH STATUS BODY-BYTES), an ID in PATH as ID: what reached
+the server, seen from outside the client."
+  (mapcar (lambda (entry)
+            (list (aref entry 0) (replace-regexp-in-string "[0-9a-f-]\\{36\\}" "ID" (aref entry 1))
+                  (aref entry 2) (aref entry 3)))
+          (alist-get 'entries (techo-e2e-control "wire" `((since . ,count))))))
 
 (defun techo-e2e-feed-stop (name)
   "Check the feed stopped for NAME; return the stop."
@@ -889,9 +936,10 @@ then forgotten."
 (defun techo-e2e-given-up ()
   "Check the give-up rule after a final 412.
 A request given up is looked up first.
-A save the server refuses (400) gives its request up.  The other
-device changes another line; the person puts the title back and
-changes a line of their own, and that save's PUT meets a 412.  The
+A save the server refuses (400), an empty tag
+\(`techo-e2e-refused-tags'), gives its request up.  The other device
+changes another line; the person takes the tag out and changes a line
+of their own, and that save's PUT meets a 412.  The
 head is read, then the request given up is looked up, and only once
 the server says `unknown_request' does the merge go, `If-Match' the
 head's revision, with both sides' lines.  The Note is then forgotten."
@@ -902,9 +950,7 @@ head's revision, with both sides' lines.  The Note is then forgotten."
          (id (techo-e2e-new-note "g.org" (concat head (funcall lines "two" "five"))))
          (file (techo-e2e-file "g.org")) (mark nil) (given nil) (theirs nil))
     (with-current-buffer (find-file-noselect file)
-      (goto-char (point-min))
-      (re-search-forward "^#\\+title: .*$")
-      (replace-match (concat "#+title: " (make-string 1001 ?x)))
+      (techo-e2e-set-property "TECHO_TAGS" techo-e2e-refused-tags)
       (setq mark (techo-e2e-mark))
       (save-buffer)
       (techo-e2e-wait)
@@ -916,9 +962,8 @@ given up"
                (eq (plist-get record :state) 'refused) (stringp given))
           (techo-e2e-since mark) record))
       (setq theirs (techo-e2e-edit id "Rule nine" (funcall lines "two" "FIVE, theirs")))
+      (techo-e2e-set-property "TECHO_TAGS" nil)
       (goto-char (point-min))
-      (re-search-forward "^#\\+title: .*$")
-      (replace-match "#+title: Rule nine")
       (search-forward "* two\n")
       (replace-match "* TWO, mine\n")
       (setq mark (techo-e2e-mark))
@@ -959,9 +1004,7 @@ given up any more"
     (techo-sync-poll)
     (techo-e2e-wait)
     (with-current-buffer (find-file-noselect file)
-      (goto-char (point-min))
-      (re-search-forward "^#\\+title: .*$")
-      (replace-match (concat "#+title: " (make-string 1001 ?x)))
+      (techo-e2e-set-property "TECHO_TAGS" techo-e2e-refused-tags)
       (save-buffer)
       (kill-buffer))
     (techo-e2e-wait)
@@ -974,7 +1017,8 @@ given up any more"
     (techo-e2e-check "pending: the Note is behind on the local edit"
       (string-match-p "local edit" (or (techo-e2e-behind id "pending") "")))
     (techo-e2e-check "pending: the file stays, and the cursor moves on"
-      (and (string-search (make-string 1001 ?x) (techo-e2e-bytes file))
+      (and (string-search (concat ":TECHO_TAGS: " techo-e2e-refused-tags "\n")
+                          (techo-e2e-bytes file))
            (not (equal (techo-sync-field :cursor) cursor))))
     (techo-sync-forget file)
     (techo-sync-poll)
@@ -1005,6 +1049,349 @@ The Note's node is read and its edit written; the feed goes on."
            (not (equal (techo-sync-field :cursor) cursor)))
       (techo-sync-feed-stop) (techo-e2e-bytes file))
     (techo-sync-forget file)))
+
+;;;; Local pre-checks and a Note's props (slice M3a1)
+
+(defun techo-e2e-raw-create (name object &optional id)
+  "As the other device, make a node from OBJECT, sent raw with a request ID.
+OBJECT is the JSON body; ID the node's, a new version 7 one unless
+given.  NAME says what the request is.  Return (NAME STATUS CODE
+ECHOED): the server's status and code, and ECHOED non-nil when the
+answer carries the request ID back."
+  (let* ((rid (techo-sync-uuid))
+         (answer (techo-e2e-other
+                  "PUT" (concat "/v1/nodes/" (or id (techo-sync-uuid (truncate (* 1000 (float-time))))))
+                  object `(("If-None-Match" . "*") ("Techo-Request-Id" . ,rid))))
+         (json (techo-http-json answer)))
+    (list name (plist-get answer :status) (or (and (consp json) (alist-get 'code json)) "")
+          (equal (techo-http-header answer "techo-request-id") rid))))
+
+(defun techo-e2e-escaped (skeleton most)
+  "Return a body for SKELETON's request, so that it is MOST bytes as JSON.
+SKELETON is the request as text with an empty body.  The body is
+U+0001s, each six bytes as JSON escapes it and one as UTF-8, then
+x's: an inflated request with a small body."
+  (let* ((room (- most (string-bytes (encode-coding-string skeleton 'utf-8))))
+         (controls (/ room 6)))
+    (concat (make-string controls 1) (make-string (- room (* 6 controls)) ?x))))
+
+(defun techo-e2e-contact-props (most)
+  "Return a Contact's props of MOST bytes as JSON: emails only.
+Addresses of thirty-two bytes, then one sized to fit, its local part
+at most sixty-four, as plain an address as the guide takes."
+  (let ((entries nil) (n 0))
+    (cl-flet ((with-last (local)
+                (append entries `((last (address . ,(concat (make-string local ?b)
+                                                            "@example.com"))))))
+              (size (emails) (string-bytes (json-serialize `((emails . ,emails))))))
+      (while (< (+ (size (with-last 1)) 63) most)
+        (setq n (1+ n))
+        (setq entries (append entries `((,(intern (format "e%d" n))
+                                         (address . ,(concat (make-string 20 ?a)
+                                                             "@example.com")))))))
+      `((emails . ,(with-last (- most (size (with-last 1)) -1)))))))
+
+(defun techo-e2e-limit-save (file edit)
+  "Make EDIT, a function, in a buffer visiting FILE; save it, and wait.
+Return (SHELL PROXY): the requests the shell sent since, as
+`techo-e2e-since' gives them, and those the proxy saw, as
+`techo-e2e-wire-since' does."
+  (let ((mark (techo-e2e-mark)) (wire (techo-e2e-wire)))
+    (with-current-buffer (find-file-noselect file)
+      (funcall edit)
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (list (techo-e2e-since mark) (techo-e2e-wire-since wire))))
+
+(defun techo-e2e-retitled (title &optional body)
+  "Return an edit of a buffer: its title TITLE, and its body BODY if given."
+  (lambda ()
+    (goto-char (point-min))
+    (re-search-forward "^#\\+title: .*\n")
+    (replace-match (concat "#+title: " title "\n") t t)
+    (when body
+      (delete-region (point) (point-max))
+      (insert body))))
+
+(defun techo-e2e-limits ()
+  "The server's limits, each held to it, and the client's pre-checks (M3a1).
+First the other device sends each limit's request raw, one past it,
+and at it where the client cannot show it or the unit is in doubt: a
+title, a body, a whole request inflated by escapes, a Contact's props,
+a Note's props, 51 tags, a tag of 257 characters, U+0000, an ID not
+version 7.  Each past its limit gets a 400 or a 413, the request ID
+echoed; each at it, a 201.  The props are the server's alone to judge,
+as it stores them: the client checks none.  Then l.org, made by
+enrolment: a save past
+the title, the body or the request's limit puts nothing on the wire,
+in the shell's log nor the proxy's, is held and said once, and `M-x
+techo-sync-behind' says why; one at it lands, the request at 2 MiB as
+the proxy measures it.  A save of 51 tags, a tag of 257 characters,
+or U+0000 is not taken, and an ID not version 7 is not enrolled:
+nothing goes either.  Its Notes are then forgotten."
+  (let* ((grin (string #x1F600)) (results nil)
+         (note (lambda (title body &rest more)
+                 (append `((kind . "note") (title . ,title) (body . ,body)
+                           (content_type . "text/org"))
+                         more)))
+         (raw "{\"kind\":\"note\",\"title\":\"t\",\"body\":\"\",\"content_type\":\"text/org\"}"))
+    ;; 1. The server, raw: each past its limit refused, each at it made.
+    (dolist (case
+             `((past "a title of 1,001 characters" ,(funcall note (make-string 1001 ?x) ""))
+               (at "a title of 1,000 emoji, 2,000 UTF-16 units"
+                   ,(funcall note (apply #'concat (make-list 1000 grin)) ""))
+               (past "a body of 1,048,577 bytes of UTF-8, 524,289 characters"
+                     ,(funcall note "t" (concat (make-string 524288 ?é) "x")))
+               (at "a body of 1,048,576 bytes of UTF-8" ,(funcall note "t" (make-string 524288 ?é)))
+               (past "a request of 2,097,153 bytes, its body a third of a MiB"
+                     ,(funcall note "t" (techo-e2e-escaped raw 2097153)))
+               (at "a request of 2,097,152 bytes" ,(funcall note "t" (techo-e2e-escaped raw 2097152)))
+               (past "a Contact's props of 4,097 bytes"
+                     ((kind . "contact") (title . "Ada") (body . "") (content_type . "text/org")
+                      (props . ,(techo-e2e-contact-props 4097))))
+               (at "a Contact's props of 4,096 bytes"
+                   ((kind . "contact") (title . "Ada") (body . "") (content_type . "text/org")
+                    (props . ,(techo-e2e-contact-props 4096))))
+               (past "a Note's props of 4,097 bytes, its at no When"
+                     ,(funcall note "t" "" `(props . ((at . ,(make-string 4088 ?x))))))
+               (past "51 tags" ,(funcall note "t" "" `(tags . ,(vconcat
+                                                               (mapcar (lambda (i) (format "t%d" i))
+                                                                       (number-sequence 1 51))))))
+               (past "a tag of 257 characters" ,(funcall note "t" "" `(tags . [,(make-string 257 ?t)])))
+               (past "U+0000 in the body" ,(funcall note "t" "a\0b"))
+               (past "an ID that is not version 7" ,(funcall note "t" "") ,(techo-sync-uuid))))
+      (let ((result (techo-e2e-raw-create (nth 1 case) (nth 2 case) (nth 3 case))))
+        (push result results)
+        (princ (format "E2E LIMIT: %S\n" result))
+        (techo-e2e-check (format "limits: the server answers %s %s" (nth 1 case)
+                                 (if (eq (car case) 'past) "with a 400 or a 413, echoed"
+                                   "with a 201, echoed"))
+          (and (nth 3 result)
+               (if (eq (car case) 'past) (memql (nth 1 result) '(400 413)) (eql (nth 1 result) 201)))
+          result)))
+    (techo-e2e-measure 'server-limits (vconcat (mapcar #'vconcat (reverse results))))
+    ;; 2. The client.
+    (let* ((start (float-time))
+           (id (techo-e2e-new-note "l.org" (techo-e2e-plain-text "Limits")))
+           (file (techo-e2e-file "l.org"))
+           (cjk (make-string 349525 ?日))
+           (skeleton "{\"title\":\"Limits\",\"body\":\"\",\"content_type\":\"text/org\"}"))
+      (pcase-dolist (`(,what ,edit ,rule ,size ,check)
+                     `(("the title's limit" ,(techo-e2e-retitled (make-string 1001 ?x))
+                        title-too-long 1001
+                        ,(lambda (node) (equal (alist-get 'title node)
+                                               (apply #'concat (make-list 1000 grin)))))
+                       ("the body's limit"
+                        ,(techo-e2e-retitled "Limits" (concat cjk "x\n")) body-too-large 1048577
+                        ,(lambda (node) (equal (alist-get 'body node) (concat cjk "\n"))))
+                       ("the request's limit"
+                        ,(techo-e2e-retitled "Limits" (concat (techo-e2e-escaped skeleton 2097151)
+                                                              "\n"))
+                        request-too-large 2097153
+                        ,(lambda (node) (equal (alist-get 'body node)
+                                               (concat (techo-e2e-escaped skeleton 2097150) "\n"))))))
+        ;; One past the limit: nothing on the wire, held, said once.
+        (let ((sent (techo-e2e-limit-save file edit)) (record (techo-sync-record id)))
+          (techo-e2e-check (format "limits: l.org's save one past %s puts nothing on the wire" what)
+            (equal sent '(nil nil))
+            sent)
+          (techo-e2e-check (format "limits: l.org's save one past %s is held, said once, and \
+M-x techo-sync-behind says why" what)
+            (and (equal (techo-sync-precheck-hold record)
+                        (list :rule rule :limit (pcase rule ('title-too-long 1000)
+                                                  ('body-too-large 1048576)
+                                                  (_ 2097152))
+                              :size size :hash (plist-get record :hash)))
+                 (= 1 (techo-e2e-told-since start (format "\\`l\\.org is saved here but not \
+sent: its [a-z]+ is %d [a-z]+, more than the server's [0-9]+\\.  No save of it is sent till one \
+is within that limit\\'" size)))
+                 (string-prefix-p "not sent: " (or (techo-sync-behind file) "")))
+            record (techo-sync-behind file)))
+        ;; At the limit: one PUT, which lands.
+        (let ((sent (techo-e2e-limit-save
+                     file (pcase rule
+                            ('title-too-long (techo-e2e-retitled (apply #'concat
+                                                                        (make-list 1000 grin))))
+                            ('body-too-large (techo-e2e-retitled "Limits" (concat cjk "\n")))
+                            (_ (techo-e2e-retitled "Limits" (concat (techo-e2e-escaped
+                                                                     skeleton 2097150)
+                                                                    "\n"))))))
+              (record (techo-sync-record id)) (node (techo-e2e-node id)))
+          (techo-e2e-check (format "limits: l.org's save at %s lands: one PUT" what)
+            (and (equal (car sent) '(("PUT" "/v1/nodes/ID" 200)))
+                 (equal (mapcar (lambda (e) (seq-take e 3)) (cadr sent))
+                        '(("PUT" "/v1/nodes/ID" 200)))
+                 (or (not (eq rule 'request-too-large)) (eql (nth 3 (car (cadr sent))) 2097152))
+                 (funcall check node) (null (techo-sync-precheck-hold record))
+                 (not (techo-sync-pending-p record)))
+            sent record)))
+      ;; What the projection refuses: never taken, nothing sent.
+      (dolist (case `(("51 tags" ,(lambda () (techo-e2e-set-property
+                                              "TECHO_TAGS"
+                                              (json-encode (mapcar (lambda (i) (format "t%d" i))
+                                                                   (number-sequence 1 51)))))
+                       "tags-invalid")
+                      ("a tag of 257 characters"
+                       ,(lambda () (techo-e2e-set-property
+                                    "TECHO_TAGS" (format "[\"%s\"]" (make-string 257 ?t))))
+                       "tags-invalid")))
+        (let* ((now (float-time)) (sent (techo-e2e-limit-save file (nth 1 case))))
+          (techo-e2e-check (format "limits: l.org's save of %s is not taken: nothing on the wire"
+                                   (car case))
+            (and (equal sent '(nil nil))
+                 (= 1 (techo-e2e-told-since now (concat "\\`l\\.org was not sent: " (nth 2 case)))))
+            sent (seq-take techo-sync-log 3))))
+      (techo-e2e-limit-save file (lambda () (techo-e2e-set-property "TECHO_TAGS" nil)))
+      (let ((bytes (techo-e2e-raw file)) (mark (techo-e2e-mark)) (wire (techo-e2e-wire))
+            (now (float-time)))
+        (techo-e2e-replace-externally
+         file (concat (decode-coding-string bytes 'utf-8) "* a NUL: \0\n"))
+        (techo-sync-saved file)
+        (techo-e2e-wait)
+        (techo-e2e-check "limits: a save of U+0000 is not taken: nothing on the wire"
+          (and (null (techo-e2e-since mark)) (null (techo-e2e-wire-since wire))
+               (= 1 (techo-e2e-told-since now "\\`l\\.org was not sent: file-encoding nul")))
+          (seq-take techo-sync-log 3))
+        (let ((coding-system-for-write 'no-conversion)) (write-region bytes nil file nil 'silent)))
+      (let ((nv (techo-e2e-file "nv.org")) (mark (techo-e2e-mark)) (wire (techo-e2e-wire)))
+        (let ((coding-system-for-write 'utf-8-unix))
+          (write-region (concat ":PROPERTIES:\n:ID: " (techo-sync-uuid) "\n:TECHO_KIND: note\n"
+                                ":TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: Not seven\n")
+                        nil nv nil 'silent))
+        (with-current-buffer (find-file-noselect nv)
+          (techo-e2e-check "limits: an ID not version 7 is not enrolled, and nothing goes"
+            (and (condition-case problem (progn (techo-sync-enrol) nil)
+                   (user-error (string-match-p "id-not-v7" (cadr problem))))
+                 (not (member (file-truename nv) (techo-sync-field :enrolled)))
+                 (null (techo-e2e-since mark)) (null (techo-e2e-wire-since wire))))
+          (set-buffer-modified-p nil)
+          (kill-buffer)))
+      (techo-sync-forget file)
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (techo-e2e-check "limits: forgotten, the feed goes on" (null (techo-sync-feed-stop))
+        (techo-sync-feed-stop)))))
+
+(defun techo-e2e-techo-at ()
+  "TECHO_AT is sent, merged and resolved, against the real server (M3a1).
+at.org, made by enrolment: a TECHO_AT set here is one PUT, its props,
+and the other device reads it; taken out, the node has none.  The
+other device then sets one and the person another: the PUT meets a
+412, the head is read, and the Note is in review, `at', nothing
+written; resolved keeping the file, one PUT on the server's version
+sends the person's.  The Note is then forgotten."
+  (let* ((id (techo-e2e-new-note "at.org" (techo-e2e-plain-text "When")))
+         (file (techo-e2e-file "at.org")) (mark nil) (theirs nil))
+    (cl-flet ((save-at (at)
+                (setq mark (techo-e2e-mark))
+                (with-current-buffer (find-file-noselect file)
+                  (techo-e2e-set-property "TECHO_AT" at)
+                  (save-buffer)
+                  (kill-buffer))
+                (techo-e2e-wait)))
+      (save-at "2026-12-01T15:00")
+      (techo-e2e-check "at: a TECHO_AT set here is one PUT, and the other device reads it"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+             (equal (alist-get 'props (techo-e2e-node id)) '((at . "2026-12-01T15:00")))
+             (not (techo-sync-pending-p (techo-sync-record id))))
+        (techo-e2e-since mark) (techo-e2e-node id))
+      (save-at nil)
+      (techo-e2e-check "at: taken out here, one PUT, and the node has none"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+             (null (alist-get 'props (techo-e2e-node id))))
+        (techo-e2e-since mark) (techo-e2e-node id))
+      (let* ((node (techo-e2e-node id))
+             (answer (techo-e2e-other
+                      "PUT" (concat "/v1/nodes/" id)
+                      `((title . ,(alist-get 'title node)) (body . ,(alist-get 'body node))
+                        (content_type . "text/org") (props . ((at . "2026-12-02"))))
+                      (list (cons "If-Match" (format "\"%d\"" (alist-get 'revision node)))))))
+        (techo-e2e-check "at: the other device sets its own TECHO_AT"
+          (eql (plist-get answer :status) 200) answer)
+        (setq theirs (alist-get 'revision (techo-http-json answer))))
+      (save-at "2026-12-03")
+      (let ((record (techo-sync-record id)))
+        (techo-e2e-check "at: changed on both sides: a 412, the head read, a review `at'; \
+nothing written or sent more"
+          (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)))
+               (eq (plist-get (techo-sync-review-of record) :kind) 'at)
+               (string-search ":TECHO_AT: 2026-12-03\n" (techo-e2e-bytes file))
+               (equal (alist-get 'props (techo-e2e-node id)) '((at . "2026-12-02")))
+               (string-search "both changed the TECHO_AT" (or (techo-sync-behind file) "")))
+          (techo-e2e-since mark) record))
+      (setq mark (techo-e2e-mark))
+      (techo-sync-resolve file)
+      (techo-e2e-wait)
+      (let ((node (techo-e2e-node id)) (record (techo-sync-record id)))
+        (techo-e2e-check "at: resolved keeping the file: one PUT on the server's version sends \
+the person's TECHO_AT"
+          (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+               (equal (alist-get 'props node) '((at . "2026-12-03")))
+               (eql (alist-get 'revision node) (1+ theirs))
+               (eq (plist-get record :state) 'idle) (not (techo-sync-pending-p record)))
+          (techo-e2e-since mark) node record)))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)))
+
+(defun techo-e2e-content-type ()
+  "Check that a head whose content type is not Org is reviewed (M3a1).
+ct.org, made by enrolment; the other device makes its content
+text/markdown, the body as it was; a save here meets a 412, the head
+is read, and the Note is in review, `content-type', nothing written.
+Taking the server's version is refused, saying so; keeping the file
+sends it on the server's version as text/org.  Then forgotten."
+  (let* ((id (techo-e2e-new-note "ct.org" (techo-e2e-plain-text "Kind of text")))
+         (file (techo-e2e-file "ct.org")) (node (techo-e2e-node id)) (mark nil) (start nil)
+         (answer (techo-e2e-other
+                  "PUT" (concat "/v1/nodes/" id)
+                  `((title . ,(alist-get 'title node)) (body . ,(alist-get 'body node))
+                    (content_type . "text/markdown"))
+                  (list (cons "If-Match" (format "\"%d\"" (alist-get 'revision node))))))
+         (theirs (alist-get 'revision (techo-http-json answer))))
+    (techo-e2e-check "content type: the other device makes it text/markdown"
+      (eql (plist-get answer :status) 200) answer)
+    (setq mark (techo-e2e-mark))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-max))
+      (insert "* mine\n")
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (let ((record (techo-sync-record id)))
+      (techo-e2e-check "content type: a save here meets a 412, the head is read, a review \
+`content-type'; nothing written or sent more"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)))
+             (eq (plist-get (techo-sync-review-of record) :kind) 'content-type)
+             (string-suffix-p "* mine\n" (techo-e2e-bytes file))
+             (equal (alist-get 'content_type (techo-e2e-node id)) "text/markdown")
+             (string-search "is text/markdown on the server since its revision"
+                            (or (techo-sync-behind file) "")))
+        (techo-e2e-since mark) record))
+    (setq mark (techo-e2e-mark) start (float-time))
+    (techo-sync-resolve file t)
+    (techo-e2e-wait)
+    (techo-e2e-check "content type: taking the server's version is refused, saying so; nothing \
+sent or written"
+      (and (null (techo-e2e-since mark))
+           (= 1 (techo-e2e-told-since start "\\`the server's version of ct\\.org is text/markdown, \
+not Org"))
+           (string-suffix-p "* mine\n" (techo-e2e-bytes file))
+           (plist-get (techo-sync-record id) :review)))
+    (techo-sync-resolve file)
+    (techo-e2e-wait)
+    (let ((node (techo-e2e-node id)) (record (techo-sync-record id)))
+      (techo-e2e-check "content type: kept, the file goes on the server's version as text/org"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+             (equal (alist-get 'content_type node) "text/org")
+             (string-suffix-p "* mine\n" (alist-get 'body node))
+             (eql (alist-get 'revision node) (1+ theirs))
+             (eq (plist-get record :state) 'idle) (not (techo-sync-pending-p record)))
+        (techo-e2e-since mark) node record))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)))
 
 (defun techo-e2e-plain-text (title)
   "Return a new Note's text, TITLE its title: enrolment gives it its drawer.
@@ -1157,9 +1544,7 @@ open in buffer u\\.org: close it, then poll, and u\\.org moves to .*u\\.org_tras
         (and (not (file-exists-p u-file)) (equal (techo-e2e-bytes u-trash) bytes))))
     ;; 5. A refused save, then trashed and deleted: it stays, saying so.
     (with-current-buffer (find-file-noselect p-file)
-      (goto-char (point-min))
-      (re-search-forward "^#\\+title: .*$")
-      (replace-match (concat "#+title: " (make-string 1001 ?x)))
+      (techo-e2e-set-property "TECHO_TAGS" techo-e2e-refused-tags)
       (save-buffer)
       (kill-buffer))
     (techo-e2e-wait)
@@ -1280,11 +1665,9 @@ text/org\n:END:\n#+title: %s\n%s" d-id title body))
   "Check the Note ID: a refused save stops with a message; a new save is sent.
 Return its buffer."
   (let* ((file (techo-e2e-file "a.org")) (buffer (find-file-noselect file))
-         (before (alist-get 'revision (techo-e2e-node id))) (mark (techo-e2e-mark)) refused)
+         (before (alist-get 'revision (techo-e2e-node id))) (mark (techo-e2e-mark)) refused tags)
     (with-current-buffer buffer
-      (goto-char (point-min))
-      (re-search-forward "^#\\+title: .*$")
-      (replace-match (concat "#+title: " (make-string 1001 ?x)))
+      (setq tags (techo-e2e-set-property "TECHO_TAGS" techo-e2e-refused-tags))
       (save-buffer)
       (techo-e2e-wait)
       (setq refused (techo-sync-record id))
@@ -1301,7 +1684,9 @@ Return its buffer."
                  (seq-take techo-sync-log 5)))
       (techo-e2e-check "refused: the server is unchanged"
         (eql (alist-get 'revision (techo-e2e-node id)) before))
-      (re-search-backward "^#\\+title: .*$")
+      (techo-e2e-set-property "TECHO_TAGS" tags)
+      (goto-char (point-min))
+      (re-search-forward "^#\\+title: .*$")
       (replace-match "#+title: Errands again")
       (setq mark (techo-e2e-mark))
       (save-buffer)
@@ -2233,6 +2618,9 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-given-up)
     (techo-e2e-pending-edit)
     (techo-e2e-unknown-op)
+    (techo-e2e-limits)
+    (techo-e2e-techo-at)
+    (techo-e2e-content-type)
     (techo-e2e-missing (techo-e2e-trash))
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
@@ -2653,7 +3041,7 @@ feed's end."
   (techo-e2e-file "km.org"))
 
 (defconst techo-e2e-kills-merge-title (concat "Kill merge " techo-e2e-scripts)
-  "The title km.org is made with, and the person puts back after the refused save.")
+  "The title km.org is made with.")
 
 (defconst techo-e2e-kills-merge-lines
   (list (concat "one " techo-e2e-scripts) "two" "three" "four" "five" "six" "seven" "eight"
@@ -2679,12 +3067,6 @@ base with both."
     (and (file-exists-p file)
          (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id))))
 
-(defun techo-e2e-kills-merge-retitle (title)
-  "Make the current buffer's title line read TITLE."
-  (goto-char (point-min))
-  (re-search-forward "^#\\+title: .*$")
-  (replace-match (concat "#+title: " title) t t))
-
 (defun techo-e2e-kills-merge-marker (name)
   "Return the path of the person's marker NAME in TECHO_E2E_DIR.
 Written just before the person's save, with no kill point between it
@@ -2700,9 +3082,9 @@ MARKER is a path (`techo-e2e-kills-merge-marker')."
      (write-region "saved\n" nil marker nil 'silent))
    (techo-e2e-kills-merge-file)))
 
-(defun techo-e2e-kills-merge-mine (n text &optional title)
+(defun techo-e2e-kills-merge-mine (n text &optional untag)
   "As the person, make km.org's line N read TEXT, and save it, once.
-TITLE, when given, goes back as the title in the same edit.  A run
+UNTAG non-nil takes the tags line out in the same edit.  A run
 after a kill finds the marker of that save, and the line must still be
 in the file: the person typed it, and nothing the client does may take
 it out.  It is never typed again, so a client that lost it is seen."
@@ -2715,7 +3097,7 @@ it out.  It is never typed again, so a client that lost it is seen."
       (techo-e2e-kills-merge-save
        marker
        (lambda ()
-         (when title (techo-e2e-kills-merge-retitle title))
+         (when untag (techo-e2e-set-property "TECHO_TAGS" nil))
          (goto-char (point-min))
          (techo-e2e-check (format "kills: km.org holds line %d as it was made" n)
            (search-forward (techo-e2e-kills-merge-line n) nil t)
@@ -2759,10 +3141,10 @@ Log in; make km.org, enrol and save it, which creates it.  A merge
 after a final 412: the other device changes line 5, the person line 2
 and saves; the PUT meets a 412, the head is read, the merge goes into
 the file, then to the server, `If-Match' the head's revision.  A merge
-after a request given up: the person's title past 1,000 characters is
-refused (400), its request given up; the other device changes line 8;
-the person puts the title back and changes line 3: a 412, the head
-read, the given-up request looked up (`unknown_request'), the merge.
+after a request given up: the person's empty tag is refused (400),
+its request given up; the other device changes line 8; the person
+takes the tag out and changes line 3: a 412, the head read, the
+given-up request looked up (`unknown_request'), the merge.
 A settle read: a slice-8 cursor planted once, the other device changes
 line 9 before the poll, and the poll's 410 starts the feed again; the
 read of km.org it makes writes that change into the file.  After each
@@ -2772,7 +3154,6 @@ saves leaves a marker first, so a later run checks the file still
 holds what was typed, and never types it again.  Then a restore
 \(`techo-e2e-kills-merge-restore')."
   (let ((file (techo-e2e-kills-merge-file)) (id nil)
-        (long (make-string 1001 ?x))
         (planted (expand-file-name "planted" (techo-e2e-getenv "DIR"))))
     (techo-e2e-check "kills: signed in"
       (eq (techo-sync-login (techo-e2e-getenv "EMAIL") (techo-e2e-password)) 'signed-in)
@@ -2805,17 +3186,19 @@ holds what was typed, and never types it again.  Then a restore
     (techo-e2e-kills-merge-undo id 2 (techo-e2e-kills-merge-body '(2 . "TWO, mine"))
                                 (techo-e2e-kills-merge-body '(2 . "TWO, mine") '(5 . "FIVE, theirs")))
     ;; A merge after a request given up.  The refused save is made once;
-    ;; till the person puts the title back, the file keeps the long one.
-    (let ((marker (techo-e2e-kills-merge-marker "title-long")))
+    ;; till the person takes the empty tag out, the file keeps it.
+    (let ((marker (techo-e2e-kills-merge-marker "tag-empty"))
+          (line (concat ":TECHO_TAGS: " techo-e2e-refused-tags "\n")))
       (cond ((not (file-exists-p marker))
-             (techo-e2e-kills-merge-save marker (lambda () (techo-e2e-kills-merge-retitle long))))
+             (techo-e2e-kills-merge-save
+              marker (lambda () (techo-e2e-set-property "TECHO_TAGS" techo-e2e-refused-tags))))
             ((not (file-exists-p (techo-e2e-kills-merge-marker "mine-3")))
-             (techo-e2e-check "kills: the client lost the person's long title"
-               (string-search (concat "#+title: " long "\n") (techo-e2e-bytes file))
+             (techo-e2e-check "kills: the client lost the person's empty tag"
+               (string-search line (techo-e2e-bytes file))
                (techo-e2e-bytes file)))))
     (techo-e2e-kills-wait)
     (techo-e2e-kills-merge-theirs id 8 "EIGHT, theirs")
-    (techo-e2e-kills-merge-mine 3 "THREE, mine" techo-e2e-kills-merge-title)
+    (techo-e2e-kills-merge-mine 3 "THREE, mine" t)
     (techo-e2e-kills-wait)
     (techo-e2e-kills-merge-undo id 4 (techo-e2e-kills-merge-body '(2 . "TWO, mine") '(3 . "THREE, mine")
                                                                 '(5 . "FIVE, theirs"))

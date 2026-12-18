@@ -436,6 +436,31 @@ kind.
   the production queue, as 0j's traces do, and each pre-check refuses
   locally what the server would refuse.
 - Items 9, 29, 30.
+- **The owner's decisions (2026-12-18).** Four slices, M3a1 to M3a4.
+  1. No model work: the tables stand as they are.
+  2. A generic queue core, and a seam through which Notes run on it.
+  3. No new coalescing.
+  4. After a `412`, an archived head is adopted and the edit sent,
+     said once in words that do not promise an un-archive. The
+     owner expects an edit to bring a Note out of the archive: a
+     separate request, M3e's. A moved head stops until M3b.
+  5. A save to a Note in the server's trash is held. At the untrash
+     the person is told, and it goes at the next save or resume;
+     sending it by itself is M3e's.
+  6. `techo-sync-cancel` for a create that never left;
+     `techo-sync-forget` warns when a create may have landed.
+  7. A save past a limit is kept, not sent, with words (M3a1).
+  8. Reading back a landed given-up write, and a create's `412`,
+     are M3b's first slice.
+  9. A head at or below the revision sent stops at once with
+     words; `412` rounds have no cap.
+- **M3a1, done 2026-12-18:** the pre-checks, a Note's `at`, the
+  `at` and `content-type` reviews.
+- **Host checks per slice** (the owner, 2026-12-18): `make
+  check-e2e`, `make check-e2e-kills KILL_TRIPS=both`, `make
+  check-e2e-breakages MERGE_TRIP=0`. The merge trip runs at a
+  stack's merge, at a milestone's exit, and when a slice touches
+  the merge or recovery.
 
 ### M3b. Folders, parents and moves
 

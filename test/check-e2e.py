@@ -18,7 +18,9 @@ headers would; `fail` (slice M1r4) answers the next `count` requests (1 by
 default) on a path prefix, of one method or any, with a `status` of the
 proxy's own (503 by default), unforwarded, and a `Retry-After` of
 `retry_after` seconds when given (slice M2c2); the prefix `/` is every
-route.
+route. `wire` (slice M3a1) answers how many requests the proxy has logged and
+each since the entry `since`: method, path, status and the body's bytes, so
+the round trip sees from outside the client what reached the server.
 
     scripts/server-env python3 -B test/check-e2e.py [--transport url|curl|both]
                                                     [--report PATH] [--script FILE] [--kills]
@@ -290,6 +292,13 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.server.fail = {'method': args.get('method'), 'prefix': args['prefix'],
                                     'count': int(args.get('count', 1)), 'status': int(args.get('status', 503)),
                                     'retry_after': args.get('retry_after')}
+            elif what == 'wire':
+                # The proxy's own log, from entry `since' on (slice M3a1): what reached the wire,
+                # each (METHOD PATH STATUS BODY-BYTES), never a header's value.
+                with self.server.lock:
+                    said = [[r['method'], r['path'], r['status'], r['body_bytes']]
+                            for r in self.server.log[int(args.get('since', 0)):]]
+                    said = {'count': len(self.server.log), 'entries': said}
             else:
                 status, said = 404, f'no control {what}'
         except Exception as problem:    # the round trip names it; the harness goes on
@@ -621,6 +630,10 @@ def main():
         summary = result.get('summary', {})
         for gap in summary.get('known-gaps', []):
             print(f'check-e2e: {transport}: KNOWN GAP, not a pass: {gap}')
+        # Slice M3a1: what the server answered each request sent raw at a limit, or one past it.
+        for name, status, code, echoed in summary.get('server-limits', []):
+            print(f'check-e2e: {transport}: the server at {name}: {status} {code}'
+                  f'{", request ID echoed" if echoed else ", no echo"}')
         print(f"check-e2e: {transport}: {summary.get('checks')} checks; median request "
               f"{summary.get('median-request-ms', 0):.1f} ms; worst pause while waiting "
               f"{summary.get('worst-gap-while-waiting-ms', 0):.1f} ms, worst answer handler "

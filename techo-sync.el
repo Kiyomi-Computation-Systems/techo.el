@@ -150,6 +150,24 @@
 ;; comes back the same at every poll is told once
 ;; (`techo-sync--say-once').
 ;;
+;; Local pre-checks and a Note's props (slice M3a1).  Every save is
+;; judged against the server's limits before anything of it is sent
+;; (`techo-sync-precheck'): a title of more than 1,000 code points, a
+;; body of more than 1 MiB of UTF-8, a whole request, as sent, past 2
+;; MiB.  Props past 4,096 bytes are the server's to judge, as it stores
+;; them, which a client cannot compute: its `413' refuses the save, the
+;; file kept and the person told.  A save past one is taken and kept,
+;; held (`techo-sync-precheck-hold'): the person is told, once a save,
+;; `techo-sync-behind' says so, and nothing of the Note is sent till a
+;; save within the limit; nothing older goes in its place.  A dispatch
+;; that would freeze a save, a merge's among them, judges it again
+;; first.  The request is built once (`techo-sync-request-object'), so
+;; the size checked is the size sent.  A replace sends the Note's
+;; TECHO_AT as its props when it is not the base's, every member the
+;; client does not know sent back (`techo-sync--note-props'); Decide
+;; merges it as one value, and a head whose content type is not the
+;; base's goes to review.
+;;
 ;; The store (slice M1a, `techo-store.el', `.plans/store.md') keeps the
 ;; records, the server's fields and the sync record in SQLite.  Each
 ;; event is one transaction (`techo-sync--event'): everything it
@@ -753,13 +771,23 @@ Props the contract does not own for a Note stay the store's."
           :tags (plist-get node :tags)
           :props (and at (list (cons 'at at))))))
 
+(defun techo-sync--foreign-p (node)
+  "Return non-nil when NODE's content is not Org, as a Note file's must be.
+Its content type is named, and not text/org (slice M3a1)."
+  (let ((type (plist-get node :content-type)))
+    (and type (not (equal type "text/org")))))
+
+(defun techo-sync--at (value)
+  "Return VALUE's TECHO_AT, the prop `at': a Note value's or a node's; or nil."
+  (alist-get 'at (plist-get value :props)))
+
 (defun techo-sync--holds (save sent)
   "Return non-nil when the latest SAVE still has every field SENT sent.
-Body, title, props, and tags as a set."
+Body, title, TECHO_AT, and tags as a set."
   (and save sent
        (equal (plist-get save :body) (plist-get sent :body))
        (equal (plist-get save :title) (plist-get sent :title))
-       (equal (plist-get save :props) (plist-get sent :props))
+       (equal (techo-sync--at save) (techo-sync--at sent))
        (techo-sync--same-raw (plist-get save :tags) (plist-get sent :tags))))
 
 (defun techo-sync--effective-tags (tags base-tags ack)
@@ -772,10 +800,12 @@ stored ones; any other raw list is taken as it is (no preview)."
 
 (defun techo-sync--at-base-p (save base ack)
   "Return non-nil when the latest SAVE equals BASE on every sent field.
-ACK is the tag acknowledgment.  The models' `at_base'."
+Body, title, TECHO_AT (slice M3a1) and tags.  ACK is the tag
+acknowledgment.  The models' `at_base'."
   (and base (plist-get base :tags)
        (equal (plist-get save :body) (plist-get base :body))
        (equal (plist-get save :title) (plist-get base :title))
+       (equal (techo-sync--at save) (techo-sync--at base))
        (techo-sync--same-raw (techo-sync--effective-tags
                               (plist-get save :tags) (plist-get base :tags) ack)
                              (plist-get base :tags))))
@@ -783,12 +813,14 @@ ACK is the tag acknowledgment.  The models' `at_base'."
 (defun techo-sync-pending-p (record)
   "Return non-nil when RECORD's file has a local edit not yet agreed.
 The latest save's projection against the projection recorded at the
-last agreement: the same function on both sides, so a server value
-that only normalises differently is no edit."
+last agreement, body, title, TECHO_AT and tags: the same function on
+both sides, so a server value that only normalises differently is no
+edit.  With no agreement, every save is an edit."
   (let ((save (plist-get record :save)) (agreed (plist-get record :agreed)))
     (not (and agreed
               (equal (plist-get save :body) (plist-get agreed :body))
               (equal (plist-get save :title) (plist-get agreed :title))
+              (equal (techo-sync--at save) (techo-sync--at agreed))
               (techo-sync--same-raw (plist-get save :tags)
                                     (plist-get agreed :tags))))))
 
@@ -803,46 +835,218 @@ that only normalises differently is no edit."
   "Return VALUE's props as a JSON object: `{}' for none."
   (or (plist-get value :props) (make-hash-table)))
 
+(defun techo-sync--note-props (base-props save)
+  "Return the props a replace of the Note SAVE sends.
+The node it goes on holds BASE-PROPS.  Nil, so the request leaves
+them out, when SAVE's TECHO_AT (`at') is the node's: the node keeps
+its own.  Else BASE-PROPS with `at' set to
+SAVE's, or taken out when SAVE has none: every member the client does
+not know goes back as it came (the guide, \"Props, by kind\").  None
+left is `{}', an empty hash table, which clears them.  BASE-PROPS is
+not changed.  Pure."
+  (let ((at (techo-sync--at save)))
+    (unless (equal at (alist-get 'at base-props))
+      (or (if at
+              (let ((props (copy-alist base-props)))
+                (setf (alist-get 'at props) at)
+                props)
+            (assq-delete-all 'at (copy-alist base-props)))
+          (make-hash-table)))))
+
+(defun techo-sync--request-content-type (value)
+  "Return the content type a write of the Note VALUE sends.
+VALUE's own; text/org when its file names none, for a Note file is
+Org (body-contract.md).  A replace sends it too, not its base's, so
+keeping a file whose server version is not Org sends it as Org."
+  (let ((type (plist-get value :content-type)))
+    (if (eq type :keep) "text/org" type)))
+
+(defun techo-sync-request-object (record value)
+  "Return the JSON object a write of the Note VALUE for RECORD sends.
+Built once: `techo-sync-create-request' and `techo-sync-put-request'
+send it, and `techo-sync-precheck' measures it, so the size checked
+is the size sent (slice M3a1).  A create, RECORD's machine not
+`upload': the kind, title, body, content type, props (`{}' for none)
+and the tags unless the file has none.  A replace on RECORD's
+`:base': the title, body, content type, the tags unless the file has
+none, and the props `techo-sync--note-props' gives, left out when
+VALUE's TECHO_AT is the base's.  The content type is VALUE's
+\(`techo-sync--request-content-type').  Pure."
+  (let ((content `((title . ,(plist-get value :title)) (body . ,(plist-get value :body))
+                   (content_type . ,(techo-sync--request-content-type value))))
+        (tags (unless (eq (plist-get value :tags) :keep)
+                `((tags . ,(plist-get value :tags))))))
+    (if (eq (plist-get record :machine) 'upload)
+        (let ((props (techo-sync--note-props (plist-get (plist-get record :base) :props) value)))
+          (append content tags (and props `((props . ,props)))))
+      (append '((kind . "note")) content `((props . ,(techo-sync--props-object value))) tags))))
+
 (defun techo-sync-create-request (record mark)
   "Return the create of RECORD's frozen save, with its request ID.
 MARK is the restore mark synced to, which a create carries (rule 2).
 A client holds one before its first write: a sync is due until its
-own read shows the mark (`techo-store-fresh-sync')."
-  (let* ((value (plist-get record :frozen))
-         (type (plist-get value :content-type)))
-    (techo-http-with-mark
-     (techo-http-make-request
-      "PUT" (techo-sync--url (concat "/v1/nodes/" (plist-get record :id)))
-      `(("If-None-Match" . "*") ("Techo-Request-Id" . ,(plist-get record :rid)))
-      (append `((kind . "note") (title . ,(plist-get value :title))
-                (body . ,(plist-get value :body))
-                (content_type . ,(if (eq type :keep) "text/org" type))
-                (props . ,(techo-sync--props-object value)))
-              (unless (eq (plist-get value :tags) :keep)
-                `((tags . ,(plist-get value :tags))))))
-     mark)))
+own read shows the mark (`techo-store-fresh-sync').  Its body is
+`techo-sync-request-object''s."
+  (techo-http-with-mark
+   (techo-http-make-request
+    "PUT" (techo-sync--url (concat "/v1/nodes/" (plist-get record :id)))
+    `(("If-None-Match" . "*") ("Techo-Request-Id" . ,(plist-get record :rid)))
+    (techo-sync-request-object record (plist-get record :frozen)))
+   mark))
 
 (defun techo-sync-put-request (record)
   "Return the replace RECORD's attempt froze: `If-Match' its base's revision.
 `If-Match' is built from the JSON's revision, as the guide says, never
 copied from an ETag header.  The values are the file's projection: a
 trimmed title and a body ending in a newline (body-contract.md,
-\"Normal values\").  It carries the mark its base was read in, the
+\"Normal values\"), in `techo-sync-request-object''s body, its props
+judged on the node the attempt was frozen on (`:was'), so each copy of
+it is the same.  It carries the mark its base was read in, the
 record's `:base-mark' (rule 2)."
   (let* ((attempt (plist-get record :attempt))
-         (value (plist-get attempt :value)))
+         (value (plist-get attempt :value))
+         (was (plist-get attempt :was)))
     (techo-http-with-mark
      (techo-http-make-request
       "PUT" (techo-sync--url (concat "/v1/nodes/" (plist-get record :id)))
       `(("If-Match" . ,(format "\"%d\"" (plist-get attempt :if-match)))
         ("Techo-Request-Id" . ,(plist-get attempt :rid)))
-      (append `((title . ,(plist-get value :title))
-                (body . ,(plist-get value :body))
-                (content_type . ,(plist-get (plist-get record :base)
-                                            :content-type)))
-              (unless (eq (plist-get value :tags) :keep)
-                `((tags . ,(plist-get value :tags))))))
+      (techo-sync-request-object (if was (plist-put (copy-sequence record) :base was) record)
+                                 value))
      (plist-get record :base-mark))))
+
+;;;; Local pre-checks (slice M3a1)
+
+(defconst techo-sync-title-most 1000
+  "The most a title may hold: the guide's 1,000 characters, as code points.")
+
+(defconst techo-sync-body-most 1048576
+  "The most bytes of UTF-8 a body may hold: the guide's 1 MiB.")
+
+(defconst techo-sync-props-most 4096
+  "The most bytes a node's props may take, as Techo stores them: the guide's 4,096.
+Never checked here: a client cannot compute the form Techo stores, so a
+check of its own could hold back a save the server would take.  The
+server's `413' `props_too_large' names it (`techo-sync--after-step').")
+
+(defconst techo-sync-request-most 2097152
+  "The most bytes a write's JSON body may take, as sent: the guide's 2 MiB.")
+
+(defconst techo-sync-tags-most 50
+  "The most tags a node may carry, as sent.")
+
+(defconst techo-sync-tag-most 256
+  "The most code points a tag may hold, as sent.")
+
+(defun techo-sync-precheck (value base)
+  "Return the first limit of the server's the Note VALUE passes, or nil.
+BASE is the node a replace of VALUE goes on top of, nil for a create.
+A limit passed is (:rule RULE :limit N :size M), M the size VALUE
+has, past N; or (:rule RULE) for a rule with no size.  The rules, in
+the order they are judged: `id-not-v7', `nul' (U+0000 in the title or
+body), `tags-too-many' and `tag-too-long' (code points, as sent), the
+four a save never meets, for the file's decoding or its projection
+refuses them first; then
+`title-too-long' (`techo-sync-title-most' code points),
+`body-too-large' (`techo-sync-body-most' bytes of UTF-8) and
+`request-too-large' (`techo-sync-request-most' bytes of the JSON sent,
+escapes and all, as `techo-sync-request-object' builds it).  The props
+are not judged: the server counts them as it stores them, which a
+client cannot compute (`techo-sync-props-most').  From the prototype's
+`techo-body-precheck'.  Pure."
+  (let* ((title (plist-get value :title)) (body (plist-get value :body))
+         (tags (plist-get value :tags))
+         (object (techo-sync-request-object
+                  (if base (list :machine 'upload :base base) (list :machine 'create))
+                  value)))
+    (cl-flet ((past (rule most size)
+                (and (> size most) (list :rule rule :limit most :size size))))
+      (cond ((not (techo-note-v7-p (plist-get value :id))) (list :rule 'id-not-v7))
+            ((or (string-search "\0" title) (string-search "\0" body)) (list :rule 'nul))
+            ((and (vectorp tags) (past 'tags-too-many techo-sync-tags-most (length tags))))
+            ((and (vectorp tags)
+                  (past 'tag-too-long techo-sync-tag-most
+                        (apply #'max 0 (mapcar #'length tags)))))
+            ((past 'title-too-long techo-sync-title-most (length title)))
+            ((past 'body-too-large techo-sync-body-most
+                   (string-bytes (encode-coding-string body 'utf-8 t))))
+            ((past 'request-too-large techo-sync-request-most
+                   (string-bytes (json-serialize object))))))))
+
+(defun techo-sync--limit-words (held)
+  "Return HELD, a limit `techo-sync-precheck' names, in words for the person.
+What of the Note passes which limit, and by how much.  Pure."
+  (let ((size (plist-get held :size)) (most (plist-get held :limit)))
+    (pcase (plist-get held :rule)
+      ('title-too-long (format "its title is %d characters, more than the server's %d" size most))
+      ('body-too-large (format "its body is %d bytes, more than the server's %d" size most))
+      ('request-too-large (format "its request is %d bytes, more than the server's %d" size most))
+      ('tags-too-many (format "it has %d tags, more than the server's %d" size most))
+      ('tag-too-long (format "a tag of it is %d characters, more than the server's %d" size most))
+      ('id-not-v7 "its ID is not a version 7 UUID")
+      ('nul "its title or body holds the character U+0000"))))
+
+(defun techo-sync--held-words (record held)
+  "Return the words told when RECORD's save is held for HELD, a limit.
+The Note's name, the limit and the size, and that no save of it goes
+till one is within that limit.  Pure."
+  (format "%s is saved here but not sent: %s.  No save of it is sent till one is within that \
+limit" (techo-sync--name record) (techo-sync--limit-words held)))
+
+(defun techo-sync-precheck-hold (record)
+  "Return the limit RECORD's latest save is held for, while it stands; or nil.
+A save past a limit (`techo-sync-precheck') is taken and kept, never
+sent (the owner's decision 7): the record's `:prechecked' names the
+limit, the size and the hash of the bytes it was judged on.  It stands
+while the record's `:hash' is that hash: a later save is judged again,
+and a write of another version, a merge or an undo makes other bytes,
+which are judged when they would be sent (`techo-sync--freeze-held')."
+  (let ((held (plist-get record :prechecked)))
+    (and held (equal (plist-get held :hash) (plist-get record :hash)) held)))
+
+(defun techo-sync--held-again (record)
+  "Return RECORD with a hold that stands judged again on the base it has now.
+A save judged as a create, or on a base a step has since moved, may
+be within every limit as it would now be sent: the hold goes.  Or its
+size is another: the hold says so.  RECORD with no hold standing is
+returned as it is.  Pure."
+  (if (not (techo-sync-precheck-hold record))
+      record
+    (let ((held (techo-sync-precheck (plist-get record :save) (techo-sync--save-base record))))
+      (plist-put record :prechecked
+                 (and held (append held (list :hash (plist-get record :hash))))))))
+
+(defun techo-sync--save-base (record)
+  "Return the base of a write of RECORD's latest save: nil for a create."
+  (and (eq (plist-get record :machine) 'upload) (plist-get record :base)))
+
+(defun techo-sync--prechecked (record value)
+  "Return RECORD, its latest save VALUE, with the hold that save has.
+VALUE past a limit (`techo-sync-precheck', on the record's base) holds
+it: `:prechecked', with the record's `:hash', and the person is told,
+once for each save; else no hold.  RECORD is not changed."
+  (let ((held (techo-sync-precheck value (techo-sync--save-base record))))
+    (when held (techo-sync--log 'refused "%s" (techo-sync--held-words record held)))
+    (plist-put (copy-sequence record) :prechecked
+               (and held (append held (list :hash (plist-get record :hash)))))))
+
+(defun techo-sync--freeze-held (id record event)
+  "Hold node ID's latest save, RECORD's, if EVENT would freeze it past a limit.
+An upload's dispatch from `idle' freezes the latest save into a
+replace: judged again on the base it goes on top of now, which may
+have moved since the save.  Held, the record keeps the hold
+\(`techo-sync-precheck-hold'), the person is told, and nothing is
+sent.  Return non-nil when held.  A create's freeze, from `queued', is
+not judged again: a create depends on no base, and every save of it
+was judged as it was taken (slice M3a1, round 2)."
+  (when (and (eq event 'dispatch) (eq (plist-get record :state) 'idle))
+    (let ((held (techo-sync-precheck (plist-get record :save) (techo-sync--save-base record))))
+      (when held
+        (techo-store-put-record techo-sync--store id
+                                (plist-put record :prechecked
+                                           (append held (list :hash (plist-get record :hash)))))
+        (techo-sync--log 'refused "%s" (techo-sync--held-words record held))
+        t))))
 
 (defun techo-sync-get-request (id)
   "Return the read of node ID's head: the restore mark's read of its node."
@@ -1148,26 +1352,28 @@ each, as a plist (`techo-sync-head-past-p' the first):
                          revision past it.
   (:fact life-changed)   HEAD is in another state or under another
                          parent: a hand-off.
+  (:fact merge-conflict :reason content-type)
+                         HEAD's content type is not BASE's: what its
+                         body is changed, which no merge decides
+                         (slice M3a1).
   (:fact merge-conflict :reason R ...)
                          both sides changed the same body lines
                          (`prose', with the merge's :hunks, or
                          :too-large and the cells it needed), the tags
-                         (`tags') or the title (`title'), first found in
-                         that order.
+                         (`tags'), the title (`title') or the TECHO_AT
+                         (`at', slice M3a1), first found in that order.
   (:fact merge-kept :merged SAVE)
                          the merge is SAVE as it is: the server holds
                          nothing the save lacks.
   (:fact merge-changes :merged V :hunks H)
-                         V is SAVE with the merged body, title and
-                         tags, and HEAD's props (TECHO_AT), which the
-                         upload never sends, so only HEAD changes; H
-                         the body's hunks, nil when one side alone
-                         changed it.
+                         V is SAVE with the merged body, title, tags
+                         and TECHO_AT; H the body's hunks, nil when one
+                         side alone changed it.
 
 The body merges line by line (`techo-note-merge-body') when both
-sides changed it; the title as one value; the tags as a set, a change
-on both sides being for a person to decide (`techo-sync--merge-tags').
-Pure."
+sides changed it; the title and the TECHO_AT each as one value; the
+tags as a set, a change on both sides being for a person to decide
+\(`techo-sync--merge-tags').  Pure."
   (if (not (techo-sync-head-past-p (or expected (plist-get base :revision)) head))
       '(:fact fault)
     (let ((body (techo-sync--merge-body (plist-get base :body) (plist-get save :body)
@@ -1175,20 +1381,25 @@ Pure."
           (tags (techo-sync--merge-tags (plist-get base :tags) (plist-get save :tags)
                                         (plist-get head :tags) ack))
           (title (techo-sync--merge-scalar (plist-get base :title) (plist-get save :title)
-                                           (plist-get head :title))))
+                                           (plist-get head :title)))
+          (at (techo-sync--merge-scalar (techo-sync--at base) (techo-sync--at save)
+                                        (techo-sync--at head))))
       (cond
        ((not (and (equal (plist-get head :state) (plist-get base :state))
                   (equal (plist-get head :parent) (plist-get base :parent))))
         '(:fact life-changed))
+       ((not (equal (plist-get head :content-type) (plist-get base :content-type)))
+        '(:fact merge-conflict :reason content-type))
        ((plist-get body :too-large)
         (list :fact 'merge-conflict :reason 'prose :too-large (plist-get body :too-large)))
        ((plist-get body :conflict)
         (list :fact 'merge-conflict :reason 'prose :hunks (plist-get body :conflict)))
        ((null tags) '(:fact merge-conflict :reason tags))
        ((null title) '(:fact merge-conflict :reason title))
+       ((null at) '(:fact merge-conflict :reason at))
        ((and (equal (plist-get body :merged) (plist-get save :body))
              (equal (car title) (plist-get save :title))
-             (equal (plist-get (techo-sync--node-value head) :props) (plist-get save :props))
+             (equal (car at) (techo-sync--at save))
              (techo-sync--same-raw
               (techo-sync--effective-tags (car tags) (plist-get head :tags) ack)
               (techo-sync--effective-tags (plist-get save :tags) (plist-get head :tags) ack)))
@@ -1198,9 +1409,7 @@ Pure."
                                       (plist-put :body (plist-get body :merged))
                                       (plist-put :title (car title))
                                       (plist-put :tags (car tags))
-                                      ;; The upload never sends props: the server's.
-                                      (plist-put :props (plist-get (techo-sync--node-value head)
-                                                                   :props)))
+                                      (plist-put :props (and (car at) (list (cons 'at (car at))))))
                 :hunks (plist-get body :hunks)))))))
 
 ;;;; Facts
@@ -1630,9 +1839,12 @@ facts of a revision's copy are not computed: this slice reads none."
         (add 'syncing))
       (pcase event
         ((or 'save 'save-title 'save-tags)
-         ;; The save after this event: the one field it writes.
+         ;; The save after this event: the field it writes, a `save' its
+         ;; body and its TECHO_AT (`write-text', slice M3a1).
          (let* ((key (pcase event ('save :body) ('save-title :title) (_ :tags)))
-                (after (plist-put (copy-sequence save) key (plist-get new key))))
+                (after (plist-put (copy-sequence save) key (plist-get new key)))
+                (after (if (eq event 'save) (plist-put after :props (plist-get new :props))
+                         after)))
            (when (and (plist-get record :refused)
                       (not (techo-sync--holds
                             after (plist-get (plist-get record :refused) :value))))
@@ -1928,7 +2140,11 @@ slice cannot work out signals `techo-sync-outside-slice'."
            (push effect sends))
           ('set-identity (put :id (plist-get (techo-sync--need context :value) :id)))
           ('set-save (put :save (techo-sync--need context :value)))
-          ('write-text (setq record (techo-sync--save-field record context :body)))
+          ;; The text: the body and, a Note's other content the upload
+          ;; sends with it, its TECHO_AT (slice M3a1).
+          ('write-text (setq record (techo-sync--save-field
+                                     (techo-sync--save-field record context :body)
+                                     context :props)))
           ('write-title (setq record (techo-sync--save-field record context :title)))
           ('write-tags (setq record (techo-sync--save-field record context :tags)))
           ('write-generation (put :generation (1+ (or (plist-get old :generation) 0))))
@@ -2048,6 +2264,8 @@ slice cannot work out signals `techo-sync-outside-slice'."
         (let ((rids (mapcar (lambda (g) (plist-get g :rid)) (plist-get record :given-up))))
           (put :kept (seq-filter (lambda (kept) (member (plist-get kept :rid) rids))
                                  (plist-get record :kept))))))
+    ;; A hold judged on another base is judged again on this one (M3a1).
+    (setq record (techo-sync--held-again record))
     ;; A base the step made may hold the revision the feed left waiting.
     (list (techo-sync-behind-settled record) (nreverse sends))))
 
@@ -2243,10 +2461,14 @@ With no row for an event the client raises itself
 \(`techo-sync--client-events') the Note waits (`techo-sync--wait');
 with no row for any other, or values this slice cannot compute, it
 stops.  Either way nothing changes but its mark.  Any step a waiting
-Note takes ends the wait."
+Note takes ends the wait.  A dispatch that would freeze a save past a
+limit is no step: the save is held instead (`techo-sync--freeze-held',
+slice M3a1)."
   (let* ((record (techo-sync-record id))
-         (taken (techo-sync--take record event context)))
+         (held (techo-sync--freeze-held id record event))
+         (taken (and (not held) (techo-sync--take record event context))))
     (cond
+     (held nil)
      ((and (plist-get taken :no-row) (memq event techo-sync--client-events))
       (techo-sync--wait id event context taken))
      ((plist-get taken :stop)
@@ -2466,6 +2688,14 @@ A write that would carry no restore mark stops the Note instead
            (techo-sync--log 'refused "%s is in the server's trash, which refused the save: its \
 text is kept here, and nothing can be sent to it while it is trashed"
                             (techo-sync--name record)))
+          ((and (equal (alist-get 'code (techo-sync--json (plist-get context :answer)))
+                       "props_too_large")
+                (eq state 'refused))
+           ;; Slice M3a1: the one limit judged only by the server, as it
+           ;; stores the props (`techo-sync-props-most').
+           (techo-sync--log 'refused "%s: the server refused the save: its props are more than %d \
+bytes as the server stores them (413 props_too_large).  The file is kept as it is, and nothing is \
+sent again till a save that differs" (techo-sync--name record) techo-sync-props-most))
           ((and (eq state 'refused) (plist-get context :answer))
            (let* ((answer (plist-get context :answer))
                   (json (techo-sync--json answer)))
@@ -2491,12 +2721,17 @@ the Note and save again"
 The base, with its state and parent, the latest save, the agreement
 and the tag correspondence go to the upload machine, as note-create.md
 says.  So do a revision the feed left waiting past the base
-\(`:behind') and a node gone on the server (`:gone')."
+\(`:behind'), a node gone on the server (`:gone') and a latest save
+held for a limit (`:prechecked', slice M3a1), judged again on the
+base, as the replace it now is (`techo-sync--held-again')."
   (let ((created (techo-sync-record id)))
     (techo-store-put-record
      techo-sync--store id
-     (append
-      (list :id id :file (plist-get created :file) :hash (plist-get created :hash)
+     ;; Judged as a create, a hold is judged again as the replace it is now.
+     (techo-sync--held-again
+      (append
+       (list :id id :file (plist-get created :file) :hash (plist-get created :hash)
+            :prechecked (plist-get created :prechecked)
             :machine 'upload :state (plist-get techo-machine-upload :initial)
             :save (plist-get created :save) :base (plist-get created :base)
             :agreed (plist-get created :agreed)
@@ -2508,7 +2743,7 @@ says.  So do a revision the feed left waiting past the base
             :sends 0 :generation 0)
       ;; The step that made the base settled `:behind' already.
       (cl-loop for key in '(:behind :gone)
-               when (plist-get created key) append (list key (plist-get created key)))))
+               when (plist-get created key) append (list key (plist-get created key))))))
     (techo-sync--log 'step "%s: created at revision %s; the upload machine \
 takes it" (techo-sync--name created)
                      (plist-get (plist-get created :base) :revision))))
@@ -2863,8 +3098,11 @@ facts that changed, in the store's order."
 Nothing holds it back: it is not stopped, its ID is in no other file,
 it is not in review (`:review') nor to settle since the feed started
 again (`:settle': its base is in doubt till its read), nothing of it
-is out or owed, and no backoff of it runs."
+is out or owed, no backoff of it runs, and its latest save is held for
+no limit (`techo-sync-precheck-hold', slice M3a1): nothing of such a
+Note goes, its merge's write neither, till a save within the limit."
   (and record
+       (not (techo-sync-precheck-hold record))
        (not (plist-get record :stopped)) (not (plist-get record :conflict))
        (not (plist-get record :review)) (not (plist-get record :settle))
        (not (plist-get record :in-flight)) (not (plist-get record :owed))
@@ -2898,7 +3136,9 @@ A request ID made for it and never sent is made anew."
 A create's reads after a restore are dispatched as its sends are; an
 upload's, its node read again and its lookup, go again as after a
 timeout, the models' `recover'.  A waiting Note is due nothing: the
-event it waits on goes again only on new facts (`techo-sync--tried-again')."
+event it waits on goes again only on new facts (`techo-sync--tried-again').
+Nor is a Note whose latest save is held for a limit
+\(`techo-sync--may-step-p', slice M3a1)."
   (and (techo-sync--may-step-p record) (not (plist-get record :waiting))
        (pcase (cons (plist-get record :machine) (plist-get record :state))
          ((or '(create . queued) '(create . creating)) 'dispatch)
@@ -3421,9 +3661,12 @@ synced until one is removed or given a new ID"
            (let ((id (plist-get value :id)))
              (techo-store-put-record
               techo-sync--store id
-              (list :id id :file truename :machine 'create
-                    :state (plist-get techo-machine-create :initial)
-                    :hash (plist-get read :hash) :sends 0))
+              ;; A first save past a limit makes no create (slice M3a1).
+              (techo-sync--prechecked
+               (list :id id :file truename :machine 'create
+                     :state (plist-get techo-machine-create :initial)
+                     :hash (plist-get read :hash) :sends 0)
+               value))
              (techo-sync--step id 'capture (list :value value))))
           (t (setq known (techo-sync--conflict-settled known))
              (if (plist-get known :conflict)
@@ -3434,39 +3677,53 @@ synced until one is removed or given a new ID"
                (techo-sync--save-events known value (plist-get read :hash)))))
     (techo-sync--pump)))
 
+(defun techo-sync--stopped-save (record value events)
+  "Return RECORD, a stopped Note's, with the save VALUE as its latest save.
+RECORD holds VALUE's bytes' hash already.  EVENTS, what the save
+changed, are taken through the table as any save's are, the stop kept;
+when no row takes one, VALUE is kept as a held review keeps a save
+\(`techo-sync--review-save').  Either way the record's `:save' and
+`:hash' are of one save (slice M3a1, round 2): a resume sends VALUE, or
+nothing, never an older save under VALUE's bytes."
+  (let ((stepped record))
+    (dolist (event events)
+      (when stepped
+        (let ((taken (techo-sync--take stepped event (list :value value))))
+          (setq stepped (and (not (plist-get taken :stop)) (plist-get taken :record))))))
+    (or stepped (techo-sync--review-save record value))))
+
 (defun techo-sync--save-events (record value hash)
   "Feed RECORD's machine what the save VALUE, its bytes hashing to HASH, changed.
 All of one save's events are taken together, or none of them.  A save
 whose Note is not the merge, in body, title, tags or anything else it
 projects to, drops the merge's undo record (`:merge'): the file no
 longer holds the merge, so a record kept can always be undone
-\(`techo-sync-undo-problem')."
+\(`techo-sync-undo-problem').  The upload's `save' is a change of the
+body or of TECHO_AT, which a replace sends as its props (slice M3a1).
+The save is judged against the server's limits first
+\(`techo-sync--prechecked'): one past a limit is taken and kept all the
+same, held, and nothing of the Note is sent till a save within it."
   (let* ((id (plist-get record :id)) (old (plist-get record :save))
          (merged (plist-get (plist-get record :merge) :merged))
          (record (plist-put (copy-sequence record) :hash hash))
          (record (if (and merged (not (equal value merged)))
                      (plist-put record :merge nil)
                    record))
+         (record (techo-sync--prechecked record value))
          (events
           (if (eq (plist-get record :machine) 'create)
               (unless (techo-sync--holds value old) '(save))
-            (cl-loop for (key . event) in '((:body . save) (:title . save-title)
-                                            (:tags . save-tags))
-                     unless (equal (plist-get value key) (plist-get old key))
-                     collect event))))
+            (append (unless (and (equal (plist-get value :body) (plist-get old :body))
+                                 (equal (techo-sync--at value) (techo-sync--at old)))
+                      '(save))
+                    (cl-loop for (key . event) in '((:title . save-title) (:tags . save-tags))
+                             unless (equal (plist-get value key) (plist-get old key))
+                             collect event)))))
     (cond
      ((plist-get record :stopped)
-      (techo-store-put-record techo-sync--store id record)
+      (techo-store-put-record techo-sync--store id (techo-sync--stopped-save record value events))
       (techo-sync--log 'user "%s is stopped; the save was not sent"
                        (techo-sync--name record)))
-     ;; The upload machine sends prose, title and tags; not props.
-     ((and (eq (plist-get record :machine) 'upload)
-           (not (and (equal (plist-get old :props) (plist-get value :props))
-                     (member (plist-get value :content-type)
-                             (list :keep (plist-get (plist-get record :base)
-                                                    :content-type))))))
-      (techo-sync--stop id "a change of TECHO_AT or the content type is not \
-in this slice" :hash hash))
      ((and events (techo-sync--held-review-p record))
       ;; No row takes a save there (`base-mark-stale'): it is kept as a
       ;; review keeps one, and nothing is sent till resolved (M2b5).
@@ -3535,7 +3792,9 @@ state this slice sends nothing from stays stopped, saying why.  A Note
 in review (`:review') stays so, its reason and its ways out said
 again (`techo-sync-resolve'); a stop or a wait it has goes, so a
 resolve can take it.  A write into its file held by a buffer is said
-instead, in its words (`techo-sync--intent-words').  One event, with
+instead, in its words (`techo-sync--intent-words').  A latest save
+held for a limit stays held, and is said (`techo-sync-precheck-hold',
+slice M3a1).  One event, with
 what it sends.  During the client-wide wait the server is tried now,
 with one request (`techo-sync--ask-now').  When no store opens,
 return why (`techo-sync--command')."
@@ -3574,6 +3833,9 @@ See `techo-sync-resume'."
                         (techo-sync--why record (plist-get record :state) nil)))
      (t (techo-sync--carry-on record)))
     (when held (techo-sync--log 'user "%s waits: %s" (techo-sync--name record) held))
+    ;; A save held for a limit stays so: a resume sends none of it (M3a1).
+    (let ((limit (techo-sync-precheck-hold (techo-sync-record (plist-get record :id)))))
+      (when limit (techo-sync--log 'user "%s" (techo-sync--held-words record limit))))
     (techo-sync--pump)))
 
 (defun techo-sync--carry-on (record)
@@ -4868,7 +5130,8 @@ row for a save in it."
 (defun techo-sync--review-save (record value)
   "Return RECORD, in a held request's review, with the save VALUE kept.
 A shell departure (M2b5): what the review rows write for a save, the
-table having none here (`techo-sync--held-review-p').  VALUE is the
+table having none here (`techo-sync--held-review-p'); and for a stopped
+Note's save no row takes (`techo-sync--stopped-save').  VALUE is the
 latest save and the generation moves on; a tag acknowledgment goes
 unless VALUE's raw tags are the same set as the save's before.
 Nothing is sent: the review holds the Note till resolved, which sends
@@ -4899,11 +5162,30 @@ into the %s Note, and taking the server's version leaves the Note behind, %s"
                 change change change)
       "")))
 
+(defconst techo-sync--foreign-ways-out
+  "M-x techo-sync-resolve keeps the file and sends it as text/org on top of the server's \
+version; the server's version cannot be taken into the file, as an Org file holds only text/org"
+  "The ways out of a review of a content type that is not Org (slice M3a1).")
+
+(defun techo-sync--ways-out (node)
+  "Return the ways out of a review decided on NODE, in words.
+Both (`techo-sync--review-ways-out'); only keeping the file when NODE
+is not Org (`techo-sync--foreign-ways-out', slice M3a1), for no Org
+file holds it."
+  (if (techo-sync--foreign-p node) techo-sync--foreign-ways-out techo-sync--review-ways-out))
+
+(defun techo-sync--revision-words (node)
+  "Return NODE's revision, and its content type when it is not Org, in words."
+  (if (techo-sync--foreign-p node)
+      (format "%s, %s, not Org" (plist-get node :revision) (plist-get node :content-type))
+    (plist-get node :revision)))
+
 (defun techo-sync--review-words (record decision)
   "Return the words of RECORD's review for DECISION, Decide's conflict.
 What both sides changed, from which revision to which, or for a
 request held back after a restore, that the server's version is not
-as it was; and the two ways out (`techo-sync-resolve')."
+as it was; and the ways out (`techo-sync-resolve'), those the
+server's version allows (`techo-sync--ways-out', slice M3a1)."
   (let ((name (techo-sync--name record))
         (since (plist-get (plist-get record :base) :revision))
         (now (plist-get (plist-get record :head) :revision)))
@@ -4912,12 +5194,19 @@ as it was; and the two ways out (`techo-sync-resolve')."
             (pcase (plist-get decision :reason)
               ((guard (plist-get decision :restored))
                (format "held its write on revision %s back when the server was restored, \
-and the server's version is not as it was then (it holds revision %s)%s" since now
+and the server's version is not as it was then (it holds revision %s)%s" since
+                       (techo-sync--revision-words (plist-get record :head))
                        (techo-sync--life-words (plist-get record :base)
                                                (plist-get record :head))))
+              ('content-type
+               (format "is %s on the server since its revision %s, where revision %s was %s"
+                       (plist-get (plist-get record :head) :content-type) now since
+                       (plist-get (plist-get record :base) :content-type)))
               ('title (format "and the server's revision %s both changed the title of \
 revision %s" now since))
               ('tags (format "and the server's revision %s both changed the tags of \
+revision %s" now since))
+              ('at (format "and the server's revision %s both changed the TECHO_AT of \
 revision %s" now since))
               ((guard (plist-get decision :refused))
                (format "and the server's revision %s merge into what the file cannot hold \
@@ -4928,7 +5217,7 @@ revision %s" now since))
                              (plist-get decision :too-large) techo-note-merge-cells)
                    (format "and the server's revision %s changed the same lines of revision %s"
                            now since))))
-            techo-sync--review-ways-out)))
+            (techo-sync--ways-out (plist-get record :head)))))
 
 (defun techo-sync--reviewed (record before decision mark)
   "Return RECORD, its step from state BEFORE taken, with the review it is in.
@@ -4936,7 +5225,8 @@ A step into the upload's `review' from another state, on DECISION, a
 conflict Decide found, or a request held back after a restore that
 never landed, on a node not as it was (`:restored', M2b5): the record
 keeps its `:review', what a resolve needs (`techo-sync-review-of'):
-the reason, `prose', `title' or `tags', none for the held request,
+the reason, `prose', `title', `tags', `at' or `content-type' (slice
+M3a1), none for the held request,
 whose review is `restored'; the head's revision and the words; the
 head, the server's version the review was decided on; MARK, the
 restore mark that read was judged under, the mark synced to.  A step
@@ -4981,7 +5271,9 @@ Pure.  One of:
                     the person the revision the Note held is lost."
   (let* ((base (plist-get record :base))
          (held (plist-get base :revision)) (now (plist-get node :revision))
-         (name (techo-sync--name record)))
+         (name (techo-sync--name record))
+         ;; A version that is not Org is named, and cannot be taken (M3a1).
+         (holds (techo-sync--revision-words node)) (ways (techo-sync--ways-out node)))
     (cond ((null mark)
            (cons 'unmarked (format "%s: its read showed no restore mark (a proxy may \
 strip it), so it settles nothing; it is read again at the next poll" name)))
@@ -4993,14 +5285,14 @@ strip it), so it settles nothing; it is read again at the next poll" name)))
                  (list :revision now
                        :words (format "%s has a local edit made on revision %s, which the \
 server no longer holds (it holds revision %s); nothing is sent or written: %s"
-                                      name held now techo-sync--review-ways-out)
+                                      name held holds ways)
                        :node node :mark mark)))
           ((and disk (not (equal disk (plist-get record :agreed-hash))))
            (cons 'review
                  (list :revision now
                        :words (format "%s changed on disk since revision %s, which the \
 server no longer holds (it holds revision %s); nothing is sent or written: %s"
-                                      name held now techo-sync--review-ways-out)
+                                      name held holds ways)
                        :node node :mark mark)))
           (t (cons 'taken (format "%s: the server no longer holds revision %s, which the \
 Note held; its file now holds the server's revision %s" name held now))))))
@@ -5061,6 +5353,11 @@ added.  Pure."
                                          "its review was resolved, and the next poll reads it"))))
     record))
 
+(defun techo-sync--unheld (record)
+  "Return RECORD with no save held for a limit (`:prechecked'): RECORD itself.
+A key it does not hold is not added."
+  (if (plist-get record :prechecked) (plist-put record :prechecked nil) record))
+
 (defun techo-sync-resolved (record text)
   "Return RECORD, in review, resolved to keep its file, whose text is TEXT.
 The Note rests on the server's version the review was decided on, its
@@ -5077,14 +5374,19 @@ a start again since the review put its node in doubt, so nothing is
 sent till the Note's read settles it.  A revision the feed left
 waiting past the review's node still waits; one the node holds waits
 no more (`techo-sync-behind-settled').  The file is not changed.  TEXT
-is one `techo-sync-resolve-problem' passes.  Pure."
+is one `techo-sync-resolve-problem' passes, so within every limit: no
+save is held (`:prechecked').  A version the file cannot take, one that
+is not Org (`techo-sync--foreign-p', slice M3a1), means nothing for it:
+no agreement, so the file is an edit to send, as text/org.  Pure."
   (let* ((review (techo-sync-review-of record))
          (agreed (techo-sync--agreed-for (plist-get review :node) text)))
     (thread-first (techo-sync--review-ended record)
                   (plist-put :base (plist-get review :node))
                   (plist-put :base-mark (plist-get review :mark))
                   (plist-put :agreed (plist-get agreed :value))
-                  (plist-put :agreed-hash (techo-sync--text-hash (plist-get agreed :text)))
+                  (plist-put :agreed-hash (and (plist-get agreed :text)
+                                               (techo-sync--text-hash (plist-get agreed :text))))
+                  (techo-sync--unheld)
                   (plist-put :save (plist-get (techo-note-project text) :value))
                   (plist-put :hash (techo-sync--text-hash text))
                   (techo-sync-behind-settled))))
@@ -5107,21 +5409,26 @@ older mark: its Note is to settle, and sends nothing till its read
 does); a request of it is out or owed; keeping
 the file, a buffer has unsaved edits, for the saved text is what
 goes; the file cannot be read, is
-not valid text, or is no Note this slice syncs; keeping the file, its
-TECHO_AT or content type is not the server version's, which keeping
-would never send, as a save that changes either stops a Note; the
+not valid text, or is no Note this slice syncs; taking the server's
+version, it is not Org (`techo-sync--foreign-p'), which no Org file
+holds; keeping the file, it is past a limit of the server's
+\(`techo-sync-precheck'), so it would never be sent (slice M3a1); the
 server's version cannot be written into it.  Taking the server's
-version, a buffer's edits hold its write, as they hold a feed
-write's, and the server's TECHO_AT replaces the file's.  GONE non-nil:
-nothing is at the file's name, deleted here, and that is said in place
-of a file that cannot be read, with the way out (slice M2d2).  Pure."
+version, a buffer's edits hold its write, as they hold a feed write's.
+Keeping the file sends its TECHO_AT, and sends it as text/org on a
+version that is not Org (slice M3a1).  GONE non-nil: nothing is at the
+file's name, deleted here, and that is said in place of a file that
+cannot be read, with the way out (slice M2d2).  Pure."
   (let* ((name (techo-sync--name record))
          (review (techo-sync-review-of record))
+         (node (plist-get review :node))
          (hold (techo-sync--own-hold record))
          (text (plist-get read :text))
          (projected (and text (techo-note-project text)))
-         (agreed (and (plist-get review :node) (plist-get projected :value)
-                      (techo-sync--agreed-for (plist-get review :node) text))))
+         (agreed (and node (plist-get projected :value) (not (techo-sync--foreign-p node))
+                      (techo-sync--agreed-for node text)))
+         (limit (and node (not theirs) (plist-get projected :value)
+                     (techo-sync-precheck (plist-get projected :value) node))))
     (cond ((null review)
            (format "%s is not in review: there is nothing to resolve" name))
           ((null (plist-get review :node))
@@ -5155,16 +5462,13 @@ sends the saved file" name))
           ((plist-get projected :refused)
            (format "%s is not a Note this slice can sync (%s): fix it, then resolve" name
                    (techo-sync--refusal-words projected)))
-          ((and (not theirs)
-                (let ((value (plist-get projected :value)) (node (plist-get review :node)))
-                  (not (and (equal (plist-get value :props)
-                                   (plist-get (techo-sync--node-value node) :props))
-                            (member (plist-get value :content-type)
-                                    (list :keep (plist-get node :content-type)))))))
-           ;; As a save that changes either stops a Note (`techo-sync--save-events').
-           (format "%s: a change of TECHO_AT or the content type is not in this slice, \
-and keeping the file would never send it: put it back, or take the server's version \
-with C-u M-x techo-sync-resolve" name))
+          ((and theirs (techo-sync--foreign-p node))
+           (format "the server's version of %s is %s, not Org, which Techo does not write into \
+an Org file: keep the file instead, with M-x techo-sync-resolve, which sends it as text/org"
+                   name (plist-get node :content-type)))
+          (limit
+           (format "%s cannot be resolved keeping the file: %s; bring it within that limit and \
+save, then resolve" name (techo-sync--limit-words limit)))
           ((plist-get agreed :refused)
            (format "the server's version cannot be written into %s (%s): forget the \
 Note, then enrol it again" name (techo-sync--refusal-words agreed))))))
@@ -5289,7 +5593,9 @@ In words for the person: a write into its file held by a buffer
 the feed started again (`:review'), its node gone on the server
 \(`:gone'), to settle since the feed started again and held (`:settle'
 with `:behind'): its read held, or, read, its write held (`:settle'
-`read'); or a newer revision waiting (`:behind').  With no store open,
+`read'); its latest save held for a limit, of which nothing is sent
+till a save within it (`techo-sync-precheck-hold', slice M3a1); or a
+newer revision waiting (`:behind').  With no store open,
 nil: no store is opened.  Interactively, on the file the current
 buffer visits, TELL is non-nil: the person is told that, and also why
 the feed stopped (`techo-sync-feed-stop') and why nothing is sent now,
@@ -5316,7 +5622,9 @@ See `techo-sync-behind'.  FILE may also be the name a Note had before
 its text went to its local trash (slice M2d1)."
   (let ((record (and techo-sync--store (or (techo-sync--record-of-file file)
                                            (techo-sync--record-of-trashed file)))))
-    (cond ((plist-get (plist-get record :intent) :held) (techo-sync--intent-words record))
+    (techo-sync--and-held-words
+     record
+     (cond ((plist-get (plist-get record :intent) :held) (techo-sync--intent-words record))
           ;; Its file deleted here: what holds it or brings it back (M2d2).
           ((and record (techo-sync--deleted-here-p record))
            (format "%s%s" (if (plist-get record :behind)
@@ -5340,7 +5648,18 @@ its text went to its local trash (slice M2d1)."
           ((plist-get record :behind)
            (format "revision %s waits: %s"
                    (plist-get (plist-get record :behind) :revision)
-                   (plist-get (plist-get record :behind) :why))))))
+                   (plist-get (plist-get record :behind) :why)))))))
+
+(defun techo-sync--and-held-words (record why)
+  "Return WHY, a reason RECORD's Note is behind, with its hold for a limit.
+Either alone, or both, the hold's last (slice M3a1): a held Note gone
+on the server, or with a newer revision waiting, says both."
+  (let ((held (and record (techo-sync-precheck-hold record))))
+    (if (null held)
+        why
+      (let ((words (format "not sent: %s; no save of it is sent till one is within that limit"
+                           (techo-sync--limit-words held))))
+        (if why (concat why "; " words) words)))))
 
 (defun techo-sync--feed-stop (why)
   "Stop the feed and say WHY.  The stored cursor stays where it was.
@@ -6391,10 +6710,10 @@ the next pump: an answer, a poll, a push."
   "Return why RECORD's file cannot take a merge now, or nil.
 READ is the file as `techo-note-read' gives it, and LOCAL the Note
 value it projects to, nil when it projects to none.  The file is not
-valid text, is no Note this slice syncs, names another ID, or changed
-its TECHO_AT or content type, which the upload never sends
-\(`techo-sync--save-events')."
-  (let ((name (techo-sync--name record)) (save (plist-get record :save)))
+valid text, is no Note this slice syncs, or names another ID.  A
+TECHO_AT changed since is merged as any field (slice M3a1), and the
+content type of an Org file is always sent as text/org."
+  (let ((name (techo-sync--name record)))
     (cond ((plist-get read :refused)
            (format "%s is not valid text (%s): fix it, then poll again" name
                    (techo-sync--refusal-words read)))
@@ -6402,11 +6721,7 @@ its TECHO_AT or content type, which the upload never sends
            (format "%s is not a Note this slice can sync (%s): fix it, then poll again" name
                    (techo-sync--refusal-words (techo-note-project (plist-get read :text)))))
           ((not (equal (plist-get local :id) (plist-get record :id)))
-           (format "%s holds another ID: put it back, then poll again" name))
-          ((not (and (equal (plist-get local :props) (plist-get save :props))
-                     (equal (plist-get local :content-type) (plist-get save :content-type))))
-           (format "%s: a change of TECHO_AT or the content type is not in this slice: put \
-it back, then poll again" name)))))
+           (format "%s holds another ID: put it back, then poll again" name)))))
 
 (defun techo-sync--apply-merge (id)
   "Merge node ID's head into its file again, and write it: the models' `apply'.
@@ -6577,8 +6892,9 @@ merge, written with TEXT's projection, the merge; the merge's undo
 record (`techo-sync--merged'); the intent cleared.  The Note rests on
 the head, and the merge in the file is a local edit on top of it,
 which the next dispatch sends, a new request with a new ID, `If-Match'
-the head's revision.  A step the table has no row for stops the Note,
-its intent cleared: the file holds the merge, the record does not."
+the head's revision; a merge past a limit is held, and said so (slice
+M3a1).  A step the table has no row for stops the Note, its intent
+cleared: the file holds the merge, the record does not."
   (techo-sync--event
    (lambda ()
      (let* ((record (techo-sync-record id))
@@ -6591,13 +6907,23 @@ its intent cleared: the file holds the merge, the record does not."
                                      'apply context)))
        (if (plist-get taken :stop)
            (techo-sync--stop id (plist-get taken :stop) :intent nil)
-         (techo-sync--commit id (plist-put taken :record
-                                           (techo-sync--merged (plist-get taken :record)
-                                                               record intent value hash)))
-         (techo-sync--log 'user "%s: the server's revision %s is merged into the file, \
+         (let* ((merged (techo-sync--merged (plist-get taken :record) record intent value hash))
+                ;; Judged as it is written (M3a1): a merge past a limit is held.
+                (limit (techo-sync-precheck value (techo-sync--save-base merged))))
+           (techo-sync--commit id (plist-put taken :record
+                                             (plist-put merged :prechecked
+                                                        (and limit (append limit (list :hash hash))))))
+           (if limit
+               (techo-sync--log 'user "%s: the server's revision %s is merged into the file, \
+but not sent: %s.  No save of it is sent till one is within that limit; M-x \
+techo-sync-undo-merge puts back what the file held before the merge"
+                                (techo-sync--name record)
+                                (plist-get (plist-get intent :node) :revision)
+                                (techo-sync--limit-words limit))
+             (techo-sync--log 'user "%s: the server's revision %s is merged into the file, \
 which goes to the server as a new edit; M-x techo-sync-undo-merge puts back what the file \
 held before the merge" (techo-sync--name record)
-                          (plist-get (plist-get intent :node) :revision))
+                              (plist-get (plist-get intent :node) :revision))))
          (techo-sync--after-step id (plist-get taken :next) (plist-get taken :sends)
                                  context))))))
 
@@ -6605,12 +6931,10 @@ held before the merge" (techo-sync--name record)
 
 (defun techo-sync--undone-value (merge)
   "Return what undoing MERGE, a Note's undo record (`:merge'), writes.
-The file's projection before the merge, its title, body and tags, with
-the merge's props: the head's TECHO_AT, which the upload never sends,
-so a file holding another could never be resolved by keeping it.
-Pure."
-  (plist-put (copy-sequence (plist-get merge :local)) :props
-             (plist-get (plist-get merge :merged) :props)))
+The file's projection before the merge: its title, body, tags and
+TECHO_AT, which a replace now sends (slice M3a1), so keeping the file
+then sends them all.  Pure."
+  (copy-sequence (plist-get merge :local)))
 
 (defun techo-sync--undone-words (record &optional changed)
   "Return the words of the review RECORD's Note is in once its merge is undone.
@@ -6698,8 +7022,8 @@ settles it" name))
   "Put back what FILE held before its Note's merge, and put the Note in review.
 A merge after a final 412 (`techo-sync--apply-merge') keeps an undo
 record while the file holds it, its request answered or not.  Undone,
-the file holds again its title, body and tags from before the merge,
-with the server's TECHO_AT, written as a feed write is, into an open
+the file holds again its title, body, tags and TECHO_AT from before the
+merge (slice M3a1), written as a feed write is, into an open
 buffer too (`techo-sync--write-undo'), and the Note is in review,
 `undone', on the version it last agreed with the server
 \(`techo-sync-undone-review').  Nothing is sent till the person
@@ -7930,13 +8254,15 @@ is restored" (nth 1 entry) (nth 4 entry)))))
   "Return in words the hold on RECORD that a restore may not go over; or nil.
 The owner's list (2026-12-17): a stop, its ID in two files, a review,
 a write into its file not acknowledged, a create not settled, a request
-out, an edit not sent, a request given up, any other request not
-settled.  A restore writes the server's version and agrees it, so each
-would be lost or crossed.  What ends by itself says when the restore
-can go: a write's recovery, a create once taken, a request once
-answered, an edit not sent once it is.  What does not, a merge that
-waits for the file or a save the server refused among them, gives the
-way out that works with no file (`techo-sync--deleted-way-out').  Pure."
+out, a save held for a limit (slice M3a1), an edit not sent, a request
+given up, any other request not settled.  A restore writes the
+server's version and agrees it, so each would be lost or crossed.
+What ends by itself says when the restore can go: a write's recovery,
+a create once taken, a request once answered, an edit not sent once
+it is.  What does not, a merge that waits for the file or a save the
+server refused among them, gives the way out that works with no file
+\(`techo-sync--deleted-way-out'), and so does a save held for a limit,
+which never goes by itself.  Pure."
   (let ((out (techo-sync--deleted-way-out record)))
     (cond ((plist-get record :stopped)
            (format "it is stopped (%s); %s" (plist-get record :stopped) out))
@@ -7956,6 +8282,10 @@ way out that works with no file (`techo-sync--deleted-way-out').  Pure."
 file; %s" out))
           ((eq (plist-get record :state) 'refused)
            (format "the server refused its last edit, which a restore would replace; %s" out))
+          ;; Held for a limit, it never goes by itself (slice M3a1).
+          ((techo-sync-precheck-hold record)
+           (format "it holds a save not sent, as %s, and a restore would replace it; %s"
+                   (techo-sync--limit-words (techo-sync-precheck-hold record)) out))
           ((techo-sync-pending-p record)
            "it holds an edit not sent yet, which goes to the server first: restore it once that \
 is answered")

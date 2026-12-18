@@ -144,7 +144,6 @@ carries it on):
 | A `201` or `200` with no revision | not taken |
 | A request the transport refuses | a URL or header that is not ASCII, a body that is not UTF-8 bytes; url.el while `url-debug` is on |
 | An error in the shell while taking an answer | the request is cleared |
-| A change of `TECHO_AT` or the content type after the create | the upload machine sends no props |
 
 An answer that arrives for a stopped Note still goes through its table,
 so what the server did is settled; when no row takes it, it is kept in
@@ -413,7 +412,8 @@ that version into the file, as a feed write does, and sends nothing.
 |---|---|
 | unsaved edits in a buffer, keeping the file | refused: save first |
 | a request out, a stop, a Note not in review | refused, with the reason |
-| a `TECHO_AT` or content type the file changed, keeping the file | refused: upload never sends them. Taking the server's version is allowed |
+| a file past the title, body or request limit, keeping it | refused: bring it within the limit and save ([pre-checks](#pre-checks)) |
+| a version that is not Org, taking it | refused: an Org file holds only `text/org`. Keeping the file sends it as `text/org` |
 | a review an earlier build kept, with no version | refused: forget and enrol |
 | a hold on the write, taking the server's version | the review stays and the words say why |
 | a newer revision already waiting | it still waits, and the next poll reads it |
@@ -447,6 +447,8 @@ before the lookups, which must be past every request's revision:
 | the same lines changed, or a merge past 1,000,000 table cells | review `prose` |
 | the title changed on both sides | review `title` |
 | the tags changed on both sides | review `tags`, until M4a |
+| `TECHO_AT` changed on both sides | review `at` (M3a1) |
+| another content type than the base's | review `content-type` (M3a1) |
 
 The merge is by line, from the common base
 (`techo-note-merge-body`, the prototype's; 0.19 s at the bound,
@@ -455,7 +457,8 @@ file can take a write, by the open-buffer rules. The write commits
 an intent first; one commit then takes the apply, the save, and an
 undo record `:merge` (base, local, remote, merged, revision, hunks).
 A crash between is finished or retired at the next
-session, by the file's hash. The merge takes the head's `TECHO_AT`.
+session, by the file's hash. `TECHO_AT` merges as one value (M3a1):
+changed on one side it is taken, on both it is a review.
 
 **What the server is told it agreed to is the head, never the
 merge.** After a keep or an apply the Note rests on the head, and
@@ -466,8 +469,8 @@ have moved, so the client alone never loops. A proxy answering
 `412` falsely while revisions rise is not capped.
 
 A merge is held, and says why once, by unsaved edits, a command
-under way, a file that is not valid Note text, holds another ID, or
-changed `TECHO_AT` or its content type. A review here keeps the
+under way, or a file that is not valid Note text or holds another
+ID. A review here keeps the
 head and its mark, and [resolve](#the-stops) is its way out. A
 restore learnt while a Note is in such a review ends the review:
 the hold decides afresh.
@@ -488,8 +491,8 @@ earlier text on top of it, and `C-u` takes it back.
 | unsaved edits, or a file that no longer holds the merge | refused |
 | a file that cannot take a write | nothing changes; run the undo again |
 
-The undo keeps the server's `TECHO_AT`: upload never sends one, so
-the old value could never be resolved. Any save that changes the
+The undo puts back the file's own `TECHO_AT` (M3a1); keeping the
+file then sends it. Any save that changes the
 Note drops the undo record. A second merge straight after a first
 keeps the first's earlier text, so the undo reaches what the person
 saved. The write's intent commits with the review in one commit; at
@@ -557,6 +560,37 @@ again to move it on ([store.md](store.md#what-is-kept-and-where)). Every
 row of a state the shell carries on from, or reads in for the mark, for
 an event it feeds, reads only facts the shell computes and writes only
 effects it handles (a spec checks the tables).
+
+## Pre-checks
+
+A save the server would refuse for its size is kept in the file and
+not sent (M3a1). `techo-sync-precheck` judges the request as it
+would be sent, built once by `techo-sync-request-object`, so the
+size checked is the size sent.
+
+| Limit | Counted as | Past it |
+|---|---|---|
+| title, 1,000 | code points | held |
+| body, 1,048,576 | bytes of UTF-8 | held |
+| request, 2,097,152 | bytes of the JSON as sent | held |
+| props, 4,096 | as Techo stores them, which a client cannot compute | not judged here: the server's `413` `props_too_large` refuses the save, and the words name the limit |
+| tags, a tag, U+0000, an ID not version 7 | as before | the save is not taken, or the file not enrolled |
+
+- **The hold** (`:prechecked` on the record: rule, limit, size, the
+  hash of the bytes judged). It is said once, naming the limit and
+  the size; `techo-sync-behind` and a resume say it again.
+- **Nothing of a held Note goes:** no older save in its place, no
+  retry, and no merge's write into the file. A merge whose result is
+  past a limit is written and held, and its words say it is not sent.
+- **It is judged again** at a freeze, at the hand-off from the
+  create, and whenever the base moves: a request is a few bytes
+  larger as a create, or on a base with other props.
+- **It ends** when the file takes other bytes: a save within the
+  limit, the server's version, an undo. A restore over a held save
+  is refused.
+- **A save made while a Note is stopped** is the save sent at the
+  resume (M3a1). Before, the save before it was sent and the later
+  one lost to the next feed write.
 
 ## Waiting
 
@@ -897,10 +931,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 692 shell ERT specifications: the shell with a fake
+- `make test` runs 729 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 1102 mutants: 1100 killed, 2
+- [The mutation record](shell-mutations.md): 1160 mutants: 1158 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
@@ -946,7 +980,7 @@ decide each Note's step; around them:
   build left `unknown` taken as settled; `unknown_request`'s head
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
-- `make check-e2e` (host): the round trip with url.el and with curl, 360
+- `make check-e2e` (host): the round trip with url.el and with curl, 418
   checks each, a Note trashed, untrashed and purged from the other device (M2d1), a file deleted here listed and restored (M2d2), an outage the client waits out (M2c2), a phase on the timer with no poll by hand (M2c3), four `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4; the last polled first, M2a2),
   a `410` to a 48-character cursor (what this build does, not the
@@ -969,7 +1003,7 @@ decide each Note's step; around them:
   a write whose answer the kill took went again with its ID and was
   replayed. The bytes and the revision are the evidence that nothing
   was lost; the log shows the order.
-- `make check-e2e-breakages` (host): fifty-two deliberate breakages, each
+- `make check-e2e-breakages` (host): fifty-four deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the

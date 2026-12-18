@@ -134,6 +134,9 @@ place of step 2:
   Lifted, in a commit of its own, when an item shows the node alive.
 - **`:purged t`** (M2d1): set with `:gone`, or after it, only by an
   item with no node; cleared with `:gone`.
+- **`:prechecked (:rule R :limit N :size M :hash H)`** (M3a1): a save
+  held for one of the server's limits, with the hash of the bytes it
+  was judged on. A record an earlier build kept has none.
 - **`:trash (:from TRUENAME)`** (M2d1): the text is in its local
   trash file; `:file` is that file's truename.
 - **`:unmoved (:direction D :from A :words W)`** (M2d1): a move the

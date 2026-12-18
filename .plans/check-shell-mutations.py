@@ -165,11 +165,10 @@ MUTANTS = (
      '                           :echo (and nil (techo-sync--echo-p\n'),
     (SYNC, 'sync-if-match-off-by-one', '(format "\\"%d\\"" (plist-get attempt :if-match))',
      '(format "\\"%d\\"" (1+ (plist-get attempt :if-match)))'),
+    # M3a1: re-pointed into the one request builder, which a create's body comes from too.
     (SYNC, 'sync-put-without-body',
-     "      (append `((title . ,(plist-get value :title))\n                (body . ,(plist-get value :body))\n"
-     "                (content_type . ,(plist-get (plist-get record :base)",
-     "      (append `((title . ,(plist-get value :title))\n"
-     "                (content_type . ,(plist-get (plist-get record :base)"),
+     "  (let ((content `((title . ,(plist-get value :title)) (body . ,(plist-get value :body))\n",
+     "  (let ((content `((title . ,(plist-get value :title))\n"),
     (SYNC, 'sync-refusal-not-given-up', "          ((and (memq event '(refused too-large)) (memq 'live facts))\n           (append",
      "          ((and (memq event '(refused-never too-large)) (memq 'live facts))\n           (append"),
     (SYNC, 'sync-stop-changes-the-state', "      (setq record (plist-put record :stopped why))",
@@ -190,8 +189,6 @@ MUTANTS = (
     (SYNC, 'sync-stall-reason-ignored', "('stalled (cond ((eq (plist-get record :result) 'unauthorized)",
      "('stalled (cond (nil"),
     (SYNC, 'sync-tags-never-acknowledged', '         (cons raw (plist-get node :tags)))))', '         nil)))'),
-    (SYNC, 'sync-props-change-sent', '           (not (and (equal (plist-get old :props) (plist-get value :props))',
-     '           (not (or t (equal (plist-get old :props) (plist-get value :props))'),
     (SYNC, 'sync-save-clears-live',
      '        (if stop (techo-sync--stop id stop)\n          (techo-store-put-record techo-sync--store id record)',
      '        (if stop (techo-sync--stop id stop)\n'
@@ -923,8 +920,12 @@ MUTANTS = (
      "      (when (plist-get record :held) (add 'held))\n      (when (and (plist-get sync :suspect)\n",
      "      (when (and (plist-get sync :suspect)\n"),
     # A save; a send falling due; a timeout; a resume; a restore learnt.
+    # M3a1: re-pointed past the TECHO_AT a `save' now writes too; judged on the old save, as before.
     (SYNC, 'trace-upload-refused-differs-on-the-old-save',
-     '(after (plist-put (copy-sequence save) key (plist-get new key))))', '(after save))'),
+     "(after (plist-put (copy-sequence save) key (plist-get new key)))\n"
+     "                (after (if (eq event 'save) (plist-put after :props (plist-get new :props))\n"
+     "                         after)))",
+     '(after save))'),
     (SYNC, 'trace-upload-ack-kept-never', "(when (and (eq event 'save-tags) (plist-get record :tag-ack)",
      "(when (and nil (eq event 'save-tags) (plist-get record :tag-ack)"),
     (SYNC, 'trace-upload-recover-frozen-never', "        ('recover\n         (when attempt (add 'frozen))",
@@ -1556,14 +1557,14 @@ MUTANTS = (
     # one commit with its dispatch; take theirs writes the node through the feed's write and its
     # acknowledgement ends the review, under the review's mark; a refusal changes nothing.
     (SYNC, 'review-keeps-no-node',
-     "name held now techo-sync--review-ways-out)\n                       :node node :mark mark)))\n"
+     "name held holds ways)\n                       :node node :mark mark)))\n"
      "          ((and disk",
-     "name held now techo-sync--review-ways-out)\n                       :mark mark)))\n"
+     "name held holds ways)\n                       :mark mark)))\n"
      "          ((and disk"),
     (SYNC, 'review-keeps-no-mark',
-     "name held now techo-sync--review-ways-out)\n                       :node node :mark mark)))\n"
+     "name held holds ways)\n                       :node node :mark mark)))\n"
      "          (t (cons 'taken",
-     "name held now techo-sync--review-ways-out)\n                       :node node)))\n"
+     "name held holds ways)\n                       :node node)))\n"
      "          (t (cons 'taken"),
     (SYNC, 'resolve-keeps-the-old-base', '                  (plist-put :base (plist-get review :node))\n', ''),
     (SYNC, 'resolve-keeps-the-old-mark', '                  (plist-put :base-mark (plist-get review :mark))\n', ''),
@@ -1614,9 +1615,6 @@ MUTANTS = (
      ':refusal-code :head :result))'),
     (SYNC, 'review-ended-keeps-the-why', '    (when (plist-get record :behind)\n      (setq record (plist-put record :behind\n',
      '    (when nil\n      (setq record (plist-put record :behind\n'),
-    (SYNC, 'resolve-techo-at-unchecked',
-     '          ((and (not theirs)\n                (let ((value (plist-get projected :value))',
-     '          ((and nil (not theirs)\n                (let ((value (plist-get projected :value))'),
     (SYNC, 'review-resume-keeps-the-stop', '      (when (or (plist-get record :stopped) (plist-get record :waiting))\n',
      '      (when (and nil (or (plist-get record :stopped) (plist-get record :waiting)))\n'),
     (SYNC, 'take-busy-under-any-command', "(eq this-command 'techo-sync-resolve)", 't'),
@@ -1752,14 +1750,13 @@ MUTANTS = (
      '                   record (techo-sync--resolve-read file) t nil nil\n'),
     (SYNC, 'merge-under-a-missed-restore', '     ((not (equal (plist-get record :base-mark) synced))\n      ;; Rule 2',
      '     ((and nil (not (equal (plist-get record :base-mark) synced)))\n      ;; Rule 2'),
-    (SYNC, 'merge-keeps-the-saves-props', '                                      (plist-put :props (plist-get (techo-sync--node-value head)\n                                                                   :props)))',
-     '                                      )'),
-    (SYNC, 'kept-ignores-the-props', '             (equal (plist-get (techo-sync--node-value head) :props) (plist-get save :props))\n',
-     ''),
+    # M3a1: re-pointed to the TECHO_AT Decide merges as one value.
+    (SYNC, 'merge-keeps-the-saves-props',
+     "                                      (plist-put :props (and (car at) (list (cons 'at (car at))))))",
+     '                                      (plist-put :props (plist-get save :props)))'),
+    (SYNC, 'kept-ignores-the-props', '             (equal (car at) (techo-sync--at save))\n', ''),
     (SYNC, 'merge-another-id-taken', '          ((not (equal (plist-get local :id) (plist-get record :id)))',
      '          ((and nil (not (equal (plist-get local :id) (plist-get record :id))))'),
-    (SYNC, 'merge-content-type-unchecked', '                     (equal (plist-get local :content-type) (plist-get save :content-type))))',
-     '                     t))'),
     (SYNC, 'head-revision-not-a-number-decided', '    (and (natnump revision) (> revision expected))))',
      '    (> revision expected)))'),
     (SYNC, 'head-lacking-merged', '     ((techo-sync--head-lacks record event answer)\n      (techo-sync--stop id',
@@ -1789,8 +1786,9 @@ MUTANTS = (
      '          ((and nil modified) (format "%s has unsaved edits in a buffer: revert them'),
     (SYNC, 'undo-changed-file-unchecked', '          ((not (equal value (plist-get merge :merged)))\n',
      '          ((and nil (not (equal value (plist-get merge :merged))))\n'),
-    (SYNC, 'undo-writes-the-merge', '  (plist-put (copy-sequence (plist-get merge :local)) :props',
-     '  (plist-put (copy-sequence (plist-get merge :merged)) :props'),
+    # M3a1: re-pointed; the undo writes the file's projection before the merge, TECHO_AT too.
+    (SYNC, 'undo-writes-the-merge', '  (copy-sequence (plist-get merge :local)))',
+     '  (copy-sequence (plist-get merge :merged)))'),
     (SYNC, 'undo-not-reviewed', '                                     (plist-put :review (techo-sync-undone-review now))\n',
      ''),
     (SYNC, 'undo-keeps-the-undo-record', '                   (plist-put :hash hash)\n                   (plist-put :merge nil)\n',
@@ -1824,8 +1822,9 @@ MUTANTS = (
      '(and merged (not (equal (plist-get value :body) (plist-get merged :body))))'),
     (SYNC, 'merge-undo-not-chained', '(chained (and earlier (equal (plist-get intent :local) (plist-get earlier :merged)))))',
      '(chained nil))'),
-    (SYNC, 'undo-puts-back-the-old-props', '  (plist-put (copy-sequence (plist-get merge :local)) :props\n             (plist-get (plist-get merge :merged) :props)))',
-     '  (copy-sequence (plist-get merge :local)))'),
+    # M3a1: what this once killed is the rule now; the old rule, the merge's TECHO_AT kept, is the mutant.
+    (SYNC, 'undo-keeps-the-merges-techo-at', '  (copy-sequence (plist-get merge :local)))',
+     '  (plist-put (copy-sequence (plist-get merge :local)) :props\n             (plist-get (plist-get merge :merged) :props)))'),
     (SYNC, 'undo-write-unblocked', '                    (or (techo-sync--file-problem record t)\n                        (techo-sync--write-problem id record)))))',
      '                    (techo-sync--file-problem record t))))'),
     (SYNC, 'undo-hold-says-poll-again', '"then poll again" "then run M-x techo-sync-undo-merge again"',
@@ -2526,6 +2525,138 @@ MUTANTS = (
     (NOTE, 'create-mode-private', '          (set-file-modes temp (logand #o666 (default-file-modes)))\n', ''),
     (NOTE, 'create-failed-sync-as-a-failed-write', "            (error (signal 'techo-note-not-synced (list path receipt problem))))",
      '            (error (signal (car problem) (cdr problem))))'),
+    # M3a1: local pre-checks and a Note's props.  Each limit off by one and in the wrong unit; the
+    # projection's own rules the twin of the prototype's spec holds; the hold: ignored, not kept by a
+    # save, not judged again at the freeze, not carried at the hand-off, lapsing by no hash, kept by a
+    # resolve, unsaid, an older save sent in its place; a restore, a resume, a resolve and `behind' that
+    # do not know it; TECHO_AT not compared, not written, not merged, props sent when it is unchanged,
+    # members the client does not know dropped; a content type reviewed and resolved; the request built
+    # twice.
+    (SYNC, 'precheck-title-at-the-limit-held', "((past 'title-too-long techo-sync-title-most (length title)))",
+     "((past 'title-too-long techo-sync-title-most (1+ (length title))))"),
+    (SYNC, 'precheck-title-in-utf-16-units', "((past 'title-too-long techo-sync-title-most (length title)))",
+     "((past 'title-too-long techo-sync-title-most\n                   (/ (string-bytes (encode-coding-string title 'utf-16be t)) 2)))"),
+    (SYNC, 'precheck-body-at-the-limit-held', "                   (string-bytes (encode-coding-string body 'utf-8 t))))",
+     "                   (1+ (string-bytes (encode-coding-string body 'utf-8 t)))))"),
+    (SYNC, 'precheck-body-in-characters', "                   (string-bytes (encode-coding-string body 'utf-8 t))))",
+     '                   (length body)))'),
+    (SYNC, 'precheck-request-at-the-limit-held', '                   (string-bytes (json-serialize object))))))))',
+     '                   (1+ (string-bytes (json-serialize object)))))))))'),
+    (SYNC, 'precheck-request-unescaped', '                   (string-bytes (json-serialize object))))))))',
+     "                   (string-bytes (encode-coding-string (concat title body) 'utf-8 t))))))))"),
+    (SYNC, 'precheck-id-unchecked', "      (cond ((not (techo-note-v7-p (plist-get value :id))) (list :rule 'id-not-v7))",
+     "      (cond ((and nil (not (techo-note-v7-p (plist-get value :id)))) (list :rule 'id-not-v7))"),
+    (SYNC, 'precheck-nul-unchecked', '            ((or (string-search "\\0" title) (string-search "\\0" body)) (list :rule \'nul))',
+     '            ((and nil (string-search "\\0" title) (string-search "\\0" body)) (list :rule \'nul))'),
+    (SYNC, 'precheck-fifty-one-tags-pass', "((and (vectorp tags) (past 'tags-too-many techo-sync-tags-most (length tags))))",
+     "((and nil (vectorp tags) (past 'tags-too-many techo-sync-tags-most (length tags))))"),
+    (SYNC, 'precheck-a-long-tag-passes', "(apply #'max 0 (mapcar #'length tags)))))",
+     '0)))'),
+    (SYNC, 'precheck-measures-another-request',
+     "                  (if base (list :machine 'upload :base base) (list :machine 'create))\n",
+     "                  (list :machine 'create)\n"),
+    (SYNC, 'request-built-twice',
+     '      (techo-sync-request-object (if was (plist-put (copy-sequence record) :base was) record)\n'
+     '                                 value))',
+     "      (append `((title . ,(plist-get value :title)) (body . ,(plist-get value :body))\n"
+     "                (content_type . ,(plist-get (plist-get record :base) :content-type)))\n"
+     "              (unless (eq (plist-get value :tags) :keep)\n"
+     "                `((tags . ,(plist-get value :tags))))))"),
+    (SYNC, 'put-props-judged-on-the-moved-base',
+     '(techo-sync-request-object (if was (plist-put (copy-sequence record) :base was) record)',
+     '(techo-sync-request-object (if nil (plist-put (copy-sequence record) :base was) record)'),
+    (SYNC, 'put-content-type-of-the-base', '                   (content_type . ,(techo-sync--request-content-type value))))',
+     '                   (content_type . ,(or (plist-get (plist-get record :base) :content-type)\n'
+     '                                        (techo-sync--request-content-type value)))))'),
+    (SYNC, 'hold-ignored', '       (not (techo-sync-precheck-hold record))\n', ''),
+    (SYNC, 'hold-not-kept-by-a-save', '         (record (techo-sync--prechecked record value))\n         (events\n',
+     '         (events\n'),
+    (SYNC, 'older-save-sent-under-a-held-one', '         (record (techo-sync--prechecked record value))\n         (events\n',
+     '         (value (if (techo-sync-precheck value (techo-sync--save-base record)) old value))\n         (events\n'),
+    (SYNC, 'hold-not-kept-at-a-capture', "              (techo-sync--prechecked\n               (list :id id :file truename :machine 'create\n"
+     "                     :state (plist-get techo-machine-create :initial)\n"
+     '                     :hash (plist-get read :hash) :sends 0)\n               value))',
+     "              (list :id id :file truename :machine 'create\n"
+     "                    :state (plist-get techo-machine-create :initial)\n"
+     '                    :hash (plist-get read :hash) :sends 0))'),
+    (SYNC, 'hold-not-judged-at-the-freeze', '         (held (techo-sync--freeze-held id record event))\n',
+     '         (held nil)\n'),
+    (SYNC, 'hold-dropped-at-the-hand-off', '            :prechecked (plist-get created :prechecked)\n', ''),
+    (SYNC, 'hold-by-no-hash', '    (and held (equal (plist-get held :hash) (plist-get record :hash)) held)))',
+     '    held))'),
+    (SYNC, 'resolve-keeps-a-hold', '                  (techo-sync--unheld)\n', ''),
+    (SYNC, 'hold-unsaid-at-a-save', '    (when held (techo-sync--log \'refused "%s" (techo-sync--held-words record held)))\n', ''),
+    (SYNC, 'hold-unsaid-at-the-freeze', '        (techo-sync--log \'refused "%s" (techo-sync--held-words record held))\n        t))))',
+     '        t))))'),
+    (SYNC, 'behind-misses-a-hold', '  (let ((held (and record (techo-sync-precheck-hold record))))\n    (if (null held)',
+     '  (let ((held nil))\n    (if (null held)'),
+    (SYNC, 'restore-over-a-held-save', '          ((techo-sync-precheck-hold record)\n           (format "it holds a save not sent,',
+     '          ((and nil (techo-sync-precheck-hold record))\n           (format "it holds a save not sent,'),
+    (SYNC, 'resume-says-no-hold', '      (when limit (techo-sync--log \'user "%s" (techo-sync--held-words record limit))))',
+     '      (ignore limit))'),
+    (SYNC, 'resolve-keeps-a-file-past-a-limit', '          (limit\n           (format "%s cannot be resolved keeping the file:',
+     '          ((and nil limit)\n           (format "%s cannot be resolved keeping the file:'),
+    (SYNC, 'take-theirs-of-a-version-not-org', '          ((and theirs (techo-sync--foreign-p node))',
+     '          ((and nil theirs (techo-sync--foreign-p node))'),
+    (SYNC, 'keep-mine-agrees-a-version-not-org',
+     '         (agreed (and node (plist-get projected :value) (not (techo-sync--foreign-p node))\n',
+     '         (agreed (and node (plist-get projected :value)\n'),
+    (SYNC, 'at-not-held', '       (equal (techo-sync--at save) (techo-sync--at sent))\n', ''),
+    (SYNC, 'at-not-at-base', '       (equal (techo-sync--at save) (techo-sync--at base))\n', ''),
+    (SYNC, 'at-not-pending', '              (equal (techo-sync--at save) (techo-sync--at agreed))\n', ''),
+    (SYNC, 'at-change-no-save', '                                 (equal (techo-sync--at value) (techo-sync--at old)))\n',
+     ')\n'),
+    (SYNC, 'at-not-written-by-a-save', '                                     (techo-sync--save-field record context :body)\n                                     context :props)))',
+     '                                     record context :body)))'),
+    (SYNC, 'at-sent-when-unchanged', "    (unless (equal at (alist-get 'at base-props))\n", '    (progn\n'),
+    (SYNC, 'note-props-drop-unknown-on-set', '              (let ((props (copy-alist base-props)))', '              (let ((props nil))'),
+    (SYNC, 'note-props-drop-unknown-on-removal', "            (assq-delete-all 'at (copy-alist base-props)))", '            nil)'),
+    (SYNC, 'note-props-changes-the-base', '              (let ((props (copy-alist base-props)))', '              (let ((props base-props))'),
+    (SYNC, 'note-props-removal-omitted', '          (make-hash-table)))))\n', '          nil))))\n'),
+    (SYNC, 'at-conflict-taken', "       ((null at) '(:fact merge-conflict :reason at))\n", ''),
+    (SYNC, 'at-merged-from-the-head',
+     "                                      (plist-put :props (and (car at) (list (cons 'at (car at))))))",
+     '                                      (plist-put :props (plist-get (techo-sync--node-value head)\n'
+     '                                                                   :props)))'),
+    (SYNC, 'content-type-change-merged', "       ((not (equal (plist-get head :content-type) (plist-get base :content-type)))\n"
+     "        '(:fact merge-conflict :reason content-type))\n", ''),
+    (SYNC, 'review-words-at-unsaid', "              ('at (format \"and the server's revision %s both changed the TECHO_AT of \\\n"
+     "revision %s\" now since))\n", ''),
+    # The coordinator's change (2026-12-18): props are the server's to judge, as it stores them; its
+    # 413 names the limit.
+    (SYNC, 'props-refusal-in-any-words', '                       "props_too_large")\n                (eq state \'refused))',
+     '                       "no_such_code")\n                (eq state \'refused))'),
+    # M3a1 round 2 (the review): a stopped Note's save kept whole, by the table or as a review keeps
+    # one; a hold judged again at the hand-off and where a step moves the base; the save and the freeze
+    # judged on the base, not as a create; a removal of `at' made on a copy; no answer freezing a save;
+    # a merge past a limit said as such; a review's ways out by its version; a hold said with the rest.
+    (SYNC, 'stopped-save-not-kept', '      (techo-store-put-record techo-sync--store id (techo-sync--stopped-save record value events))\n',
+     '      (techo-store-put-record techo-sync--store id record)\n'),
+    (SYNC, 'stopped-save-unkept-without-a-row', '    (or stepped (techo-sync--review-save record value))))', '    (or stepped record)))'),
+    (SYNC, 'hold-not-judged-again-at-the-hand-off', '     (techo-sync--held-again\n      (append\n', '     (progn\n      (append\n'),
+    (SYNC, 'hold-not-judged-again-when-the-base-moves', '    (setq record (techo-sync--held-again record))\n', ''),
+    (SYNC, 'save-judged-on-no-base', '(techo-sync-precheck value (techo-sync--save-base record))', '(techo-sync-precheck value nil)'),
+    (SYNC, 'freeze-judged-on-no-base',
+     "    (let ((held (techo-sync-precheck (plist-get record :save) (techo-sync--save-base record))))\n      (when held",
+     "    (let ((held (techo-sync-precheck (plist-get record :save) nil)))\n      (when held"),
+    (SYNC, 'note-props-removal-changes-the-base', "            (assq-delete-all 'at (copy-alist base-props)))", "            (assq-delete-all 'at base-props))"),
+    (SYNC, 'attempt-frozen-on-an-answers-request-id', '                      :rid (techo-sync--need context :rid-new)\n',
+     '                      :rid (or (plist-get context :rid-new) (plist-get context :rid-sent))\n'),
+    (SYNC, 'outcome-of-a-request-not-its-own', "    (cond ((and (memq event '(created applied replayed)) (memq 'own facts))\n",
+     "    (cond ((memq event '(created applied replayed))\n"),
+    (SYNC, 'merge-held-said-as-sent', "           (if limit\n               (techo-sync--log 'user", "           (if nil\n               (techo-sync--log 'user"),
+    (SYNC, 'merge-not-judged-as-it-is-written', '                (limit (techo-sync-precheck value (techo-sync--save-base merged))))',
+     '                (limit nil))'),
+    (SYNC, 'ways-out-by-the-reason', '            (techo-sync--ways-out (plist-get record :head)))))',
+     "            (if (eq (plist-get decision :reason) 'content-type) techo-sync--foreign-ways-out\n"
+     '              techo-sync--review-ways-out))))'),
+    (SYNC, 'settle-review-offers-a-version-not-org', '(ways (techo-sync--ways-out node)))', '(ways techo-sync--review-ways-out))'),
+    (SYNC, 'revision-words-hide-the-content-type', '  (if (techo-sync--foreign-p node)\n      (format "%s, %s, not Org"',
+     '  (if nil\n      (format "%s, %s, not Org"'),
+    (SYNC, 'behind-says-only-the-hold', '        (if why (concat why "; " words) words)))))', '        words))))'),
+    (SYNC, 'review-ways-out-of-a-content-type-as-any',
+     '  (if (techo-sync--foreign-p node) techo-sync--foreign-ways-out techo-sync--review-ways-out))',
+     '  (if nil techo-sync--foreign-ways-out techo-sync--review-ways-out))'),
     # M2d2 round 2: an empty directory, taken as an unmounted mount point, and the prefix that restores
     # there anyway; a deleted file whose Note is held; the guards round 1 left with no spec; a restore
     # kept till answered; a buffer that does not hold the Note; a trash name the person owns; plain

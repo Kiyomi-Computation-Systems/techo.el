@@ -1451,12 +1451,13 @@ reads it"))))
 Not in review, or a review an earlier build kept with no node; stopped,
 or its ID in two files; a request out or owed; keeping the file, a
 buffer's unsaved edits; a file that cannot be read, is not valid text,
-or is no Note the slice syncs; keeping the file, a TECHO_AT or a
-content type not the review's node's, which keeping would never send,
-as a save that changes either stops a Note; a server version the file
-cannot hold.  Taking the server's version, a buffer's unsaved edits
-are not the command's to refuse: they hold its write; nor a TECHO_AT,
-which the server's version replaces."
+or is no Note the slice syncs; keeping the file, a file past a limit
+of the server's, which would never be sent (M3a1); taking the
+server's version, one not Org, which no Org file holds (M3a1); a
+server version the file cannot hold.  Taking the server's version, a
+buffer's unsaved edits are not the command's to refuse: they hold its
+write.  A TECHO_AT, or a review's version not Org, is no refusal to
+keep the file (M3a1): keeping sends it, as text/org."
   (let* ((record (techo-sync-test-in-review))
          (read (list :text (techo-sync-test-text nil "* mine\n") :hash "h"))
          (other (list :text (string-replace techo-sync-test-id
@@ -1473,10 +1474,21 @@ which the server's version replaces."
     (should-not (techo-sync-resolve-problem record read))
     (should-not (techo-sync-resolve-problem record read t t))
     (should-not (techo-sync-resolve-problem record at t))
-    (dolist (case (list (list record at) (list markdown read)))
-      (should (techo-sync-test-said "\\`n\\.org: a change of TECHO_AT or the content type is \
-not in this slice"
-                                    (apply #'techo-sync-resolve-problem case))))
+    (should-not (techo-sync-resolve-problem record at))
+    (should-not (techo-sync-resolve-problem markdown read))
+    (should (equal (techo-sync-resolve-problem markdown read t)
+                   "the server's version of n.org is text/markdown, not Org, which Techo does not \
+write into an Org file: keep the file instead, with M-x techo-sync-resolve, which sends it as \
+text/org"))
+    (should (equal (techo-sync-resolve-problem
+                    record (list :text (techo-sync-test-text (make-string 1001 ?x) "* mine\n")
+                                 :hash "h"))
+                   "n.org cannot be resolved keeping the file: its title is 1001 characters, more \
+than the server's 1000; bring it within that limit and save, then resolve"))
+    (should-not (techo-sync-resolve-problem
+                 record (list :text (techo-sync-test-text (make-string 1001 ?x) "* mine\n")
+                              :hash "h")
+                 t))
     (dolist (case `((,(techo-sync-test-in-review :review nil) ,read t nil
                      "\\`n\\.org is not in review: there is nothing to resolve\\'")
                     (,(techo-sync-test-in-review :review '(:revision 1 :words "w")) ,read nil nil
@@ -2753,16 +2765,6 @@ mark; its PUT then carries that mark and the new order, lands, and its
      ["Home" "Work"] "* one\n")
     (techo-sync-test-acknowledged '(["Home" "Work"] . ["home" "work"]))))
 
-(ert-deftest techo-sync-test-a-props-change-stops-an-upload ()
-  "The upload machine sends no props: a changed TECHO_AT stops the Note."
-  (techo-sync-test-session
-    (techo-sync-test-created)
-    (techo-sync-test-save (replace-regexp-in-string
-                           ":END:" ":TECHO_AT: 2026-12-01\n:END:"
-                           (techo-sync-test-text) t t))
-    (should (techo-sync-test-said "TECHO_AT" (plist-get (techo-sync-test-record) :stopped)))
-    (should-not techo-sync-test-wire)))
-
 ;;;; Live, saves during requests, and stops
 
 (ert-deftest techo-sync-test-a-second-save-while-creating-is-kept ()
@@ -2830,15 +2832,20 @@ The 200 that lands moves the base; then the newer save goes."
                      '((title . "New title") (body . "* two\n")
                        (content_type . "text/org")))))))
 
+(defun techo-sync-test-stop-by-another-id (&optional text)
+  "Save n.org naming another ID in its drawer: its Note stops, nothing sent.
+TEXT is what n.org holds but the ID, its bytes now by default."
+  (techo-sync-test-save (string-replace techo-sync-test-id "019ae000-0000-7000-8000-0000000000ff"
+                                        (or text (techo-sync-test-bytes "n.org"))))
+  (should (equal (plist-get (techo-sync-test-record) :stopped)
+                 "the file's ID changed; it was not sent")))
+
 (ert-deftest techo-sync-test-an-answer-to-a-stopped-note-is-settled ()
   "A Note stopped while its PUT is out: the 200 still moves its base."
   (techo-sync-test-session
     (techo-sync-test-created)
     (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
-    (techo-sync-test-save (replace-regexp-in-string
-                           ":END:" ":TECHO_AT: 2026-12-01\n:END:"
-                           (techo-sync-test-text nil "* one\n") t t))
-    (should (plist-get (techo-sync-test-record) :stopped))
+    (techo-sync-test-stop-by-another-id (techo-sync-test-text nil "* one\n"))
     (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
                                                         techo-sync-test-id 2
                                                         '((body . "* one\n")))))
@@ -5226,14 +5233,15 @@ writes it."
 
 (ert-deftest techo-sync-test-a-stopped-note-in-review-is-resumed-then-resolved ()
   "A Note in review that a save stopped is resumed: not stopped, still in review.
-A TECHO_AT change saved in review stops it.  A resume clears the stop,
-keeps the review and names its ways out.  Keeping the file is then
-refused, for the change would never be sent; taking the server's
-version writes it, TECHO_AT and all."
+A save of the file naming another ID stops it; the ID put back and
+saved with a TECHO_AT, it stays stopped.  A resume clears the stop,
+keeps the review and names its ways out.  Keeping the file then sends
+it, TECHO_AT and all, on top of the review's version (M3a1: a TECHO_AT
+is sent)."
   (techo-sync-test-session
     (techo-sync-test-reviewed)
-    (techo-sync-test-save (string-replace ":END:" ":TECHO_AT: 2026-12-01\n:END:"
-                                          (techo-sync-test-text nil "* theirs\n")))
+    (techo-sync-test-stop-by-another-id (techo-sync-test-text nil "* theirs\n"))
+    (techo-sync-test-save (techo-sync-test-at-text "2026-12-01" nil "* theirs\n"))
     (should (plist-get (techo-sync-test-record) :stopped))
     (techo-sync-resume "n.org")
     (should (equal (list (plist-get (techo-sync-test-record) :stopped)
@@ -5242,16 +5250,12 @@ version writes it, TECHO_AT and all."
     (should (techo-sync-test-said "\\`n\\.org stays in review: .*C-u M-x techo-sync-resolve"
                                   (nth 2 (car techo-sync-log))))
     (techo-sync-resolve "n.org")
-    (should (techo-sync-test-said "\\`n\\.org: a change of TECHO_AT or the content type is not \
-in this slice" (nth 2 (car techo-sync-log))))
-    (should (equal (list techo-sync-test-wire
-                         (plist-get (plist-get (techo-sync-test-record) :review) :revision))
-                   '(nil 1)))
-    (techo-sync-resolve "n.org" t)
-    (should (equal (list (plist-get (techo-sync-test-record) :review) techo-sync-test-wire
-                         (and (string-search "TECHO_AT" (techo-sync-test-bytes "n.org")) t)
-                         (string-suffix-p "* apples\n" (techo-sync-test-bytes "n.org")))
-                   '(nil nil nil t)))))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (list (techo-sync-test-header put "If-Match")
+                           (alist-get 'body (techo-sync-test-body put))
+                           (alist-get 'props (techo-sync-test-body put))
+                           (plist-get (techo-sync-test-record) :review))
+                     '("\"1\"" "* theirs\n" ((at . "2026-12-01")) nil))))))
 
 (ert-deftest techo-sync-test-keep-mine-after-a-later-restore-waits-for-its-read ()
   "Keeping the file after a later restore sends nothing till the Note's read.
@@ -5687,26 +5691,19 @@ sent."
 
 (ert-deftest techo-sync-test-a-file-that-cannot-take-the-merge-holds-it ()
   "A file blocked, or changed outside Emacs in what a merge cannot take, holds it.
-Another TECHO_AT, another ID, no content type: the upload sends none.
-Nothing is written or sent, the person is told why; put right, the
-merge goes at the next push."
-  (dolist (case '(read-only techo-at other-id content-type))
+Another ID.  Nothing is written or sent, the person is told why; put
+right, the merge goes at the next push.  (A TECHO_AT or a content type
+changed since no longer holds it, M3a1: the merge takes the file's.)"
+  (dolist (case '(read-only other-id))
     (techo-sync-test-session
       (techo-sync-test-created-with techo-sync-test-fruit)
       (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
       (let* ((mine (techo-sync-test-bytes "n.org"))
              (held (pcase case
                      ('read-only (set-file-modes "n.org" #o444) mine)
-                     (_ (let ((other (pcase case
-                                       ('techo-at (string-replace ":END:"
-                                                                  ":TECHO_AT: 2026-12-01\n:END:"
-                                                                  mine))
-                                       ('other-id (string-replace
-                                                   techo-sync-test-id
-                                                   "019ae000-0000-7000-8000-0000000000ff" mine))
-                                       ('content-type (string-replace
-                                                       ":TECHO_CONTENT_TYPE: text/org\n" ""
-                                                       mine)))))
+                     (_ (let ((other (string-replace
+                                      techo-sync-test-id
+                                      "019ae000-0000-7000-8000-0000000000ff" mine)))
                           (with-temp-file "m.org" (insert other))
                           (rename-file "m.org" "n.org" t)
                           other)))))
@@ -5715,8 +5712,7 @@ merge goes at the next push."
                              (plist-get (techo-sync-test-record) :state))
                        (list case held nil 'merging)))
         (should (techo-sync-test-said (pcase case ('read-only "is read-only")
-                                        ('other-id "holds another ID")
-                                        (_ "a change of TECHO_AT or the content type"))
+                                        ('other-id "holds another ID"))
                                       (plist-get (techo-sync-test-record) :apply-held)))
         (pcase case
           ('read-only (set-file-modes "n.org" #o644))
@@ -5991,9 +5987,9 @@ read before the server was restored" (plist-get record :stopped)))))
         (when (buffer-live-p buffer) (techo-sync-test-kill buffer))))))
 
 (ert-deftest techo-sync-test-decide-takes-the-heads-props ()
-  "The merge takes the head's props, TECHO_AT: the upload never sends the save's.
+  "The merge takes the head's TECHO_AT when only the head changed it.
 A head that changed nothing but its props is a merge to write, not one
-that keeps the save."
+that keeps the save (M3a1: TECHO_AT is merged as one value)."
   (let ((at '((at . "2026-12-01"))))
     (should (equal (plist-get (plist-get (techo-sync-test-decide
                                           (techo-sync-test-decide-save :body "a\nB\nc\nd\ne\n")
@@ -7072,10 +7068,11 @@ top of the merge the server holds."
       (should (equal (techo-sync-test-put-of (techo-sync-test-request))
                      (list "\"4\"" techo-sync-test-m0 techo-sync-test-mine))))))
 
-(ert-deftest techo-sync-test-an-undo-keeps-the-servers-techo-at ()
-  "The head's TECHO_AT, which the merge brought, stays through the undo.
-So keeping the file is not refused: it sends the text saved on top of
-the merge the server holds."
+(ert-deftest techo-sync-test-an-undo-puts-back-the-files-own-techo-at ()
+  "An undo puts back the file's own TECHO_AT, as it was before the merge.
+The merge brought the head's; undone, the file has none again, and
+keeping the file sends it on top of the merge the server holds, the
+TECHO_AT taken out: props `{}' (M3a1)."
   (techo-sync-test-session
     (techo-sync-test-created-with techo-sync-test-fruit)
     (techo-sync-test-refused-412 techo-sync-test-mine)
@@ -7086,13 +7083,13 @@ the merge the server holds."
                                                       `((body . ,techo-sync-test-both)
                                                         (props . ((at . "2026-12-01")))))))
     (techo-sync-undo-merge "n.org")
-    (should (equal (list (and (string-search ":TECHO_AT: 2026-12-01\n" (techo-sync-test-bytes "n.org"))
-                              t)
+    (should (equal (list (string-search "TECHO_AT" (techo-sync-test-bytes "n.org"))
                          (string-suffix-p techo-sync-test-mine (techo-sync-test-bytes "n.org")))
-                   '(t t)))
+                   '(nil t)))
     (techo-sync-resolve "n.org")
-    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
-                   (list "\"3\"" techo-sync-test-m0 techo-sync-test-mine)))))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (list (techo-sync-test-put-of put) (assq 'props (techo-sync-test-body put)))
+                     (list (list "\"3\"" techo-sync-test-m0 techo-sync-test-mine) '(props)))))))
 
 (ert-deftest techo-sync-test-a-blocked-undo-changes-nothing ()
   "A read-only file holds the undo as it holds a feed write: nothing is replaced.
@@ -7409,9 +7406,7 @@ Its record keeps the revision that waits and why; the other Note's
 change later in the page is taken, and the cursor moves on."
   (techo-sync-test-session
     (techo-sync-test-two-notes)
-    (techo-sync-test-save (replace-regexp-in-string
-                           ":END:" ":TECHO_AT: 2026-12-01\n:END:" (techo-sync-test-text) t t))
-    (should (plist-get (techo-sync-test-record) :stopped))
+    (techo-sync-test-stop-by-another-id)
     (techo-sync-test-holds-only-itself "\\`the Note is stopped\\'")))
 
 (ert-deftest techo-sync-test-a-note-in-two-files-holds-only-itself ()
@@ -14997,9 +14992,7 @@ Note: visit n\\.org, then M-x techo-sync-forget\\'"))
 restore it once it is answered\\'")))
   (techo-sync-test-session
     (techo-sync-test-made-by-hand)
-    (techo-sync-test-save (replace-regexp-in-string
-                           ":END:" ":TECHO_AT: 2026-12-01\n:END:" (techo-sync-test-bytes "n.org") t t))
-    (should (plist-get (techo-sync-test-record) :stopped))
+    (techo-sync-test-stop-by-another-id)
     (delete-file "n.org")
     (techo-sync-test-restore-refused "\\`n\\.org cannot be restored now: it is stopped (")))
 
@@ -15953,6 +15946,923 @@ file: No space left on device)\\'")))
                              (directory-files "." nil "\\`\\.techo-write-"))
                        (list function nil (techo-sync-test-without :intent record) nil nil)))
         (techo-sync-test-told-once words)))))
+
+;;;; Local pre-checks and a Note's props (M3a1)
+
+(defun techo-sync-test-value (&rest changes)
+  "Return a projected Note value for these specs, altered as asked.
+Title \"Shopping café\", body \"* apples 日本\\n\", text/org, no tags line, no
+props; the plist CHANGES changes those."
+  (let ((value (list :id techo-sync-test-id :kind "note" :title "Shopping café"
+                     :body "* apples 日本\n" :content-type "text/org" :tags :keep :props nil)))
+    (cl-loop for (key v) on changes by #'cddr do (setq value (plist-put value key v)))
+    value))
+
+(defun techo-sync-test-wire-bytes (text)
+  "Return TEXT, a JSON object's text, as the UTF-8 bytes a request carries."
+  (encode-coding-string text 'utf-8 t))
+
+(ert-deftest techo-sync-test-a-requests-bytes-are-as-before ()
+  "Every create and replace a Note sent before M3a1 has the same bytes now.
+The bodies below were taken from the build before (dfd23bc), which
+built them inline: a create, with tags and a TECHO_AT and without, a
+content type the file names none of; a replace, with tags and
+without, its base's TECHO_AT the file's.  The headers and the mark
+too."
+  (let* ((url (concat "http://techo.test/v1/nodes/" techo-sync-test-id))
+         (techo-sync-server "http://techo.test")
+         (create (lambda (value)
+                   (techo-sync-create-request
+                    (list :id techo-sync-test-id :machine 'create :rid "r1" :frozen value)
+                    techo-sync-test-m0)))
+         (put (lambda (value base)
+                (techo-sync-put-request
+                 (list :id techo-sync-test-id :machine 'upload :base base
+                       :base-mark techo-sync-test-m0
+                       :attempt (list :value value :rid "r2" :if-match 3))))))
+    (should (equal (funcall create (techo-sync-test-value))
+                   (list :method "PUT" :url url
+                         :headers `(("If-None-Match" . "*") ("Techo-Request-Id" . "r1")
+                                    ("Content-Type" . "application/json")
+                                    ("Techo-Mark" . ,techo-sync-test-m0))
+                         :body (techo-sync-test-wire-bytes "{\"kind\":\"note\",\"title\":\"Shopping \
+café\",\"body\":\"* apples 日本\\n\",\"content_type\":\"text/org\",\"props\":{}}"))))
+    (should (equal (plist-get (funcall create (techo-sync-test-value
+                                               :tags ["Work" "home"] :content-type :keep
+                                               :props '((at . "2026-12-01T15:00"))))
+                              :body)
+                   (techo-sync-test-wire-bytes "{\"kind\":\"note\",\"title\":\"Shopping café\",\
+\"body\":\"* apples 日本\\n\",\"content_type\":\"text/org\",\"props\":{\"at\":\"2026-12-01T15:00\"},\
+\"tags\":[\"Work\",\"home\"]}")))
+    (let ((base (list :id techo-sync-test-id :kind "note" :state "active" :title "Old"
+                      :body "old\n" :content-type "text/org" :props nil :tags [] :revision 3)))
+      (should (equal (funcall put (techo-sync-test-value) base)
+                     (list :method "PUT" :url url
+                           :headers `(("If-Match" . "\"3\"") ("Techo-Request-Id" . "r2")
+                                      ("Content-Type" . "application/json")
+                                      ("Techo-Mark" . ,techo-sync-test-m0))
+                           :body (techo-sync-test-wire-bytes "{\"title\":\"Shopping café\",\
+\"body\":\"* apples 日本\\n\",\"content_type\":\"text/org\"}"))))
+      (should (equal (plist-get (funcall put (techo-sync-test-value
+                                              :tags ["Work"] :props '((at . "2026-12-01")))
+                                         (plist-put (copy-sequence base) :props
+                                                    '((at . "2026-12-01"))))
+                                :body)
+                     (techo-sync-test-wire-bytes "{\"title\":\"Shopping café\",\"body\":\"* \
+apples 日本\\n\",\"content_type\":\"text/org\",\"tags\":[\"Work\"]}")))
+      (should (equal (plist-get (funcall put (techo-sync-test-value :content-type :keep :tags [])
+                                         base)
+                                :body)
+                     (techo-sync-test-wire-bytes "{\"title\":\"Shopping café\",\"body\":\"* \
+apples 日本\\n\",\"content_type\":\"text/org\",\"tags\":[]}"))))))
+
+(defun techo-sync-test-rule (value &optional base)
+  "Return the rule `techo-sync-precheck' names for VALUE on BASE, or nil."
+  (plist-get (techo-sync-precheck value base) :rule))
+
+(ert-deftest techo-sync-test-prechecks-as-the-prototype ()
+  "The production twin of the prototype's `techo-body-prechecks'.
+The same changes of a value each name the same rule: U+0000 in the
+title or the body, a title past 1,000 characters, a body past
+1,048,576 bytes of UTF-8 (`é' is two), an ID that is not version 7.
+And the projection's own two, which no save reaches: 51 tags, a tag of
+257 characters.  A value within every limit names none."
+  (let ((value (techo-sync-test-value)))
+    (should-not (techo-sync-precheck value nil))
+    (should (equal (mapcar (lambda (change) (techo-sync-test-rule
+                                             (apply #'techo-sync-test-value change)))
+                           (list (list :title "a\0b") (list :body "a\0b")
+                                 (list :title (make-string 1001 ?x))
+                                 (list :title (make-string 1000 ?x))
+                                 (list :body (make-string 1048577 ?x))
+                                 (list :body (make-string 524288 ?é))
+                                 (list :body (make-string 524289 ?é))
+                                 (list :id "1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11")
+                                 (list :tags (make-vector 51 "t"))
+                                 (list :tags (make-vector 50 "t"))
+                                 (list :tags (vector (make-string 257 ?t)))
+                                 (list :tags (vector (make-string 256 ?t)))))
+                   '(nul nul title-too-long nil body-too-large nil body-too-large id-not-v7
+                         tags-too-many nil tag-too-long nil)))))
+
+(ert-deftest techo-sync-test-a-title-counts-code-points ()
+  "A title is at most 1,000 code points: an astral one counts once.
+1,000 emoji, each two UTF-16 units and four bytes, pass; 1,001 do not,
+and the hold says the limit and the size in code points."
+  (let ((grin (string #x1F600)))
+    (should-not (techo-sync-precheck (techo-sync-test-value
+                                      :title (apply #'concat (make-list 1000 grin)))
+                                     nil))
+    (should (equal (techo-sync-precheck (techo-sync-test-value
+                                         :title (apply #'concat (make-list 1001 grin)))
+                                        nil)
+                   '(:rule title-too-long :limit 1000 :size 1001)))))
+
+(ert-deftest techo-sync-test-a-body-counts-bytes-of-utf-8 ()
+  "A body is at most 1,048,576 bytes of UTF-8, whatever its characters.
+Of two-byte `é' and of three-byte `日': at the limit it passes, one
+byte more does not, though it is far fewer characters than bytes."
+  (dolist (case (list (cons (make-string 524287 ?é) "x\n")
+                      (cons (make-string 349525 ?日) "\n")))
+    (should-not (techo-sync-precheck (techo-sync-test-value :body (concat (car case) (cdr case)))
+                                     nil))
+    (let ((over (concat (car case) "x" (cdr case))))
+      (should (< (length over) 1048577))
+      (should (equal (techo-sync-precheck (techo-sync-test-value :body over) nil)
+                     '(:rule body-too-large :limit 1048576 :size 1048577))))))
+
+(defun techo-sync-test-escaped-body (skeleton most)
+  "Return a body whose request is MOST bytes, its other fields SKELETON's.
+SKELETON is the request's JSON with an empty body, as text.  The body
+is U+0001s, each six bytes as JSON escapes it (\\u0001) and one as
+UTF-8, then x's, then a newline, two bytes escaped."
+  (let* ((room (- most (string-bytes (encode-coding-string skeleton 'utf-8)) 2))
+         (controls (/ room 6)))
+    (concat (make-string controls 1) (make-string (- room (* 6 controls)) ?x) "\n")))
+
+(ert-deftest techo-sync-test-a-request-counts-its-json-as-sent ()
+  "A write's JSON is at most 2,097,152 bytes, as sent: its escapes count.
+A body of control characters, a third of a MiB of UTF-8, makes a
+create of exactly 2 MiB, which passes; one byte more does not.  So
+does a replace's, which carries no kind and no props."
+  (let* ((create (techo-sync-test-escaped-body
+                  "{\"kind\":\"note\",\"title\":\"Shopping café\",\"body\":\"\",\
+\"content_type\":\"text/org\",\"props\":{}}"
+                  2097152))
+         (base (list :id techo-sync-test-id :kind "note" :state "active" :title "Shopping café"
+                     :body "old\n" :content-type "text/org" :props nil :tags [] :revision 3))
+         (replace (techo-sync-test-escaped-body
+                   "{\"title\":\"Shopping café\",\"body\":\"\",\"content_type\":\"text/org\"}"
+                   2097152)))
+    (should (< (string-bytes create) 400000))
+    (should-not (techo-sync-precheck (techo-sync-test-value :body create) nil))
+    (should (equal (techo-sync-precheck (techo-sync-test-value :body (concat "x" create)) nil)
+                   '(:rule request-too-large :limit 2097152 :size 2097153)))
+    (should-not (techo-sync-precheck (techo-sync-test-value :body replace) base))
+    (should (equal (techo-sync-precheck (techo-sync-test-value :body (concat "x" replace)) base)
+                   '(:rule request-too-large :limit 2097152 :size 2097153)))))
+
+(ert-deftest techo-sync-test-props-are-the-servers-to-judge ()
+  "A replace's props are not judged here: the server counts them, as stored.
+The guide's 4,096 bytes are measured on the form Techo stores, which a
+client cannot compute, so a local check could hold back a save the
+server would take.  Props past 4,096 bytes as sent, a base's member the
+client does not know going back with a new `at', hold nothing; they
+still count toward the request's 2 MiB: the same body is past it with
+them, and within it when `at' is the base's and they are not sent."
+  (let* ((base (list :id techo-sync-test-id :kind "note" :state "active" :title "Shopping café"
+                     :body "* apples 日本\n" :content-type "text/org" :tags [] :revision 3
+                     :props `((at . "2026-01-01") (zz . ,(make-string 3000 ?é)))))
+         (save (techo-sync-test-value :props '((at . "2026-12-01"))))
+         (sent (alist-get 'props (techo-sync-request-object (list :machine 'upload :base base)
+                                                            save))))
+    (should (> (string-bytes (json-serialize sent)) 6000))
+    (should-not (techo-sync-precheck save base))
+    (should (eq (techo-sync-test-rule
+                 (techo-sync-test-value :props '((at . "2026-12-01"))
+                                        :body (techo-sync-test-escaped-body
+                                               "{\"title\":\"Shopping café\",\"body\":\"\",\"content_type\":\"text/org\"}"
+                                               2095000))
+                 base)
+                'request-too-large))
+    (should-not (techo-sync-precheck
+                 (techo-sync-test-value :props '((at . "2026-01-01"))
+                                        :body (techo-sync-test-escaped-body
+                                               "{\"title\":\"Shopping café\",\"body\":\"\",\"content_type\":\"text/org\"}"
+                                               2095000))
+                 base))))
+
+(ert-deftest techo-sync-test-the-servers-props-limit-refuses-the-save ()
+  "A 413 `props_too_large' from the server refuses the save, the file kept.
+As the other limits hold a save: the save is kept, the file as it is;
+the request is given up, and nothing is sent again by itself, a push
+neither; the person is told once, in words naming the limit as the
+server counts it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-at-text "2026-12-01"))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            413 '((code . "props_too_large")
+                                  (detail . "A node's props are too large."))))
+    (techo-sync-push)
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get record :stopped)
+                           (techo-sync--at (plist-get record :save))
+                           (length (plist-get record :given-up)) techo-sync-test-wire
+                           (techo-sync-test-bytes "n.org"))
+                     (list 'refused nil "2026-12-01" 1 nil (techo-sync-test-at-text "2026-12-01")))))
+    (techo-sync-test-told-once "\\`n\\.org: the server refused the save: its props are more \
+than 4096 bytes as the server stores them (413 props_too_large)\\.  The file is kept as it is, \
+and nothing is sent again till a save that differs\\'")))
+
+(ert-deftest techo-sync-test-the-size-checked-is-the-size-sent ()
+  "The pre-check measures the very body a create or a replace sends.
+The request is built once (`techo-sync-request-object'): its size
+past the limit is the size of the create's, or the PUT's, body, tags
+and a new TECHO_AT in it."
+  (let* ((body (concat "y" (techo-sync-test-escaped-body
+                            "{\"title\":\"Shopping café\",\"body\":\"\",\"content_type\":\"text/org\"}"
+                            2097152)))
+         (value (techo-sync-test-value :body body :tags ["Work"] :props '((at . "2026-12-01"))))
+         (base (list :id techo-sync-test-id :kind "note" :state "active" :title "Shopping café"
+                     :body "old\n" :content-type "text/org" :props '((zz . 1)) :tags []
+                     :revision 3))
+         (put (techo-sync-put-request
+               (list :id techo-sync-test-id :machine 'upload :base base :base-mark "m"
+                     :attempt (list :value value :rid "r2" :if-match 3))))
+         (create (techo-sync-create-request
+                  (list :id techo-sync-test-id :machine 'create :rid "r1" :frozen value) "m")))
+    (should (equal (alist-get 'props (techo-sync-test-body put)) '((at . "2026-12-01") (zz . 1))))
+    (should (equal (list (plist-get (techo-sync-precheck value base) :size)
+                         (plist-get (techo-sync-precheck value nil) :size))
+                   (list (length (plist-get put :body)) (length (plist-get create :body)))))
+    (should (eq (techo-sync-test-rule value base) 'request-too-large))))
+
+(ert-deftest techo-sync-test-a-notes-props-to-send ()
+  "A replace sends props only when its TECHO_AT is not its base's.
+None then: the node keeps its own.  Else the base's props with `at'
+set, or taken out, every member the client does not know sent back
+as it came; none left is `{}', which clears them.  The base's props
+are not changed."
+  (let ((base (list (cons 'zz [1 2]) (cons 'at "A") (list 'yy (cons 'deep :false)))))
+    (cl-flet ((sent (props at)
+                (let ((got (techo-sync--note-props props (techo-sync-test-value
+                                                          :props (and at `((at . ,at)))))))
+                  (and got (decode-coding-string (json-serialize got) 'utf-8)))))
+      (should (equal (list (sent nil nil) (sent '((at . "A")) "A") (sent '((zz . 1)) nil)
+                           (sent base "A"))
+                     '(nil nil nil nil)))
+      (should (equal (list (sent nil "B") (sent '((at . "A")) "B") (sent base "B")
+                           (sent '((at . "A")) nil) (sent base nil) (sent '((zz . 1)) "B"))
+                     '("{\"at\":\"B\"}" "{\"at\":\"B\"}"
+                       "{\"zz\":[1,2],\"at\":\"B\",\"yy\":{\"deep\":false}}" "{}"
+                       "{\"zz\":[1,2],\"yy\":{\"deep\":false}}" "{\"at\":\"B\",\"zz\":1}")))
+      ;; The base lists another member before `at', so a removal made in
+      ;; place, not on a copy, would show.
+      (should (equal base '((zz . [1 2]) (at . "A") (yy . ((deep . :false)))))))))
+
+(ert-deftest techo-sync-test-techo-at-is-compared ()
+  "A save's TECHO_AT is compared wherever its sent fields are.
+Holding what was sent, being at the base, and a local edit not agreed."
+  (let* ((save (techo-sync-test-value :props '((at . "2026-12-01"))))
+         (plain (techo-sync-test-value))
+         (base (list :id techo-sync-test-id :kind "note" :title "Shopping café"
+                     :body "* apples 日本\n" :content-type "text/org" :tags [] :revision 2)))
+    (should-not (techo-sync--holds save plain))
+    (should (techo-sync--holds save (copy-sequence save)))
+    (should-not (techo-sync--at-base-p save base nil))
+    (should (techo-sync--at-base-p save (plist-put (copy-sequence base) :props
+                                                   '((at . "2026-12-01") (zz . 1)))
+                                   nil))
+    (should (techo-sync-pending-p (list :save save :agreed plain)))
+    (should-not (techo-sync-pending-p (list :save save :agreed (copy-sequence save))))))
+
+(ert-deftest techo-sync-test-decide-merges-techo-at-as-one-value ()
+  "Decide merges TECHO_AT as one value, as it does the title.
+Changed on one side, that side's is taken: the save's kept as it is,
+or the head's merged into it, set or taken out.  The same change on
+both sides is taken once.  Changed on both sides otherwise, it is for
+a person: `merge-conflict', reason `at', after the body, the tags and
+the title."
+  (let ((x '((at . "2026-12-01"))) (y '((at . "2026-12-02"))))
+    (cl-flet ((decide (save head) (techo-sync-test-decide save head)))
+      (let ((mine (techo-sync-test-decide-save :props x)))
+        (should (equal (decide mine (techo-sync-test-decide-head)) (list :fact 'merge-kept :merged mine)))
+        (should (equal (decide mine (techo-sync-test-decide-head :props x))
+                       (list :fact 'merge-kept :merged mine))))
+      (should (equal (decide (techo-sync-test-decide-save :body "a\nB\nc\nd\ne\n" :props x)
+                             (techo-sync-test-decide-head :body "a\nb\nc\nD\ne\n"))
+                     (list :fact 'merge-changes
+                           :merged (techo-sync-test-decide-save :body "a\nB\nc\nD\ne\n" :props x)
+                           :hunks '((local 1 2) (remote 3 4)))))
+      (should (equal (plist-get (plist-get (decide (techo-sync-test-decide-save :body "mine\n")
+                                                   (techo-sync-test-decide-head :props y))
+                                           :merged)
+                                :props)
+                     y))
+      (let ((at-base (lambda (&rest changes)
+                       (apply #'techo-sync-test-decide-head :props x changes))))
+        (should (equal (techo-sync-decide (funcall at-base :revision 3)
+                                          (techo-sync-test-decide-save :body "mine\n")
+                                          (funcall at-base) nil)
+                       (list :fact 'merge-kept :merged (techo-sync-test-decide-save :body "mine\n"))))
+        (should (equal (plist-get (techo-sync-decide (funcall at-base :revision 3)
+                                                     (techo-sync-test-decide-save :props x)
+                                                     (funcall at-base :props nil) nil)
+                                  :merged)
+                       (techo-sync-test-decide-save))))
+      (cl-flet ((reason (save head) (let ((d (decide save head)))
+                                      (list (plist-get d :fact) (plist-get d :reason)))))
+        (should (equal (reason (techo-sync-test-decide-save :props x)
+                               (techo-sync-test-decide-head :props y))
+                       '(merge-conflict at)))
+        (should (equal (reason (techo-sync-test-decide-save :props x :title "Mine")
+                               (techo-sync-test-decide-head :props y :title "Theirs"))
+                       '(merge-conflict title)))
+        (should (equal (reason (techo-sync-test-decide-save :props x :tags ["m"])
+                               (techo-sync-test-decide-head :props y :tags ["t"]))
+                       '(merge-conflict tags)))
+        (should (equal (reason (techo-sync-test-decide-save :props x :body "mine\n")
+                               (techo-sync-test-decide-head :props y :body "theirs\n"))
+                       '(merge-conflict prose)))))))
+
+(ert-deftest techo-sync-test-decide-reviews-another-content-type ()
+  "A head whose content type is not the base's is for a person.
+`merge-conflict', reason `content-type', whatever else changed or
+would merge; only another state or parent comes first."
+  (dolist (save (list (techo-sync-test-decide-save)
+                      (techo-sync-test-decide-save :body "a\nB\nc\nd\ne\n")
+                      (techo-sync-test-decide-save :body "mine\n" :title "Mine")))
+    (should (equal (techo-sync-test-decide save (techo-sync-test-decide-head
+                                                 :content-type "text/markdown"
+                                                 :body "a\nb\nc\nD\ne\n"))
+                   '(:fact merge-conflict :reason content-type))))
+  (should (equal (techo-sync-test-decide (techo-sync-test-decide-save)
+                                         (techo-sync-test-decide-head :content-type "text/markdown"
+                                                                      :state "archived"))
+                 '(:fact life-changed))))
+
+(ert-deftest techo-sync-test-the-words-of-a-techo-at-or-content-type-review ()
+  "A review of TECHO_AT, or of another content type, says what each resolve does.
+For TECHO_AT, the two ways out.  For a content type the file cannot
+hold: keeping the file sends it as text/org; the server's version
+cannot be taken."
+  (let ((record (list :file "/n/n.org" :base '(:revision 1 :content-type "text/org")
+                      :head '(:revision 2 :content-type "text/markdown"))))
+    (should (equal (techo-sync--review-words (plist-put (copy-sequence record) :head
+                                                        '(:revision 2 :content-type "text/org"))
+                                             '(:reason at))
+                   "n.org and the server's revision 2 both changed the TECHO_AT of revision 1; \
+nothing is sent or written: M-x techo-sync-resolve keeps the file and sends it on top of the \
+server's version; C-u M-x techo-sync-resolve takes the server's version into the file"))
+    (should (equal (techo-sync--review-words record '(:reason content-type))
+                   "n.org is text/markdown on the server since its revision 2, where revision 1 \
+was text/org; nothing is sent or written: M-x techo-sync-resolve keeps the file and sends it as \
+text/org on top of the server's version; the server's version cannot be taken into the file, as \
+an Org file holds only text/org"))))
+
+(defun techo-sync-test-at-text (at &optional title body)
+  "Return n.org's text with TITLE and BODY and the TECHO_AT AT, nil for none."
+  (let ((text (techo-sync-test-text title body)))
+    (if at (string-replace ":END:" (concat ":TECHO_AT: " at "\n:END:") text) text)))
+
+(defconst techo-sync-test-held-title
+  "\\`n\\.org is saved here but not sent: its title is 1001 characters, more than the server's \
+1000\\.  No save of it is sent till one is within that limit\\'"
+  "The words told once for a save of n.org whose title is 1,001 characters.")
+
+(ert-deftest techo-sync-test-a-techo-at-change-is-sent ()
+  "A save that changes only TECHO_AT is sent, as a replace's props.
+Set, the PUT carries `{\"at\": ...}'; taken out, `{}'; a body changed
+with TECHO_AT as the base holds it, no props: the node keeps its own.
+Each lands, and the Note rests with nothing to send."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (pcase-dolist (`(,at ,props ,revision ,body)
+                   '(("2026-12-01" ((props (at . "2026-12-01"))) 2 nil)
+                     (nil ((props)) 3 nil)
+                     (nil nil 4 "* apples\n* pears\n")))
+      (techo-sync-test-save (techo-sync-test-at-text at nil body))
+      (let ((put (techo-sync-test-request)))
+        (should (equal (list revision (techo-sync-test-body put))
+                       (list revision (append `((title . "Shopping")
+                                                (body . ,(or body "* apples\n"))
+                                                (content_type . "text/org"))
+                                              props))))
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                200 (techo-sync-test-node
+                                     techo-sync-test-id revision
+                                     `((body . ,(or body "* apples\n"))
+                                       (props . ,(if at `((at . ,at)) (make-hash-table))))))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list revision (plist-get record :state) (techo-sync-pending-p record)
+                             (techo-sync--at (plist-get record :base)) techo-sync-test-wire
+                             (plist-get record :stopped))
+                       (list revision 'idle nil at nil nil)))))))
+
+(ert-deftest techo-sync-test-a-save-past-a-limit-is-kept-not-sent ()
+  "A save past a limit is taken and kept, but nothing of it is sent.
+The person is told once, naming the limit and the size; `M-x
+techo-sync-behind' says so; a push sends nothing.  The same save again
+is told again.  A save within the limit is then sent, the hold gone."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?x)))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list techo-sync-test-wire (plist-get (plist-get record :save) :title)
+                           (techo-sync-precheck-hold record) (techo-sync-pending-p record))
+                     (list nil (make-string 1001 ?x)
+                           (list :rule 'title-too-long :limit 1000 :size 1001
+                                 :hash (plist-get record :hash))
+                           t))))
+    (techo-sync-test-told-once techo-sync-test-held-title)
+    (should (equal (techo-sync-behind "n.org")
+                   "not sent: its title is 1001 characters, more than the server's 1000; no save \
+of it is sent till one is within that limit"))
+    (techo-sync-push)
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?x)))
+    (should (= 2 (techo-sync-test-told techo-sync-test-held-title)))
+    (techo-sync-test-save (techo-sync-test-text (make-string 1000 ?x)))
+    (should (equal (alist-get 'title (techo-sync-test-body (techo-sync-test-request)))
+                   (make-string 1000 ?x)))
+    (should-not (techo-sync-precheck-hold (techo-sync-test-record)))))
+
+(ert-deftest techo-sync-test-a-new-notes-save-past-a-limit-is-not-created ()
+  "A new Note's first save past a limit makes no create; a save within it does.
+Signed out, it is told at the save, once, not when the session can send."
+  (techo-sync-test-session
+    (setq techo-sync--key nil)
+    (techo-sync-test-save (techo-sync-test-text nil (concat (make-string 1048576 ?x) "\n")))
+    (should (equal (list techo-sync-test-wire
+                         (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :rule))
+                   '(nil body-too-large)))
+    (should (= 1 (techo-sync-test-told "\\`n\\.org is saved here but not sent: its body is \
+1048577 bytes, more than the server's 1048576\\.")))
+    (techo-sync-test-key-again)
+    (techo-sync-push)
+    (should (equal (list techo-sync-test-wire
+                         (techo-sync-test-told "\\`n\\.org is saved here but not sent"))
+                   '(nil 1)))
+    (techo-sync-test-save (techo-sync-test-text nil "* apples\n"))
+    (should (equal (techo-sync-test-header (techo-sync-test-request) "If-None-Match") "*"))))
+
+(ert-deftest techo-sync-test-the-latest-save-rules ()
+  "No save older than one held for a limit is sent in its place.
+A save within the limits, not yet sent (signed out), then one past
+them: signed in again, nothing is sent.  A save within them after
+goes, the latest; never the first."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (setq techo-sync--key nil)
+    (techo-sync-test-save (techo-sync-test-text nil "* first\n"))
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?x) "* first\n"))
+    (techo-sync-test-key-again)
+    (techo-sync-push)
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-save (techo-sync-test-text "Third" "* first\n"))
+    (should (equal (mapcar (lambda (e) (alist-get 'title (techo-sync-test-body (car e))))
+                           techo-sync-test-wire)
+                   '("Third")))))
+
+(ert-deftest techo-sync-test-a-hold-is-carried-at-the-hand-off ()
+  "A save past a limit made while the create is out stays held once it lands.
+The create's 201 hands the Note to the upload machine, which sends
+nothing of the held save, nor tells it again; it waits for a save
+within the limit."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?x)))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1)))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :machine) (plist-get record :state) techo-sync-test-wire
+                           (plist-get (techo-sync-precheck-hold record) :rule))
+                     '(upload idle nil title-too-long))))
+    (techo-sync-test-told-once techo-sync-test-held-title)
+    (techo-sync-test-save (techo-sync-test-text "Short"))
+    (should (equal (alist-get 'title (techo-sync-test-body (techo-sync-test-request))) "Short"))))
+
+(ert-deftest techo-sync-test-a-merge-past-a-limit-is-held ()
+  "A merge whose body passes the limit is written into the file, not sent.
+Each side adds a long line, each within the limit alone; their merge
+is not.  It is held at its freeze, the person told, and nothing goes."
+  (techo-sync-test-session
+    (let ((mine (concat "* " (make-string 600000 ?m)))
+          (theirs (concat "* " (make-string 600000 ?t))))
+      (techo-sync-test-created-with techo-sync-test-fruit)
+      (setq techo-sync-log nil)
+      (techo-sync-test-refused-412 (string-replace "* apples" mine techo-sync-test-fruit))
+      (techo-sync-test-head-read 2 `((body . ,(string-replace "* limes" theirs
+                                                              techo-sync-test-fruit))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) techo-sync-test-wire
+                             (plist-get (techo-sync-precheck-hold record) :rule)
+                             (and (string-search mine (techo-sync-test-bytes "n.org"))
+                                  (string-search theirs (techo-sync-test-bytes "n.org")) t))
+                       '(idle nil body-too-large t))))
+      (should (= 1 (techo-sync-test-told "\\`n\\.org: the server's revision 2 is merged into the \
+file, but not sent: its body is 1200029 bytes, more than the server's 1048576\\."))))))
+
+(ert-deftest techo-sync-test-a-held-save-is-said-and-kept-by-resume-and-restore ()
+  "A resume says the hold and sends nothing; a restore is refused over it.
+A restore would replace the save held, which never goes by itself, so
+the way out is said as for a file deleted here."
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (techo-sync-test-save (string-replace "#+title: Shopping"
+                                          (concat "#+title: " (make-string 1001 ?x))
+                                          (techo-sync-test-bytes "n.org")))
+    (setq techo-sync-log nil)
+    (techo-sync-resume "n.org")
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-told-once techo-sync-test-held-title)
+    (delete-file "n.org")
+    (techo-sync-test-restore-refused "\\`n\\.org cannot be restored now: it holds a save not \
+sent, as its title is 1001 characters, more than the server's 1000, and a restore would replace \
+it; put the Note's file back under its name, or forget the Note: visit n\\.org, then M-x \
+techo-sync-forget\\'")))
+
+(ert-deftest techo-sync-test-both-sides-changed-techo-at ()
+  "TECHO_AT changed here and on the server differently: a review, reason `at'.
+Nothing is written or sent.  Keeping the file sends its TECHO_AT on top
+of the server's version; taking the server's writes the server's."
+  (dolist (theirs '(nil t))
+    (techo-sync-test-session
+      (techo-sync-test-created)
+      (techo-sync-test-save (techo-sync-test-at-text "2026-12-01"))
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-head-read 2 '((body . "* apples\n") (props . ((at . "2026-12-02")))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state)
+                             (plist-get (techo-sync-review-of record) :kind)
+                             techo-sync-test-wire (techo-sync-test-bytes "n.org"))
+                       (list 'review 'at nil (techo-sync-test-at-text "2026-12-01"))))
+        (should (techo-sync-test-said "\\`n\\.org and the server's revision 2 both changed the \
+TECHO_AT of revision 1; nothing is sent"
+                                      (plist-get (plist-get record :review) :words))))
+      (techo-sync-resolve "n.org" theirs)
+      (if theirs
+          (should (equal (list techo-sync-test-wire
+                               (and (string-search ":TECHO_AT: 2026-12-02\n"
+                                                   (techo-sync-test-bytes "n.org"))
+                                    t)
+                               (string-search "2026-12-01" (techo-sync-test-bytes "n.org")))
+                         '(nil t nil)))
+        (let ((put (techo-sync-test-request)))
+          (should (equal (list (techo-sync-test-header put "If-Match")
+                               (alist-get 'props (techo-sync-test-body put)))
+                         '("\"2\"" ((at . "2026-12-01"))))))))))
+
+(ert-deftest techo-sync-test-another-content-type-is-reviewed ()
+  "A head whose content type is not Org: a review, reason `content-type'.
+Nothing is written or sent.  The server's version cannot be taken into
+an Org file, and a resolve that would take it says so and changes
+nothing; keeping the file sends it as text/org on top of the server's
+version."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 2 '((body . "* apples\n") (content_type . "text/markdown")))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get (techo-sync-review-of record) :kind)
+                           techo-sync-test-wire (techo-sync-test-bytes "n.org"))
+                     (list 'review 'content-type nil (techo-sync-test-text nil "* mine\n"))))
+      (setq techo-sync-log nil)
+      (techo-sync-resolve "n.org" t)
+      (should (equal (list techo-sync-test-wire (techo-sync-test-record)
+                           (techo-sync-test-bytes "n.org"))
+                     (list nil record (techo-sync-test-text nil "* mine\n")))))
+    (techo-sync-test-told-once "\\`the server's version of n\\.org is text/markdown, not Org, \
+which Techo does not write into an Org file: keep the file instead, with M-x techo-sync-resolve, \
+which sends it as text/org\\'")
+    (techo-sync-resolve "n.org")
+    (let ((put (techo-sync-test-request)))
+      (should (equal (list (techo-sync-test-header put "If-Match")
+                           (techo-sync-test-body put))
+                     '("\"2\"" ((title . "Shopping") (body . "* mine\n")
+                                (content_type . "text/org"))))))))
+
+(ert-deftest techo-sync-test-a-merge-takes-a-techo-at-set-since ()
+  "A TECHO_AT set in the file after its save is merged, and sent with the merge.
+The merge is made from the file as it is: its TECHO_AT, changed on
+one side, is the merge's, which goes `If-Match' the head's revision,
+props and all."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (let ((coding-system-for-write 'utf-8-unix))
+      (write-region (string-replace ":END:" ":TECHO_AT: 2026-12-01\n:END:"
+                                    (techo-sync-test-bytes "n.org"))
+                    nil "n.org" nil 'silent))
+    (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (list (techo-sync-test-put-of put) (alist-get 'props (techo-sync-test-body put))
+                           (and (string-search ":TECHO_AT: 2026-12-01\n" (techo-sync-test-bytes "n.org"))
+                                t))
+                     (list (list "\"2\"" techo-sync-test-m0
+                                 "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")
+                           '((at . "2026-12-01")) t))))))
+
+(ert-deftest techo-sync-test-a-hold-ends-when-the-file-takes-another-version ()
+  "A save held for a limit is held no more once the file holds another version.
+In review on the title, the person saves a title past the limit: held.
+Taking the server's version writes it into the file, and with it the
+hold goes: nothing waits, and nothing is said of it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text "Mine"))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 2 '((body . "* apples\n") (title . "Theirs")))
+    (should (eq (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind) 'title))
+    (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?x)))
+    (should (eq (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :rule)
+                'title-too-long))
+    (techo-sync-resolve "n.org" t)
+    (should (equal (list (techo-sync-precheck-hold (techo-sync-test-record))
+                         (techo-sync-behind "n.org") techo-sync-test-wire
+                         (and (string-search "#+title: Theirs\n" (techo-sync-test-bytes "n.org"))
+                              t))
+                   '(nil nil nil t)))))
+
+(ert-deftest techo-sync-test-a-resolve-keeping-a-file-within-every-limit-holds-nothing ()
+  "Keeping a file a resolve passes holds nothing, whatever was held before.
+Its bytes may be those of a save held on the old base, past a limit of
+the props, which the review's version does not hold: on that version
+it is within every limit, and goes."
+  (let* ((text (techo-sync-test-text nil "* mine\n"))
+         (record (techo-sync-test-in-review
+                  :hash (techo-sync-test-hash text)
+                  :prechecked (list :rule 'props-too-large :limit 4096 :size 5000
+                                    :hash (techo-sync-test-hash text)))))
+    (should (techo-sync-precheck-hold record))
+    (should-not (techo-sync-resolve-problem record (list :text text :hash "h")))
+    (should-not (techo-sync-precheck-hold (techo-sync-resolved record text)))))
+
+(ert-deftest techo-sync-test-a-refused-save-then-a-techo-at-change-is-sent ()
+  "A save the server refused, then one that changes only TECHO_AT: it is sent.
+It differs from the refused request, so the refusal no longer holds the
+Note: the new save goes, its props and the refused tag with it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil nil "[\"\"]"))
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'refused))
+    (techo-sync-test-save (string-replace ":END:" ":TECHO_AT: 2026-12-01\n:END:"
+                                          (techo-sync-test-text nil nil "[\"\"]")))
+    (should (equal (techo-sync-test-body (techo-sync-test-request))
+                   '((title . "Shopping") (body . "* apples\n") (content_type . "text/org")
+                     (tags . [""]) (props (at . "2026-12-01")))))))
+
+(ert-deftest techo-sync-test-a-puts-props-are-judged-on-its-frozen-base ()
+  "A PUT's props are judged on the node its attempt was frozen on, every copy.
+So a copy sent again after the record's base moved carries the same
+body as the first, as its request ID needs."
+  (let* ((was (list :id techo-sync-test-id :kind "note" :title "t" :body "b\n"
+                    :content-type "text/org" :props nil :tags [] :revision 3))
+         (moved (plist-put (copy-sequence was) :props '((at . "2026-12-01"))))
+         (record (list :id techo-sync-test-id :machine 'upload :base moved :base-mark "m"
+                       :attempt (list :value (techo-sync-test-value :props '((at . "2026-12-01")))
+                                      :rid "r2" :if-match 3 :was was))))
+    (should (equal (alist-get 'props (techo-sync-test-body (techo-sync-put-request record)))
+                   '((at . "2026-12-01"))))))
+
+;;;; Round 2 of M3a1 (the review)
+
+(ert-deftest techo-sync-test-a-save-while-stopped-is-the-one-sent-at-the-resume ()
+  "A save taken while the Note is stopped is its latest save, bytes and all.
+A save not sent (signed out), then a save naming another ID (the Note
+stops), then the ID put back and a newer save: the resume sends the
+newer, never the older.  Its 200 agrees the bytes the file holds, so a
+later feed write takes the file from the newer save, never over it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (setq techo-sync--key nil)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-stop-by-another-id (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-save (techo-sync-test-text nil "* two, the latest\n"))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get (plist-get record :save) :body) (plist-get record :hash))
+                     (list "* two, the latest\n"
+                           (techo-sync-test-hash (techo-sync-test-text nil "* two, the latest\n"))))))
+    (techo-sync-test-key-again)
+    (techo-sync-resume "n.org")
+    (should (equal (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                   "* two, the latest\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                        techo-sync-test-id 2
+                                                        '((body . "* two, the latest\n")))))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-page 3 3))
+    (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
+                                                        techo-sync-test-id 3
+                                                        '((body . "* theirs\n")))))
+    (should (string-suffix-p "* theirs\n" (techo-sync-test-bytes "n.org")))
+    (should (equal (plist-get (plist-get (techo-sync-test-record) :base) :revision) 3))))
+
+(ert-deftest techo-sync-test-a-held-save-then-a-save-within-while-stopped ()
+  "A held save, the Note stopped, then a save within the limit: that one goes.
+The hold was the older save's; the newer, judged as it is saved, holds
+nothing, and the resume sends it."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?x)))
+    (should (techo-sync-precheck-hold (techo-sync-test-record)))
+    (techo-sync-test-stop-by-another-id (techo-sync-test-text (make-string 1001 ?x)))
+    (techo-sync-test-save (techo-sync-test-text "Short"))
+    (techo-sync-resume "n.org")
+    (should (equal (list (alist-get 'title (techo-sync-test-body (techo-sync-test-request)))
+                         (techo-sync-precheck-hold (techo-sync-test-record))
+                         (techo-sync-behind "n.org"))
+                   '("Short" nil nil)))))
+
+(ert-deftest techo-sync-test-a-save-while-stopped-in-a-holds-review-is-kept ()
+  "A stopped Note's save that no row takes is kept as its latest save all the same.
+In a held request's review the table has no row for a save; stopped
+there, the save is kept as the review keeps one: its title and body,
+and its bytes' hash with them, never an older save's under the newer
+bytes."
+  (techo-sync-test-session
+    (let ((techo-sync-test-change '((body . "* theirs\n"))))
+      (techo-sync-test-held-put))
+    (techo-sync-test-stop-by-another-id)
+    (let ((text (techo-sync-test-text "Mine" "* two\n")))
+      (techo-sync-test-save text)
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (and (plist-get record :stopped) t)
+                             (plist-get (techo-sync-review-of record) :kind)
+                             (plist-get (plist-get record :save) :title)
+                             (plist-get (plist-get record :save) :body)
+                             (plist-get record :hash) techo-sync-test-wire)
+                       (list 'review t 'restored "Mine" "* two\n" (techo-sync-test-hash text)
+                             nil)))))))
+
+(defconst techo-sync-test-replace-skeleton
+  "{\"title\":\"Shopping\",\"body\":\"\",\"content_type\":\"text/org\"}"
+  "The JSON of n.org's replace, its body empty: no tags line, no props sent.")
+
+(ert-deftest techo-sync-test-a-replace-at-the-limit-goes ()
+  "A save whose replace is exactly 2 MiB goes: judged as the replace it is.
+A create of it would be some bytes more (its kind and props), past
+the limit; neither the save nor the freeze judges it so, and no hold
+is said."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-text nil (techo-sync-test-escaped-body
+                                                     techo-sync-test-replace-skeleton 2097152)))
+    (should (equal (length (plist-get (techo-sync-test-request) :body)) 2097152))
+    (should-not (techo-sync-precheck-hold (techo-sync-test-record)))
+    (should (= 0 (techo-sync-test-told "is saved here but not sent")))))
+
+(ert-deftest techo-sync-test-a-save-held-at-its-freeze-is-said-once ()
+  "A save within the limits, past them on the base it then goes on, is held.
+A PUT taking TECHO_AT out is out; a save setting it back, judged on
+the base that holds it, sends no props and is exactly 2 MiB.  The PUT
+lands: the base has none now, so the save's props go too, and it is
+past the limit as it would be sent: held as it is frozen, said once,
+nothing sent."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-at-text "2026-12-01"))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                        techo-sync-test-id 2
+                                                        '((props . ((at . "2026-12-01")))))))
+    (techo-sync-test-save (techo-sync-test-text))
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-at-text "2026-12-01" nil
+                                                   (techo-sync-test-escaped-body
+                                                    techo-sync-test-replace-skeleton 2097152)))
+    (should-not (techo-sync-precheck-hold (techo-sync-test-record)))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 3)))
+    (should (equal (list techo-sync-test-wire
+                         (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :rule))
+                   '(nil request-too-large)))
+    (techo-sync-test-told-once "\\`n\\.org is saved here but not sent: its request is [0-9]+ \
+bytes, more than the server's 2097152\\.")))
+
+(ert-deftest techo-sync-test-a-hold-is-judged-again-at-the-hand-off ()
+  "A save made while the create is out is judged again once it is a replace.
+Judged as a create it is past the limit; its 201 hands it to the
+upload, whose replace of it is exactly 2 MiB: the hold goes, and it is
+sent, said once."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (setq techo-sync-log nil)
+    (techo-sync-test-save (techo-sync-test-text nil (techo-sync-test-escaped-body
+                                                     techo-sync-test-replace-skeleton 2097152)))
+    (should (eq (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :rule)
+                'request-too-large))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node techo-sync-test-id 1)))
+    (should (equal (list (techo-sync-precheck-hold (techo-sync-test-record))
+                         (length (plist-get (techo-sync-test-request) :body)))
+                   '(nil 2097152)))
+    (should (= 1 (techo-sync-test-told "is saved here but not sent")))))
+
+(ert-deftest techo-sync-test-a-hold-is-judged-again-when-the-base-moves ()
+  "A save held on a base that a landing then moves is judged again on the new one.
+A PUT setting TECHO_AT is out; a save with the same TECHO_AT is judged
+on the old base, which has none, so its props go too and it is past
+the limit.  The PUT lands: the base holds that TECHO_AT, no props go,
+and the save is exactly 2 MiB: no hold, and it is sent."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-at-text "2026-12-01"))
+    (techo-sync-test-save (techo-sync-test-at-text "2026-12-01" nil
+                                                   (techo-sync-test-escaped-body
+                                                    techo-sync-test-replace-skeleton 2097152)))
+    (should (eq (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :rule)
+                'request-too-large))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                        techo-sync-test-id 2
+                                                        '((props . ((at . "2026-12-01")))))))
+    (should (equal (list (techo-sync-precheck-hold (techo-sync-test-record))
+                         (length (plist-get (techo-sync-test-request) :body)))
+                   '(nil 2097152)))))
+
+(ert-deftest techo-sync-test-no-answer-freezes-a-save ()
+  "No answer freezes the latest save into a request: only a dispatch does.
+So every create or PUT sent was judged at a freeze.  Each upload row
+that sets an attempt on an answer needs a new request ID, which only a
+dispatch or a retry carries: an answer's step stops there, freezing
+nothing.  Each create row that freezes on an answer, a late `created'
+or `replayed' of a request given up, needs that request to be the
+create's own: a `created' for the base it sets, a `replayed' for the
+outcome; it stops there, nothing stored.  \(A create in `established'
+is handed off in the event that made it, so its row never meets one.)"
+  (let* ((save (techo-sync-test-value :title (make-string 1001 ?x)))
+         (freezing (lambda (machine effect)
+                     (seq-filter (lambda (row) (and (memq effect (nth 4 row))
+                                                    (not (memq (nth 1 row) '(dispatch retry)))
+                                                    (not (eq (nth 0 row) 'established))))
+                                 (plist-get machine :rows))))
+         (stops (lambda (record effects row)
+                  (condition-case problem
+                      (progn (techo-sync-apply-effects
+                              record effects
+                              (list :event (nth 1 row) :rid-sent "g"
+                                    :facts (seq-remove #'consp (nth 2 row))
+                                    :answer (techo-sync-test-answer
+                                             200 `((revision . 1)
+                                                   (node . ,(techo-sync-test-node
+                                                             techo-sync-test-id 1)))
+                                             "g")))
+                             nil)
+                    (techo-sync-outside-slice (cdr problem))))))
+    (should (>= (length (funcall freezing techo-machine-upload 'set-attempt)) 4))
+    (dolist (row (funcall freezing techo-machine-upload 'set-attempt))
+      (should (equal (list (nth 0 row) (nth 1 row)
+                           (funcall stops (list :machine 'upload :state (nth 0 row) :save save
+                                                :hash "h" :base '(:revision 3))
+                                    '(set-attempt) row))
+                     (list (nth 0 row) (nth 1 row) '(:rid-new)))))
+    (should (>= (length (funcall freezing techo-machine-create 'set-frozen)) 8))
+    (dolist (row (funcall freezing techo-machine-create 'set-frozen))
+      (should (equal (list (nth 0 row) (nth 1 row)
+                           (funcall stops (list :machine 'create :state (nth 0 row) :save save
+                                                :hash "h" :given-up '((:rid "g")))
+                                    (nth 4 row) row))
+                     (list (nth 0 row) (nth 1 row)
+                           (if (eq (nth 1 row) 'created) '(base) '(outcome))))))))
+
+(ert-deftest techo-sync-test-a-merge-past-a-limit-says-it-is-not-sent ()
+  "A merge whose result is past a limit is said once: merged, but not sent.
+Never that it goes to the server as a new edit."
+  (techo-sync-test-session
+    (let ((mine (concat "* " (make-string 600000 ?m)))
+          (theirs (concat "* " (make-string 600000 ?t))))
+      (techo-sync-test-created-with techo-sync-test-fruit)
+      (setq techo-sync-log nil)
+      (techo-sync-test-refused-412 (string-replace "* apples" mine techo-sync-test-fruit))
+      (techo-sync-test-head-read 2 `((body . ,(string-replace "* limes" theirs
+                                                              techo-sync-test-fruit))))
+      (should (equal (list (techo-sync-test-told "goes to the server as a new edit")
+                           (techo-sync-test-told "is saved here but not sent"))
+                     '(0 0)))
+      (techo-sync-test-told-once "\\`n\\.org: the server's revision 2 is merged into the file, \
+but not sent: its body is 1200029 bytes, more than the server's 1048576\\.  No save of it is sent \
+till one is within that limit; M-x techo-sync-undo-merge puts back what the file held before the \
+merge\\'"))))
+
+(ert-deftest techo-sync-test-the-ways-out-of-a-review-follow-its-version ()
+  "A review's ways out are those its version allows: taking it only when it is Org.
+A content-type review whose server version is Org again (the base, from
+a kept resolve, was not) may take it.  A review after a start again or
+a restore, or of a held request, whose version is not Org says so, and
+offers no taking it."
+  (let ((record (list :file "/n/n.org" :base '(:revision 1 :content-type "text/markdown")
+                      :head '(:revision 2 :content-type "text/org"))))
+    (should (string-suffix-p techo-sync--review-ways-out
+                             (techo-sync--review-words record '(:reason content-type)))))
+  (let* ((foreign '(:revision 2 :content-type "text/markdown" :state "active" :parent nil))
+         (record (list :file "/n/n.org" :base '(:revision 1 :content-type "text/org")
+                       :head foreign))
+         (held (techo-sync--review-words record '(:fact merge-conflict :restored t)))
+         (settled (plist-get (cdr (techo-sync-settle-outcome
+                                   (techo-sync-test-in-review :review nil :settle t)
+                                   (plist-put (techo-sync-test-parsed-node 3) :content-type
+                                              "text/markdown")
+                                   "m1"))
+                             :words)))
+    (dolist (words (list held settled))
+      (should (string-match-p "text/markdown, not Org" words))
+      (should-not (string-search "C-u M-x techo-sync-resolve" words))
+      (should (string-suffix-p techo-sync--foreign-ways-out words)))))
+
+(ert-deftest techo-sync-test-a-held-note-gone-on-the-server-says-both ()
+  "A held Note whose node is deleted on the server says both: gone, and not sent."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?x)))
+    (techo-sync-test-polled (techo-sync-test-purge-item 1 2))
+    (let ((why (techo-sync-behind "n.org")))
+      (should (string-match-p "gone on the server\\|purged" why))
+      (should (string-search "not sent: its title is 1001 characters" why)))))
 
 (provide 'techo-sync-test)
 
