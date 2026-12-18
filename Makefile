@@ -85,11 +85,11 @@ test: ## Run the named protocol and incoming cases, check the machine traces and
 	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
 	$(PYTHON) -B $(PLANS)/check-model-output.py
 	$(PYTHON) -B $(PLANS)/check-run-together.py
-	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-local-boundary.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -l test/techo-machine-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-sync-trace-test.el -l test/techo-create-trace-test.el -l test/techo-upload-trace-test.el -l test/techo-feed-trace-test.el -l test/techo-store-test.el -f ert-run-tests-batch-and-exit
+	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-local-boundary.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -l test/techo-machine-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-sync-trace-test.el -l test/techo-create-trace-test.el -l test/techo-upload-trace-test.el -l test/techo-feed-trace-test.el -l test/techo-store-test.el -l test/techo-queue-test.el -l test/techo-queue-trace-test.el -f ert-run-tests-batch-and-exit
 
 checkdoc: ## Fail on any checkdoc complaint in the package's Elisp, then byte-compile it with warnings as errors
 	@scripts/require-tools "$(GOAL)" $(EMACS)
-	$(BATCH) -L . -l test/techo-lint.el -f techo-lint-batch techo-machine.el techo-store.el techo-http.el techo-note.el techo-sync.el test/techo-machine-test.el test/techo-note-test.el test/techo-http-test.el test/techo-sync-test.el test/techo-sync-trace-test.el test/techo-create-trace-test.el test/techo-upload-trace-test.el test/techo-feed-trace-test.el test/techo-store-test.el test/techo-e2e.el test/techo-lint.el
+	$(BATCH) -L . -l test/techo-lint.el -f techo-lint-batch techo-machine.el techo-queue.el techo-store.el techo-http.el techo-note.el techo-sync.el test/techo-machine-test.el test/techo-note-test.el test/techo-http-test.el test/techo-sync-test.el test/techo-sync-trace-test.el test/techo-create-trace-test.el test/techo-upload-trace-test.el test/techo-feed-trace-test.el test/techo-store-test.el test/techo-queue-test.el test/techo-queue-trace-test.el test/techo-e2e.el test/techo-lint.el
 
 # Writes the files `test` and `check-models` hold the models to: the named
 # traces (seconds) and the explored keys (minutes, the three machines side by
@@ -149,7 +149,8 @@ check-mutations: ## Run every mutant against its whole suite, in scratch copies
 	  check-org-tag-mutations.py \
 	  check-local-boundary-mutations.py \
 	  check-shell-mutations.py \
-	  check-store-mutations.py
+	  check-store-mutations.py \
+	  check-queue-mutations.py
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 5 \
 	  check-tag-mutations.py \
 	  check-tag-bulk-mutations.py \
@@ -166,7 +167,8 @@ mutation-records: ## Rerun the mutants and rewrite the mutation records under .p
 	  'check-org-tag-mutations.py --report $(PLANS)/org-tag-mutations.md' \
 	  'check-local-boundary-mutations.py --report $(PLANS)/local-boundary-mutations.md' \
 	  'check-shell-mutations.py --report $(PLANS)/shell-mutations.md' \
-	  'check-store-mutations.py --report $(PLANS)/store-mutations.md'
+	  'check-store-mutations.py --report $(PLANS)/store-mutations.md' \
+	  'check-queue-mutations.py --report $(PLANS)/queue-mutations.md'
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 5 \
 	  'check-tag-mutations.py --report $(PLANS)/tag-model-mutations.md' \
 	  'check-tag-bulk-mutations.py --report $(PLANS)/tag-bulk-mutations.md' \

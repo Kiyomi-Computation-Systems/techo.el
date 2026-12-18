@@ -257,7 +257,7 @@ specs hold it: no row of any table takes a combination its keys lack
 event's rows name exactly the facts its keys hold
 (`events-name-their-facts`); and a literal the closure alone needs counts
 as needed.
-The [mutation record](machine-mutations.md), 150 mutants: 146 killed, 4 survived, mutates the step
+The [mutation record](machine-mutations.md), 161 mutants: 157 killed, 4 survived, mutates the step
 function, each table (a next state changed, an effect dropped, added or
 swapped, a row removed, a guard inverted or dropped, and one per static
 check), the generator (its tie-break, prune, exclusivity, merge, leaf and
@@ -317,6 +317,19 @@ both has its row. These are outside.
     back to be asked again: reached today by a second restore and then
     a resume, and it ends in a review or one more create that
     `If-None-Match` keeps from making a second node (for the owner).
+  - **The queue** (M3a2,
+    [techo-queue-trace-test.el](../test/techo-queue-trace-test.el)):
+    of 751 named steps, the 518 of a send, a timeout, a resume, an
+    answer, a read, a lookup, an ask and a restore learnt replay
+    through `techo-queue-take`: the facts as a set, the state, the
+    record after field by field, and the ported step whole. Every
+    read step is taken again on only the data `techo-queue-reads`
+    names. The other 233 are excused by event to M3a3, eleven
+    exceptions; the values the core writes on them are held. Rules
+    only explorations reach are held by hand-built steps, each a
+    combination in `queue-explored.json`. `techo-queue-take` stops
+    where the table's effects and the core's own step differ. The
+    core is pure and steps no Note yet (M3a4).
   - **The upload**
     ([techo-upload-trace-test.el](../test/techo-upload-trace-test.el)):
     all 1,089 named steps, 1,025 with an effect, compared as the
@@ -349,8 +362,8 @@ both has its row. These are outside.
     replays run the pure core (the facts, `techo-sync--take`, the
     effects): what `:agreed` holds, which events a save raises, the
     pump, the hand-off and its carried values no trace can hold. The
-    upload model never starts from a hand-off. The queue has no shell
-    yet (M3a).
+    upload model never starts from a hand-off. The queue's core steps no
+    Note yet (M3a4).
   - **The feed** (M2a1b,
     [techo-feed-trace-test.el](../test/techo-feed-trace-test.el)):
     the feed model has no table, so its named specs' `accept_page`

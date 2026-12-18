@@ -103,7 +103,9 @@ close-out under **Close-outs**, newest first.
 - **M3a is under way,** in four slices
   ([milestones.md](milestones.md#m3a-the-queue-in-production), with
   the owner's nine decisions): M3a1 (2026-12-18), the pre-checks
-  and a Note's `at`. **M3a2 is next:** the queue core.
+  and a Note's `at`; M3a2 (2026-12-18), the queue core, part I.
+  **M3a3 is next:** commands, order, dependencies, cancel, retry
+  and the re-check.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -230,6 +232,35 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### M3 slice M3a2: the queue core, part I (2026-12-18)
+
+- **Delivers:** [techo-queue.el](../techo-queue.el), pure; the
+  export with each queue step's records, sync, answer and reads;
+  the replay ([machines.md](machines.md#what-is-outside-the-tables)).
+  No model, table or shell change: the core steps no Note yet.
+- **Two rounds.** A read-only review reproduced: a queued re-check
+  sent as a write; a replayed answer's node, which has no body,
+  taken whole, queuing an edit nobody made; facts returned as the
+  core's own lists; a write frozen with no request ID. It also
+  broke by hand some twenty rules with a table row and no spec.
+  All fixed; one has no row and stops
+  ([operations.md](operations.md#executable-verification)).
+- **The builder's own find:** a read took an answer showing
+  another mark.
+- **Where the plan was wrong:** a dispatch needs what may go, so
+  eligibility and the content slot are here, not in M3a3.
+- **Left for M3a4:** props and the content type in the core's
+  node; `:queue-seq` in the store; a head not known purged.
+- **Evidence:** 1224 ERT tests; 72 queue ERT specifications; the
+  [queue record](queue-mutations.md), 172 mutants: 172 killed, 0
+  survived; the models check once, the explored keys unchanged;
+  the records check.
+- **The export's mutants:** a quick run of the machine suite,
+  its four survivors the listed equivalents.
+- **Host:** the shell
+  is untouched, so of the host checks only the round trip ran.
+  The whole suites and `make check-all` were not run.
 
 ### The pin moves to 3a37dba (2026-12-18)
 
