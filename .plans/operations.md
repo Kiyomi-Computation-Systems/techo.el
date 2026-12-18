@@ -503,6 +503,29 @@ attempt budget) before it rests Refused.
 
 ## Executable verification
 
+**The production core** (M3a2, [techo-queue.el](../techo-queue.el))
+is this model's step in Elisp, pure, held to the named traces
+([machines.md](machines.md#what-is-outside-the-tables)). Where it
+departs from the model, on purpose:
+
+- **A read not given is a stop.** The shell gives the head, the
+  copy and the lookups `techo-queue-reads` names; an absent one is
+  never read as "unknown" or "gone".
+- **A replayed answer's node has no body** (the guide). The core
+  takes the prose it sent or the base's, and stops where it holds
+  neither.
+- **A freeze with no request ID, a lookup with nothing to ask, and a
+  queued re-check at a dispatch** (M3a3's) are stops.
+- **A purged landing of a given-up create** keeps the record's kind,
+  where the model writes "note".
+
+**For M3a4's seam:** a node here has no props or content type, so
+"as it was" is weaker than the shell's until the seam puts them in.
+A head the shell cannot rule out as purged must be given as
+`purged`, or a create is sent once more and refused before its
+review. **For a later exploration:** a late landing while refused,
+past the base, has no row and stops.
+
 Run `python3 -B .plans/check-operations.py` (in `make check-models`), its
 named specs `python3 -B .plans/check-operations-specs.py` (in `make test`),
 and its mutants `python3 -B .plans/check-operations-mutations.py` (in `make

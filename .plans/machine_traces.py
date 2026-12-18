@@ -70,6 +70,34 @@ with none (a version's revision and text; a request's generation, text and
 If-Match); a request's `canonical`, its tags' preview, is left out, being made
 from its tags.
 
+A named step of the queue (M3a2) keeps its values too, for the production
+queue core's replay (test/techo-queue-trace-test.el), as the model has them
+(`queue_values`):
+
+  node           the node's ID
+  before         the node's record before the step, left out when it has
+                 none (`make`)
+  after          the same after it, left out when the step dropped it
+  records        every other node's record before the step, by its ID
+  client         the client's mark synced to, the marks left, the mark a
+                 sync is due on and its step counter (`synced`, `left`,
+                 `suspect`, `seq`) before the step; for `restore-learned`,
+                 the sync's fields after the read that learnt the restore,
+                 as the create's and the upload's
+  client_after   the same after the step
+  answer         the answer the step took, as the model's message has it
+  server         for `read`, `look` and `ask`, what the model's atomic read
+                 sees: the node now (`head`, "purged" once purged, left out
+                 when there is none), the copies the server keeps of it
+                 (`copies`, each [revision, node]), the lookup of each
+                 request ID the record holds that the server knows
+                 (`lookups`, each [ID, revision, the node now]) and the
+                 database's mark (`mark`)
+
+A record, a step, a request, a node and an answer leave out each field at
+its NamedTuple's default; a set is a sorted list; `client` and
+`client_after` leave out what holds the client's default.
+
 A trace's state jumps only at a `restore`: where the model restored the
 record after a crash, or a spec set it by hand. Any other jump fails the
 export.
@@ -1692,6 +1720,64 @@ def queue_subjects(w, label, v, cfg):
     return []
 
 
+def queue_plain(value):
+    """VALUE, a field of the queue model's client or server, as JSON keeps it: a record, a step, a request, a
+    node or an answer less each field at its NamedTuple's default; a set sorted; any other tuple as a list."""
+    M = QUEUE_NS
+    if isinstance(value, (M['Rec'], M['Step'], M['Sent'], M['Node'], M['Ans'])):
+        defaults = type(value)._field_defaults
+        return {f: queue_plain(getattr(value, f)) for f in value._fields
+                if f not in defaults or getattr(value, f) != defaults[f]}
+    if isinstance(value, frozenset):
+        return sorted(value)
+    if isinstance(value, tuple):
+        return [queue_plain(v) for v in value]
+    return value
+
+
+QUEUE_CLIENT_DEFAULTS = {'synced': 0, 'left': frozenset(), 'suspect': None, 'seq': 0}
+
+
+def queue_client(c, sync=None):
+    """Client C's fields a node's step reads: the sync's three of SYNC, C itself unless given, and C's step
+    counter; each left out when it holds its default."""
+    sync = c if sync is None else sync
+    return values_of({'synced': sync.synced, 'left': sync.left, 'suspect': sync.suspect, 'seq': c.seq},
+                     QUEUE_CLIENT_DEFAULTS)
+
+
+def queue_server(s, n, r):
+    """What an atomic read of node N, record R, sees on server S (the module's docstring)."""
+    M = QUEUE_NS
+    out = {}
+    head = M['live'](s, n)
+    if head is not None:
+        out['head'] = queue_plain(head)
+    elif n in s.purged:
+        out['head'] = 'purged'
+    out['copies'] = [[rev, queue_plain(node)] for (i, rev), node in sorted(s.copies, key=lambda x: x[0])
+                     if i == n]
+    rids = {g.rid for g in r.given} | {x.rid for x in (r.frozen, r.took) if x is not None}
+    out['lookups'] = [[rid, found[0], queue_plain(found[1])] for rid in sorted(rids - {None})
+                      for found in [M['lookup'](s, rid)] if found is not None]
+    out['mark'] = s.mark
+    return out
+
+
+def queue_values(cb, ca, n, sync=None, answer=None, server=None):
+    """A queue step's values on node N, from client CB to CA (the module's docstring): SYNC, the client whose sync
+    fields it read, CB unless given; ANSWER, the answer it took; SERVER, the server its read saw."""
+    M = QUEUE_NS
+    rb, ra = M['rec'](cb, n), M['rec'](ca, n)
+    out = {'node': n, 'before': queue_plain(rb) if rb is not None else None,
+           'after': queue_plain(ra) if ra is not None else None,
+           'records': {i: queue_plain(r) for i, r in cb.recs if i != n},
+           'client': queue_client(cb, sync), 'client_after': queue_client(ca),
+           'answer': queue_plain(answer) if answer is not None else None,
+           'server': queue_server(server, n, rb) if server is not None else None}
+    return {k: v for k, v in out.items() if v}
+
+
 def queue_effects(fields, rb, ra, sent):
     if rb is not None and ra is None:
         return ['drop-record'] + ['send-request'] * len(sent)
@@ -1781,7 +1867,7 @@ def queue_watch(log_for, sync_for, explored=False):
                             facts.add('given-up-landed')  # a given-up ID's landing learnt: asked anew (round 4)
                         fields = credited.get(n, (frozenset(), frozenset()))[0]
                         log_for(n).add(rb.ph, 'restore-learned', facts, ra.ph, queue_effects(fields, rb, ra, []),
-                                       rb, ra)
+                                       rb, ra, values=lambda: queue_values(cb, ca, n, sync=ca))
                 else:
                     assert cb.recs == ca.recs, 'queue: a sync read that learnt no restore changed a node'
                 return
@@ -1805,7 +1891,10 @@ def queue_watch(log_for, sync_for, explored=False):
             effects = queue_effects(fields, rb, ra,
                                     [m for m in sent if m.node == n and m.op not in ('link', 'unlink', 'rename')])
             log_for(n).add(rb.ph if rb else 'none', event, queue_facts(event, w, n, cfg, data),
-                           ra.ph if ra else 'none', effects, rb, ra)
+                           ra.ph if ra else 'none', effects, rb, ra,
+                           values=lambda: queue_values(
+                               cb, ca, n, answer=data if head == 'deliver' else None,
+                               server=w.server if event in ('read', 'look', 'ask') else None))
         for n in sorted(set(dict(cb.recs)) | set(dict(ca.recs))):
             rb, ra = M['rec'](cb, n), M['rec'](ca, n)
             # A node another node's event touched: its record stored again (`setrec`) by that event's cause,
@@ -1820,7 +1909,8 @@ def queue_watch(log_for, sync_for, explored=False):
                 f'queue: {label} changed node {n} by {sorted(map(str, causes))}'
             event = events.pop()
             facts = {'took-landing'} if rb.took is not None else set()
-            log_for(n).add(rb.ph, event, facts, ra.ph, queue_effects(fields, rb, ra, []), rb, ra)
+            log_for(n).add(rb.ph, event, facts, ra.ph, queue_effects(fields, rb, ra, []), rb, ra,
+                           values=lambda: queue_values(cb, ca, n))
 
     Run = specs['Run']
     real_step = Run.step
