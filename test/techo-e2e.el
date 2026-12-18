@@ -61,6 +61,11 @@
 ;; sweep's second trip (`techo-e2e-kills-trash-trip') takes a Note
 ;; through the same, killed after each commit, write and move.
 ;;
+;; The missing list and restore (slice M2d2): a Note's file deleted here
+;; is listed, never trashed, and nothing is sent for it; restored, one
+;; read brings the server's version back as the file.  The trash trip
+;; then deletes and restores rd.org, killed at each step too.
+;;
 ;; The poll runs by itself (slice M2c3): the round trip and the kill
 ;; sweep poll by hand, the interval nil, but for one phase near the end,
 ;; with the timer on and no call to `techo-sync-poll': an edit of the
@@ -1029,8 +1034,10 @@ purged.  u.org, open in a buffer, is trashed: the move waits, the
 words naming the buffer; killed, the next poll moves it.  p.org holds
 a refused save when it is trashed and deleted: it stays, with its
 edit, gone and purged, saying so.  Nothing is ever sent but reads and
-p.org's refused save.  Every Note of the phase is forgotten at its
-end, so no later listing holds it."
+p.org's refused save.  Its Notes are kept for the missing phase
+\(`techo-e2e-missing'), which lists them and then forgets them, so no
+later listing holds them.  Return them, (NAME ID FILE) each: FILE is
+where the Note's text is now."
   (let* ((start (float-time))
          (t-id (techo-e2e-new-note "t.org" (techo-e2e-plain-text "Trash")))
          (t-file (techo-e2e-file "t.org")) (t-trash (concat (techo-e2e-file "t.org") "_trash"))
@@ -1168,13 +1175,97 @@ exists on the server\\'"))
       (cl-every (lambda (r) (or (equal (car r) "GET") (equal r '("PUT" "/v1/nodes/ID" 400))))
                 (techo-e2e-since wire))
       (techo-e2e-since wire))
-    (dolist (file (list t-trash u-trash p-file)) (techo-sync-forget file))
+    (list (list "t.org" t-id t-trash) (list "u.org" u-id u-trash) (list "p.org" p-id p-file))))
+
+(defun techo-e2e-missing (trashed)
+  "The missing list and restore (slice M2d2).
+d.org, made by enrolment and at rest, is deleted here, and the other
+device edits it: the poll reads the page only, the node stays active
+on the server, and `techo-missing' lists d.org as deleted.  Restored:
+one GET, labelled a restore; the file holds the server's version, the
+edit in it, under enrolment's drawer; the Note rests on that revision,
+no longer listed nor behind.  Nothing of the phase is sent for d.org's
+node but its create and reads: no POST, no DELETE.  TRASHED is the
+trash phase's Notes, (NAME ID FILE) each: t.org and p.org are listed
+purged, u.org trashed.  Then every Note of both phases is forgotten,
+so no later listing holds them."
+  (let* ((wire (techo-e2e-mark))
+         (d-id (techo-e2e-new-note "d.org" (techo-e2e-plain-text "Deleted")))
+         (d-file (techo-e2e-file "d.org"))
+         (title (concat "Deleted here " techo-e2e-scripts))
+         (body "* edited by the other device while deleted here\n")
+         (mark nil))
     (techo-sync-poll)
     (techo-e2e-wait)
-    (techo-e2e-check "trash: forgotten, the feed goes on"
+    (techo-e2e-check "missing: d.org is at rest, as enrolment made it, with no tags line"
+      (let ((record (techo-sync-record d-id)))
+        (and (eq (plist-get record :state) 'idle) (not (techo-sync-pending-p record))
+             (not (string-search ":TECHO_TAGS:" (techo-e2e-bytes d-file)))))
+      (techo-sync-record d-id))
+    ;; 1. Deleted here, edited there: the page only; listed, not trashed.
+    (delete-file d-file)
+    (techo-e2e-edit d-id title body)
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "missing: the poll reads the page only"
+      (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200)))
+      (techo-e2e-since mark))
+    (let ((node (techo-e2e-node d-id)))
+      (techo-e2e-check "missing: the node is still active on the server, the edit in it"
+        (and (equal (alist-get 'state node) "active") (equal (alist-get 'body node) body))
+        node))
+    (techo-e2e-check "missing: d.org is behind, its words naming the restore"
+      (string-search "M-x techo-restore-local-copy" (or (techo-sync-behind d-file) ""))
+      (techo-sync-behind d-file))
+    (let ((entry (assoc d-id (techo-missing))))
+      (techo-e2e-check "missing: techo-missing lists d.org as deleted"
+        (equal entry (list d-id "d.org" (plist-get (techo-sync-record d-id) :file) 'deleted
+                           "missing here (deleted, renamed or moved); the server keeps it"))
+        entry))
+    ;; 2. Restored: one read, then the server's version, at rest.
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-check "restore: the read is asked" (techo-restore-local-copy d-file))
+    (techo-e2e-wait)
+    (techo-e2e-check "restore: one GET, labelled a restore"
+      (equal (techo-e2e-labelled-since mark) '(("restore d.org" "GET" "/v1/nodes/ID" 200)))
+      (techo-e2e-labelled-since mark))
+    (let ((record (techo-sync-record d-id)) (node (techo-e2e-node d-id)))
+      (techo-e2e-check "restore: d.org holds the server's version, the edit in it, under \
+enrolment's drawer"
+        (equal (techo-e2e-bytes d-file)
+               (format ":PROPERTIES:\n:ID: %s\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: \
+text/org\n:END:\n#+title: %s\n%s" d-id title body))
+        (techo-e2e-bytes d-file))
+      (techo-e2e-check "restore: the Note rests on the server's revision, no longer listed nor behind"
+        (and (eq (plist-get record :state) 'idle) (not (techo-sync-pending-p record))
+             (eql (plist-get (plist-get record :base) :revision) (alist-get 'revision node))
+             (null (plist-get record :intent)) (null (plist-get record :behind))
+             (equal (plist-get record :agreed-hash)
+                    (secure-hash 'sha256 (encode-coding-string (techo-e2e-bytes d-file)
+                                                               'utf-8-unix)))
+             (null (assoc d-id (techo-missing))) (null (techo-sync-behind d-file)))
+        record))
+    (techo-e2e-check "missing: no POST or DELETE went: d.org's create, the pages, the restore's read"
+      (equal (techo-e2e-since wire) '(("PUT" "/v1/nodes/ID" 201) ("GET" "/v1/changes" 200)
+                                      ("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)))
+      (techo-e2e-since wire))
+    ;; 3. The trash phase's Notes, listed before they are forgotten.
+    (let ((listed (techo-missing)))
+      (techo-e2e-check "missing: t.org and p.org are listed purged, u.org trashed"
+        (equal (mapcar (lambda (note) (cons (car note) (nth 3 (assoc (nth 1 note) listed))))
+                       trashed)
+               '(("t.org" . purged) ("u.org" . trashed) ("p.org" . purged)))
+        listed))
+    (dolist (file (cons d-file (mapcar (lambda (note) (nth 2 note)) trashed)))
+      (techo-sync-forget file))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "missing: forgotten, the feed goes on, nothing listed"
       (and (null (techo-sync-feed-stop))
-           (cl-notany #'techo-sync-record (list t-id u-id p-id)))
-      (techo-sync-feed-stop))))
+           (cl-notany #'techo-sync-record (cons d-id (mapcar #'cadr trashed)))
+           (null (techo-missing)))
+      (techo-sync-feed-stop) (techo-missing))))
 
 (defun techo-e2e-refusal (id)
   "Check the Note ID: a refused save stops with a message; a new save is sent.
@@ -2133,7 +2224,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-given-up)
     (techo-e2e-pending-edit)
     (techo-e2e-unknown-op)
-    (techo-e2e-trash)
+    (techo-e2e-missing (techo-e2e-trash))
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)
@@ -2193,10 +2284,11 @@ Before the kill the file killed in TECHO_E2E_DIR names AT."
 
 (defun techo-e2e-kills-advise (at)
   "Count the kill points; with AT, SIGKILL this Emacs after the AT-th.
-A point is a commit that writes, or a worker's write or move of a Note
-file that returned: the next point after it is its acknowledgement's
-commit.  A move's new name made, before its old one's removal, is one
-too."
+A point is a commit that writes, or a worker's write, move or create
+of a Note file that returned: the next point after it is its
+acknowledgement's commit.  A move's new name made, before its old
+one's removal, is one too, and so is a create's name made, before its
+temporary name's removal."
   (advice-add 'techo-store--exec :before
               (lambda (&rest _) (setq techo-e2e-kills-wrote t)))
   (advice-add 'techo-store-call-in-transaction :around
@@ -2209,6 +2301,8 @@ too."
   ;; A move of a Note file, before its acknowledgement's commit, and
   ;; between its new name and its old one's removal (M2d1).
   (advice-add 'techo-note-move :after (lambda (&rest _) (techo-e2e-kills-point at)))
+  ;; A restore's file made, before its acknowledgement's commit (M2d2).
+  (advice-add 'techo-note-create :after (lambda (&rest _) (techo-e2e-kills-point at)))
   (advice-add 'add-name-to-file :after (lambda (&rest _) (techo-e2e-kills-point at))))
 
 (defun techo-e2e-kills-wait ()
@@ -2400,7 +2494,88 @@ deletes it, and a poll moves it to its trash again, gone and purged."
     (techo-e2e-kills-step id "active" 3 "trash")
     (techo-e2e-kills-step id "trashed" 4 "delete")
     (techo-sync-poll)
+    (techo-e2e-kills-wait)
+    (techo-e2e-kills-restore-trip)))
+
+(defun techo-e2e-kills-restore-file ()
+  "Return the path of rd.org, the restore's Note in the trash trip (M2d2)."
+  (techo-e2e-file "rd.org"))
+
+(defconst techo-e2e-kills-restore-plain
+  (concat "#+title: Kill restore " techo-e2e-scripts "\n* body\n")
+  "The text of rd.org before its enrolment.")
+
+(defconst techo-e2e-kills-restore-remote
+  (cons (concat "Kill restore, edited " techo-e2e-scripts) "* edited while deleted here\n")
+  "The other device's title and body for rd.org, while it is deleted here.")
+
+(defun techo-e2e-kills-restore-mark ()
+  "Return the mark of rd.org's deletion here, a file holding its ID."
+  (expand-file-name "rd-deleted" (techo-e2e-getenv "DIR")))
+
+(defun techo-e2e-kills-restore-id ()
+  "Return rd.org's ID, from the file or, once deleted, from its mark; or nil."
+  (let ((file (techo-e2e-kills-restore-file)) (mark (techo-e2e-kills-restore-mark)))
+    (cond ((file-exists-p mark) (with-temp-buffer (insert-file-contents mark) (buffer-string)))
+          ((file-exists-p file)
+           (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :id)))))
+
+(defun techo-e2e-kills-restore-trip ()
+  "Take rd.org through its restore (M2d2), each step again unless done.
+Made by enrolment and saved, which creates it; deleted here, once,
+its ID kept in a mark first; the other device edits it, once, by its
+revision, so the restore's write is the only way the edit reaches the
+file; restored while it is not there; a poll."
+  (let ((file (techo-e2e-kills-restore-file)) (mark (techo-e2e-kills-restore-mark)))
+    (unless (or (file-exists-p file) (file-exists-p mark))
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region techo-e2e-kills-restore-plain nil file nil 'silent)))
+    (unless (and (techo-e2e-kills-restore-id) (techo-sync-record (techo-e2e-kills-restore-id)))
+      (with-current-buffer (find-file-noselect file)
+        (techo-sync-enrol)
+        (set-buffer-modified-p t)
+        (save-buffer)
+        (kill-buffer)))
+    (techo-e2e-kills-wait)
+    (unless (file-exists-p mark)
+      ;; The mark first: a kill cannot fall between it and the deletion.
+      (with-temp-file mark (insert (techo-e2e-kills-restore-id)))
+      (delete-file file))
+    (let ((id (techo-e2e-kills-restore-id)))
+      (when (eql (alist-get 'revision (techo-e2e-node id)) 1)
+        (techo-e2e-edit id (car techo-e2e-kills-restore-remote)
+                        (cdr techo-e2e-kills-restore-remote))))
+    (unless (file-exists-p file)
+      (techo-e2e-check "kills: rd.org's restore is asked" (techo-restore-local-copy file)))
+    (techo-e2e-kills-wait)
+    (techo-sync-poll)
     (techo-e2e-kills-wait)))
+
+(defun techo-e2e-kills-restore-end ()
+  "Check rd.org's end: restored, enrolment's drawer and the other device's edit.
+The server holds that edit at revision 2.  The record rests on it,
+nothing undecided, the file enrolled; no temporary file is left beside
+it.  A restore dropped at a kill would leave the record on revision 1."
+  (let* ((file (techo-e2e-kills-restore-file)) (id (techo-e2e-kills-restore-id))
+         (record (techo-sync-record id)) (node (techo-e2e-node id)))
+    (techo-e2e-check "kills: rd.org holds the other device's edit, under enrolment's drawer"
+      (and id (equal (techo-e2e-bytes file)
+                     (format ":PROPERTIES:\n:ID: %s\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: \
+text/org\n:END:\n#+title: %s\n%s" id (car techo-e2e-kills-restore-remote)
+                             (cdr techo-e2e-kills-restore-remote)))
+           (equal (alist-get 'title node) (car techo-e2e-kills-restore-remote))
+           (eql (alist-get 'revision node) 2)
+           (null (directory-files (file-name-directory file) nil "\\`\\.techo-write-")))
+      id node)
+    (techo-e2e-check "kills: rd.org's record is at rest at the server's revision, nothing undecided"
+      (and (eq (plist-get record :machine) 'upload) (eq (plist-get record :state) 'idle)
+           (eql (plist-get (plist-get record :base) :revision) (alist-get 'revision node))
+           (not (techo-sync-pending-p record))
+           (not (or (plist-get record :intent) (plist-get record :stopped)
+                    (plist-get record :in-flight) (plist-get record :settle)
+                    (plist-get record :gone) (plist-get record :behind)))
+           (member (file-truename file) (techo-sync-field :enrolled)))
+      record)))
 
 (defun techo-e2e-kills-trash-end ()
   "Check the trash trip's end: kt.org's text kept in its trash, the Note purged.
@@ -2445,7 +2620,8 @@ and exit 1."
         (techo-e2e-kills-advise (and (getenv "TECHO_E2E_KILL_AT")
                                      (string-to-number (getenv "TECHO_E2E_KILL_AT"))))
         (if (equal (getenv "TECHO_E2E_KILL_TRIP") "trash")
-            (progn (techo-e2e-kills-trash-trip) (techo-e2e-kills-trash-end))
+            (progn (techo-e2e-kills-trash-trip) (techo-e2e-kills-trash-end)
+                   (techo-e2e-kills-restore-end))
           (techo-e2e-kills-trip)
           (techo-e2e-kills-end))
         (princ (format "TECHO_E2E_KILLS %s\n"

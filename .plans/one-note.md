@@ -253,6 +253,51 @@ An archive and a move to another parent stay behind, as before. A
 save from a buffer left open on a trashed Note is refused by the
 server; the words say the Note is in the server's trash.
 
+<a id="the-missing-list"></a>**The missing list and restore** (M2d2).
+`M-x techo-missing` lists each Note whose file is missing here, or
+that the server trashed, purged or no longer holds, and why. It is
+worked out from the disk each time: nothing is stored, nothing is
+sent, and no timer runs it. Nothing is ever sent for a file deleted
+here. A Note is listed by the first kind that fits:
+
+| Kind | When | On its row |
+|---|---|---|
+| unavailable | its directory is not there, empty (taken as unmounted), remote or unreadable | how to go on |
+| held | a move to or from its local trash waits | the hold's words |
+| purged | the server deleted it | where its text is; `RET` visits |
+| trashed | it is in the server's trash | where its text is; `RET` visits |
+| gone | the server does not hold it | where its text is |
+| deleted | nothing at its name: deleted, renamed or moved here | `r` restores; its hold and way out when held |
+
+A directory that still holds other files, emptied of this one, cannot
+be told from a deletion.
+
+`M-x techo-restore-local-copy` brings back a file missing here as the
+server has it now: one read, labelled a restore, first on the wire,
+through the client-wide wait as a command; judged again at the
+answer; then a new file (`techo-note-create`: a temporary file given
+the name as a second name, so nothing at the name is ever replaced).
+The Note rests on that revision. What was never on the server
+(comment lines above the drawer, properties Techo does not sync) does
+not come back, and the words say so.
+
+| It refuses, sending nothing, when | |
+|---|---|
+| anything is at the name, a dangling link included | |
+| the directory is not there, read-only, remote or unreadable | |
+| the directory is empty | a prefix argument restores anyway: an unmounted disk shows an empty directory, and a restore there would move the base under a file that comes back older |
+| a buffer visits the name | save it if it holds the Note, else kill it |
+| the Note is gone, purged, in the server's trash, or not Org | |
+| the Note holds an edit, a request, a review, a stop, a merge or a write not finished | what holds it, and a way out that needs no file |
+
+A read that shows the node trashed, archived or moved, another
+restore mark, a `401` or no answer writes nothing; a `404` marks the
+Note gone. A restore still waiting when the session ends or at a
+logout is said not done. Its intent, cut by a crash: nothing at the
+name, retired and said; the bytes meant, acknowledged once the
+buffers allow; anything else, the file kept, the intent dropped and
+said.
+
 **Passed over:** a `link` or `unlink` item, and the read of a Note
 forgotten while it was out. The guide's rule 2 says never to skip a
 link item; this client keeps no links until M3d, which fills its cache
@@ -842,10 +887,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 623 shell ERT specifications: the shell with a fake
+- `make test` runs 692 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 992 mutants: 990 killed, 2
+- [The mutation record](shell-mutations.md): 1102 mutants: 1100 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
@@ -891,17 +936,18 @@ decide each Note's step; around them:
   build left `unknown` taken as settled; `unknown_request`'s head
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
-- `make check-e2e` (host): the round trip with url.el and with curl, 348
-  checks each, a Note trashed, untrashed and purged from the other device (M2d1), an outage the client waits out (M2c2), a phase on the timer with no poll by hand (M2c3), four `techo restore`s among them (the first with a hold
+- `make check-e2e` (host): the round trip with url.el and with curl, 360
+  checks each, a Note trashed, untrashed and purged from the other device (M2d1), a file deleted here listed and restored (M2d2), an outage the client waits out (M2c2), a phase on the timer with no poll by hand (M2c3), four `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4; the last polled first, M2a2),
   a `410` to a 48-character cursor (what this build does, not the
   guide's promise), and one known gap
   printed apart, never a pass ([restore-mark.md](restore-mark.md#what-m1r3-implements)).
 - `make check-e2e-kills` (host): two trips, each killed after each of its
   commits and file writes, with each transport, and finished ([store.md](store.md)):
-  slice 0k's (26 points) and the local trash's (31, a kill between a move's
-  two names among them).
-- `make check-e2e-breakages` (host): forty deliberate breakages, each
+  slice 0k's (26 points) and the local trash's (41, a kill between a move's
+  two names among them, and a restore of a file the other device edited
+  meanwhile).
+- `make check-e2e-breakages` (host): forty-three deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the

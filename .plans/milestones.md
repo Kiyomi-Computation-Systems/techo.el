@@ -394,7 +394,8 @@ is first used.
 
 - **In two slices** (the owner, 2026-12-17): **M2d1, done
   2026-12-17,** the local trash for an incoming trash, untrash and
-  purge; M2d2, the missing list and `techo-restore-local-copy`.
+  purge; **M2d2, done 2026-12-18,** the missing list and
+  `techo-restore-local-copy`.
 - **Decided with the cut:** the trash file is `NAME_trash` beside
   the Note; an open buffer holds the move, and Techo does nothing
   to it; the restore command refuses while the Note holds an

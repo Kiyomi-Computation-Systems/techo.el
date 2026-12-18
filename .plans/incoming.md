@@ -115,7 +115,8 @@ node: they stay with the Dead record and the tombstone, for the epoch and
 across a rebuild, since a restore can bring the node back with our write
 in it ([settle](#settling-after-a-rebuild) looks each one up). Local text
 and saves are untouched; H1 and H2 decide what follows (H2 is built,
-M2d1: the file moves to its local trash, [one-note.md](one-note.md#the-local-trash)). Our own purge's
+M2d1: the file moves to its local trash, [one-note.md](one-note.md#the-local-trash);
+such Notes, and one whose file is missing here, are listed by `M-x techo-missing`, M2d2). Our own purge's
 row carries our request ID: that node ends Purged by us (operations.md),
 and H1 is never asked.
 

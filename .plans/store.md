@@ -143,6 +143,12 @@ place of step 2:
   acknowledges it, changing `:file`, `:trash` and the enrolment.
   Recovery reads the two names
   ([one-note.md](one-note.md#the-local-trash)).
+- **The intent `(:before nil :after H :node N :mark M :restore t)`**
+  (M2d2): a restore's, in a commit of its own, the lock checked,
+  before the file is made; one commit acknowledges it as a feed
+  write's. The missing list stores nothing. The restores asked are
+  in memory, kept until their answer is taken
+  ([one-note.md](one-note.md#the-missing-list)).
 
 Each is a commit of its own with the scope's lock checked first, but a
 `:behind` set while the pump picks the feed's next read, which is part
