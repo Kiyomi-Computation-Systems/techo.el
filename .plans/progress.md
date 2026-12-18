@@ -34,11 +34,12 @@ close-out under **Close-outs**, newest first.
   ([local-boundary.md](local-boundary.md)); the create and upload machines
   on the server's request ID ([note-create.md](note-create.md),
   [note-upload.md](note-upload.md)).
-- **The server pin is `da5e736`** ([server_pin.py](server_pin.py)), Techo
+- **The server pin is `3a37dba`** ([server_pin.py](server_pin.py)), Techo
   `main` after its slice 13, the OpenAPI description, and its guide
-  PRs #42 to #53 (moved from `c2e63f0` on 2026-12-17). Both server
-  probes, `make check-e2e`, its kill sweep and its breakages pass
-  there, on the host, 2026-12-17.
+  PRs #42 to #55 (moved from `da5e736` on 2026-12-18). Both server
+  probes, `make check-e2e`, its two shorter kill trips and its
+  breakages without the merge trip's pass there, on the host,
+  2026-12-18.
 - **The models and the tables hold the restore mark** (M1r2,
   [restore-mark.md](restore-mark.md)): a mark kept with every base, a
   sync whose own read gives the mark, nothing settled or sent while it
@@ -230,6 +231,27 @@ close-out under **Close-outs**, newest first.
 
 ## Close-outs
 
+### The pin moves to 3a37dba (2026-12-18)
+
+- **What moved:** the server's guide PRs #54 and #55, the
+  sentences this client asked for in M3a1, and no server code:
+  `git diff da5e736 3a37dba` touches `docs/api.md` only.
+- **The guide now says:** a limit in characters counts Unicode code
+  points, and a limit in bytes says so; the request's body may be
+  2 MiB "in bytes as sent; headers do not count"; a `413`
+  `payload_too_large` or `props_too_large` "is Techo's answer and
+  has the echo"; a `400` for what is wrong comes before a `413` for
+  what is too big, but for a request body over 2 MiB.
+- **Wider than asked:** the server session checked every limit and
+  put the code-point rule on all of them; the `400` also wins
+  over a `body` over 1 MiB.
+- **The client is unchanged.** Its words for a `413` now rest on
+  the guide, not on this build.
+- **Evidence:** citations renumbered by `make renumber-citations`;
+  both server probes; the records check; on the host the round
+  trip, the two shorter kill trips and the breakages without the
+  merge trip's, at the pin.
+
 ### M3 slice M3a1: local pre-checks and a Note's props (2026-12-18)
 
 - **Delivers:** a save past the title, body or request limit is
@@ -253,11 +275,9 @@ close-out under **Close-outs**, newest first.
 - **Run, not reasoned:** one past each limit the server answers as
   the guide says, with both transports; at each limit it takes the
   write.
-- **Guide gaps, sent to the server session for the owner:** props
-  both invalid and over 4,096 bytes are a `400` in this build, and
-  the guide gives no order; the guide's "No echo" sentence does not
-  say whether a `413` carries the request ID. The client is safe
-  either way on both.
+- **Two guide gaps, the guide's text since** (the close-out
+  above): the order of a `400` and a `413`, and the echo on a
+  `413`. The client was safe either way on both.
 - **Left:** the create table's `established replayed` row would
   freeze a save without a pre-check; nothing reaches it, the
   hand-off being in the event that makes a create `established`. A
