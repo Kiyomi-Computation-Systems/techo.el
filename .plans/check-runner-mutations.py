@@ -22,13 +22,15 @@ SUITE = Suite(
                "    if not ran:\n        return Result('fail', failed=('x',), how='error', output=output)"),
         Mutant('test-count-ignored', FILE, "result.ran != baseline[check.name]", "False"),
         Mutant('prediction-ignored', FILE, "            if missing and not quick:", "            if False:"),
+        # M3a4: re-pointed into the `try' that removes each copy once judged.
         Mutant('first-check-only', FILE,
-               "    for check in [c for c in suite.checks if not mutant.checks or c.name in mutant.checks]:\n"
-               "        result = run_check(check, directory)",
-               "    for check in [c for c in suite.checks if not mutant.checks or c.name in mutant.checks][:1]:\n"
-               "        result = run_check(check, directory)"),
+               "        for check in [c for c in suite.checks if not mutant.checks or c.name in mutant.checks]:\n"
+               "            result = run_check(check, directory)",
+               "        for check in [c for c in suite.checks if not mutant.checks or c.name in mutant.checks][:1]:\n"
+               "            result = run_check(check, directory)"),
         Mutant('site-count-unchecked', FILE, "        if sites != 1:", "        if False:"),
         Mutant('error-kill-unmarked', FILE, "'assertion' if asserted else 'error'", "'assertion'"),
+        Mutant('scratch-copy-kept', FILE, '        shutil.rmtree(directory, ignore_errors=True)', '        pass'),
         Mutant('mutant-not-applied', FILE, ".replace(mutant.old, mutant.new, 1))",
                ".replace(mutant.old, mutant.old, 1))"),
         Mutant('unknown-survivor-allowed', FILE,

@@ -36,6 +36,9 @@
 (require 'techo-note
          (eval-when-compile (expand-file-name "../techo-note.el"
                                               techo-sync-test-directory)))
+(require 'techo-queue
+         (eval-when-compile (expand-file-name "../techo-queue.el"
+                                              techo-sync-test-directory)))
 (require 'techo-sync
          (eval-when-compile (expand-file-name "../techo-sync.el"
                                               techo-sync-test-directory)))
@@ -752,7 +755,7 @@ read."
                           (plist-put (copy-sequence clean) :state 'refused)))
       (should (eq (car (techo-sync-item-action (funcall item "update" 4 4) edited))
                   'behind)))
-    ;; A trash is taken as any change, no read (M2d1); an archive is not.
+    ;; A trash is taken as any change, no read (M2d1); an archive too (M3a4); a move not.
     (should (equal (techo-sync-item-action
                     (funcall item "trash" 4 3 '((id . "a") (state . "trashed")
                                                 (parent . :null) (revision . 4)
@@ -764,8 +767,20 @@ read."
                                                   (parent . :null) (revision . 4)
                                                   (snapshot . 3)))
                     clean)
-                   '(behind . "the Note was archive on the server; that is not in this \
-slice")))
+                   '(apply)))
+    (should (equal (techo-sync-item-action
+                    (funcall item "move" 4 3 '((id . "a") (state . "active")
+                                               (parent . "p") (revision . 4)
+                                               (snapshot . 3)))
+                    clean)
+                   '(behind . "the Note was moved to another parent on the server (move), \
+which a Note file cannot show yet")))
+    (should (equal (techo-sync-item-action
+                    (funcall item "update" 4 3 '((id . "a") (state . "frozen")
+                                                 (parent . :null) (revision . 4)
+                                                 (snapshot . 3)))
+                    clean)
+                   '(behind . "the Note is in a state Techo does not know on the server (frozen)")))
     ;; A trash that meets a local edit is behind, saying so; any other hold
     ;; in its own words.
     (dolist (held (list (cons (plist-put (copy-sequence clean) :state 'refused)
@@ -782,9 +797,10 @@ not sent: kept here")
 
 ;;;; The local trash (M2d1): the pure parts
 
-(ert-deftest techo-sync-test-state-takeable-trash-and-untrash-not-archive-or-move ()
-  "A trash or an untrash is taken as any change; an archive or a move is not.
-The same state and parent is taken too."
+(ert-deftest techo-sync-test-state-takeable-any-state-not-a-move ()
+  "A trash, an untrash, an archive and an unarchive are taken as any change.
+A move to another parent is not (M3b), nor a state Techo does not
+know.  The same state and parent is taken too."
   (cl-flet ((takes (was now &optional parent)
               (and (techo-sync-state-takeable-p (list :state was :parent nil)
                                                 (list :state now :parent parent))
@@ -793,9 +809,11 @@ The same state and parent is taken too."
                          (takes "trashed" "active") (takes "trashed" "trashed"))
                    '(t t t t)))
     (should (equal (list (takes "active" "archived") (takes "archived" "trashed")
-                         (takes "archived" "active") (takes "active" "active" "p")
-                         (takes "active" "trashed" "p"))
-                   '(nil nil nil nil nil)))))
+                         (takes "archived" "active") (takes "trashed" "archived"))
+                   '(t t t t)))
+    (should (equal (list (takes "active" "active" "p") (takes "active" "trashed" "p")
+                         (takes "active" "gone"))
+                   '(nil nil nil)))))
 
 (defun techo-sync-test-at-rest (&rest changes)
   "Return a clean upload record at rest on an active base.
@@ -1207,16 +1225,30 @@ A 412 says the server held a revision past it."
   (should-not (eq (plist-get (techo-sync-test-decide (techo-sync-test-decide-save)
                                                      (techo-sync-test-decide-head))
                              :fact)
-                  'fault)))
+                  'fault))
+  ;; A head that shows no revision is none either, and no error (slice M3a4).
+  (should (equal (ignore-errors
+                   (techo-sync-test-decide (techo-sync-test-decide-save :body "mine\n")
+                                           (techo-sync-test-decide-head :revision nil)))
+                 '(:fact fault))))
 
-(ert-deftest techo-sync-test-decide-a-change-of-life-is-handed-off ()
-  "A head of another state or parent is `life-changed', whatever the content."
-  (dolist (head (list (techo-sync-test-decide-head :state "archived")
-                      (techo-sync-test-decide-head :state "trashed" :body "theirs\n")
-                      (techo-sync-test-decide-head
-                       :parent "019ae000-0000-7000-8000-0000000000f0")))
+(ert-deftest techo-sync-test-decide-a-move-is-handed-off-another-state-decided ()
+  "A head under another parent is `life-changed', whatever the content (M3b).
+A head in another state is decided as any: the queue's rebase takes
+its state (operations.md D, slice M3a4), archived or trashed."
+  (dolist (head (list (techo-sync-test-decide-head :parent "019ae000-0000-7000-8000-0000000000f0")
+                      (techo-sync-test-decide-head :parent "019ae000-0000-7000-8000-0000000000f0"
+                                                   :state "archived")))
     (should (equal (techo-sync-test-decide (techo-sync-test-decide-save :body "mine\n") head)
-                   '(:fact life-changed)))))
+                   '(:fact life-changed))))
+  (should (equal (techo-sync-test-decide (techo-sync-test-decide-save :body "mine\n")
+                                         (techo-sync-test-decide-head :state "archived"))
+                 (list :fact 'merge-kept :merged (techo-sync-test-decide-save :body "mine\n"))))
+  (should (equal (plist-get (techo-sync-test-decide (techo-sync-test-decide-save :body "mine\n")
+                                                    (techo-sync-test-decide-head
+                                                     :state "trashed" :body "theirs\n"))
+                            :reason)
+                 'prose)))
 
 (ert-deftest techo-sync-test-decide-what-the-server-holds-already-is-kept ()
   "A head holding what was sent, or nothing new, keeps the save: `merge-kept'.
@@ -5557,38 +5589,47 @@ Nothing is written; keeping the file sends it on top of the head."
                              techo-sync-test-wire)
                        (list 'review 'prose mine nil nil)))))))
 
-(ert-deftest techo-sync-test-a-head-archived-or-moved-is-a-hand-off-that-stops ()
-  "A head in another state or under another parent: a hand-off, which stops.
-Nothing is written or sent, and the stop says why; a resume, again."
-  (dolist (change '(((state . "archived")) ((parent . "019ae000-0000-7000-8000-0000000000f0"))))
-    (techo-sync-test-session
-      (techo-sync-test-created-with techo-sync-test-fruit)
-      (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
-      (let ((mine (techo-sync-test-bytes "n.org")))
-        (techo-sync-test-head-read 2 change)
-        (let ((record (techo-sync-test-record)))
-          (should (equal (list change (plist-get record :state) (techo-sync-test-bytes "n.org")
-                               techo-sync-test-wire)
-                         (list change 'handoff mine nil)))
-          (should (techo-sync-test-said "archived, trashed or moved on the server while its \
-edit was out" (plist-get record :stopped))))
-        ;; A resume says so again, with no answer to name.
-        (techo-sync-resume "n.org")
-        (should (techo-sync-test-said "\\`the Note was archived, trashed or moved"
-                                      (plist-get (techo-sync-test-record) :stopped)))
-        (should-not techo-sync-test-wire)))))
+(ert-deftest techo-sync-test-a-head-moved-is-a-hand-off-that-stops ()
+  "A head under another parent: a hand-off, which stops till a file shows one.
+Nothing is written or sent, and the stop says why; a resume, again.
+Another state is taken: see
+`techo-sync-test-a-412-s-archived-head-is-taken-and-the-edit-sent'."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+    (let ((mine (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-head-read 2 '((parent . "019ae000-0000-7000-8000-0000000000f0")))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (techo-sync-test-bytes "n.org")
+                             techo-sync-test-wire)
+                       (list 'handoff mine nil)))
+        (should (techo-sync-test-said "the Note was moved to another parent on the server while \
+its edit was out; a Note file cannot show its parent yet, so its edit is not merged: nothing \
+was written, and nothing more is sent\\'" (plist-get record :stopped))))
+      ;; A resume says so again, with no answer to name.
+      (techo-sync-resume "n.org")
+      (should (techo-sync-test-said "\\`the Note was moved to another parent"
+                                    (plist-get (techo-sync-test-record) :stopped)))
+      (should-not techo-sync-test-wire))))
 
-(ert-deftest techo-sync-test-a-head-not-past-the-revision-expected-is-read-again ()
-  "A head read at or below the revision the 412 refused is a fault: read again.
-Nothing is decided on it, and the next read, past it, merges."
+(ert-deftest techo-sync-test-a-head-not-past-the-revision-sent-stops-at-once ()
+  "A head read at or below the revision the 412 refused stops the Note at once.
+The owner's decision 9: no read goes again by itself, nothing is
+written or sent, and the words say why; a resume reads it again, and a
+head past it merges."
   (techo-sync-test-session
     (techo-sync-test-created-with techo-sync-test-fruit)
     (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
     (techo-sync-test-head-read 1 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
     (let ((record (techo-sync-test-record)))
-      (should (equal (list (plist-get record :state) (plist-get record :sends)
-                           (plist-get record :merge) (techo-sync-test-urls))
-                     (list 'checking 3 nil (list (techo-sync-test-node-url))))))
+      (should (equal (list (plist-get record :state) (plist-get record :merge) techo-sync-test-wire
+                           (plist-get record :stopped))
+                     (list 'checking nil nil "the server's version read after the 412 is at \
+revision 1, not past revision 1, which the edit was sent on: the server may have been restored \
+from a backup.  Nothing was written or sent; resume to read it again"))))
+    (techo-sync-test-told-once "\\`n\\.org: the server's version read after the 412 is at \
+revision 1, not past revision 1")
+    (techo-sync-resume "n.org")
     (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
     (should (equal (techo-sync-test-put-of (techo-sync-test-request))
                    (list "\"2\"" techo-sync-test-m0 "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")))))
@@ -6180,12 +6221,12 @@ Nothing else goes between: no PUT while one may still land."
 The server holding what the save holds already: at rest on the head,
 the file's bytes agreed, nothing to send.  The same lines changed: in
 review, nothing sent, and a resolve sends the file on top of the
-head.  Archived: a hand-off, which stops."
+head.  Moved to another parent: a hand-off, which stops (M3b)."
   (dolist (case '((((body . "* APPLES\n* pears\n* plums\n* figs\n* limes\n"))
                    idle nil nil)
                   (((body . "* THEIRS\n* pears\n* plums\n* figs\n* limes\n"))
                    review prose nil)
-                  (((state . "archived")) handoff nil t)))
+                  (((parent . "019ae000-0000-7000-8000-0000000000f0")) handoff nil t)))
     (techo-sync-test-session
       (techo-sync-test-created-with techo-sync-test-fruit)
       (let* ((sent (techo-sync-test-given-up-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n"
@@ -6545,22 +6586,31 @@ restore."
 
 (ert-deftest techo-sync-test-a-hold-s-review-says-a-change-of-life ()
   "A held request's review of a node archived, trashed or moved says so.
-And what a resolve then does each way."
-  (dolist (case '((((state . "archived")) "archived")
-                  (((state . "trashed")) "trashed")
-                  (((parent . "019ae000-0000-7000-8000-0000000000ff")) "moved")))
+And what a resolve then does each way (slice M3a4): keeping the file
+sends it to the archived Note, keeps it held while the Note is in the
+trash, or writes it into the moved Note; taking the server's version
+takes an archive or a trash into the file, and leaves a move behind.
+Said in the review's words alone: no line of a 412's head taken."
+  (dolist (case '((((state . "archived")) "archived on the server meanwhile: keeping the file \
+sends it to the archived Note, and taking the server's version takes it into the file")
+                  (((state . "trashed")) "trashed on the server meanwhile: keeping the file keeps \
+it here, not sent while the Note is in the trash, and taking the server's version takes it into \
+the file, which then moves to its local trash")
+                  (((parent . "019ae000-0000-7000-8000-0000000000ff")) "moved on the server \
+meanwhile: keeping the file writes it into the moved Note, and taking the server's version \
+leaves the Note behind, moved")))
     (techo-sync-test-session
       (let ((techo-sync-test-change (car case)))
         (techo-sync-test-held-put))
       (let ((words (plist-get (plist-get (techo-sync-test-record) :review) :words)))
         (should (equal (list (cadr case)
-                             (and (techo-sync-test-said
-                              (format "it holds revision 1), %s on the server meanwhile: keeping \
-the file is refused, or writes into the %s Note, and taking the server's version leaves the \
-Note behind, %s; nothing is sent or written" (cadr case) (cadr case) (cadr case))
-                              words)
-                                  t))
-                       (list (cadr case) t)))))))
+                             (and (string-search
+                                   (format "it holds revision 1), %s; nothing is sent or written"
+                                           (cadr case))
+                                   words)
+                                  t)
+                             (techo-sync-test-told "\\`n\\.org is \\(archived on\\|in\\) the server"))
+                       (list (cadr case) t 0)))))))
 
 (ert-deftest techo-sync-test-a-merge-s-write-held-says-why-in-words ()
   "A merge whose file changed under its write waits, in words, not a signal.
@@ -7428,16 +7478,14 @@ change later in the page is taken, and the cursor moves on."
     (techo-sync-test-holds-only-itself
      "`refused' with a local edit or a request not settled")))
 
-(ert-deftest techo-sync-test-an-archive-or-a-move-holds-only-its-note ()
-  "A Note archived or moved on the server is held back alone.
-Its item's node is in another state, or under another parent."
-  (dolist (change '(("archive" (state . "archived"))
-                    ("move" (parent . "019ae000-0000-7000-8000-0000000000ff"))))
-    (techo-sync-test-session
-      (techo-sync-test-two-notes)
-      (techo-sync-test-holds-only-itself
-       (format "\\`the Note was %s on the server" (car change))
-       :page (techo-sync-test-both-changed 2 (car change) (cdr change))))))
+(ert-deftest techo-sync-test-a-move-holds-only-its-note ()
+  "A Note moved on the server is held back alone: its node under another parent.
+An archive is taken (slice M3a4)."
+  (techo-sync-test-session
+    (techo-sync-test-two-notes)
+    (techo-sync-test-holds-only-itself
+     "\\`the Note was moved to another parent on the server (move)"
+     :page (techo-sync-test-both-changed 2 "move" '((parent . "019ae000-0000-7000-8000-0000000000ff"))))))
 
 (ert-deftest techo-sync-test-a-gone-file-holds-only-its-note ()
   "An enrolled Note whose file is gone is held back alone.
@@ -8080,6 +8128,18 @@ o.org's change after it is taken, and the cursor moves on."
 
 ;;;; The local trash (M2d1): the shell
 
+(defconst techo-sync-test-trash-held-words
+  "\\`n\\.org is in the server's trash: its edit is kept here, and nothing is sent while it is \
+there\\.  When it is on the server again you are told, and the edit goes at your next save of \
+it or M-x techo-sync-resume\\'"
+  "What the person is told of an edit held for the server's trash.")
+
+(defconst techo-sync-test-untrashed-words
+  "\\`n\\.org is on the server again: its edit, kept here, goes at your next save of it or \
+M-x techo-sync-resume\\'"
+  "What the person is told of a held edit once its Note is out of the trash.")
+
+
 (defun techo-sync-test-trash-item (seq revision &optional op fields)
   "Return the item SEQ, by OP, `trash' by default: n.org's node REVISION, trashed.
 As the list shows a node, its body unchanged since revision 1 (snapshot
@@ -8632,11 +8692,11 @@ yet: n\\.org and n\\.org_trash are both there, as two different files: Techo del
 neither; remove the one that is not the Note's, then poll again\\'"))))
 
 (ert-deftest techo-sync-test-a-save-of-a-note-trashed-while-open-says-it-is-in-the-trash ()
-  "A Note trashed while open, then edited and saved: its words say it is trashed.
+  "A Note trashed while open, then edited and saved: the save is held, not sent.
 The trash takes the base, writing nothing; the move waits for the
-buffer.  The save goes, and the server refuses it, `wrong_state': the
-words say the Note is in the server's trash and its text is kept, not
-to change it and save again; `techo-sync-behind' says it is kept."
+buffer.  The save is taken and kept, and nothing is sent to the node
+in the trash (the owner's decision 5, slice M3a4): the words say so,
+and `techo-sync-behind' says the same; the file stays where it is."
   (techo-sync-test-session
     (techo-sync-test-enrolled-note)
     (let ((buffer (find-file-noselect "n.org")))
@@ -8650,17 +8710,12 @@ to change it and save again; `techo-sync-behind' says it is kept."
               (goto-char (point-max))
               (insert "* mine\n")
               (let ((make-backup-files nil)) (save-buffer)))
-            (should (equal (techo-sync-test-header (techo-sync-test-request) "If-Match")
-                           "\"2\""))
-            (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "wrong_state")))))
+            (should-not techo-sync-test-wire))
         (kill-buffer buffer)
         (remove-hook 'after-save-hook #'techo-sync--after-save))
-      (techo-sync-test-told-once "\\`n\\.org is in the server's trash, which refused the \
-save: its text is kept here, and nothing can be sent to it while it is trashed\\'")
+      (techo-sync-test-told-once techo-sync-test-trash-held-words)
       (should (= 0 (techo-sync-test-told "Change the Note and save again")))
-      (should (equal (techo-sync-behind "n.org")
-                     "n.org was trashed on the server while it holds an edit not sent: kept \
-here"))
+      (should (techo-sync-test-said techo-sync-test-trash-held-words (techo-sync-behind "n.org")))
       (techo-sync-poll)
       (should (equal (list (file-exists-p "n.org") (file-exists-p "n.org_trash")) '(t nil))))))
 
@@ -9261,17 +9316,17 @@ taken as any Note's is: here read and written."
                          (techo-sync-field :cursor) (techo-sync-feed-stop))
                    '(3 "c3" nil)))))
 
-(ert-deftest techo-sync-test-an-archived-note-is-read-once-per-revision ()
-  "A Note archived on the server is read once for the revision that waits.
-The read shows it archived: nothing is written and the base stays.  The
+(ert-deftest techo-sync-test-a-moved-note-is-read-once-per-revision ()
+  "A Note moved on the server is read once for the revision that waits.
+The read shows it moved: nothing is written and the base stays.  The
 read is kept (`:tried'), so later polls neither read nor judge it again,
 and its words stay; a later item at a newer revision lets one read
 more."
   (techo-sync-test-session
     (techo-sync-test-two-notes)
     (techo-sync-test-holds-only-itself
-     "\\`the Note was archive on the server"
-     :page (techo-sync-test-both-changed 2 "archive" '((state . "archived"))))
+     "\\`the Note was moved to another parent on the server"
+     :page (techo-sync-test-both-changed 2 "update" '((parent . "019ae000-0000-7000-8000-0000000000ff"))))
     (let ((bytes (techo-sync-test-bytes "n.org")) (reads 0))
       (cl-flet ((polls (revision)
                   (setq reads 0)
@@ -9282,8 +9337,8 @@ more."
                       (techo-sync-test-reply
                        (techo-sync-test-answer
                         200 (techo-sync-test-node techo-sync-test-id revision
-                                                  '((state . "archived")
-                                                    (body . "* archived text\n"))))))
+                                                  '((parent . "019ae000-0000-7000-8000-0000000000ff")
+                                                    (body . "* moved text\n"))))))
                     (should (equal (techo-sync-test-urls)
                                    (list (techo-sync-test-page-url
                                           (format "c%d" (techo-sync-field :seq))))))
@@ -9294,7 +9349,7 @@ more."
                              (techo-sync-test-bytes "n.org")
                              (plist-get (plist-get (techo-sync-test-record) :base) :state))
                        (list 1 2 bytes "active")))
-        (should (techo-sync-test-said "archived or moved"
+        (should (techo-sync-test-said "moved to another parent"
                                       (techo-sync-test-behind :why)))
         ;; Nor judged again: a file cause that comes meanwhile leaves the
         ;; read's words.
@@ -9304,13 +9359,13 @@ more."
                 (techo-sync-poll)
                 (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c2"))))
                 (techo-sync-test-reply (techo-sync-test-empty-page 2))
-                (should (techo-sync-test-said "archived or moved"
+                (should (techo-sync-test-said "moved to another parent"
                                               (techo-sync-test-behind :why))))
             (techo-sync-test-kill buffer)))
         (techo-sync-poll)
         (techo-sync-test-reply (techo-sync-test-items
                                 (techo-sync-test-item 3 techo-sync-test-id 3 "update"
-                                                      '((state . "archived")))))
+                                                      '((parent . "019ae000-0000-7000-8000-0000000000ff")))))
         (polls 3)
         (should (equal (list reads (techo-sync-test-behind :revision)
                              (techo-sync-test-behind :tried) (techo-sync-test-bytes "n.org"))
@@ -9460,19 +9515,19 @@ in that poll, and the page brings that other Note its change."
 
 (ert-deftest techo-sync-test-a-poll-during-a-catch-up-read-reads-the-note-once ()
   "A poll while a Note's catch-up read is out does not read it again.
-The read shows it archived, a cause only a read sees: the Note the new
+The read shows it moved, a cause only a read sees: the Note the new
 poll judged ready is passed over, and the page is asked."
   (techo-sync-test-session
     (techo-sync-test-two-notes)
     (techo-sync-test-holds-only-itself
-     "\\`the Note was archive on the server"
-     :page (techo-sync-test-both-changed 2 "archive" '((state . "archived"))))
+     "\\`the Note was moved to another parent on the server"
+     :page (techo-sync-test-both-changed 2 "update" '((parent . "019ae000-0000-7000-8000-0000000000ff"))))
     (techo-sync-poll)
     (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
     (techo-sync-poll)
     (techo-sync-test-reply (techo-sync-test-answer
                             200 (techo-sync-test-node techo-sync-test-id 2
-                                                      '((state . "archived")))))
+                                                      '((parent . "019ae000-0000-7000-8000-0000000000ff")))))
     (should (equal (list (techo-sync-test-behind :tried) (techo-sync-test-urls))
                    (list 2 (list (techo-sync-test-page-url "c2")))))))
 
@@ -10455,7 +10510,8 @@ Forgetting the last Note removes the hook."
               (should (eq (plist-get (techo-sync-record id) :state) 'creating))
               (should (equal (plist-get (techo-sync-test-request) :url)
                              (concat "http://techo.test/v1/nodes/" id)))
-              (techo-sync-forget (buffer-file-name))
+              ;; Its create is out, and may land unseen: forgotten anyway (M3a4).
+              (techo-sync-forget (buffer-file-name) t)
               (should-not (memq #'techo-sync--after-save after-save-hook))))
         (kill-buffer buffer)))))
 
@@ -14563,7 +14619,7 @@ yet; OUT")
 or forget the Note: visit n.org, then M-x techo-sync-forget" words)))))))
 
 (ert-deftest techo-sync-test-restore-node-problem-each-cause ()
-  "The node read for a restore is written only active, under the same parent."
+  "The node read for a restore is written active or archived, under the same parent."
   (let ((base '(:revision 1 :state "active" :parent nil)))
     (should-not (techo-sync-restore-node-problem "n.org" base '(:state "active" :parent nil)))
     (should (equal (techo-sync-restore-node-problem
@@ -14577,10 +14633,9 @@ write into an Org file"))
                    '("n.org was not restored: its read showed no node"
                      "n.org was not restored: it is in the server's trash; untrash it there, then \
 restore it"
-                     "n.org was not restored: it was archived or moved on the server, which Techo \
-does not take yet"
-                     "n.org was not restored: it was archived or moved on the server, which Techo \
-does not take yet")))))
+                     nil
+                     "n.org was not restored: the Note was moved to another parent on the server, \
+which a Note file cannot show yet")))))
 
 (ert-deftest techo-sync-test-restore-text-is-enrolments-drawer-and-the-servers-version ()
   "A restored file is enrolment's drawer and the server's version.
@@ -14954,8 +15009,9 @@ restore it\\'"))
       (techo-sync-test-told-once "\\`n\\.org was not restored: it is in the server's trash; \
 untrash it there, then restore it\\'"))))
 
-(ert-deftest techo-sync-test-restore-refuses-an-archived-node ()
-  "A node read archived is not written: Techo does not take an archive yet."
+(ert-deftest techo-sync-test-restore-refuses-a-moved-node ()
+  "A node read under another parent is not written: Techo does not take a move yet.
+One read archived is written, and rests the Note on it (slice M3a4)."
   (techo-sync-test-session
     (techo-sync-test-made-by-hand)
     (delete-file "n.org")
@@ -14964,10 +15020,21 @@ untrash it there, then restore it\\'"))))
       (setq techo-sync-log nil)
       (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
                                                           techo-sync-test-id 2
-                                                          '((state . "archived")))))
+                                                          '((parent . "019ae000-0000-7000-8000-0000000000ff")))))
       (should (equal (list (file-exists-p "n.org") (techo-sync-test-record)) (list nil record)))
-      (techo-sync-test-told-once "\\`n\\.org was not restored: it was archived or moved on the \
-server, which Techo does not take yet\\'"))))
+      (techo-sync-test-told-once "\\`n\\.org was not restored: the Note was moved to another parent \
+on the server, which a Note file cannot show yet\\'")))
+  (techo-sync-test-session
+    (techo-sync-test-made-by-hand)
+    (delete-file "n.org")
+    (techo-restore-local-copy "n.org")
+    (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node
+                                                        techo-sync-test-id 2
+                                                        '((state . "archived")))))
+    (should (equal (list (file-exists-p "n.org")
+                         (plist-get (plist-get (techo-sync-test-record) :base) :state)
+                         (plist-get (plist-get (techo-sync-test-record) :base) :revision))
+                   '(t "archived" 2)))))
 
 (ert-deftest techo-sync-test-restore-refuses-an-unsent-save-a-request-out-or-a-stop ()
   "What the record holds is said, and no read goes.
@@ -16270,7 +16337,8 @@ the title."
 (ert-deftest techo-sync-test-decide-reviews-another-content-type ()
   "A head whose content type is not the base's is for a person.
 `merge-conflict', reason `content-type', whatever else changed or
-would merge; only another state or parent comes first."
+would merge, another state among them (M3a4); only another parent
+comes first."
   (dolist (save (list (techo-sync-test-decide-save)
                       (techo-sync-test-decide-save :body "a\nB\nc\nd\ne\n")
                       (techo-sync-test-decide-save :body "mine\n" :title "Mine")))
@@ -16281,6 +16349,11 @@ would merge; only another state or parent comes first."
   (should (equal (techo-sync-test-decide (techo-sync-test-decide-save)
                                          (techo-sync-test-decide-head :content-type "text/markdown"
                                                                       :state "archived"))
+                 '(:fact merge-conflict :reason content-type)))
+  (should (equal (techo-sync-test-decide (techo-sync-test-decide-save)
+                                         (techo-sync-test-decide-head
+                                          :content-type "text/markdown"
+                                          :parent "019ae000-0000-7000-8000-0000000000f0"))
                  '(:fact life-changed))))
 
 (ert-deftest techo-sync-test-the-words-of-a-techo-at-or-content-type-review ()
@@ -16863,6 +16936,823 @@ offers no taking it."
     (let ((why (techo-sync-behind "n.org")))
       (should (string-match-p "gone on the server\\|purged" why))
       (should (string-search "not sent: its title is 1001 characters" why)))))
+
+;;;; Notes meet the queue through a seam (M3a4)
+
+(defun techo-sync-test-trash-held (&optional fields)
+  "Hold n.org's edit for the server's trash: a 412, and the head read trashed.
+Revision 1 holds `techo-sync-test-fruit'; the edit, its first line,
+is `techo-sync-test-mine'; the head, revision 2, is in the trash,
+FIELDS, an alist, changing it more.  Nothing goes after the read.
+Return the PUT the 412 answered."
+  (techo-sync-test-created-with techo-sync-test-fruit)
+  (prog1 (techo-sync-test-refused-412 techo-sync-test-mine)
+    (techo-sync-test-head-read 2 (cons '(state . "trashed") fields))))
+
+(defun techo-sync-test-puts-since (sent)
+  "Return the PUTs the fake took after its first SENT requests."
+  (seq-filter (lambda (r) (equal (plist-get r :method) "PUT")) (nthcdr sent techo-sync-test-sent)))
+
+(ert-deftest techo-sync-test-the-queue-view-agrees-with-as-it-was ()
+  "The core's node as it was agrees with the shell's, field by field.
+Two of a Note's nodes are the same in the queue's view exactly when
+`techo-sync--as-it-was-p' finds one the other as it was: each field a
+read shows, the content type and the props among them."
+  (let ((node (list :id techo-sync-test-id :kind "note" :revision 2 :state "active" :parent nil
+                    :title "Shopping" :body "* apples\n" :content-type "text/org"
+                    :props '((at . "2026-12-18")) :tags ["work"])))
+    (dolist (change '(nil (:revision 3) (:kind "task") (:title "Other") (:body "* pears\n")
+                          (:content-type "text/plain") (:state "archived")
+                          (:parent "019ae000-0000-7000-8000-0000000000f0") (:tags ["home"])
+                          (:tags ["work" "home"]) (:props nil) (:props ((at . "2026-12-19")))))
+      (let ((other (if change (plist-put (copy-sequence node) (car change) (cadr change)) node)))
+        (should (equal (list change (techo-queue--same-node-p (techo-queue-note-node node)
+                                                              (techo-queue-note-node other)))
+                       (list change (techo-sync--as-it-was-p node other))))))))
+
+(ert-deftest techo-sync-test-the-queue-holds-a-step-on-a-trashed-base ()
+  "A Note's next step waits when the queue holds it: on a base in the trash.
+Not on one archived, nor a create, nor a frozen request sent again."
+  (techo-sync-test-session
+    (cl-flet ((record (&rest changes)
+                (let ((r (list :id techo-sync-test-id :machine 'upload :state 'idle
+                               :base '(:revision 2 :state "active" :title "a" :body "b\n")
+                               :save '(:title "a" :body "c\n") :agreed '(:title "a" :body "b\n")
+                               :base-mark techo-sync-test-m0)))
+                  (while changes (setq r (plist-put r (pop changes) (pop changes))))
+                  r)))
+      (should (eq (techo-sync--due-event (record)) 'dispatch))
+      (should (eq (techo-sync--due-event (record :base '(:revision 2 :state "archived"
+                                                         :title "a" :body "b\n")))
+                  'dispatch))
+      (let ((trashed (record :base '(:revision 2 :state "trashed" :title "a" :body "b\n"))))
+        (should (equal (list (techo-sync-held trashed) (techo-sync--due-event trashed))
+                       '(held nil)))
+        (should (eq (techo-sync--due-event (plist-put (copy-sequence trashed) :state 'waiting))
+                    'dispatch)))
+      (should (eq (techo-sync--due-event (list :id techo-sync-test-id :machine 'create
+                                               :state 'queued))
+                  'dispatch)))))
+
+(ert-deftest techo-sync-test-a-412-s-archived-head-is-taken-and-the-edit-sent ()
+  "A 412's head archived on the server is taken: the edit is merged and sent to it.
+The head changed another line: the file takes both, and the merge goes
+on top of the archived head, which stays archived on the server.  The
+person is told once that the Note is archived and the edit sent to it."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 techo-sync-test-mine)
+    (techo-sync-test-head-read 2 `((state . "archived") (body . ,techo-sync-test-theirs)))
+    (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-text nil techo-sync-test-both)))
+    (let ((put (techo-sync-test-request)) (record (techo-sync-test-record)))
+      (should (equal (list (techo-sync-test-put-of put) (plist-get record :state)
+                           (plist-get (plist-get record :base) :state)
+                           (plist-get (plist-get record :base) :revision) (plist-get record :stopped))
+                     (list (list "\"2\"" techo-sync-test-m0 techo-sync-test-both) 'waiting "archived" 2
+                           nil))))
+    (techo-sync-test-told-once "\\`n\\.org is archived on the server: its edit is sent to the \
+archived Note\\'")
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 3
+                                                      `((state . "archived")
+                                                        (body . ,techo-sync-test-both)))))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get (plist-get record :base) :state)
+                           (plist-get (plist-get record :base) :revision)
+                           (techo-sync-pending-p record) techo-sync-test-wire)
+                     '(idle "archived" 3 nil nil))))
+    ;; A later 412 on the Note archived already takes its head with no word more.
+    (techo-sync-test-refused-412 (concat techo-sync-test-both "* more\n"))
+    (techo-sync-test-head-read 4 `((state . "archived") (body . ,techo-sync-test-both)
+                                   (title . "Retitled")))
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"4\"" techo-sync-test-m0 (concat techo-sync-test-both "* more\n"))))
+    (techo-sync-test-told-once "\\`n\\.org is archived on the server")))
+
+(ert-deftest techo-sync-test-a-412-s-archived-head-in-review-says-what-keeping-sends ()
+  "An archived head whose lines both sides changed is reviewed, and said so.
+The words say that keeping the file sends the edit to the archived Note."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* MINE\n* pears\n* plums\n* figs\n* limes\n")
+    (techo-sync-test-head-read 2 '((state . "archived")
+                                   (body . "* THEIRS\n* pears\n* plums\n* figs\n* limes\n")))
+    (should (equal (list (plist-get (techo-sync-test-record) :state) techo-sync-test-wire)
+                   '(review nil)))
+    (techo-sync-test-told-once "\\`n\\.org is archived on the server: keeping the file in its \
+review sends the edit to the archived Note\\'")))
+
+(ert-deftest techo-sync-test-a-412-s-trashed-head-is-taken-and-the-edit-held ()
+  "A 412's head in the server's trash is taken, and the edit is held, not sent.
+The base takes the head; the file keeps the edit and stays where it is,
+a poll moving nothing; the person is told once, and
+`techo-sync-behind' and `techo-missing' say the same.  Nothing is due."
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get (plist-get record :base) :state)
+                           (plist-get (plist-get record :base) :revision)
+                           (techo-sync-pending-p record) (plist-get record :stopped)
+                           (techo-sync-test-bytes "n.org") techo-sync-test-wire
+                           (techo-sync-held record) (techo-sync-busy-p))
+                     (list 'idle "trashed" 2 t nil (techo-sync-test-text nil techo-sync-test-mine)
+                           nil 'held nil))))
+    (techo-sync-test-told-once techo-sync-test-trash-held-words)
+    (should (techo-sync-test-said techo-sync-test-trash-held-words (techo-sync-behind "n.org")))
+    (should (techo-sync-test-said techo-sync-test-trash-held-words
+                                  (nth 4 (assoc techo-sync-test-id (techo-missing)))))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-empty-page 0))
+    (should (equal (list (file-exists-p "n.org") (file-exists-p "n.org_trash") techo-sync-test-wire)
+                   '(t nil nil)))))
+
+(ert-deftest techo-sync-test-a-held-edit-is-sent-by-no-path ()
+  "An edit held for the server's trash is sent by no path while it is there.
+A push, the backoff's timer, a resume, a save, a merge's write: nothing
+goes, and each says why.  A wait on a send is not tried again."
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-push)
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (plist-put (techo-sync-test-record) :retry-at (1- (float-time))))
+      (techo-sync--pump-timer)
+      (techo-sync-resume "n.org")
+      (techo-sync-test-save (techo-sync-test-text "Mine" techo-sync-test-mine))
+      (techo-store-put-record techo-sync--store techo-sync-test-id
+                              (plist-put (techo-sync-test-record) :waiting
+                                         '(:event dispatch :facts (stale)
+                                                  :context (:rid-new "r-waiting"))))
+      (techo-sync-push)
+      (should (equal (list (techo-sync-test-puts-since sent) techo-sync-test-wire
+                           (plist-get (plist-get (techo-sync-test-record) :save) :title)
+                           (plist-get (techo-sync-test-record) :stopped))
+                     '(nil nil "Mine" nil)))
+      (should (= 3 (techo-sync-test-told techo-sync-test-trash-held-words))))))
+
+(ert-deftest techo-sync-test-a-merge-into-a-trashed-head-is-written-and-held ()
+  "A 412's head in the trash with other lines changed: the merge is written, not sent."
+  (techo-sync-test-session
+    (techo-sync-test-trash-held `((body . ,techo-sync-test-theirs)))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (techo-sync-test-bytes "n.org") (plist-get record :state)
+                           (plist-get (plist-get record :base) :state) techo-sync-test-wire
+                           (techo-sync-held record))
+                     (list (techo-sync-test-text nil techo-sync-test-both) 'idle "trashed" nil
+                           'held))))))
+
+(ert-deftest techo-sync-test-a-hand-off-onto-a-trashed-node-is-held ()
+  "A create's hand-off onto a node in the trash holds the save made meanwhile."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (techo-sync-test-save (techo-sync-test-text nil "* pears\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-node
+                                                        techo-sync-test-id 1
+                                                        '((state . "trashed")))))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :machine) (plist-get record :state)
+                           (plist-get (plist-get record :base) :state) (techo-sync-pending-p record)
+                           techo-sync-test-wire)
+                     '(upload idle "trashed" t nil))))))
+
+(ert-deftest techo-sync-test-a-held-edit-sends-nothing-across-a-restore ()
+  "A restore learnt while an edit is held: its read confirms the trashed base.
+Nothing is sent, before the read nor after it."
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-test-restore-learnt 'feed)
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1
+                              (techo-sync-test-answer
+                               200 (techo-sync-test-node techo-sync-test-id 2
+                                                         `((state . "trashed")
+                                                           (body . ,techo-sync-test-fruit))))))
+      (techo-sync-test-reply (techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-feed-page)))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :settle) (plist-get record :base-mark)
+                             (plist-get (plist-get record :base) :state) (techo-sync-held record)
+                             (techo-sync-test-puts-since sent) techo-sync-test-wire)
+                       (list nil techo-sync-test-m1 "trashed" 'held nil nil)))))))
+
+(ert-deftest techo-sync-test-a-held-edit-goes-at-a-resume-once-untrashed ()
+  "Out of the trash, a held edit waits for the person; a resume sends it.
+The feed's untrash moves nothing under the edit: the Note is behind,
+told once, and sends nothing, a poll after it either.  The resume
+sends the edit on its base: the server's 412, the head read, and the
+edit on top of it."
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (techo-sync-test-polled (techo-sync-test-untrash-item 1 3))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get (plist-get record :base) :state)
+                           (plist-get (plist-get record :base) :revision)
+                           (plist-get record :untrashed) (techo-sync-test-behind :revision)
+                           (techo-sync-held record) techo-sync-test-wire
+                           (file-exists-p "n.org_trash"))
+                     '("trashed" 2 (:revision 3) 3 untrashed nil nil))))
+    (techo-sync-test-told-once techo-sync-test-untrashed-words)
+    (should (techo-sync-test-said techo-sync-test-untrashed-words (techo-sync-behind "n.org")))
+    (should-not (assoc techo-sync-test-id (techo-missing)))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-empty-page 1))
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-told-once techo-sync-test-untrashed-words)
+    (should (techo-sync-test-said techo-sync-test-untrashed-words (techo-sync-test-behind :why)))
+    (techo-sync-resume "n.org")
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"2\"" techo-sync-test-m0 techo-sync-test-mine)))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 3 nil)
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"3\"" techo-sync-test-m0 techo-sync-test-mine)))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 4
+                                                      `((body . ,techo-sync-test-mine)))))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get (plist-get record :base) :revision)
+                           (plist-get (plist-get record :base) :state) (techo-sync-pending-p record)
+                           (plist-get record :untrashed) (plist-get record :behind)
+                           techo-sync-test-wire)
+                     '(idle 4 "active" nil nil nil nil))))))
+
+(ert-deftest techo-sync-test-a-held-edit-goes-at-a-save-once-untrashed ()
+  "Out of the trash, the person's next save sends the held edit, and the save.
+The other device changed the title as it untrashed: the save's 412
+reads it, and the title merges in."
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (techo-sync-test-polled (techo-sync-test-trash-item 1 3 "untrash"
+                                                        '((state . "active") (title . "Theirs"))))
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-save (techo-sync-test-text nil (concat techo-sync-test-mine "* more\n")))
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"2\"" techo-sync-test-m0 (concat techo-sync-test-mine "* more\n"))))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 3 '((title . "Theirs")))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (list (techo-sync-test-put-of put) (alist-get 'title (techo-sync-test-body put)))
+                     (list (list "\"3\"" techo-sync-test-m0 (concat techo-sync-test-mine "* more\n"))
+                           "Theirs"))))))
+
+(ert-deftest techo-sync-test-a-held-edit-trashed-again-stays-held ()
+  "Untrashed, then trashed again before the person sends it: held again, and said.
+A page shows each node as it is when the page is read: the untrash
+and the trash on separate pages, the Note is seen out of the trash;
+on one page, both items show it in the trash, and it was never seen
+out.  Either way the edit is held, in true words, and a resume or a
+save sends nothing."
+  (dolist (pages '(two one))
+    (techo-sync-test-session
+      (techo-sync-test-trash-held)
+      (if (eq pages 'two)
+          (progn (techo-sync-test-polled (techo-sync-test-untrash-item 1 3))
+                 (techo-sync-test-polled (techo-sync-test-trash-item 2 4)))
+        (techo-sync-test-polled (techo-sync-test-trash-item 1 3 "untrash" '((revision . 4)))
+                                (techo-sync-test-trash-item 2 4)))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list pages (plist-get record :untrashed) (techo-sync-held record)
+                             (plist-get (plist-get record :base) :revision)
+                             (techo-sync-test-behind :revision))
+                       (list pages nil 'held 2 4))))
+      (should (equal (list pages (techo-sync-test-told "\\`n\\.org is in the server's trash again: \
+its edit is kept here")
+                           (techo-sync-test-told "\\`n\\.org is on the server again")
+                           (techo-sync-test-told "merging is not in this slice"))
+                     (list pages (if (eq pages 'two) 1 0) (if (eq pages 'two) 1 0) 0)))
+      (techo-sync-resume "n.org")
+      (techo-sync-test-save (techo-sync-test-text nil (concat techo-sync-test-mine "* more\n")))
+      (should-not techo-sync-test-wire))))
+
+(ert-deftest techo-sync-test-a-held-edit-purged-is-kept-and-never-sent ()
+  "A held edit whose Note is purged: kept in the file, gone and purged, never sent.
+Neither a resume nor a save sends it, though the feed had shown it out
+of the trash first, on a page before the purge's; nor is the edit said
+to go.  On one page, the untrash item shows no node either: a page
+shows a purged node as it is then.  The words say so."
+  (dolist (how '(trashed untrashed one-page))
+    (techo-sync-test-session
+      (techo-sync-test-trash-held)
+      (pcase how
+        ('trashed (techo-sync-test-polled (techo-sync-test-purge-item 1 3)))
+        ('untrashed (techo-sync-test-polled (techo-sync-test-untrash-item 1 3))
+                    (techo-sync-test-polled (techo-sync-test-purge-item 2 4)))
+        ('one-page (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 3 "untrash"
+                                                                 :null)
+                                           (techo-sync-test-purge-item 2 4))))
+      (should (equal (list how (plist-get (techo-sync-test-record) :untrashed)) (list how nil)))
+      (techo-sync-resume "n.org")
+      (techo-sync-test-save (techo-sync-test-text "Mine" techo-sync-test-mine))
+      (let ((record (techo-sync-test-record))
+            (words "\\`n\\.org was purged on the server: it holds an edit not sent; its text \
+is kept here, and Techo cannot send it, since the Note no longer exists on the server\\'"))
+        (should (equal (list how (plist-get record :purged) (and (plist-get record :gone) t)
+                             (file-exists-p "n.org_trash") techo-sync-test-wire
+                             (techo-sync-test-bytes "n.org"))
+                       (list how t t nil nil (techo-sync-test-text "Mine" techo-sync-test-mine))))
+        (should (techo-sync-test-said words (techo-sync-behind "n.org")))
+        ;; Told once, at the 412: never again once purged; never said to go.
+        (should (equal (list how (techo-sync-test-told "in the server's trash: its edit")
+                             (techo-sync-test-told "goes to the server now"))
+                       (list how 1 0)))))))
+
+(ert-deftest techo-sync-test-a-stopped-held-edit-is-behind-for-its-stop ()
+  "A held edit's Note stopped: an untrash item holds it for the stop, as any item.
+Nothing marks it out of the trash, and nothing is sent; a poll keeps
+the stop's words, and so does `techo-sync-behind', which promises
+nothing of the trash.  The resume sends the edit, saying why: the
+server holds a revision past the trashed one, unread.  Its 412 reads
+the head: out of the trash, the edit goes on top of it; in the trash
+still, it is held again, in the words of the trash."
+  (dolist (head '("active" "trashed"))
+    (techo-sync-test-session
+      (techo-sync-test-trash-held)
+      (techo-sync--stop techo-sync-test-id "a stand-in")
+      (techo-sync-test-polled (techo-sync-test-untrash-item 1 3))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 1))
+      (should (equal (list head (plist-get (techo-sync-test-record) :untrashed)
+                           (techo-sync-test-behind :why) techo-sync-test-wire)
+                     (list head nil "the Note is stopped" nil)))
+      (should (techo-sync-test-said "\\`n\\.org was trashed on the server while it was stopped: \
+kept here\\'"
+                                    (techo-sync--kept-words (techo-sync-test-record))))
+      (techo-sync-resume "n.org")
+      (techo-sync-test-told-once "\\`n\\.org: the server has revision 3, past the one in its trash, \
+so the held edit goes to the server now; if the Note is still in the trash, it is held again\\'")
+      (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                     (list "\"2\"" techo-sync-test-m0 techo-sync-test-mine)))
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-head-read 3 `((state . ,head)))
+      (if (equal head "trashed")
+          (let ((record (techo-sync-test-record)))
+            (should (equal (list (plist-get (plist-get record :base) :revision)
+                                 (techo-sync-held record) (plist-get record :untrashed)
+                                 techo-sync-test-wire)
+                           '(3 held nil nil)))
+            ;; Told at the first 412's trashed head, and again now.
+            (should (equal (list (techo-sync-test-told techo-sync-test-trash-held-words)
+                                 (techo-sync-test-told "trash again"))
+                           '(2 0))))
+        (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                       (list "\"3\"" techo-sync-test-m0 techo-sync-test-mine)))))))
+
+(ert-deftest techo-sync-test-a-held-edit-and-the-local-trash ()
+  "A held edit keeps its file out of the local trash; taken back, the file moves.
+Held, a poll moves nothing.  The edit taken back, the file holding
+what it agreed with the trashed head, the next poll moves the file to
+its local trash; untrashed, it moves back.  Nothing is ever sent."
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (let ((sent (length techo-sync-test-sent))
+          (agreed (plist-get (techo-sync--agreed-for (plist-get (techo-sync-test-record) :base)
+                                                     (techo-sync-test-bytes "n.org"))
+                             :text)))
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 0))
+      (should (equal (list (file-exists-p "n.org") (file-exists-p "n.org_trash")) '(t nil)))
+      (techo-sync-test-save agreed)
+      (techo-sync-poll)
+      (techo-sync-test-reply (techo-sync-test-empty-page 0))
+      (should (equal (list (file-exists-p "n.org") (file-exists-p "n.org_trash")) '(nil t)))
+      (techo-sync-test-polled (techo-sync-test-untrash-item 1 3))
+      (should (equal (list (techo-sync-test-bytes "n.org") (file-exists-p "n.org_trash")
+                           (techo-sync-test-puts-since sent))
+                     (list agreed nil nil))))))
+
+(ert-deftest techo-sync-test-a-save-held-for-a-limit-and-the-trash-says-both ()
+  "A held edit saved past a limit: both holds are said, and nothing is sent."
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (techo-sync-test-save (techo-sync-test-text (make-string 1001 ?x) techo-sync-test-mine))
+    (techo-sync-resume "n.org")
+    (let ((why (techo-sync-behind "n.org")))
+      (should (techo-sync-test-said "\\`n\\.org is in the server's trash: its edit is kept" why))
+      (should (string-search "not sent: its title is 1001 characters" why)))
+    (should (techo-sync-test-logged "\\`n\\.org is saved here but not sent: its title is 1001"))
+    (should (techo-sync-test-logged techo-sync-test-trash-held-words))
+    (should-not techo-sync-test-wire)))
+
+(ert-deftest techo-sync-test-a-retry-sends-the-refused-save-with-a-new-id ()
+  "A refused save sent again by `techo-sync-retry': a new ID, the same bytes.
+Then it lands, and nothing is left given up."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+    (let ((refused (techo-sync-test-reply (techo-sync-test-echoed
+                                           400 '((code . "invalid_request"))))))
+      (should (eq (plist-get (techo-sync-test-record) :state) 'refused))
+      (techo-sync-retry "n.org")
+      (let ((again (techo-sync-test-request)))
+        (should-not (equal (techo-sync-test-header again "Techo-Request-Id")
+                           (techo-sync-test-header refused "Techo-Request-Id")))
+        (should (equal (list (plist-get again :body) (techo-sync-test-header again "If-Match"))
+                       (list (plist-get refused :body)
+                             (techo-sync-test-header refused "If-Match")))))
+      (techo-sync-test-told-once "\\`n\\.org: its refused save goes again, with a new request ID\\'")
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                          techo-sync-test-id 2
+                                                          '((body . "* mine\n")))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :state) (plist-get record :given-up)
+                             (techo-sync-pending-p record))
+                       '(idle nil nil)))))))
+
+(ert-deftest techo-sync-test-a-retry-is-refused-with-nothing-to-send-again ()
+  "A retry with no refused save, or on a stopped Note, sends nothing, saying why."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-retry "n.org")
+    (techo-sync-test-told-once "\\`n\\.org has no refused save to send again\\'")
+    (techo-sync--stop techo-sync-test-id "a stand-in")
+    (techo-sync-retry "n.org")
+    (techo-sync-test-told-once "\\`n\\.org cannot be retried: the Note is stopped\\'")
+    (should-not techo-sync-test-wire)))
+
+(ert-deftest techo-sync-test-a-read-s-lost-answer-while-a-sync-is-due-is-set-aside ()
+  "A read's answer lost while a sync is due is set aside: it is read again after.
+A head read after a 412: no wait, no stop, nothing noted of a write."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 techo-sync-test-mine)
+    (techo-store-put-sync techo-sync--store
+                          (thread-first (techo-store-sync techo-sync--store)
+                                        (plist-put :suspect techo-sync-test-m1)
+                                        (plist-put :round 1)))
+    (techo-sync-test-reply '(:error timeout))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get record :waiting)
+                           (plist-get record :stopped) (plist-get record :may-have-landed)
+                           (plist-get record :in-flight))
+                     '(checking nil nil nil nil))))))
+
+(ert-deftest techo-sync-test-a-review-ended-ends-an-untrash-hold ()
+  "A review ended, by the person's resolve, releases an edit held since an untrash."
+  (should-not (plist-get (techo-sync--review-ended
+                          (list :state 'review :review '(:words "w") :untrashed '(:revision 3)))
+                         :untrashed)))
+
+(ert-deftest techo-sync-test-a-retry-that-stops-says-so-not-that-it-goes ()
+  "A retry the table cannot take stops the Note, and does not say the save goes.
+Its base read before the sync's restore mark: no row takes `retry'."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* mine\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+    (techo-sync-test-synced techo-sync-test-m1 (list techo-sync-test-m0))
+    (techo-sync-retry "n.org")
+    (should (plist-get (techo-sync-test-record) :stopped))
+    (should (= 0 (techo-sync-test-told "goes again, with a new request ID")))
+    (should-not techo-sync-test-wire)))
+
+(ert-deftest techo-sync-test-a-held-read-with-no-revision-is-read-again ()
+  "A held request's read after a restore that shows no revision is read again.
+No answer to judge the node as it was on: nothing is reviewed or sent."
+  (techo-sync-test-session
+    (techo-sync-test-synced techo-sync-test-m0)
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-text nil "* one\n"))
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1
+                            (techo-sync-test-echoed 412 '((code . "restored")))))
+    (techo-sync-test-read-mark techo-sync-test-m1)
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1
+                            (techo-sync-test-answer 200 (assq-delete-all
+                                                         'revision (techo-sync-test-node
+                                                                    techo-sync-test-id 1)))))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :state) (plist-get record :review)
+                           (plist-get record :stopped) (techo-sync-test-urls))
+                     (list 'checking nil nil (list (techo-sync-test-node-url))))))))
+
+(ert-deftest techo-sync-test-a-retry-onto-a-trashed-base-is-refused ()
+  "A refused save on a base in the server's trash is never sent again by a retry.
+Nor one held for a limit."
+  (let ((record (list :id techo-sync-test-id :file "/n/n.org" :machine 'upload :state 'refused
+                      :base '(:revision 2 :state "trashed" :title "a" :body "b\n")
+                      :save '(:title "a" :body "c\n") :agreed '(:title "a" :body "b\n"))))
+    (should (techo-sync-test-said "\\`n\\.org cannot be retried: it is in the server's trash, where \
+nothing is sent to it\\'"
+                                  (techo-sync--retry-problem record)))
+    (should-not (techo-sync--retry-problem
+                 (plist-put (copy-sequence record) :base
+                            '(:revision 2 :state "active" :title "a" :body "b\n"))))
+    (should (techo-sync-test-said "\\`n\\.org cannot be retried: its latest save is held, not sent: \
+its title is 1001 characters, more than the server's 1000\\'"
+                                  (techo-sync--retry-problem
+                                   (thread-first (copy-sequence record)
+                                     (plist-put :hash "h")
+                                     (plist-put :prechecked '(:rule title-too-long :limit 1000
+                                                              :size 1001 :hash "h"))))))))
+
+(ert-deftest techo-sync-test-cancel-forgets-a-create-that-never-left ()
+  "A create its record proves never left is cancelled: forgotten, nothing sent.
+Held for a limit, or made signed out.  Its file is kept as it is."
+  (dolist (how '(limit signed-out))
+    (techo-sync-test-session
+      (when (eq how 'signed-out) (setq techo-sync--key nil))
+      (techo-sync-test-save (techo-sync-test-text (and (eq how 'limit) (make-string 1001 ?x))))
+      (let ((bytes (techo-sync-test-bytes "n.org")))
+        (should (equal (list how (plist-get (techo-sync-test-record) :state)) (list how 'queued)))
+        (techo-sync-cancel "n.org")
+        (should (equal (list how (techo-sync-test-record) techo-sync-test-sent
+                             (techo-sync-test-bytes "n.org"))
+                       (list how nil nil bytes)))
+        (techo-sync-test-told-once "\\`n\\.org is cancelled: its create never left, so nothing was \
+sent; it is no longer synced, and its file is kept as it is\\'")))))
+
+(ert-deftest techo-sync-test-cancel-refuses-what-was-sent ()
+  "A create sent, refused or answered is not cancelled: kept, with words.
+Refused, then retried signed out, it is queued again, but sent once."
+  (dolist (how '(out refused retried upload))
+    (techo-sync-test-session
+      (pcase how
+        ('out (techo-sync-test-save (techo-sync-test-text)))
+        ((or 'refused 'retried)
+         (techo-sync-test-save (techo-sync-test-text))
+         (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request"))))
+         (when (eq how 'retried)
+           (setq techo-sync--key nil)
+           (techo-sync-retry "n.org")
+           (should (eq (plist-get (techo-sync-test-record) :state) 'queued))))
+        (_ (techo-sync-test-created)))
+      (techo-sync-cancel "n.org")
+      (should (equal (list how (and (techo-sync-test-record) t)) (list how t)))
+      (techo-sync-test-told-once
+       (format "\\`n\\.org cannot be cancelled: %s\\.  Taking it back is not in this slice; M-x \
+techo-sync-forget stops syncing it\\'"
+               (if (eq how 'upload) "it is on the server"
+                 "its create was sent to the server"))))))
+
+(ert-deftest techo-sync-test-forget-warns-of-a-create-that-may-have-landed ()
+  "Forget warns, and keeps the Note, when its create may have landed unseen.
+Its answer lost: kept, saying so; with a prefix argument, forgotten.  A
+create that never left, or every copy refused, is forgotten at once."
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (techo-sync-test-reply '(:error timeout))
+    (techo-sync-forget "n.org")
+    (should (techo-sync-test-record))
+    (techo-sync-test-told-once "\\`n\\.org is still synced: its create was sent, and Techo has not \
+seen whether it landed, so its node may be on the server with nothing to sync it\\.  M-x \
+techo-sync-resume lets the create settle; C-u M-x techo-sync-forget forgets it anyway\\'")
+    (techo-sync-forget "n.org" t)
+    (should-not (techo-sync-test-record)))
+  (dolist (how '(never refused))
+    (techo-sync-test-session
+      (when (eq how 'never) (setq techo-sync--key nil))
+      (techo-sync-test-save (techo-sync-test-text))
+      (when (eq how 'refused)
+        (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request")))))
+      (techo-sync-forget "n.org")
+      (should (equal (list how (techo-sync-test-record)) (list how nil)))
+      (techo-sync-test-told-once "\\`n\\.org is no longer synced\\'"))))
+
+(ert-deftest techo-sync-test-a-write-s-lost-answer-while-a-sync-is-due-may-have-landed ()
+  "A write's answer lost while a sync is due: the write may have landed, noted.
+A create's and a PUT's.  The same request goes again once the sync's
+read decides."
+  (dolist (how '(create put))
+    (techo-sync-test-session
+      (if (eq how 'create)
+          (techo-sync-test-save (techo-sync-test-text))
+        (techo-sync-test-created)
+        (techo-sync-test-save (techo-sync-test-text nil "* one\n")))
+      (let ((sent (techo-sync-test-request)))
+        ;; Another answer brought a sync while the write was out.
+        (techo-store-put-sync techo-sync--store
+                              (thread-first (techo-store-sync techo-sync--store)
+                                            (plist-put :suspect techo-sync-test-m1)
+                                            (plist-put :round 1)))
+        (techo-sync-test-reply '(:error timeout))
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list how (plist-get record :may-have-landed) (plist-get record :in-flight)
+                               (plist-get record :state) (plist-get record :stopped))
+                         (list how t nil (if (eq how 'create) 'creating 'waiting) nil))))
+        (should (equal (techo-sync-test-urls) (list techo-sync-test-latest)))
+        (techo-sync-test-read-mark techo-sync-test-m0)
+        (let ((again (techo-sync-test-request)))
+          (should (equal (list how (techo-sync-test-header again "Techo-Request-Id"))
+                         (list how (techo-sync-test-header sent "Techo-Request-Id")))))))))
+
+(ert-deftest techo-sync-test-a-review-on-a-trashed-head-resolved-keeping-is-held-or-sent ()
+  "A 412's trashed head in review, resolved keeping the file: held, or sent.
+With nothing newer of the server's, the edit is held for the trash,
+and the resolve says so, sending nothing.  With an untrash item come
+meanwhile, which the review kept from the feed, the resolve sends the
+edit on the trashed version, saying why; its 412 reads the head, out
+of the trash, and the edit goes on top of it."
+  (let ((mine "* MINE\n* pears\n* plums\n* figs\n* limes\n")
+        (theirs "* THEIRS\n* pears\n* plums\n* figs\n* limes\n"))
+    (dolist (untrashed '(nil t))
+      (techo-sync-test-session
+        (techo-sync-test-created-with techo-sync-test-fruit)
+        (techo-sync-test-refused-412 mine)
+        (techo-sync-test-head-read 2 `((state . "trashed") (body . ,theirs)))
+        (should (eq (plist-get (techo-sync-test-record) :state) 'review))
+        (when untrashed (techo-sync-test-polled (techo-sync-test-untrash-item 1 3)))
+        (techo-sync-resolve "n.org")
+        (if (not untrashed)
+            (progn
+              (techo-sync-test-told-once "\\`n\\.org is resolved, keeping the file, its edit held: \
+n\\.org is in the server's trash: its edit is kept here, and nothing is sent while it is there")
+              (should (equal (list (techo-sync-held (techo-sync-test-record)) techo-sync-test-wire)
+                             '(held nil))))
+          (techo-sync-test-told-once "\\`n\\.org is resolved, keeping the file: the server's \
+revision 2 is in its trash, and the server has revision 3 since, so the edit goes to the server \
+now, merged on its version, or held again if the Note is still in the trash\\'")
+          (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                         (list "\"2\"" techo-sync-test-m0 mine)))
+          (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+          (techo-sync-test-head-read 3 `((body . ,theirs)))
+          (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                         (list "\"3\"" techo-sync-test-m0 mine))))))))
+
+(ert-deftest techo-sync-test-a-held-edit-in-two-files-goes-at-a-save-once-in-one ()
+  "A held edit whose ID was in two files as its Note left the trash: not stuck.
+The untrash item holds it for the second file; that gone, a poll says
+what sends the edit, promising nothing of the trash, and reads
+nothing, and so does the missing list.  The person's save sends it,
+and its 412 merges it on the head."
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (copy-file "n.org" "m.org")
+    (techo-sync-saved "m.org")
+    (techo-sync-test-polled (techo-sync-test-untrash-item 1 3))
+    (should (equal (list (techo-sync-test-behind :why) (plist-get (techo-sync-test-record) :untrashed))
+                   '("the Note's ID is in two files" nil)))
+    (delete-file "m.org")
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c1"))))
+    (techo-sync-test-reply (techo-sync-test-empty-page 1))
+    (let ((words "\\`n\\.org was in the server's trash at revision 2, and the server has revision 3 \
+since, not read yet: its edit is kept here, and goes at your next save of it or M-x \
+techo-sync-resume, which holds it again if the Note is still in the trash\\'"))
+      (should (techo-sync-test-said words (techo-sync-test-behind :why)))
+      (should (techo-sync-test-said words (nth 4 (assoc techo-sync-test-id (techo-missing))))))
+    (techo-sync-test-save (techo-sync-test-text nil (concat techo-sync-test-mine "* more\n")))
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"2\"" techo-sync-test-m0 (concat techo-sync-test-mine "* more\n"))))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 3 nil)
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"3\"" techo-sync-test-m0 (concat techo-sync-test-mine "* more\n"))))))
+
+(ert-deftest techo-sync-test-a-released-edit-shown-in-the-trash-again-is-held-in-words ()
+  "An edit the person released, shown in the trash again: held again, and said.
+Its PUT out, the 412's head read shows the trash: the base takes it,
+nothing more is sent, and the person is told.  Its PUT not yet sent,
+the page out, a page showing the trash holds it again before it goes;
+one showing the Note changed, out of the trash, lets it go.  A request
+frozen already goes as it is: the feed holds it no more, and its own
+412 decides."
+  (let ((record (list :id techo-sync-test-id :machine 'upload :state 'idle
+                      :base '(:revision 2 :state "trashed" :title "a" :body "b\n")
+                      :save '(:title "a" :body "c\n") :agreed '(:title "a" :body "b\n")
+                      :untrashed '(:revision 3 :released t)))
+        (item (techo-sync-test-trash-item 2 4)))
+    (should (equal (mapcar (lambda (state)
+                             (car (techo-sync-item-action
+                                   item (plist-put (copy-sequence record) :state state))))
+                           '(idle waiting))
+                   '(retrashed behind))))
+  (dolist (shown '(read page changed))
+    (techo-sync-test-session
+      (techo-sync-test-trash-held)
+      (techo-sync-test-polled (techo-sync-test-untrash-item 1 3))
+      (unless (eq shown 'read) (techo-sync-poll))
+      (techo-sync-resume "n.org")
+      (pcase shown
+        ('read (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+               (techo-sync-test-head-read 4 '((state . "trashed"))))
+        ('page (techo-sync-test-reply (techo-sync-test-items (techo-sync-test-trash-item 2 4))))
+        ('changed (techo-sync-test-reply (techo-sync-test-items
+                                          (techo-sync-test-item 2 techo-sync-test-id 4)))))
+      (if (eq shown 'changed)
+          (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                         (list "\"2\"" techo-sync-test-m0 techo-sync-test-mine)))
+        (let ((record (techo-sync-test-record)))
+          (should (equal (list shown (techo-sync-held record) (plist-get record :untrashed)
+                               techo-sync-test-wire)
+                         (list shown 'held nil nil))))
+        (techo-sync-test-told-once "\\`n\\.org is in the server's trash again: its edit is kept here")
+        (techo-sync-test-save (techo-sync-test-text nil (concat techo-sync-test-mine "* more\n")))
+        (should-not techo-sync-test-wire)))))
+
+(ert-deftest techo-sync-test-a-stopped-note-shown-out-of-the-trash-keeps-its-mark ()
+  "A Note shown out of the trash, then stopped: a trash item holds it for the stop.
+Its mark stays, and the words are the stop's; the resume releases the
+edit, which the 412's head read then holds again, saying the trash
+again."
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (techo-sync-test-polled (techo-sync-test-untrash-item 1 3))
+    (techo-sync--stop techo-sync-test-id "a stand-in")
+    (techo-sync-test-polled (techo-sync-test-trash-item 2 4))
+    (should (equal (list (plist-get (techo-sync-test-record) :untrashed) (techo-sync-test-behind :why)
+                         (techo-sync-test-told "trash again") techo-sync-test-wire)
+                   '((:revision 3) "the Note is stopped" 0 nil)))
+    (techo-sync-resume "n.org")
+    (techo-sync-test-told-once "\\`n\\.org: its edit, held while it was in the server's trash, \
+goes to the server now\\'")
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 4 '((state . "trashed")))
+    (techo-sync-test-told-once "\\`n\\.org is in the server's trash again: its edit is kept here")
+    (should (equal (list (techo-sync-held (techo-sync-test-record)) techo-sync-test-wire)
+                   '(held nil)))))
+
+(ert-deftest techo-sync-test-a-stopped-edit-never-in-the-trash-resumes-with-no-word-of-it ()
+  "A stopped Note's edit, a newer revision come meanwhile, not in the trash.
+The resume sends the edit as any, with no word of a trash and no mark
+of one."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync--stop techo-sync-test-id "a stand-in")
+    (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-mine))
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
+    (should (equal (list (techo-sync-test-behind :revision) (techo-sync-test-behind :why))
+                   '(2 "the Note is stopped")))
+    (techo-sync-resume "n.org")
+    (should (equal (list (plist-get (techo-sync-test-record) :untrashed)
+                         (techo-sync-test-told "trash")
+                         (techo-sync-test-put-of (techo-sync-test-request)))
+                   (list nil 0 (list "\"1\"" techo-sync-test-m0 techo-sync-test-mine))))))
+
+(ert-deftest techo-sync-test-a-held-edit-in-the-trash-still-is-behind-in-true-words ()
+  "A change to a Note still in the trash, a tag's rename: its edit stays held.
+The words say the Note was trashed with the edit kept, never that
+merging is not in this slice, nor that it is in the trash again; a
+save sends nothing, the revision being one the feed showed in the
+trash.  Shown out of it later, the resume sends the edit."
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (techo-sync-test-polled (techo-sync-test-trash-item 1 3 "tags" '((tags . ["home"]))))
+    (should (equal (list (techo-sync-test-behind :revision) (techo-sync-test-behind :why)
+                         (plist-get (techo-sync-test-record) :untrashed))
+                   (list 3 techo-sync--trashed-held nil)))
+    (should (equal (list (techo-sync-test-told "merging is not in this slice")
+                         (techo-sync-test-told "trash again")
+                         (techo-sync-test-told "\\`n\\.org is behind the server, revision 3 waits: \
+the Note was trashed on the server while it holds an edit not sent: kept here\\'"))
+                   '(0 0 1)))
+    (techo-sync-test-save (techo-sync-test-text nil (concat techo-sync-test-mine "* more\n")))
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-polled (techo-sync-test-untrash-item 2 4))
+    (techo-sync-resume "n.org")
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"2\"" techo-sync-test-m0 (concat techo-sync-test-mine "* more\n"))))))
+
+(ert-deftest techo-sync-test-an-untrash-mark-goes-once-nothing-waits-on-it ()
+  "The mark of a Note shown out of the trash goes once nothing waits on it.
+A base at the revision shown out of the trash, or past it, holds it:
+the mark goes; short of it, it stays.  The edit taken back, the
+person's save leaves nothing to send: the mark goes, and a later trash
+lists the Note as trashed.  Taken back while the Note was stopped, the
+resume sends nothing, and says nothing goes."
+  (should (equal (mapcar (lambda (revision)
+                           (plist-get (techo-sync-behind-settled
+                                       (list :base (list :revision revision)
+                                             :untrashed '(:revision 3 :released t)))
+                                      :untrashed))
+                         '(2 3 4))
+                 '((:revision 3 :released t) nil nil)))
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (techo-sync-test-polled (techo-sync-test-untrash-item 1 3))
+    (techo-sync-test-save (plist-get (techo-sync--agreed-for (plist-get (techo-sync-test-record) :base)
+                                                             (techo-sync-test-bytes "n.org"))
+                                     :text))
+    (should (equal (list (plist-get (techo-sync-test-record) :untrashed) techo-sync-test-wire)
+                   '(nil nil)))
+    (techo-sync-poll)
+    (let ((n 0))
+      (while (and techo-sync-test-wire (< n 4))
+        (setq n (1+ n))
+        (techo-sync-test-reply
+         (if (string-search "changes" (plist-get (car (car techo-sync-test-wire)) :url))
+             (techo-sync-test-items (techo-sync-test-trash-item 2 4))
+           (techo-sync-test-marked techo-sync-test-m0
+                                   (techo-sync-test-answer
+                                    200 (techo-sync-test-node techo-sync-test-id 3
+                                                              `((body . ,techo-sync-test-fruit)))))))))
+    (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                         (plist-get (techo-sync-test-record) :untrashed)
+                         (nth 3 (assoc techo-sync-test-id (techo-missing))))
+                   '(4 nil trashed))))
+  (techo-sync-test-session
+    (techo-sync-test-trash-held)
+    (techo-sync-test-polled (techo-sync-test-untrash-item 1 3))
+    (techo-sync--stop techo-sync-test-id "a stand-in")
+    (techo-sync-test-save (plist-get (techo-sync--agreed-for (plist-get (techo-sync-test-record) :base)
+                                                             (techo-sync-test-bytes "n.org"))
+                                     :text))
+    (techo-sync-resume "n.org")
+    (should (equal (list (plist-get (techo-sync-test-record) :untrashed) techo-sync-test-wire
+                         (techo-sync-test-told "goes to the server now"))
+                   '(nil nil 0)))))
 
 (provide 'techo-sync-test)
 

@@ -459,6 +459,8 @@ kind.
 - **M3a2, done 2026-12-18:** the queue core, part I, and its replay.
 - **M3a3, done 2026-12-18:** the queue core, part II: every event
   of the table.
+- **M3a4, done 2026-12-19:** Notes meet the queue core through a
+  seam; decisions 4, 5, 6 and 9 built.
 - **Host checks per slice** (the owner, 2026-12-18): `make
   check-e2e`, `make check-e2e-kills KILL_TRIPS=both`, `make
   check-e2e-breakages MERGE_TRIP=0`. The merge trip runs at a
@@ -475,6 +477,26 @@ kind.
 - **Done when:** B1's trace runs through `make check-e2e`: a Note filed
   into a new local Project is created after it.
 - Items 19, 36 (enrol sends nothing).
+- **The owner's decisions (2026-12-19).** Five slices, M3b1 to M3b5.
+  1. Enrolment sends at once, from the file on disk.
+  2. A create or move into a folder in the server's trash is
+     refused at the command, with words; nothing goes by itself
+     at the untrash. Model work, M3b1's.
+  3. "In the trash with its folder" is a row of `techo-missing`,
+     said once, for folders held here.
+  4. A `TECHO_PARENT` naming a node not held here is refused at
+     the command.
+  5. The queue table runs a Note's move; content stays on the
+     create and upload tables, handed over at rest.
+  6. `techo-sync-cancel` also takes a refused move: the step is
+     dropped and the server's parent written back. A create that
+     may have landed stays M3e's.
+  7. A parent change on a create not yet sent is folded into the
+     create; a save naming a parent not lost ends an orphaned
+     review.
+  8. `C-u M-x techo-sync-enrol` asks the kind.
+  9. The queue table's missing rows are M3b1's, with M3a's
+     decision 8.
 
 ### M3c. Tasks and promotion
 

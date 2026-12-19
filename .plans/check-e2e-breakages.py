@@ -25,7 +25,8 @@ PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 SERVER = Path(os.environ.get('TECHO_SERVER', ROOT.parent / 'techo')).resolve()
 SYNC, HTTP, MACHINE, STORE = 'techo-sync.el', 'techo-http.el', 'techo-machine.el', 'techo-store.el'
-FILES = ('techo-machine.el', 'techo-store.el', HTTP, 'techo-note.el', SYNC, 'test/techo-e2e.el', 'test/check-e2e.py',
+FILES = ('techo-machine.el', 'techo-queue.el', 'techo-store.el', HTTP, 'techo-note.el', SYNC, 'test/techo-e2e.el',
+         'test/check-e2e.py',
          '.plans/server_pin.py', '.plans/check-incoming-http.py')
 
 BREAKAGES = (
@@ -118,9 +119,9 @@ BREAKAGES = (
      '          (and waiting (list :wanted t :fresh (plist-get techo-sync--feed :fresh))))', '          nil)'),
     # M2d1: the local trash.  A trash kept behind leaves t.org where it is; a move back never owed leaves it in
     # its trash; a purge never marked leaves the deleted Note's file where it is.
-    (SYNC, 'trash-not-moved',
-     "(and (member now '(\"active\" \"trashed\")) (member was '(\"active\" \"trashed\"))\n                  t)",
-     'nil'),
+    # M3a4: re-pointed; any change of state is taken now.
+    (SYNC, 'trash-not-moved', '             (and (member now states) (member was states) t)))))',
+     '             nil))))'),
     (SYNC, 'untrash-not-moved-back', "          ((and in (not away)) 'untrash))))",
      "          ((and nil in (not away)) 'untrash))))"),
     (SYNC, 'purge-not-moved', '    (when (and record purged) (setq record (plist-put record :purged t)))',
@@ -135,6 +136,17 @@ BREAKAGES = (
     # refuses; a TECHO_AT changed here never sent, so the other device never reads it.
     (SYNC, 'title-limit-unchecked', "            ((past 'title-too-long techo-sync-title-most (length title)))\n", ''),
     (SYNC, 'at-change-not-sent', "    (unless (equal at (alist-get 'at base-props))\n", '    (unless t\n'),
+    # M3a4: Notes meet the queue core through a seam: a held step sent, a retry under the refused
+    # request's ID, a rebase onto an archived or trashed head that drops the person's edit.
+    (SYNC, 'held-step-sent', '       (not (techo-sync-held record))\n       (pcase (cons', '       (pcase (cons'),
+    (SYNC, 'retry-reuses-the-old-id', "      (techo-sync--step (plist-get record :id) 'retry (list :rid-new (techo-sync-uuid)))",
+     "      (techo-sync--step (plist-get record :id) 'retry\n"
+     "                        (list :rid-new (plist-get (car (last (plist-get record :given-up))) :rid)))"),
+    (SYNC, 'rebase-drops-the-local-edit',
+     "       ((not (equal (plist-get head :content-type) (plist-get base :content-type)))\n",
+     "       ((not (equal (plist-get head :state) (plist-get base :state)))\n"
+     "        (list :fact 'merge-changes :merged (techo-sync--node-value head) :hunks nil))\n"
+     "       ((not (equal (plist-get head :content-type) (plist-get base :content-type)))\n"),
 )
 
 # M1a: the store. Each runs against the kill sweep alone.

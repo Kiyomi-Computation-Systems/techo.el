@@ -333,7 +333,9 @@ both has its row. These are outside.
     combination in `queue-explored.json`; a rule no exploration
     reaches, on the core's own step. `techo-queue-take` stops
     where the table's effects and the core's own step differ. The
-    core is pure and steps no Note yet (M3a4).
+    core is pure. Since M3a4 a Note asks it whether its step may
+    go (`techo-queue-note-view`); a Note's steps still run on the
+    create and upload tables.
   - **The upload**
     ([techo-upload-trace-test.el](../test/techo-upload-trace-test.el)):
     all 1,089 named steps, 1,025 with an effect, compared as the

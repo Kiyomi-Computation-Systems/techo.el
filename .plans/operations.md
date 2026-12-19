@@ -551,8 +551,10 @@ what the table has no row for, where the core stops today:
   cancel keeps it as a cancelled review, and then no cancel,
   resolution or dispatch has a rule: it stays in review for good.
 
-**For M3a4's seam:** a node here has no props or content type, so
-"as it was" is weaker than the shell's until the seam puts them in.
+**The seam** (M3a4): `techo-queue-note-view` gives a Note's record
+as a queue record, and the shell sends nothing the core holds
+ineligible. "As it was" compares the content type and the props
+too.
 A head the shell cannot rule out as purged must be given as
 `purged`, or a create is sent once more and refused before its
 review. **For a later exploration:** a late landing while refused,

@@ -1456,3 +1456,18 @@ rule that avoids it.
   for this: orphaned, idle". Reproduced 2026-12-18.
 - **Rule:** an event one step raises on another node is replayed
   on the records the raising step left.
+
+## The mutation runner filled /tmp with scratch copies
+
+- **Expected:** a mutation run needs room for a few copies of
+  the suite at a time.
+- **Happened:** the runner kept every mutant's copy until the run
+  ended. A shell copy is 5.7 MB with its traces; 1,207 of them
+  make 6.9 GB, more than the container's 6.3 GB `/tmp`, and the
+  quick run died of a full disk.
+- **See it again:** in `.plans/mutation_runner.py`, drop the
+  `shutil.rmtree` at the end of `judge` and judge two mutants of
+  a toy suite: both copies are still in the scratch directory.
+  Reproduced 2026-12-19.
+- **Rule:** a runner removes each scratch copy once its mutant
+  is judged.

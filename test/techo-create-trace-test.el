@@ -81,6 +81,9 @@
 (require 'techo-note
          (eval-when-compile (expand-file-name "../techo-note.el"
                                               techo-create-trace-test-directory)))
+(require 'techo-queue
+         (eval-when-compile (expand-file-name "../techo-queue.el"
+                                              techo-create-trace-test-directory)))
 (require 'techo-sync
          (eval-when-compile (expand-file-name "../techo-sync.el"
                                               techo-create-trace-test-directory)))

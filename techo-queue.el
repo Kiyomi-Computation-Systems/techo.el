@@ -26,7 +26,10 @@
 ;; this file works out the facts its guards name (`techo-queue-facts')
 ;; and the values its effects write (`techo-queue-apply-effects'), and
 ;; `techo-queue-take' takes one event whole.  No production Note runs
-;; on it yet: M3a4 joins it to the shell.  Edge records and the bulk
+;; on the table: since slice M3a4 the shell sees each Note through a
+;; seam (`techo-queue-note-view'), and asks the core whether its step
+;; may go (`techo-queue-eligible') and what a 412's head does to its
+;; state and parent (`techo-queue-rebase').  Edge records and the bulk
 ;; tag command are not here: their machines are not tabled.
 ;;
 ;; A record is the node's own, `:machine' `queue':
@@ -251,9 +254,12 @@ stops (`techo-queue-not-given'), never queued at 0."
   (cl-every (lambda (key) (equal (plist-get a key) (plist-get b key))) keys))
 
 (defun techo-queue--same-node-p (a b)
-  "Return non-nil when A and B are the same node, or both nil."
+  "Return non-nil when A and B are the same node, or both nil.
+Every field a read shows, a Note's content type and props among them
+\(slice M3a4): a node the model builds holds neither, so both are nil."
   (if (and (consp a) (consp b))
-      (techo-queue--same-p '(:kind :revision :state :parent :text :mentions :tags :status)
+      (techo-queue--same-p '(:kind :revision :state :parent :text :mentions :tags :status
+                                   :content-type :props)
                            a b)
     (equal a b)))
 
@@ -2212,6 +2218,76 @@ event."
       ('resolve (setq head t)))
     (and (memq event '(read look ask resolve))
          (list :head head :copy copy :copy-found copy-found :found found))))
+
+;;;; A Note seen from the queue (slice M3a4)
+
+(defconst techo-queue-note-states
+  '((create (empty . none) (queued . idle) (creating . out) (checking . read)
+            (fetching . read) (looking . look) (stalled . stalled) (refused . refused)
+            (merging . review) (review . review) (established . idle) (handoff . stopped))
+    (upload (idle . idle) (waiting . out) (checking . read) (fetching . read) (looking . look)
+            (stalled . stalled) (refused . refused) (merging . review) (review . review)
+            (handoff . stopped) (dead . dead) (stopped . stopped)))
+  "The queue's state for each state of a Note's create and upload machines.
+A Note's request is frozen while it is out: `creating' and `waiting';
+a read and a lookup after a 412 or a restore are the queue's `read'
+and `look'; a merge waiting for its file, as a review, sends nothing.")
+
+(defun techo-queue-note-step (op)
+  "Return a Note's step OP, `create' or `replace', at no counter.
+A Note keeps no queue of its own: its one step is worked out each time
+\(`techo-queue-note-view'), so it holds no counter."
+  (techo-queue--step op))
+
+(defun techo-queue-note-node (node)
+  "Return NODE, a Note's node as the shell has it, as the core's node.
+The title and the body are the prose, one value, (TITLE BODY); a Note
+sends no `id:' link (`:mentions' nil) and has no status.  The tags,
+the content type and the props are as NODE has them, as are the kind,
+the revision, the state and the parent: so two nodes are the same here
+\(`techo-queue--same-node-p') exactly when the shell finds a node as it
+was (`techo-sync--as-it-was-p').  NODE that is no node, nil or `gone',
+is returned as it is.  Pure."
+  (if (consp node)
+      (list :kind (plist-get node :kind) :revision (plist-get node :revision)
+            :state (plist-get node :state) :parent (plist-get node :parent)
+            :text (list (plist-get node :title) (plist-get node :body)) :mentions nil
+            :tags (plist-get node :tags) :status nil
+            :content-type (plist-get node :content-type) :props (plist-get node :props))
+    node))
+
+(defun techo-queue-note-view (record pending)
+  "Return RECORD, a Note's record in the shell, as a queue record.
+RECORD runs on the create or the upload machine (`:machine'); the
+queue table steps no Note (the owner's decision 2, 2026-12-18).  The
+view keeps no field of its own: its state is the machine's, mapped
+\(`techo-queue-note-states'); its base the record's
+\(`techo-queue-note-node'), nil till the create is answered; its one
+step a `create' while the create is not yet frozen, else the content
+slot, a `replace', while PENDING, the shell's judgement that the latest
+save is not agreed (`techo-sync-pending-p'); a step frozen is the
+frozen request (`:attempt').  So `techo-queue-eligible' says whether
+the Note's step may go, and why not: a replace on a base trashed is
+`held'.  Pure."
+  (let* ((create (not (eq (plist-get record :machine) 'upload)))
+         (states (alist-get (if create 'create 'upload) techo-queue-note-states))
+         (state (alist-get (plist-get record :state) states))
+         (base (plist-get record :base))
+         (op (if (and create (null base)) 'create 'replace))
+         (attempt (plist-get record :attempt)))
+    (list :id (plist-get record :id) :kind "note" :base (techo-queue-note-node base)
+          :save (techo-queue--content (techo-queue-note-node (plist-get record :save)))
+          :queue (cond ((eq state 'out) nil)
+                       ((eq op 'create) (list (techo-queue-note-step 'create)))
+                       (pending (list (techo-queue-note-step 'replace))))
+          :state state
+          :attempt (and (eq state 'out)
+                        (list :rid (if create (plist-get record :rid) (plist-get attempt :rid))
+                              :step (techo-queue-note-step op)
+                              :if-match (plist-get attempt :if-match)))
+          :sends (or (plist-get record :sends) 0) :given-up (plist-get record :given-up)
+          :base-mark (plist-get record :base-mark) :held (plist-get record :held)
+          :dependency nil)))
 
 ;;;; A restart
 

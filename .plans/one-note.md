@@ -131,7 +131,8 @@ carries it on):
 | No row for an answer, a save or a restore learned | `techo-machine-no-transition`; the message names machine, state, event and facts. For an event the client raises itself the Note [waits](#waiting) instead (M1a4) |
 | A row whose value the slice cannot work out | a base, an outcome, a tag acknowledgment, given-up IDs or a refusal from any answer but our latest request's own |
 | A create's final `412` | merging a create is not in this slice; nothing is read |
-| After a `412`, a head archived, trashed or moved | the hand-off is M3a's: the Note stops, saying so |
+| After a `412`, a head moved to another parent | a Note file cannot show its parent until M3b: the Note stops, saying so |
+| After a `412`, a head at or below the revision sent | the server may have been restored: the Note stops at once; a resume reads again |
 | After a `412`, a head read that shows no node, body or title | it cannot be merged; resume reads it again |
 | After a `412`, no head read answered within the budget | resume to try again |
 | A merge decided before a restore the Note missed | nothing is written or sent; forget and enrol |
@@ -183,7 +184,8 @@ cursor. `techo-sync-behind FILE` gives the words.
 | The file of an enrolled Note is gone, or cannot be read | restore it, make it readable, or forget it |
 | A local edit not yet agreed, or a request not settled | 0c's Decide is M2b's |
 | The Note is stopped, or its ID is in two files | |
-| Archived, trashed or moved | the queue's rebase is M3a's |
+| Moved to another parent, or in a state Techo does not know | a Note file cannot show its parent until M3b |
+| In the server's trash, with an edit not sent | [held](#held-for-the-trash): kept here, nothing sent |
 | A blocked or deferred write, a value Org cannot hold, a failed write | |
 | A node read refused (`400`, `403`, `409`, another `4xx`) | |
 | An error judging the Note at a poll | its words name the error |
@@ -248,9 +250,27 @@ they are one file, never by their bytes, and never dropped:
 | neither, or the directory gone | keeps the intent, saying so |
 | two different files | keeps the intent, names both, deletes neither |
 
-An archive and a move to another parent stay behind, as before. A
-save from a buffer left open on a trashed Note is refused by the
-server; the words say the Note is in the server's trash.
+An archived Note is taken as any other (M3a4); a move to another
+parent stays behind, as before.
+
+<a id="held-for-the-trash"></a>**Held for the trash** (M3a4). An
+edit to a Note in the server's trash is kept in the file and not
+sent: the queue core judges the step ineligible
+(`techo-queue-note-view`, `techo-sync-held`), and the words say so
+at each save, at a resume, in `techo-sync-behind` and in
+`techo-missing`. Nothing goes by itself:
+
+| What happens | The edit |
+|---|---|
+| the feed shows the Note out of the trash | told once; released at the next save of the file or `techo-sync-resume` |
+| a newer revision came unread (the Note was stopped, in review, or in two files) | the words say so; released at the next save, a resume, or a resolve that keeps the file |
+| released | sent on its old base: a `412`, the head read, then merged and sent; a head still in the trash holds it again, in words |
+| trashed again before it is frozen | held again, told once |
+| purged or gone | never sent; the text stays in the file |
+| the edit taken back to the agreed bytes | the file moves to its local trash, as M2d1 |
+
+The base does not move under a held edit, so a release costs one
+`412` round trip.
 
 <a id="the-missing-list"></a>**The missing list and restore** (M2d2).
 `M-x techo-missing` lists each Note whose file is missing here, or
@@ -440,8 +460,10 @@ before the lookups, which must be past every request's revision:
 
 | The head shows | The Note |
 |---|---|
-| a revision not past the one sent | a fault: read again, within the budget |
-| another state or parent | hands off: a stop until M3a |
+| a revision not past the one sent | stops at once (M3a4): the server may have been restored; a resume reads again |
+| another parent | hands off: a stop until M3b |
+| archived | taken: the edit is merged and sent to the archived Note, said once |
+| trashed | taken, and the edit [held](#held-for-the-trash) |
 | nothing the save changed | rests on the head; the save goes as a new request |
 | other lines changed than the save's | merges: the file is written, then the merge goes as a new request |
 | the same lines changed, or a merge past 1,000,000 table cells | review `prose` |
@@ -810,6 +832,9 @@ the slice named ([milestones.md](milestones.md)).
 | A key is dropped from `auth-source` where the backend can ([identity.md](identity.md#logout-and-a-key-that-is-dead)) | Done, and said truthfully when it cannot (M1b2); checked only against a netrc file, which cannot delete | A backend that deletes, when one is in the container |
 | Blocked writes go to review ([local-boundary.md](local-boundary.md#l3-l10-the-workers-write)) | A hard link, another owner, a read-only file or a read-only directory holds the Note back with its reason, kept on the Note's record as `:blocked` and shown at the store's open (M1c2). The Note holds only itself and the feed goes on (M2a1a); no snapshot of the file's state is kept, the check is taken afresh at each poll. A read-only buffer, read-only text or a file in another encoding holds the Note back the same way, in words naming the cause, tried again at each poll: the owner accepted this as final (2026-12-17), and no durable review is built | Closed (M2c1) |
 | A write is acknowledged after its directory sync ([local-boundary.md](local-boundary.md#l2-durable)) | Done (M1c1): a write intent, and recovery at the open and at each poll | |
+| An edit brings a Note out of the archive (the owner, 2026-12-18) | The edit goes into the archived Note, which stays archived; the words promise no un-archive | M3e |
+| A held edit goes by itself at the untrash | Told at the untrash; sent at the next save or resume, on its old base, through a `412` | M3e |
+| Decide asks the queue's rebase (M3a's plan) | A Note's only step sets no field, so the rebase always keeps it: Decide does not ask. The seam gates dispatch only | M3b, with the move |
 | The restore mark ([restore-mark.md](restore-mark.md)): after a restore the incoming core starts again as on a `410`, and a write lost to it is merged | The feed asks its next page and stops at the `410`; a node not as it was stops the Note | M2a, M2b |
 
 ## The restore mark
@@ -931,10 +956,10 @@ decide each Note's step; around them:
 
 ## Verification
 
-- `make test` runs 729 shell ERT specifications: the shell with a fake
+- `make test` runs 763 shell ERT specifications: the shell with a fake
   transport, url.el against a loopback server, the Note port against its
   prototype. The store's own are in [store.md](store.md#verification).
-- [The mutation record](shell-mutations.md): 1160 mutants: 1158 killed, 2
+- [The mutation record](shell-mutations.md): 1229 mutants: 1227 killed, 2
   survived (each equivalent: one orders Notes no rule orders; one drops the login's check for a dead key, which since M1b3b
   is never the key the store names). Every spec is failed by some mutant. M1r3 dropped one (the
   list of facts no Note held, gone) and added 52, each breaking one rule
@@ -980,8 +1005,8 @@ decide each Note's step; around them:
   build left `unknown` taken as settled; `unknown_request`'s head
   forgotten; a create dispatched while a sync is due; and the regenerated
   rows a create's lost answer, its `503` and a reorder at rest stand on.
-- `make check-e2e` (host): the round trip with url.el and with curl, 418
-  checks each, a Note trashed, untrashed and purged from the other device (M2d1), a file deleted here listed and restored (M2d2), an outage the client waits out (M2c2), a phase on the timer with no poll by hand (M2c3), four `techo restore`s among them (the first with a hold
+- `make check-e2e` (host): the round trip with url.el and with curl, 453
+  checks each, an edit merged into a Note archived meanwhile, edits held for the server's trash and sent at a resume and at a save, a refused save retried under a new request ID, a create cancelled before it left (M3a4), a Note trashed, untrashed and purged from the other device (M2d1), a file deleted here listed and restored (M2d2), an outage the client waits out (M2c2), a phase on the timer with no poll by hand (M2c3), four `techo restore`s among them (the first with a hold
   whose node read the proxy fails once, M1r4; the last polled first, M2a2),
   a `410` to a 48-character cursor (what this build does, not the
   guide's promise), and one known gap
@@ -989,9 +1014,9 @@ decide each Note's step; around them:
 - `make check-e2e-kills` (host): three trips, each killed after each of its
   commits, file writes and moves, and at each answer to an applied write
   before it is taken, with each transport, and finished ([store.md](store.md)):
-  slice 0k's (28 points); the local trash's (43, a kill between a move's
+  slice 0k's (28 points); the local trash's (56, a held edit and its release among them, and a kill between a move's
   two names among them, and a restore of a file the other device edited
-  meanwhile); and the merge trip's (58). The merge trip's end works out
+  meanwhile); and the merge trip's (67, a merge into an archived Note among them). The merge trip's end works out
   the file's bytes and the server's title and body itself, and wants
   the revision and the feed's items to show no write went twice. Each
   of the person's saves leaves a marker, so a run that finishes the
@@ -1003,7 +1028,7 @@ decide each Note's step; around them:
   a write whose answer the kill took went again with its ID and was
   replayed. The bytes and the revision are the evidence that nothing
   was lost; the log shows the order.
-- `make check-e2e-breakages` (host): fifty-four deliberate breakages, each
+- `make check-e2e-breakages` (host): fifty-seven deliberate breakages, each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the

@@ -1813,6 +1813,91 @@ records (the benchmark, `test/techo-queue-bench.el')."
     (should-error (techo-queue--dispatched record (list :sync '(:synced "m0") :rid-new "N9"))
                   :type 'techo-queue-no-rule)))
 
+;;;; A Note seen from the queue (slice M3a4)
+
+(defun techo-queue-test-note (&rest fields)
+  "Return a Note's node as the shell has it, FIELDS, a plist, changing it."
+  (let ((node (list :id "N" :kind "note" :revision 2 :state "active" :parent nil
+                    :title "Shopping" :body "* apples\n" :content-type "text/org"
+                    :props '((at . "2026-12-18")) :tags ["work"])))
+    (while fields (setq node (plist-put node (pop fields) (pop fields))))
+    node))
+
+(ert-deftest techo-queue-test-a-note-node-is-the-core-s-node ()
+  "A Note's node in the core's form: its title and body one prose value.
+Its kind, revision, state, parent, tags, content type and props as the
+shell keeps them; no mentions, no status.  No node stays no node."
+  (should (equal (techo-queue-note-node (techo-queue-test-note))
+                 (list :kind "note" :revision 2 :state "active" :parent nil
+                       :text '("Shopping" "* apples\n") :mentions nil :tags ["work"]
+                       :status nil :content-type "text/org" :props '((at . "2026-12-18")))))
+  (should (equal (list (techo-queue-note-node nil) (techo-queue-note-node 'gone)) '(nil gone))))
+
+(ert-deftest techo-queue-test-same-node-compares-content-type-and-props ()
+  "Two Notes' nodes differing in their content type or their props are not the same."
+  (let ((node (techo-queue-note-node (techo-queue-test-note))))
+    (should (techo-queue--same-node-p node (techo-queue-note-node (techo-queue-test-note))))
+    (should-not (techo-queue--same-node-p
+                 node (techo-queue-note-node (techo-queue-test-note :content-type "text/plain"))))
+    (should-not (techo-queue--same-node-p
+                 node (techo-queue-note-node (techo-queue-test-note :props nil))))))
+
+(ert-deftest techo-queue-test-a-note-view-queues-its-create-till-it-is-frozen ()
+  "A create not yet answered is a create step, at rest; frozen, it is out.
+At rest it may go: a Note has no parent to wait on."
+  (let ((queued (techo-queue-note-view '(:id "N" :machine create :state queued) t))
+        (out (techo-queue-note-view '(:id "N" :machine create :state creating :rid "r1") t)))
+    (should (equal (list (plist-get queued :state) (plist-get queued :base)
+                         (plist-get queued :queue) (techo-queue-eligible queued nil))
+                   (list 'idle nil (list (techo-queue-note-step 'create))
+                         (list (techo-queue-note-step 'create)))))
+    (should (equal (list (plist-get out :state) (plist-get out :queue)
+                         (plist-get (plist-get out :attempt) :rid)
+                         (plist-get (plist-get out :attempt) :step))
+                   (list 'out nil "r1" (techo-queue-note-step 'create))))
+    (should (equal (techo-queue-eligible out nil) '(nil . out)))
+    ;; Answered, a create's record queues its content slot, as an upload's does.
+    (should (equal (plist-get (techo-queue-note-view
+                               (list :id "N" :machine 'create :state 'established
+                                     :base (techo-queue-test-note))
+                               t)
+                              :queue)
+                   (list (techo-queue-note-step 'replace))))))
+
+(ert-deftest techo-queue-test-a-note-view-queues-its-content-slot-while-pending ()
+  "An upload at rest queues its content slot while its save is not agreed.
+On a base in the server's trash the slot is held; archived, it goes."
+  (cl-flet ((view (state pending &optional base)
+              (techo-queue-note-view
+               (list :id "N" :machine 'upload :state state
+                     :base (or base (techo-queue-test-note))
+                     :attempt '(:rid "r2" :if-match 2))
+               pending)))
+    (should (equal (plist-get (view 'idle nil) :queue) nil))
+    (should (equal (techo-queue-eligible (view 'idle nil) nil) '(nil . done)))
+    (should (equal (techo-queue-eligible (view 'idle t) nil)
+                   (list (techo-queue-note-step 'replace))))
+    (should (equal (techo-queue-eligible (view 'idle t (techo-queue-test-note :state "trashed")) nil)
+                   '(nil . held)))
+    (should (equal (techo-queue-eligible (view 'idle t (techo-queue-test-note :state "archived"))
+                                         nil)
+                   (list (techo-queue-note-step 'replace))))
+    (should (equal (list (plist-get (view 'waiting t) :state) (plist-get (view 'waiting t) :queue)
+                         (plist-get (plist-get (view 'waiting t) :attempt) :if-match))
+                   '(out nil 2)))))
+
+(ert-deftest techo-queue-test-a-note-view-maps-every-machine-state ()
+  "Each state of a Note's two machines is a state of the queue's table."
+  (dolist (machine '(create upload))
+    (dolist (state (plist-get (if (eq machine 'create) techo-machine-create techo-machine-upload)
+                              :states))
+      (let ((view (techo-queue-note-view (list :id "N" :machine machine :state state) nil)))
+        (should (equal (list machine state
+                             (and (memq (plist-get view :state)
+                                        (plist-get techo-machine-queue :states))
+                                  t))
+                       (list machine state t)))))))
+
 ;;;; Effects
 
 (ert-deftest techo-queue-test-drop-record-leaves-none ()

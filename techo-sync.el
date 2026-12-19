@@ -39,9 +39,10 @@
 ;; request ID given up is looked up (the give-up rule, slice M2b5): one
 ;; found landed stops the Note, reading it back being beyond M2b.  When
 ;; none did, the head is judged against the latest save from the revision
-;; the request expected (`techo-sync-decide'): a head no further on is
-;; a fault, read again; another state or parent is a hand-off, which
-;; stops; the same lines, the title or the tags changed on both sides
+;; the request expected (`techo-sync-decide'): a head no further on
+;; stops the Note, for a resume to read again (slice M3a4); another
+;; parent is a hand-off, which stops, and another state is taken (the
+;; queue's rebase, M3a4); the same lines, the title or the tags changed on both sides
 ;; put the Note in review, for `techo-sync-resolve'; a save the merge
 ;; keeps goes on top of the head; else the merge, its body merged
 ;; line by line (`techo-note-merge-body'), goes into the file, outside
@@ -168,6 +169,26 @@
 ;; merges it as one value, and a head whose content type is not the
 ;; base's goes to review.
 ;;
+;; Notes meet the queue core through a seam (slice M3a4).  The queue
+;; table steps no Note: each runs on its create and upload tables as
+;; before, and the core sees it through `techo-queue-note-view'.  A
+;; dispatch goes only when the core's `techo-queue-eligible' lets the
+;; Note's step go (`techo-sync-held'): a save to a Note in the server's
+;; trash is taken and kept, never sent.  Decide takes the head's state
+;; as it is, as the core's `techo-queue-rebase' keeps a step that sets
+;; no state: an archived head is taken, and the edit goes to the
+;; archived Note; a trashed one too, the edit then held; a moved one
+;; still stops (M3b).  When the feed shows a held Note out of the trash,
+;; the person is told, and the edit goes at their next save of it or
+;; `techo-sync-resume', never by itself (`:untrashed').  So it does when
+;; the server holds a revision past the trashed base that no item showed
+;; in the trash, read or not: the person's save, resume or resolve sends
+;; the edit, which a 412 then merges or holds again
+;; (`techo-sync--unread-past-trash').  `techo-sync-retry' sends a refused save
+;; again with a new request ID, `techo-sync-cancel' takes back a create
+;; that never left, and `techo-sync-forget' warns before forgetting a
+;; create that may have landed unseen.
+;;
 ;; The store (slice M1a, `techo-store.el', `.plans/store.md') keeps the
 ;; records, the server's fields and the sync record in SQLite.  Each
 ;; event is one transaction (`techo-sync--event'): everything it
@@ -204,6 +225,7 @@
 (require 'techo-http)
 (require 'techo-machine)
 (require 'techo-note)
+(require 'techo-queue)
 (require 'techo-store)
 
 ;;;; Settings
@@ -1350,8 +1372,14 @@ each, as a plist (`techo-sync-head-past-p' the first):
   (:fact fault)          HEAD is at or below EXPECTED: no answer to
                          decide on, for a 412 said the server held a
                          revision past it.
-  (:fact life-changed)   HEAD is in another state or under another
-                         parent: a hand-off.
+  (:fact life-changed)   HEAD is under another parent, which a Note
+                         file cannot show before M3b: a hand-off, a
+                         stop.  A Note's one step, its content's
+                         replace, sets neither the state nor the
+                         parent, so the queue's rebase
+                         (`techo-queue-rebase', operations.md D, slice
+                         M3a4) keeps it on any head: HEAD archived or
+                         trashed is decided as any other.
   (:fact merge-conflict :reason content-type)
                          HEAD's content type is not BASE's: what its
                          body is changed, which no merge decides
@@ -1385,8 +1413,8 @@ tags as a set, a change on both sides being for a person to decide
           (at (techo-sync--merge-scalar (techo-sync--at base) (techo-sync--at save)
                                         (techo-sync--at head))))
       (cond
-       ((not (and (equal (plist-get head :state) (plist-get base :state))
-                  (equal (plist-get head :parent) (plist-get base :parent))))
+       ;; A move is taken only once a Note file shows its parent (M3b).
+       ((not (equal (plist-get head :parent) (plist-get base :parent)))
         '(:fact life-changed))
        ((not (equal (plist-get head :content-type) (plist-get base :content-type)))
         '(:fact merge-conflict :reason content-type))
@@ -1687,8 +1715,9 @@ HEAD as the base (`techo-sync--held-p').  None for no DECISION.  A
 head not past the revision expected is no head to decide on:
 `head-not-past', the shell's own fact, which stops the Note before
 the step (`techo-sync--shell-stops').  A live head read after a 412
-never meets it, for the shell takes that read as a fault
-\(`techo-sync--head-event')."
+never meets it, for the shell stops the Note on that read before its
+table is asked (`techo-sync--head-not-past', slice M3a4), or takes one
+with no revision as a fault (`techo-sync--head-event')."
   (pcase (plist-get decision :fact)
     ('nil nil)
     ('fault '(head-not-past))
@@ -2316,8 +2345,8 @@ Decide on a head that does not show every request of the Note can no
 longer apply (`techo-sync--decision-facts'), as a late head, or the
 give-up rule's lookup on a head not past a given-up request's revision.  Every
 given-up request is sent on the base's revision, as the request a 412
-refused is, and the head read after that 412 is past it, or it is a
-fault and read again (`techo-sync--head-event'), so no model met it.
+refused is, and the head read after that 412 is past it, or the Note
+stops on it (`techo-sync--head-not-past'), so no model met it.
 Its stop changes nothing, so a resume asks the same lookup again and
 stops the same way: a dead end, kept as a guard of the give-up rule.")
 
@@ -2338,7 +2367,8 @@ the hold, every one."
 
 (defun techo-sync--take (record event context)
   "Take EVENT, with CONTEXT, on RECORD, changing nothing.
-Return (:record R :sends SENDS :next STATE), or (:stop WHY)
+Return (:record R :sends SENDS :next STATE :decision D), D Decide's
+judgement when the step made one (`techo-sync--decision'), or (:stop WHY)
 when no row takes it or its values are beyond this slice.  When no row
 takes it, the stop also holds `:no-row', why in words of their own, and
 `:facts', the facts it was judged on.  A fact of the shell's own
@@ -2391,7 +2421,7 @@ store's own when it has none."
             (list :record (techo-sync--reviewed
                            (plist-put (nth 0 result) :state (car step)) state decision
                            (plist-get (plist-get context :sync) :synced))
-                  :sends (nth 1 result) :next (car step)))
+                  :sends (nth 1 result) :next (car step) :decision decision))
         (techo-sync-outside-slice
          (list :stop (format "the step `%s' -> `%s' on `%s' writes %S, which \
 this slice cannot compute; nothing was changed"
@@ -2481,6 +2511,9 @@ slice M3a1)."
                                (plist-put (plist-get taken :record) :waiting nil))))
       (techo-sync--commit id taken)
       (techo-sync--told-review record (plist-get taken :record))
+      (let ((adopted (techo-sync--adopted-words record (plist-get taken :record)
+                                                (plist-get taken :decision))))
+        (when adopted (techo-sync--log 'user "%s" adopted)))
       (techo-sync--after-step id (plist-get taken :next)
                               (plist-get taken :sends) context)))))
 
@@ -2489,6 +2522,54 @@ slice M3a1)."
   (when (and (plist-get after :review) (not (plist-get before :review)))
     (techo-sync--log 'user "%s is in review: %s" (techo-sync--name after)
                      (plist-get (plist-get after :review) :words))))
+
+(defconst techo-sync--trash-held-words
+  "its edit is kept here, and nothing is sent while it is there.  When it is on the server \
+again you are told, and the edit goes at your next save of it or M-x techo-sync-resume"
+  "What becomes of an edit to a Note in the server's trash (slice M3a4).")
+
+(defun techo-sync--adopted-words (before after decision)
+  "Return what the person is told of a 412's head archived or trashed, or nil.
+BEFORE is the Note's record before the step, AFTER after it; DECISION
+is Decide's on the head read after the 412 or after the give-up rule's
+lookups (`techo-sync--decision').  Decide takes the head's state
+\(slice M3a4): archived, the edit goes to the archived Note, which no
+write brings out of the archive; in the server's trash, the edit is
+kept and held (`techo-sync-held').  An edit the person sent on a base
+in the trash (`techo-sync--released') that meets a head in the trash
+is held again, and that is said (`techo-sync--trashed-again-words').
+Told at the decision, once, inside the event that commits it: a
+merge's write made again (`apply') is a step of its own, which tells
+nothing of it (`techo-sync--apply-step'), and a held request's review
+says it in words of its own (`techo-sync--life-words').  Nil for any
+other step.  Pure."
+  (let* ((head (if (consp (plist-get after :head)) (plist-get after :head)
+                 (plist-get after :base)))
+         (fact (plist-get decision :fact))
+         (was (plist-get (plist-get before :base) :state))
+         (name (techo-sync--name after)))
+    (and (memq fact '(merge-kept merge-changes merge-conflict))
+         (not (plist-get decision :restored))
+         (pcase (plist-get head :state)
+           ("archived"
+            (and (not (equal was "archived"))
+                 (format "%s is archived on the server: %s" name
+                         (if (eq fact 'merge-conflict)
+                             "keeping the file in its review sends the edit to the archived Note"
+                           "its edit is sent to the archived Note"))))
+           ("trashed" (if (equal was "trashed") (techo-sync--trashed-again-words before)
+                        (techo-sync--in-the-trash-words after)))))))
+
+(defun techo-sync--trashed-again-words (record)
+  "Return the words of RECORD's edit held again for the server's trash.
+Its edit went on a base in the trash, the person's release: shown out
+of the trash by the feed (`:untrashed'), the Note is in it again; sent
+for a newer revision no item showed (`:unread'), it is in the trash,
+as the server's version read now shows.  Pure."
+  (if (plist-get (plist-get record :untrashed) :unread)
+      (techo-sync--in-the-trash-words record)
+    (format "%s is in the server's trash again: %s" (techo-sync--name record)
+            techo-sync--trash-held-words)))
 
 (defun techo-sync--wait (id event context taken)
   "Make node ID wait: no row takes EVENT, which the client raised, with CONTEXT.
@@ -2548,9 +2629,9 @@ CONTEXT may hold no answer: a dispatch, a restore or a resume."
 Merging a create is not in this slice: nothing was written, and the server's version \
 was not read" said))
       ('handoff
-       (format "%sthe Note was archived, trashed or moved on the server while its edit \
-was out; handing the edit to it is not in this slice: nothing was written, and nothing \
-more is sent" said))
+       (format "%sthe Note was moved to another parent on the server while its edit was \
+out; a Note file cannot show its parent yet, so its edit is not merged: nothing was \
+written, and nothing more is sent" said))
       ('stalled (cond ((eq (plist-get record :result) 'unauthorized)
                        "the server refused the key (401): log in again")
                       ((and (plist-get record :unechoed)
@@ -2680,14 +2761,6 @@ A write that would carry no restore mark stops the Note instead
           ((plist-get record :stopped) nil)
           ((or (car sends) (not (techo-sync--carries-on-p record state)))
            (techo-sync--stop id (techo-sync--why record state context)))
-          ((and (eq state 'refused)
-                (equal (alist-get 'code (techo-sync--json (plist-get context :answer)))
-                       "wrong_state")
-                (equal (plist-get (plist-get record :base) :state) "trashed"))
-           ;; Slice M2d1: no change of the Note can be sent to a trashed node.
-           (techo-sync--log 'refused "%s is in the server's trash, which refused the save: its \
-text is kept here, and nothing can be sent to it while it is trashed"
-                            (techo-sync--name record)))
           ((and (equal (alist-get 'code (techo-sync--json (plist-get context :answer)))
                        "props_too_large")
                 (eq state 'refused))
@@ -3111,11 +3184,14 @@ Note goes, its merge's write neither, till a save within the limit."
 
 (defun techo-sync--tried-again (record)
   "Return the event RECORD waits on, once its facts are not those it waited on.
-Return nil while they are, or while RECORD may not step.  The facts are
+Return nil while they are, or while RECORD may not step, or, a send
+it waits on, while the queue holds it back (`techo-sync-held').  The facts are
 worked out again for the event and its context, with the sync record
 as it is now: no timer, and nothing tried again on the same facts."
   (let ((waiting (plist-get record :waiting)))
     (and waiting (techo-sync--may-step-p record)
+         ;; A send held back by the queue is not tried again (slice M3a4).
+         (not (and (eq (plist-get waiting :event) 'dispatch) (techo-sync-held record)))
          (not (equal (techo-sync-facts record (plist-get waiting :event)
                                        (techo-sync--with-sync (plist-get waiting :context)))
                      (plist-get waiting :facts)))
@@ -3131,6 +3207,61 @@ A request ID made for it and never sent is made anew."
                           (plist-put (copy-sequence context) :rid-new (techo-sync-uuid))
                         context))))
 
+(defun techo-sync--queue-view (record)
+  "Return RECORD, a Note's, as the queue sees it (`techo-queue-note-view').
+Its content slot is queued while its latest save is not agreed
+\(`techo-sync-pending-p')."
+  (techo-queue-note-view record (techo-sync-pending-p record)))
+
+(defun techo-sync--queue-why (record)
+  "Return why the queue will not let RECORD's next step go, or nil when it may.
+Judged only for a Note at rest, whose step is not yet frozen: the
+queue's `eligible' on the Note's view (`techo-sync--queue-view'), its
+WHY when no step may go: `held' for a step on a base the server has in
+its trash (operations.md C), `done' for a Note with nothing to send.
+A frozen request is no step to judge: it goes again as before, its
+answer lost."
+  (let ((view (techo-sync--queue-view record)))
+    (and (eq (plist-get view :state) 'idle)
+         (let ((eligible (techo-queue-eligible view nil)))
+           (and (null (car eligible)) (cdr eligible))))))
+
+(defun techo-sync-held (record)
+  "Return why RECORD's next step may not go now, the queue holding it; or nil.
+Slice M3a4, the owner's decision 5 (2026-12-18).  `untrashed': the
+feed showed the Note on the server again while its edit was held for
+the server's trash (`:untrashed'), and the edit waits for the person,
+their next save of it or `techo-sync-resume', never going by itself.
+Released by the person (`:released', `techo-sync--released'), the
+step goes whatever its base: the server holds a revision past the
+base, so a write on it meets a 412 first (the guide, \"Putting a node
+away\"), then the head is read and merged, or held again, as after
+any.  `:untrashed' is kept only while the base is short of its
+revision and the Note is not gone (`techo-sync-behind-settled',
+`techo-sync--gone').  Else the queue's own reason
+\(`techo-sync--queue-why'): `held' while its base is in the server's
+trash.  Pure."
+  (let ((untrashed (plist-get record :untrashed)))
+    (cond ((null untrashed) (techo-sync--queue-why record))
+          ((not (plist-get untrashed :released)) 'untrashed))))
+
+(defun techo-sync--unread-past-trash (record)
+  "Return the revision past RECORD's base in the trash that no item showed trashed.
+Or nil.  RECORD's edit is held for the server's trash (`techo-sync-held'),
+its Note not gone, and a revision past its base waits (`:behind') whose
+words are not those of a node shown in the trash (the function
+`techo-sync--trashed-held'): an item came while the Note's own hold or
+its review kept it from the feed (slice M3a4), so the Note may be out
+of the trash, unseen.  The person's save, resume or resolve sends the
+edit (`techo-sync--released'), never the feed.  Pure."
+  (let ((behind (plist-get record :behind)))
+    (and (eq (techo-sync-held record) 'held)
+         (not (plist-get record :gone))
+         (> (or (plist-get behind :revision) 0)
+            (or (plist-get (plist-get record :base) :revision) 0))
+         (not (techo-sync--trashed-held record))
+         (plist-get behind :revision))))
+
 (defun techo-sync--due-event (record)
   "Return the event RECORD is due now, `dispatch' or `recover'; or nil.
 A create's reads after a restore are dispatched as its sends are; an
@@ -3138,8 +3269,10 @@ upload's, its node read again and its lookup, go again as after a
 timeout, the models' `recover'.  A waiting Note is due nothing: the
 event it waits on goes again only on new facts (`techo-sync--tried-again').
 Nor is a Note whose latest save is held for a limit
-\(`techo-sync--may-step-p', slice M3a1)."
+\(`techo-sync--may-step-p', slice M3a1), nor one whose step the queue
+holds back (`techo-sync-held', slice M3a4)."
   (and (techo-sync--may-step-p record) (not (plist-get record :waiting))
+       (not (techo-sync-held record))
        (pcase (cons (plist-get record :machine) (plist-get record :state))
          ((or '(create . queued) '(create . creating)) 'dispatch)
          ((or '(create . checking) '(create . looking))
@@ -3223,7 +3356,11 @@ judges it with the sync record as it was before.  A stopped Note's
 answer still goes through its table, so what the server did is
 settled; when no row takes it, it is kept in the record's :late for
 the next start.  An answer showing a mark left behind settles nothing,
-and the request goes again after the shell's backoff."
+and the request goes again after the shell's backoff.  A write's lost
+answer is never set aside, a sync due or not (slice M3a4): its table
+notes that the write may have landed (`techo-sync--lost-write-p').  A
+head read after a 412 at or below the revision sent stops the Note at
+once (`techo-sync--head-not-past', the owner's decision 9)."
   (let* ((record (plist-put (techo-sync-record id) :in-flight nil))
          (event (techo-sync--head-event
                  record (techo-sync-answer-event (plist-get record :machine) kind answer rid)
@@ -3249,7 +3386,8 @@ and the request goes again after the shell's backoff."
       (techo-sync--later id (techo-sync--backoff-delay
                              (max 1 (or (plist-get record :sends) 1)))))
     (cond
-     ((techo-sync-set-aside-p sync answer event)
+     ((and (techo-sync-set-aside-p sync answer event)
+           (not (techo-sync--lost-write-p record answer)))
       ;; Most answer rows of the tables do not name these facts, so the
       ;; table is not asked.
       (techo-sync--log 'step "%s: %s set aside by its restore mark (%s)"
@@ -3265,6 +3403,8 @@ it was not taken" (plist-get answer :status))))
       (techo-sync--stop id "the server, or a proxy before it, refused the request as \
 too large (413), with no request-ID echo: nothing was given up, and nothing was \
 sent again"))
+     ((techo-sync--head-not-past record event answer)
+      (techo-sync--stop id (techo-sync--head-not-past record event answer)))
      ((techo-sync--head-lacks record event answer)
       (techo-sync--stop id (techo-sync--head-lacks record event answer)))
      ((null event)
@@ -3294,19 +3434,55 @@ it; a read that shows none is no answer to decide on."
 
 (defun techo-sync--head-event (record event answer)
   "Return the event ANSWER, EVENT to RECORD's request, is for its table.
-A head read after an upload's final 412, not held back after a
-restore, that is not past the revision its request expected
-\(`techo-sync-head-past-p') is a `fault': read again, within the
-budget.  Any other: EVENT."
+A head read after an upload's final 412, or after a restore held its
+request, whose node shows no revision is a `fault': no answer to
+decide on, read again within the budget (slice M3a4; before, a held
+read of one was judged not as it was, and reviewed).  One that shows a revision
+at or below the one expected stops the Note before its table is asked
+\(`techo-sync--head-not-past', slice M3a4).  Any other: EVENT."
   (let ((node (and (eq event 'head) (techo-sync--node (techo-sync--json answer)))))
     (if (and node (eq (plist-get record :machine) 'upload)
              (eq (plist-get record :state) 'checking)
-             (not (plist-get record :held))
              (natnump (plist-get (plist-get record :attempt) :if-match))
-             (not (techo-sync-head-past-p (plist-get (plist-get record :attempt) :if-match)
-                                          node)))
+             (not (natnump (plist-get node :revision))))
         'fault
       event)))
+
+(defun techo-sync--head-not-past (record event answer)
+  "Return why ANSWER, EVENT to RECORD's head read after its 412, stops it; or nil.
+Nil unless it is such a read, the upload's in `checking', held by no
+restore, and the node it shows is at or below the revision the request
+expected (`techo-sync-head-past-p'); one that shows no revision is a
+fault before this is asked (`techo-sync--head-event').  The guide says
+such a read means
+the database was restored (\"The revision is the ETag\").  The owner's
+decision 9 (2026-12-18): the Note stops at once, in words, nothing
+written or sent, and a resume reads it again; no budget is spent on
+reads that cannot help."
+  (let ((node (and (eq event 'head) (techo-sync--node (techo-sync--json answer))))
+        (expected (plist-get (plist-get record :attempt) :if-match)))
+    (and node (eq (plist-get record :machine) 'upload)
+         (eq (plist-get record :state) 'checking)
+         (not (plist-get record :held))
+         (natnump expected)
+         (not (techo-sync-head-past-p expected node))
+         (format "the server's version read after the 412 is at revision %s, not past \
+revision %d, which the edit was sent on: the server may have been restored from a backup.  \
+Nothing was written or sent; resume to read it again"
+                 (plist-get node :revision) expected))))
+
+(defun techo-sync--lost-write-p (record answer)
+  "Return non-nil when ANSWER is a lost answer to RECORD's write.
+No answer at all (`:error'), a restart's among them, while the
+record's create or replace is out (`creating', `waiting').  While a
+sync is due it is not set aside as an answer showing a mark is: no
+mark came, and the write may have landed, which its table notes
+\(`set-may-have-landed', slice M3a4).  A read's lost answer is set
+aside: the read goes again once the sync decides."
+  (and (plist-get answer :error)
+       (member (cons (plist-get record :machine) (plist-get record :state))
+               '((create . creating) (upload . waiting)))
+       t))
 
 (defun techo-sync--head-lacks (record event answer)
   "Return why ANSWER, EVENT to RECORD's head read after its 412, cannot be merged.
@@ -3702,7 +3878,12 @@ longer holds the merge, so a record kept can always be undone
 body or of TECHO_AT, which a replace sends as its props (slice M3a1).
 The save is judged against the server's limits first
 \(`techo-sync--prechecked'): one past a limit is taken and kept all the
-same, held, and nothing of the Note is sent till a save within it."
+same, held, and nothing of the Note is sent till a save within it.  A
+save to a Note in the server's trash is taken and kept, and not sent
+\(`techo-sync-held', slice M3a4), the person told; one made once the
+Note is on the server again, or may be, sends its edit
+\(`techo-sync--released'), unless the Note is stopped or in a held
+request's review."
   (let* ((id (plist-get record :id)) (old (plist-get record :save))
          (merged (plist-get (plist-get record :merge) :merged))
          (record (plist-put (copy-sequence record) :hash hash))
@@ -3737,11 +3918,45 @@ same, held, and nothing of the Note is sent till a save within it."
                 (setq stop (plist-get taken :stop))
               (setq record (plist-get taken :record)))))
         (if stop (techo-sync--stop id stop)
+          ;; The person's save releases an edit held for the trash (M3a4).
+          (setq record (techo-sync--released record))
           (techo-store-put-record techo-sync--store id record)
+          ;; A save to a Note in the server's trash is kept, not sent (M3a4).
+          (let ((trash (and events (techo-sync--trash-words record))))
+            (when trash (techo-sync--log 'refused "%s" trash)))
           ;; A save while merging may free the merge's write: tried once
           ;; the command that saved is over (`techo-sync--apply-due').
           (when (eq (plist-get record :state) 'merging)
             (run-at-time 0 nil #'techo-sync--pump-timer))))))))
+
+(defun techo-sync--trash-words (record)
+  "Return what the person is told of RECORD's edit held for the server's trash.
+Or nil when the queue holds nothing of it for the trash
+\(`techo-sync-held', slice M3a4): in the trash, the edit is kept and not
+sent (`techo-sync--in-the-trash-words'); out of it again, the edit
+waits for the person; purged, it is kept and can never be sent
+\(`techo-sync--kept-words').  With a revision past the base that no
+item showed in the trash (`techo-sync--unread-past-trash'), the Note
+may be out of it, unseen, and nothing tells the person when: the
+words say what sends the edit.  Pure."
+  (pcase (techo-sync-held record)
+    ('held (and (equal (plist-get (plist-get record :base) :state) "trashed")
+                (cond ((plist-get record :purged) (techo-sync--kept-words record))
+                      ((techo-sync--unread-past-trash record)
+                       (format "%s was in the server's trash at revision %s, and the server has \
+revision %s since, not read yet: its edit is kept here, and goes at your next save of it or \
+M-x techo-sync-resume, which holds it again if the Note is still in the trash"
+                               (techo-sync--name record)
+                               (plist-get (plist-get record :base) :revision)
+                               (techo-sync--unread-past-trash record)))
+                      (t (techo-sync--in-the-trash-words record)))))
+    ('untrashed (techo-sync--untrashed-words record))))
+
+(defun techo-sync--in-the-trash-words (record)
+  "Return the words of RECORD's edit held while its Note is in the server's trash.
+Pure."
+  (format "%s is in the server's trash: %s" (techo-sync--name record)
+          techo-sync--trash-held-words))
 
 ;;;###autoload
 (defun techo-sync-push ()
@@ -3752,32 +3967,145 @@ During the client-wide wait the server is tried now, with one request
   (interactive)
   (techo-sync--command-now (lambda () (techo-sync--open) (techo-sync--pump))))
 
-;;;###autoload
-(defun techo-sync-forget (file)
-  "Stop syncing FILE: forget its record and its enrolment, in the store.
-When no store opens, return why (`techo-sync--command')."
-  (interactive (list (or (buffer-file-name)
-                         (user-error "Techo: this buffer visits no file"))))
-  (techo-sync--command
-   (lambda () (techo-sync--event (lambda () (techo-sync--forget-1 file))))))
+(defun techo-sync-never-left-p (record)
+  "Return non-nil when RECORD proves that no request of its Note ever left.
+It never made a request ID (`:ids'): a create's freeze makes one in the
+step that sends it, and the request goes only after the commit that
+records it; an upload's record holds its create's.  So nothing of it
+was ever put on the wire.  Pure."
+  (null (plist-get record :ids)))
 
-(defun techo-sync--forget-1 (file)
+(defun techo-sync-may-have-landed-p (record)
+  "Return non-nil when RECORD's create may have landed, unseen by Techo.
+A create whose request left, frozen in any state but `empty' and
+`queued', and that no answer showed landed or refused: neither handed
+off to the upload, nor at rest as refused or queued again, where every
+copy it sent was refused, since only a refusal's retry freezes a
+create anew (the create table's `refused retry').  Forgetting it may
+leave a node on the server that nothing syncs (the owner's decision
+6).  Pure."
+  (and (eq (plist-get record :machine) 'create)
+       (not (memq (plist-get record :state) '(empty queued refused)))))
+
+;;;###autoload
+(defun techo-sync-forget (file &optional anyway)
+  "Stop syncing FILE: forget its record and its enrolment, in the store.
+A Note whose create may have landed unseen
+\(`techo-sync-may-have-landed-p') is not forgotten: the person is told,
+for its node may be on the server with nothing to sync it.  ANYWAY,
+the prefix argument, forgets it all the same.  When no store opens,
+return why (`techo-sync--command')."
+  (interactive (list (or (buffer-file-name)
+                         (user-error "Techo: this buffer visits no file"))
+                     current-prefix-arg))
+  (techo-sync--command
+   (lambda () (techo-sync--event (lambda () (techo-sync--forget-1 file anyway))))))
+
+(defun techo-sync--forget-1 (file &optional anyway)
   "Forget FILE's record and its enrolment, in the event open.
 A Note whose text is in its local trash is found by either name
 \(`techo-sync--record-of-note', slice M2d1).  With neither a record nor
-an enrolment, the person is told it was not synced."
+an enrolment, the person is told it was not synced.  A create that may
+have landed unseen is forgotten only ANYWAY (slice M3a4)."
   (let* ((record (techo-sync--record-of-note file))
          (enrolled (member (file-truename file) (techo-sync-field :enrolled))))
-    (when record (techo-store-drop-record techo-sync--store (plist-get record :id)))
-    (techo-store-set-field techo-sync--store :enrolled
-                           (remove (file-truename file)
-                                   (techo-sync-field :enrolled)))
-    (unless (techo-sync-field :enrolled)
-      (remove-hook 'after-save-hook #'techo-sync--after-save))
-    (if (or record enrolled)
-        (techo-sync--log 'user "%s is no longer synced"
-                         (if record (techo-sync--name record) (file-name-nondirectory file)))
-      (techo-sync--log 'user "%s was not synced" (file-name-nondirectory file)))))
+    (if (and record (not anyway) (techo-sync-may-have-landed-p record))
+        (techo-sync--log 'user "%s is still synced: its create was sent, and Techo has not seen \
+whether it landed, so its node may be on the server with nothing to sync it.  M-x \
+techo-sync-resume lets the create settle; C-u M-x techo-sync-forget forgets it anyway"
+                         (techo-sync--name record))
+      (techo-sync--forget-2 file record enrolled))))
+
+;;;###autoload
+(defun techo-sync-cancel (file)
+  "Take back FILE's Note whose create never left: forget it, sending nothing.
+Only a create its record proves never left (`techo-sync-never-left-p',
+the owner's decision 6): its record and its enrolment go, and its file
+is kept as it is.  Anything else is refused, in words: what was sent
+cannot be taken back until Techo can trash a Note (M3e).  When no
+store opens, return why (`techo-sync--command')."
+  (interactive (list (or (buffer-file-name)
+                         (user-error "Techo: this buffer visits no file"))))
+  (techo-sync--command
+   (lambda ()
+     (techo-sync--event
+      (lambda ()
+        (let ((record (techo-sync--record-of-note file)))
+          (cond ((null record)
+                 (techo-sync--log 'user "%s is not synced: there is nothing to cancel"
+                                  (file-name-nondirectory file)))
+                ((techo-sync-never-left-p record)
+                 (techo-sync--forget-2
+                  file record (member (file-truename file) (techo-sync-field :enrolled))
+                  (format "%s is cancelled: its create never left, so nothing was sent; it is \
+no longer synced, and its file is kept as it is" (techo-sync--name record))))
+                (t (techo-sync--log 'user "%s cannot be cancelled: %s" (techo-sync--name record)
+                                    (if (eq (plist-get record :machine) 'create)
+                                        "its create was sent to the server.  Taking it back is \
+not in this slice; M-x techo-sync-forget stops syncing it"
+                                      "it is on the server.  Taking it back is not in this \
+slice; M-x techo-sync-forget stops syncing it"))))))))))
+
+;;;###autoload
+(defun techo-sync-retry (file)
+  "Send FILE's Note's refused save again, with a new request ID.
+The tables' `retry' (the owner's decision, 2026-12-18): the same save,
+a new request ID, never the refused one's.  Refused, with words and
+nothing sent, when the Note holds no refused save, is stopped, in two
+files, held for a limit (`techo-sync-precheck-hold'), or held for the
+server's trash (`techo-sync-held').  During the client-wide wait the
+server is tried now, with one request (`techo-sync--ask-now').  When
+no store opens, return why (`techo-sync--command')."
+  (interactive (list (or (buffer-file-name)
+                         (user-error "Techo: this buffer visits no file"))))
+  (techo-sync--command-now
+   (lambda () (techo-sync--event (lambda () (techo-sync--retry-1 file))))))
+
+(defun techo-sync--retry-problem (record)
+  "Return why RECORD's refused save may not be sent again now, or nil.
+In words for the person.  Pure."
+  (let ((name (techo-sync--name record)) (limit (techo-sync-precheck-hold record)))
+    (cond ((techo-sync--own-hold record)
+           (format "%s cannot be retried: %s" name (techo-sync--own-hold record)))
+          ((not (eq (plist-get record :state) 'refused))
+           (format "%s has no refused save to send again" name))
+          (limit (format "%s cannot be retried: its latest save is held, not sent: %s" name
+                         (techo-sync--limit-words limit)))
+          ;; The queue holds a replace on a base in the trash (slice M3a4).
+          ((eq (techo-queue-condition (techo-sync--queue-view record)
+                                      (techo-queue-note-step 'replace) nil)
+               'held)
+           (format "%s cannot be retried: it is in the server's trash, where nothing is sent to it"
+                   name)))))
+
+(defun techo-sync--retry-1 (file)
+  "Send FILE's refused save again, in the event open; see `techo-sync-retry'."
+  (let* ((record (techo-sync--record-of-note file))
+         (problem (cond ((null record) (format "%s is not synced: there is nothing to retry"
+                                               (file-name-nondirectory file)))
+                        ((techo-sync--retry-problem record)))))
+    (if problem
+        (techo-sync--log 'user "%s" problem)
+      (techo-sync--step (plist-get record :id) 'retry (list :rid-new (techo-sync-uuid)))
+      (unless (plist-get (techo-sync-record (plist-get record :id)) :stopped)
+        (techo-sync--log 'user "%s: its refused save goes again, with a new request ID"
+                         (techo-sync--name record)))
+      (techo-sync--pump))))
+
+(defun techo-sync--forget-2 (file record enrolled &optional words)
+  "Forget FILE's RECORD and its enrolment ENROLLED, in the event open.
+The person is told WORDS, or that it is no longer synced, or that it
+was not synced, with neither a record nor an enrolment."
+  (when record (techo-store-drop-record techo-sync--store (plist-get record :id)))
+  (techo-store-set-field techo-sync--store :enrolled
+                         (remove (file-truename file) (techo-sync-field :enrolled)))
+  (unless (techo-sync-field :enrolled)
+    (remove-hook 'after-save-hook #'techo-sync--after-save))
+  (cond (words (techo-sync--log 'user "%s" words))
+        ((or record enrolled)
+         (techo-sync--log 'user "%s is no longer synced"
+                          (if record (techo-sync--name record) (file-name-nondirectory file))))
+        (t (techo-sync--log 'user "%s was not synced" (file-name-nondirectory file)))))
 
 ;;;###autoload
 (defun techo-sync-resume (file)
@@ -3794,7 +4122,9 @@ again (`techo-sync-resolve'); a stop or a wait it has goes, so a
 resolve can take it.  A write into its file held by a buffer is said
 instead, in its words (`techo-sync--intent-words').  A latest save
 held for a limit stays held, and is said (`techo-sync-precheck-hold',
-slice M3a1).  One event, with
+slice M3a1).  An edit held for the server's trash stays held, and is
+said; once the Note is on the server again, or may be, the resume
+sends it (`techo-sync--released', slice M3a4).  One event, with
 what it sends.  During the client-wide wait the server is tried now,
 with one request (`techo-sync--ask-now').  When no store opens,
 return why (`techo-sync--command')."
@@ -3814,6 +4144,14 @@ See `techo-sync-resume'."
       (when (and (plist-get record :stopped) (techo-sync--mark-read-p record))
         (setq own (plist-get record :stopped))))
     (setq record (techo-sync--conflict-settled record))
+    ;; The person's resume releases an edit held for the trash (M3a4).
+    (let ((released (techo-sync--released record)))
+      (unless (eq released record)
+        (setq record released)
+        (techo-store-put-record techo-sync--store (plist-get record :id) record)
+        ;; Its edit taken back while it was stopped: nothing goes.
+        (when (plist-get record :untrashed)
+          (techo-sync--log 'user "%s" (techo-sync--release-words record)))))
     ;; A write held by a buffer is what the person can act on.
     (setq held (and (plist-get (plist-get record :intent) :held)
                     (techo-sync--intent-words record)))
@@ -3836,6 +4174,9 @@ See `techo-sync-resume'."
     ;; A save held for a limit stays so: a resume sends none of it (M3a1).
     (let ((limit (techo-sync-precheck-hold (techo-sync-record (plist-get record :id)))))
       (when limit (techo-sync--log 'user "%s" (techo-sync--held-words record limit))))
+    ;; An edit held for the server's trash stays so (M3a4).
+    (let ((trash (techo-sync--trash-words (techo-sync-record (plist-get record :id)))))
+      (when trash (techo-sync--log 'user "%s" trash)))
     (techo-sync--pump)))
 
 (defun techo-sync--carry-on (record)
@@ -3904,8 +4245,12 @@ client-wide wait the server is tried now, with one request
   "Resolve the review of FILE's Note by keeping the file: one event.
 The file is read once, judged (`techo-sync-resolve-problem') and the
 record resolved on that text (`techo-sync-resolved'); it commits with
-the dispatch it falls due, and the write goes once that commits.  The
-person is told once it committed, or why it was refused."
+the dispatch it falls due, and the write goes once that commits.  A
+Note resolved onto a version in the server's trash keeps its edit,
+held (`techo-sync-held'), unless the server holds a revision past that
+version no item showed in the trash: the resolve then sends the edit,
+as a save would (`techo-sync--released', slice M3a4).  The person is
+told once it committed, or why it was refused."
   (let ((said (techo-sync--event
                (lambda ()
                  (let* ((record (techo-sync--conflict-settled
@@ -3917,19 +4262,30 @@ person is told once it committed, or why it was refused."
                                   (not (techo-sync--there-p file)))))
                    (if problem
                        problem
-                     (let ((resolved (techo-sync-resolved record (plist-get read :text)))
-                           (revision (plist-get (plist-get (techo-sync-review-of record) :node)
-                                                :revision)))
+                     (let* ((resolved (techo-sync--released
+                                       (techo-sync-resolved record (plist-get read :text))))
+                            (released (plist-get (plist-get resolved :untrashed) :released))
+                            (revision (plist-get (plist-get (techo-sync-review-of record) :node)
+                                                 :revision)))
                        (techo-store-put-record techo-sync--store (plist-get record :id) resolved)
                        (techo-sync--pump)
-                       (format "%s is resolved, keeping the file: %s" (techo-sync--name record)
+                       (format "%s is resolved, keeping the file%s" (techo-sync--name record)
                                (cond ((not (techo-sync-pending-p resolved))
-                                      (format "it holds the server's revision %s already, so \
+                                      (format ": it holds the server's revision %s already, so \
 nothing is sent" revision))
                                      ((plist-get resolved :settle)
-                                      (format "it is sent on top of the server's revision %s \
+                                      (format ": it is sent on top of the server's revision %s \
 once the Note's read since the feed started again settles it" revision))
-                                     (t (format "it is sent on top of the server's revision %s"
+                                     ;; Held for the trash, or sent past it (M3a4).
+                                     (released
+                                      (format ": the server's revision %s is in its trash, and \
+the server has revision %s since, so the edit goes to the server now, merged on its version, or \
+held again if the Note is still in the trash" revision
+                                              (plist-get (plist-get resolved :untrashed) :revision)))
+                                     ((techo-sync--trash-words resolved)
+                                      (format ", its edit held: %s"
+                                              (techo-sync--trash-words resolved)))
+                                     (t (format ": it is sent on top of the server's revision %s"
                                                 revision)))))))))))
     (techo-sync--log 'user "%s" said)))
 
@@ -5043,20 +5399,65 @@ yet: the next poll tries again" (techo-sync--name record))))
 
 (defun techo-sync-state-takeable-p (base node)
   "Return non-nil when a Note at rest on BASE takes NODE's state and parent.
-The same parent, and the same state, or the two states active and
-trashed: a trash or an untrash is written as any change, the file's
-bytes the same, and the file then moves to or from its local trash
-\(`techo-sync-move-owed', slice M2d1).  An archive and a move to
-another parent are not taken (M3e, M3b).  Pure."
-  (let ((was (plist-get base :state)) (now (plist-get node :state)))
+The same parent, and the same state, or any two of the three states: a
+trash or an untrash is written as any change, the file's bytes the
+same, and the file then moves to or from its local trash
+\(`techo-sync-move-owed', slice M2d1); an archive or an unarchive is
+written as any change, and the file stays where it is: an archived
+node is an ordinary node (the guide, \"Putting a node away\"; slice
+M3a4).  A move to another parent is not taken (M3b).  Pure."
+  (let ((was (plist-get base :state)) (now (plist-get node :state))
+        (states '("active" "archived" "trashed")))
     (and (equal (plist-get node :parent) (plist-get base :parent))
          (or (equal now was)
-             (and (member now '("active" "trashed")) (member was '("active" "trashed"))
-                  t)))))
+             (and (member now states) (member was states) t)))))
 
 (defconst techo-sync--trashed-held
   "the Note was trashed on the server while it holds an edit not sent: kept here"
   "The words of a Note behind a trash, for a local edit not sent (slice M2d1).")
+
+(defun techo-sync--untakeable-words (node op)
+  "Return why a Note does not take NODE, whose state or parent it cannot take.
+OP is the item's op, or nil for a read.  Moved to another parent, which
+a Note file cannot show before M3b; or a state Techo does not know.
+Pure."
+  (if (member (plist-get node :state) '("active" "archived" "trashed"))
+      (format "the Note was moved to another parent on the server%s, which a Note file \
+cannot show yet" (if op (format " (%s)" op) ""))
+    (format "the Note is in a state Techo does not know on the server (%s)"
+            (plist-get node :state))))
+
+(defun techo-sync--untrashed-words (record)
+  "Return what the person is told of RECORD's Note out of the server's trash.
+Its edit, held while the Note was in the trash, is kept and waits for
+the person (slice M3a4, the owner's decision 5).  Pure."
+  (format "%s is on the server again: its edit, kept here, goes at your next save of it or \
+M-x techo-sync-resume" (techo-sync--name record)))
+
+(defun techo-sync--trash-held-p (record)
+  "Return non-nil when RECORD's edit is held for the server's trash (slice M3a4).
+Held by the queue for its base in the server's trash, or waiting for
+the person since the feed showed it on the server again
+\(`techo-sync-held'): an upload at rest with an edit not sent.  Not
+while it is stopped or in two files (`techo-sync--own-hold'), which
+holds it in words of their own.  The feed moves its base under it never, and
+sends nothing (`techo-sync-item-action')."
+  (and (not (techo-sync--own-hold record))
+       (memq (techo-sync-held record) '(held untrashed))
+       t))
+
+(defun techo-sync--untrash-at-rest-p (record)
+  "Return non-nil when RECORD's edit, held for the trash, waits out of it unsent.
+Shown out of the trash (`:untrashed', slice M3a4), released by the
+person or not (`techo-sync--released'), and at rest, its request not
+yet frozen; not stopped nor in two files (`techo-sync--own-hold'),
+which hold it in words of their own.  The mark goes with the last
+edit to send (`techo-sync--released'), so one is left.  An item
+showing its node in the trash holds it again before it goes
+\(`techo-sync-item-action')."
+  (and (plist-get record :untrashed)
+       (not (techo-sync--own-hold record))
+       (eq (plist-get record :state) 'idle)))
 
 (defun techo-sync--trashed-held (record)
   "Return why RECORD's Note is behind a trash, its local edit kept; or nil.
@@ -5084,7 +5485,16 @@ as any change (`techo-sync-state-takeable-p'), and the file moves
 after (`techo-sync-move-owed', slice M2d1); a Note trashed while it
 holds a local edit is behind, in words that say so.  A Note gone by
 a read's 404 takes no later item that shows no node: it is never
-marked purged, so its file never moves."
+marked purged, so its file never moves.  An archive or an unarchive
+is taken as any change (slice M3a4).  A Note whose edit is held for
+the server's trash (`techo-sync--trash-held-p', slice M3a4) takes no
+item into its base: (untrashed . WHY) for one showing its node out of
+the trash, its edit then to go at the person's save or resume;
+\(retrashed . WHY) for one showing it in the trash again after that,
+the person's release not yet sent among them
+\(`techo-sync--untrash-at-rest-p'); and (behind . WHY), WHY those of a
+Note behind a trash, for one showing it in the trash still, never shown
+out of it."
   (let* ((op (alist-get 'op item))
          (node (techo-sync--node (alist-get 'node item)))
          (base (plist-get record :base))
@@ -5102,14 +5512,21 @@ marked purged, so its file never moves."
            '(skip . "a link changed; links are not in this slice"))
           ((and base (>= (plist-get base :revision) (plist-get node :revision)))
            '(skip . "held"))
+          ;; An edit held for the server's trash (slice M3a4): its base
+          ;; never moves under it; only the person sends it.
+          ((and (techo-sync--trash-held-p record) (not (equal (plist-get node :state) "trashed")))
+           (cons 'untrashed (techo-sync--untrashed-words record)))
+          ((and (equal (plist-get node :state) "trashed") (techo-sync--untrash-at-rest-p record))
+           (cons 'retrashed techo-sync--trashed-held))
+          ;; In the trash still, a tag's rename say: the edit stays held.
+          ((techo-sync--trash-held-p record) (cons 'behind techo-sync--trashed-held))
           ((and hold (equal (plist-get node :state) "trashed")
                 (not (equal (plist-get base :state) "trashed"))
                 (techo-sync-local-edit-p record))
            (cons 'behind techo-sync--trashed-held))
           (hold (cons 'behind hold))
           ((not (techo-sync-state-takeable-p base node))
-           (cons 'behind (format "the Note was %s on the server; that is not in \
-this slice" op)))
+           (cons 'behind (techo-sync--untakeable-words node op)))
           (t (cons 'apply (let ((snapshot (plist-get node :snapshot)))
                             (or (null snapshot)
                                 (> snapshot (plist-get base :revision)))))))))
@@ -5148,19 +5565,27 @@ the file as it is then, or takes the server's version.  Pure."
 
 (defun techo-sync--life-words (was head)
   "Return words for HEAD archived, trashed or moved since WAS, or \"\".
-For a held request's review (M2b5): what a resolve then does.  Keeping
-the file sends it to a node in another state or place, which the
-server refuses or writes into; taking the server's version leaves the
-Note behind (`techo-sync-item-action').  Pure."
-  (let ((change (cond ((not (equal (plist-get head :state) (plist-get was :state)))
-                       (plist-get head :state))
-                      ((not (equal (plist-get head :parent) (plist-get was :parent)))
-                       "moved"))))
-    (if change
-        (format ", %s on the server meanwhile: keeping the file is refused, or writes \
-into the %s Note, and taking the server's version leaves the Note behind, %s"
-                change change change)
-      "")))
+For a held request's review (M2b5): what a resolve then does (slice
+M3a4).  Keeping the file sends it to the archived Note, or keeps it
+held while the Note is in the trash (`techo-sync-held'), or writes it
+into the moved Note; taking the server's version takes it into the
+file, archived or trashed (`techo-sync-state-takeable-p'), but not a
+move, which leaves the Note behind.  Pure."
+  (let ((change (cond ((not (equal (plist-get head :parent) (plist-get was :parent)))
+                       "moved")
+                      ((not (equal (plist-get head :state) (plist-get was :state)))
+                       (plist-get head :state)))))
+    (pcase change
+      ('nil "")
+      ("moved" ", moved on the server meanwhile: keeping the file writes it into the moved \
+Note, and taking the server's version leaves the Note behind, moved")
+      ("archived" ", archived on the server meanwhile: keeping the file sends it to the \
+archived Note, and taking the server's version takes it into the file")
+      ("trashed" ", trashed on the server meanwhile: keeping the file keeps it here, not sent \
+while the Note is in the trash, and taking the server's version takes it into the file, which \
+then moves to its local trash")
+      (state (format ", %s on the server meanwhile: keeping the file sends it, and taking the \
+server's version takes it into the file" state)))))
 
 (defconst techo-sync--foreign-ways-out
   "M-x techo-sync-resolve keeps the file and sends it as text/org on top of the server's \
@@ -5339,13 +5764,15 @@ Or inject's refusal, (:refused RULE :detail DETAIL).  Pure."
 The review goes (`:review'), and what the Note kept of the write the
 review held back: the request a 412 refused (`:attempt'), given-up IDs
 and their requests (`:given-up', `:kept'), a refusal and its code, the
-head read, the result, and a wait (`:waiting').  A revision the feed
+head read, the result, a wait (`:waiting'), and an edit held since the
+Note left the server's trash (`:untrashed', slice M3a4): the person's
+resolve releases it.  A revision the feed
 left waiting (`:behind') still waits, its words no longer the
 review's: the next poll reads it.  A key it does not hold is not
 added.  Pure."
   (let ((record (plist-put (copy-sequence record) :state 'idle)))
     (dolist (key '(:review :attempt :given-up :kept :refused :refusal-code :head :result
-                           :waiting))
+                           :waiting :untrashed))
       (when (plist-get record key) (setq record (plist-put record key nil))))
     (when (plist-get record :behind)
       (setq record (plist-put record :behind
@@ -5515,12 +5942,18 @@ Note, so the Note is not behind for it."
 
 (defun techo-sync-behind-settled (record)
   "Return RECORD with no `:behind' once its base is at the revision that waits.
-Changed in place, and only then; none is added where none was."
-  (let ((behind (plist-get record :behind)))
-    (if (and behind (>= (or (plist-get (plist-get record :base) :revision) 0)
-                        (plist-get behind :revision)))
-        (plist-put record :behind nil)
-      record)))
+And with no `:untrashed' once its base is at the revision the feed
+showed out of the trash, or past it (slice M3a4): its base holds it
+now, so nothing of it waits for the person.  Changed in place, and
+only then; none is added where none was."
+  (let ((behind (plist-get record :behind))
+        (untrashed (plist-get record :untrashed))
+        (revision (or (plist-get (plist-get record :base) :revision) 0)))
+    (when (and behind (>= revision (plist-get behind :revision)))
+      (setq record (plist-put record :behind nil)))
+    (when (and untrashed (>= revision (plist-get untrashed :revision)))
+      (setq record (plist-put record :untrashed nil)))
+    record))
 
 ;;;###autoload
 (defun techo-sync-poll ()
@@ -5833,7 +6266,10 @@ stopped, in two files or holding a write not acknowledged
 \(`techo-sync--read-hold'): a confirmation needs no write, so neither a
 local edit nor its file holds the read back.  A Note whose write a
 buffer holds (`:held' on its intent) is not judged: its recovery, at
-the start of this poll, told why (slice M2c1)."
+the start of this poll, told why (slice M2c1).  A Note whose edit is
+held for the server's trash, and not stopped nor in two files, is
+behind in the words of that hold (`techo-sync--trash-words', slice
+M3a4): the person's save or resume sends it, never a read."
   (let ((ready nil))
     (techo-sync--feed-guarded
       (dolist (id (techo-store-ids techo-sync--store))
@@ -5846,6 +6282,9 @@ the start of this poll, told why (slice M2c1)."
                        (why (if (plist-get record :settle)
                                 (techo-sync--read-hold record)
                               (or (techo-sync--trashed-held record)
+                                  ;; An edit held for the trash waits for the person (M3a4).
+                                  (and (not (techo-sync--own-hold record))
+                                       (techo-sync--trash-words record))
                                   (techo-sync-note-hold record)
                                   (techo-sync--file-problem record)
                                   (techo-sync--write-problem id record)))))
@@ -5909,6 +6348,67 @@ part of it.  The person is told when the words change."
                        "%s is behind the server, revision %s waits: %s"
                        (techo-sync--name record) (plist-get behind :revision) why))))
 
+(defun techo-sync--untrashed (id revision why &optional again)
+  "Keep on node ID's record its node out of the server's trash at REVISION.
+Or, AGAIN, in the trash again.  Slice M3a4, the owner's decision 5:
+the Note's edit is held for the trash (`techo-sync--trash-held-p'),
+and its base does not move under it.  One commit: REVISION waits
+\(`:behind', for WHY, as `techo-sync--fall-behind' keeps it), and
+`:untrashed' (:revision R), R the newest revision shown out of the
+trash, which holds the edit for the person (`techo-sync-held'); AGAIN,
+`:untrashed' goes, and the queue holds it for the trash again.
+Nothing is sent: the edit goes only at the person's next save of the
+Note or `techo-sync-resume', on its base, which meets a 412 and is
+merged on the head read then.  The person is told when the words
+change.  Outside an event, the scope's lock checked first."
+  (let* ((record (techo-sync-record id))
+         (old (plist-get record :behind))
+         (behind (techo-sync-behind-after old revision why))
+         (untrashed (plist-get record :untrashed)))
+    (when record
+      (unless techo-sync--in-event (techo-sync--check-lock))
+      (techo-store-put-record
+       techo-sync--store id
+       (thread-first (copy-sequence record)
+                     (plist-put :behind behind)
+                     (plist-put :untrashed
+                                (and (not again)
+                                     (list :revision (max (or revision 0)
+                                                          (or (plist-get untrashed :revision)
+                                                              0)))))))
+      (techo-sync--log (if (equal why (plist-get old :why)) 'step 'user)
+                       "%s" (if again (techo-sync--trashed-again-words record) why)))))
+
+(defun techo-sync--released (record)
+  "Return RECORD with its edit held for the server's trash released, if it may go.
+The person's save, resume or resolve sends it (slice M3a4).  Held since
+the feed showed its Note out of the trash (`:untrashed'), or held with
+a revision past the base no item showed in the trash
+\(`techo-sync--unread-past-trash', marked `:unread'): `:untrashed' is
+\(:revision R :released t), R that revision, and the edit goes on its
+base, which meets a 412 (`techo-sync-held').  With nothing left to
+send, `:untrashed' goes.  Any other RECORD is returned as it is.  Pure."
+  (let* ((untrashed (plist-get record :untrashed))
+         (revision (if untrashed
+                       (and (not (plist-get untrashed :released))
+                            (plist-get untrashed :revision))
+                     (techo-sync--unread-past-trash record))))
+    (cond ((null revision) record)
+          ((not (techo-sync-pending-p record)) (plist-put (copy-sequence record) :untrashed nil))
+          (t (plist-put (copy-sequence record) :untrashed
+                        (append (list :revision revision :released t)
+                                (and (null untrashed) (list :unread t))))))))
+
+(defun techo-sync--release-words (record)
+  "Return what the person is told as RECORD's held edit is released.
+RECORD is as `techo-sync--released' returns it.  Pure."
+  (if (plist-get (plist-get record :untrashed) :unread)
+      (format "%s: the server has revision %s, past the one in its trash, so the held edit \
+goes to the server now; if the Note is still in the trash, it is held again"
+              (techo-sync--name record) (plist-get (plist-get record :untrashed) :revision))
+    (format "%s: its edit, held while it was in the server's trash, goes to the server now"
+            (techo-sync--name record))))
+
 (defun techo-sync--gone (id why &optional purged)
   "Mark node ID's Note gone on the server, for WHY.
 The feed then carries on.  Its record keeps it (`:gone'): later items
@@ -5920,12 +6420,15 @@ The person is told.  PURGED non-nil: a feed item showed no node, so
 the node is deleted for good, and the record keeps that too
 \(`:purged', slice M2d1); the words of what then comes of the file tell
 the person (`techo-sync--purged'), and this line is not shown.  A
-read's 404 never marks it."
+read's 404 never marks it.  An edit held for the server's trash is
+held so for good: nothing out of the trash waits for the person
+\(`:untrashed' goes, slice M3a4)."
   (let ((record (techo-sync-record id)))
     (when (and record purged) (setq record (plist-put record :purged t)))
     (when record
       (techo-sync--check-lock)
       (when (plist-get record :settle) (setq record (plist-put record :settle nil)))
+      (when (plist-get record :untrashed) (setq record (plist-put record :untrashed nil)))
       (techo-store-put-record techo-sync--store id (plist-put record :gone why))
       (techo-sync--log (if purged 'step 'user) "%s is gone on the server (%s): the feed \
 brings it nothing more" (techo-sync--name record) why))))
@@ -6078,6 +6581,10 @@ gone (`techo-sync--gone'), and a node alive brings a gone Note back
                  (techo-sync--purged id)))
               ('behind (techo-sync--fall-behind
                         id (alist-get 'revision (alist-get 'node item)) (cdr action)))
+              ;; An edit held for the server's trash (slice M3a4).
+              ((or 'untrashed 'retrashed)
+               (techo-sync--untrashed id (alist-get 'revision (alist-get 'node item))
+                                      (cdr action) (eq (car action) 'retrashed)))
               ;; Only an item that shows no node is `gone': purged.
               ('gone (techo-sync--gone id (cdr action) t)
                      (techo-sync--purged id))
@@ -6564,8 +7071,8 @@ not in this slice" (file-name-nondirectory file))))
      (problem (techo-sync--fall-behind id (plist-get node :revision) problem))
      ((not (techo-sync-state-takeable-p base node))
       (techo-sync--fall-behind id (plist-get node :revision)
-                               "the Note was archived or moved on the server, which \
-Techo does not take yet: its file stays as it is"
+                               (concat (techo-sync--untakeable-words node nil)
+                                       ": its file stays as it is")
                                (and fresh (plist-get node :revision))))
      ((plist-get injected :refused)
       (techo-sync--fall-behind
@@ -7656,16 +8163,21 @@ file it came from: it is back."
 What holds it (`techo-sync-note-hold'): an edit not sent, a stop, a
 second file or a review.  Purged, its text is kept, and nothing of it
 can be sent: the Note no longer exists on the server, so a review's
-ways out no longer work."
+ways out no longer work.  An edit held for the server's trash is kept
+and not sent, and goes at the person's save or resume once the Note
+is on the server again (`techo-sync--trash-words', slice M3a4); not
+while it is stopped or in two files, whose cause is said."
   (let ((cause (cond ((plist-get record :stopped) "it was stopped")
                      ((plist-get record :conflict) "its ID is in two files")
                      ((plist-get record :review) "it was in review")
                      (t "it holds an edit not sent"))))
-    (if (plist-get record :purged)
-        (format "%s was purged on the server: %s; %s"
-                (techo-sync--name record) cause techo-sync--kept-here)
-      (format "%s was trashed on the server while %s: kept here"
-              (techo-sync--name record) cause))))
+    (cond ((plist-get record :purged)
+           (format "%s was purged on the server: %s; %s"
+                   (techo-sync--name record) cause techo-sync--kept-here))
+          ;; An edit held for the server's trash, or out of it again (M3a4).
+          ((and (not (techo-sync--own-hold record)) (techo-sync--trash-words record)))
+          (t (format "%s was trashed on the server while %s: kept here"
+                     (techo-sync--name record) cause)))))
 
 (defun techo-sync--move-words (record)
   "Return what RECORD's Note is told of its local trash now, or nil.
@@ -8029,7 +8541,8 @@ trash is owed and waits.  KIND is the first of these that fits:
   `held'        a move to or from its local trash waits: its words;
   `purged'      purged on the server (`:purged');
   `trashed'     in the server's trash: its text in its local trash
-                \(`:trash'), or its base trashed;
+                \(`:trash'), or its base trashed, and the feed has not
+                shown it out of the trash since (`:untrashed', M3a4);
   `gone'        the server does not hold it (`:gone'), a read's 404;
   `deleted'     nothing at its file's name, its directory there and not
                 empty: deleted, renamed or moved, which cannot be told
@@ -8059,8 +8572,10 @@ only in Techo's record of it"
            (cons 'purged (cond (lost (format "purged on the server, %s" lost-words))
                                ((plist-get facts :move))
                                (t (format "purged on the server; its text is kept in %s" file)))))
-          ((or (plist-get record :trash)
-               (equal (plist-get (plist-get record :base) :state) "trashed"))
+          ((and (or (plist-get record :trash)
+                    (equal (plist-get (plist-get record :base) :state) "trashed"))
+                ;; Shown out of the trash since, its edit held (slice M3a4).
+                (not (plist-get record :untrashed)))
            (cons 'trashed (cond (lost (format "in the server's trash, %s" lost-words))
                                 ((plist-get facts :move))
                                 (t (format "in the server's trash; its text is in %s" file)))))
@@ -8350,9 +8865,10 @@ techo-sync-login)" name)))))
 (defun techo-sync-restore-node-problem (name base node)
   "Return why NODE, read to restore NAME's Note at rest on BASE, is not written.
 In words for the person, or nil.  No node; content not Org, which no
-Note file holds; in the server's trash; or another state or parent,
-archived or moved, which Techo does not take
-\(`techo-sync-state-takeable-p').  Pure."
+Note file holds; in the server's trash; or under another parent, or in
+a state Techo does not know, which Techo does not take
+\(`techo-sync-state-takeable-p').  An archived node is restored as any
+other (slice M3a4).  Pure."
   (cond ((null node) (format "%s was not restored: its read showed no node" name))
         ((let ((type (plist-get node :content-type))) (and type (not (equal type "text/org"))))
          (format "%s was not restored: its content is %s, which Techo does not write into an \
@@ -8361,8 +8877,7 @@ Org file" name (plist-get node :content-type)))
          (format "%s was not restored: it is in the server's trash; untrash it there, then \
 restore it" name))
         ((not (techo-sync-state-takeable-p base node))
-         (format "%s was not restored: it was archived or moved on the server, which Techo \
-does not take yet" name))))
+         (format "%s was not restored: %s" name (techo-sync--untakeable-words node nil)))))
 
 (defun techo-sync-restore-text (id node)
   "Return the text of a restored file for node ID, from NODE.

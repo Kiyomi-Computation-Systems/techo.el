@@ -244,7 +244,7 @@ file. A store an earlier session left takes the restart first:
 - `make check-e2e-kills` (host): against a real server at the pin, three
   trips killed with SIGKILL after each of their commits, file writes and
   moves, and at each answer to an applied write before the client takes
-  it (28, 43 and 58 points), with url.el and with curl; a new Emacs on
+  it (28, 56 and 67 points), with url.el and with curl; a new Emacs on
   the same files finishes each ([one-note.md](one-note.md#verification)).
 - [store-mutations.md](store-mutations.md): 70 mutants: 70 killed, 0 survived.
   `make check-e2e-breakages` adds fifteen the kill sweep must fail, nine of
