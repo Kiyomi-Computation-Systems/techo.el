@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from mutation_runner import Check, Mutant, Suite, main, read_output, read_record, selected
+from mutation_runner import Check, Mutant, Suite, judge, main, read_output, read_record, selected
 
 MODEL = 'def double(n):\n    return n * 2\n\n\ndef unused(n):\n    return n + 1\n'
 TESTS = ('import unittest\nfrom toy import double\n\n\nclass T(unittest.TestCase):\n'
@@ -127,6 +127,22 @@ class RunnerTests(unittest.TestCase):
                 except SystemExit as stop:
                     code = stop.code if isinstance(stop.code, int) else str(stop.code)
             return code, out.getvalue()
+
+    def test_a_mutants_copy_is_removed_once_judged(self):
+        # Kept till the run's end, 1,210 copies of a suite with its traces filled the
+        # container's /tmp (slice M3a4).
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as scratch:
+            root = Path(temp)
+            for name, text in {'toy.py': MODEL, 'check_toy.py': TESTS}.items():
+                (root / name).write_text(text)
+            suite = Suite('Toy', 'Toy.', ('toy.py', 'check_toy.py'),
+                          (Check('check_toy.py', 'unittest', (sys.executable, '-B', '{dir}/check_toy.py'),
+                                 prefix='test_'),),
+                          (WRONG, UNSEEN), {}, root, frozenset())
+            judged = [(mutant.name, judge(suite, mutant, {'check_toy.py': 2}, scratch)[0],
+                       sorted(p.name for p in Path(scratch).iterdir()))
+                      for mutant in (WRONG, UNSEEN)]
+            self.assertEqual(judged, [('wrong', 'killed', []), ('unseen', 'survived', [])])
 
     def test_killed_mutant_passes_the_run(self):
         code, out = self.run_suite([WRONG])

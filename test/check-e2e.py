@@ -228,6 +228,9 @@ class Proxy(http.server.ThreadingHTTPServer):
         self.strip = None           # a route whose answers lose their Techo-Mark
         self.fail = None            # the next requests to fail: method (None: any), prefix, count, status,
                                     # retry_after (None: no header)
+        self.hold = None            # the next request to hold till `release' (M3a4): method, prefix
+        self.released = threading.Event()
+        self.released.set()
         self.ready = threading.Event()
         self.ready.set()            # cleared while a restore stops the server
         self.log = []
@@ -269,7 +272,7 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
     def control(self, body):
-        """The round trip's own requests under /__e2e/: backup, restore, strip."""
+        """The round trip's own requests under /__e2e/: backup, restore, strip, fail, hold, release, wire."""
         what = self.path.removeprefix('/__e2e/')
         args = json.loads(body or b'{}')
         status, said = 200, ''
@@ -292,6 +295,13 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.server.fail = {'method': args.get('method'), 'prefix': args['prefix'],
                                     'count': int(args.get('count', 1)), 'status': int(args.get('status', 503)),
                                     'retry_after': args.get('retry_after')}
+            elif what == 'hold':
+                # Slice M3a4: the next request by method and path prefix waits, unsent, till `release'.
+                self.server.released.clear()
+                self.server.hold = {'method': args.get('method'), 'prefix': args['prefix']}
+            elif what == 'release':
+                self.server.hold = None
+                self.server.released.set()
             elif what == 'wire':
                 # The proxy's own log, from entry `since' on (slice M3a1): what reached the wire,
                 # each (METHOD PATH STATUS BODY-BYTES), never a header's value.
@@ -315,6 +325,15 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             self.control(body)
             return
         self.server.ready.wait(timeout=120)
+        with self.server.lock:
+            hold = self.server.hold
+            if hold and hold['method'] in (None, self.command) and self.path.startswith(hold['prefix']):
+                self.server.hold = None
+            else:
+                hold = None
+        if hold:
+            # Held, unsent, till the round trip's `release', at most a minute.
+            self.server.released.wait(timeout=60)
         head = len(self.requestline) + 2 + len(bytes(self.headers))
         with self.server.lock:
             fail = self.server.fail

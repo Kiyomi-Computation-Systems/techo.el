@@ -87,6 +87,9 @@
 (require 'techo-note
          (eval-when-compile (expand-file-name "../techo-note.el"
                                               techo-upload-trace-test-directory)))
+(require 'techo-queue
+         (eval-when-compile (expand-file-name "../techo-queue.el"
+                                              techo-upload-trace-test-directory)))
 (require 'techo-sync
          (eval-when-compile (expand-file-name "../techo-sync.el"
                                               techo-upload-trace-test-directory)))
@@ -210,6 +213,33 @@ after a landing, which this slice never reads back, has no row and stops."
                                ('state (or (techo-upload-trace-test-ends-in-p difference "review")
                                            (techo-upload-trace-test-stops-p
                                             difference "has no row")))))))
+    (rebase (facts state) "none: by design"
+            "The queue's rebase replaces 0c's hand-off for the state (operations.md \
+D, the owner's decision 4, slice M3a4): after a final 412 a head in another state \
+under the same parent is decided as any other, its state taken \
+\(`techo-sync-decide', `techo-queue-rebase'), where the upload model hands it off.  \
+A head under another parent still hands off, till a Note file shows its parent \
+\(M3b)."
+            ,(lambda (step difference)
+               (let* ((head-p (techo-upload-trace-test-event-p step "head"))
+                      (record (techo-upload-trace-test-record (plist-get step :before)))
+                      (context (and head-p (techo-upload-trace-test-context step)))
+                      (head (techo-sync--answer-node
+                             'head (techo-sync--json (plist-get context :answer))))
+                      (fact (and head-p (plist-get (techo-sync--decision record 'head context)
+                                                   :fact))))
+                 (and head-p
+                      (techo-upload-trace-test-fact-p step "life-changed")
+                      (equal (plist-get step :next) "handoff")
+                      (equal (plist-get head :parent) (plist-get (plist-get record :base) :parent))
+                      (not (equal (plist-get head :state)
+                                  (plist-get (plist-get record :base) :state)))
+                      (memq fact '(merge-kept merge-changes merge-conflict))
+                      (pcase (car difference)
+                        ('facts (techo-upload-trace-test-facts-but-p
+                                 difference '("life-changed") (list (symbol-name fact))))
+                        ('state (not (techo-upload-trace-test-ends-in-p
+                                      difference "handoff"))))))))
     (tags-merged (facts state) "M4a"
                  "Tags changed on both sides are for a person to decide until M4a (the \
 owner's decision 5, 2026-12-15): where the models merge them as sets, or prove by \

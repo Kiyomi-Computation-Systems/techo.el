@@ -29,8 +29,25 @@ Note round trip against a disposable server (`make check-e2e`).
   a new edit. If both sides changed the same lines, the title or the
   tags, the Note goes to review: nothing is written or sent, and
   `M-x techo-sync-resolve` is the way out. A buffer with unsaved
-  edits holds the merge until it is saved. A Note archived, trashed
-  or moved on the server meanwhile stops, saying so.
+  edits holds the merge until it is saved. A Note moved to another
+  parent on the server meanwhile stops, saying so.
+- An edit to a Note that another device archived is merged and
+  sent into the archived Note, which stays archived; you are told
+  once. The feed and `techo-restore-local-copy` take archived
+  Notes too.
+- An edit to a Note in the server's trash is kept in its file and
+  not sent. When the Note is on the server again you are told, and
+  the edit goes at your next save of it or `M-x techo-sync-resume`.
+  If it is still in the trash then, it is held again, saying so.
+- `M-x techo-sync-retry` sends a refused save again, under a new
+  request ID.
+- `M-x techo-sync-cancel` takes back a new Note whose create never
+  left: nothing was sent, and the file is kept.
+- `M-x techo-sync-forget` warns before forgetting a Note whose
+  create was sent and may have landed; `C-u` forgets it anyway.
+- After a `412`, a server version at or below the revision the
+  edit was sent on stops the Note at once: the server may have
+  been restored from a backup. A resume reads it again.
 - `make check-e2e-kills` now also kills Emacs in the middle of a
   merge, of a restore of the server, and just as the answer to a
   write arrives; each run, finished by a new Emacs, ends right.

@@ -211,19 +211,24 @@ def judge(suite, mutant, baseline, scratch, recorded=None):
     then `quick`."""
     directory = Path(scratch) / mutant.name
     directory.mkdir()
-    copy_suite(suite, directory)
-    target = directory / mutant.file
-    target.write_text(target.read_text().replace(mutant.old, mutant.new, 1))
-    quick = recorded and quick_kill(suite, mutant, directory, recorded)
-    if quick:
-        return 'quick', quick[0], quick[1]
-    for check in [c for c in suite.checks if not mutant.checks or c.name in mutant.checks]:
-        result = run_check(check, directory)
-        if result.verdict == 'invalid' or (result.ran is not None and result.ran != baseline[check.name]):
-            return 'invalid', check.name, result
-        if result.verdict == 'fail':
-            return 'killed', check.name, result
-    return 'survived', '', Result('pass')
+    try:
+        copy_suite(suite, directory)
+        target = directory / mutant.file
+        target.write_text(target.read_text().replace(mutant.old, mutant.new, 1))
+        quick = recorded and quick_kill(suite, mutant, directory, recorded)
+        if quick:
+            return 'quick', quick[0], quick[1]
+        for check in [c for c in suite.checks if not mutant.checks or c.name in mutant.checks]:
+            result = run_check(check, directory)
+            if result.verdict == 'invalid' or (result.ran is not None and result.ran != baseline[check.name]):
+                return 'invalid', check.name, result
+            if result.verdict == 'fail':
+                return 'killed', check.name, result
+        return 'survived', '', Result('pass')
+    finally:
+        # Each copy goes once judged: kept till the run's end, a suite's copies, its
+        # traces among them, filled the container's /tmp (slice M3a4).
+        shutil.rmtree(directory, ignore_errors=True)
 
 
 def jobs_default():

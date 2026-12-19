@@ -10,10 +10,10 @@ traces, and the events a step raises on other nodes).
 Each breaks one guard or one value; none touches the table, which
 [machine-mutations.md](machine-mutations.md) mutates.
 
-378 mutants: 378 killed, 0 survived.
+388 mutants: 388 killed, 0 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-378 met only the tests the previous record names for them, and one of
+388 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 0 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -21,7 +21,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `queue-ert` 112 tests.
+Baseline: `queue-ert` 117 tests.
 
 ## Killed
 
@@ -373,6 +373,16 @@ Baseline: `queue-ert` 112 tests.
 | `m3-write-carries-the-synced-mark` | `techo-queue.el` | killed | queue-ert: `trace-test-outcomes`, `trace-test-step-records`, `trace-test-values` (its recorded tests, run alone) |
 | `m3-hold-skipped` | `techo-queue.el` | killed | queue-ert: `test-a-restore-asks-every-landing-anew`, `trace-test-outcomes`, `trace-test-states` (its recorded tests, run alone) |
 | `m3-as-it-was-on-revision-only` | `techo-queue.el` | killed | queue-ert: `trace-test-outcomes`, `trace-test-read-facts`, `trace-test-states` (its recorded tests, run alone) |
+| `m3a4-same-node-ignores-the-content-type` | `techo-queue.el` | killed | queue-ert: `test-same-node-compares-content-type-and-props` (its recorded tests, run alone) |
+| `m3a4-same-node-ignores-the-props` | `techo-queue.el` | killed | queue-ert: `test-same-node-compares-content-type-and-props` (its recorded tests, run alone) |
+| `m3a4-note-node-without-its-title` | `techo-queue.el` | killed | queue-ert: `test-a-note-node-is-the-core-s-node` (its recorded tests, run alone) |
+| `m3a4-note-view-no-create-step` | `techo-queue.el` | killed | queue-ert: `test-a-note-view-queues-its-create-till-it-is-frozen` (its recorded tests, run alone) |
+| `m3a4-note-view-slot-always-queued` | `techo-queue.el` | killed | queue-ert: `test-a-note-view-queues-its-content-slot-while-pending` (its recorded tests, run alone) |
+| `m3a4-note-view-frozen-step-queued` | `techo-queue.el` | killed | queue-ert: `test-a-note-view-queues-its-content-slot-while-pending`, `test-a-note-view-queues-its-create-till-it-is-frozen` (its recorded tests, run alone) |
+| `m3a4-note-view-create-after-its-answer` | `techo-queue.el` | killed | queue-ert: `test-a-note-view-queues-its-create-till-it-is-frozen` (its recorded tests, run alone) |
+| `m3a4-note-states-not-the-queue-s` | `techo-queue.el` | killed | queue-ert: `test-a-note-view-maps-every-machine-state` (its recorded tests, run alone) |
+| `m3a4-note-states-waiting-at-rest` | `techo-queue.el` | killed | queue-ert: `test-a-note-view-queues-its-content-slot-while-pending` (its recorded tests, run alone) |
+| `m3a4-note-view-attempt-not-the-request` | `techo-queue.el` | killed | queue-ert: `test-a-note-view-queues-its-create-till-it-is-frozen` (its recorded tests, run alone) |
 | `m3-index-unused` | `techo-queue.el` | killed | queue-ert: `test-a-step-finds-each-record-by-its-id` (its recorded tests, run alone) |
 | `m3-take-unindexed` | `techo-queue.el` | killed | queue-ert: `test-a-step-finds-each-record-by-its-id` (its recorded tests, run alone) |
 | `m3-others-unindexed` | `techo-queue.el` | killed | queue-ert: `test-a-step-finds-each-record-by-its-id` (its recorded tests, run alone) |

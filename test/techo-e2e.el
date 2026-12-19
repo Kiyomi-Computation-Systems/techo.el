@@ -43,8 +43,17 @@
 ;; Decide after a final 412 (slice M2b3): m.org's save and the other
 ;; device's change, on separate lines, merge, and the merge lands; the
 ;; race's save and a.org's, on the same lines, go to review, which the
-;; person resolves after making the file hold both; a.org, archived by
-;; the other device, is then a hand-off, which stops it.
+;; person resolves after making the file hold both; a.org, moved by
+;; the other device, is then a hand-off, which stops it (M3b).
+;;
+;; Notes meet the queue through a seam (slice M3a4): ar.org, archived
+;; by the other device, takes its 412's head, and the merge lands in
+;; the archived Note; h.org and h2.org, trashed there, hold their
+;; edits, send nothing, and are told; untrashed, a resume sends one and
+;; a save the other; p2.org's PUT, held at the proxy while the other
+;; device trashes it, meets a 412, not a 409; rt.org's refused save is
+;; sent again by `techo-sync-retry' with a new request ID; c.org's
+;; create, which never left, is cancelled with nothing on the wire.
 ;;
 ;; Undoing a merge (slice M2b4): m.org's merge, landed, is undone: the
 ;; file holds the person's text again, in review, and nothing is sent
@@ -114,8 +123,9 @@
 (defvar techo-e2e-save-times nil "Seconds each `techo-sync-saved' took.")
 (defvar techo-e2e-measures nil "What was measured, an alist.")
 (defvar techo-e2e-sent nil
-  "Each request the shell sent, newest first: (LABEL METHOD PATH MARK TIME).
-TIME is when the shell sent it, by `float-time'.")
+  "Each request the shell sent, newest first: (LABEL METHOD PATH MARK TIME RID H).
+TIME is when the shell sent it, by `float-time'; RID its request
+ID, H the SHA-256 of its body (slice M3a4).")
 (defvar techo-e2e-gaps nil "The known gaps met, newest first: not passes.")
 
 (defconst techo-e2e-scripts
@@ -1705,9 +1715,11 @@ Return its buffer."
 The head is read: the other device replaced the lines the save
 changed, so the Note is in review, nothing written or sent.  The
 person makes the file hold both and saves, then resolves: one PUT, on
-top of the server's version.  Then the other device archives the Note
-and an edit meets a 412 again: its head is in another state, a
-hand-off, which stops the Note (M3a's), nothing written."
+top of the server's version.  Then the other device moves the Note into
+a Project it makes, and an edit meets a 412 again: its head is under
+another parent, a hand-off, which stops the Note till a Note file shows
+its parent (M3b), nothing written.  An archive is taken since slice
+M3a4 (`techo-e2e-archived'); the later phases want a.org stopped."
   (let ((mark nil) (theirs nil))
     (techo-e2e-edit id "Theirs" "their body\n")
     (setq theirs (techo-e2e-node id))
@@ -1749,26 +1761,35 @@ hand-off, which stops the Note (M3a's), nothing written."
                (eq (plist-get record :state) 'idle) (null (plist-get record :review))
                (not (techo-sync-pending-p record)))
           (techo-e2e-since mark) record node))
-      ;; Archived by the other device while an edit is made: a hand-off.
-      (let ((now (alist-get 'revision (techo-e2e-node id))))
-        (techo-e2e-check "412: the other device archives the Note"
-          (eql (plist-get (techo-e2e-other "POST" (concat "/v1/nodes/" id "/archive") nil
+      ;; Moved by the other device while an edit is made: a hand-off.
+      (let ((now (alist-get 'revision (techo-e2e-node id)))
+            (project (techo-sync-uuid (truncate (* 1000 (float-time))))))
+        (techo-e2e-check "412: the other device makes a Project"
+          (eql (plist-get (techo-e2e-other "PUT" (concat "/v1/nodes/" project)
+                                           '((kind . "project") (title . "Elsewhere")
+                                             (body . "") (content_type . "text/org"))
+                                           '(("If-None-Match" . "*")))
+                          :status)
+               201))
+        (techo-e2e-check "412: the other device moves the Note into it"
+          (eql (plist-get (techo-e2e-other "POST" (concat "/v1/nodes/" id "/move")
+                                           `((parent . ,project))
                                            (list (cons "If-Match" (format "\"%d\"" now))))
                           :status)
                200)))
       (goto-char (point-max))
-      (insert "* after the archive\n")
+      (insert "* after the move\n")
       (setq mark (techo-e2e-mark))
       (save-buffer)
       (techo-e2e-wait)
       (let ((record (techo-sync-record id)))
-        (techo-e2e-check "412 on an archived Note: the head is read; a hand-off, which stops"
+        (techo-e2e-check "412 on a moved Note: the head is read; a hand-off, which stops"
           (and (equal (techo-e2e-since mark)
                       '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)))
                (eq (plist-get record :state) 'handoff)
-               (string-match-p "archived, trashed or moved on the server"
+               (string-match-p "moved to another parent on the server while its edit was out"
                                (or (plist-get record :stopped) ""))
-               (string-suffix-p "* after the archive\n" (techo-e2e-bytes (buffer-file-name))))
+               (string-suffix-p "* after the move\n" (techo-e2e-bytes (buffer-file-name))))
           (techo-e2e-since mark) record))
       (kill-buffer))))
 
@@ -1848,6 +1869,266 @@ promise): the feed starts again: latest, the Note at rest read once, the page"
       (not (or (string-search (encode-coding-string techo-sync--key 'utf-8) store)
                (string-search (encode-coding-string techo-e2e-other-key 'utf-8) store)
                (string-search "techo_" store))))))
+
+;;;; Notes meet the queue through a seam (slice M3a4)
+
+(defun techo-e2e-told (start name words)
+  "Return how many lines told since START say WORDS, after the Note's NAME.
+WORDS is a regexp; NAME a file name, quoted."
+  (techo-e2e-told-since start (concat "\\`" (regexp-quote name) words)))
+
+(defun techo-e2e-trash-held ()
+  "A save to a Note in the server's trash is held, never sent (slice M3a4).
+h.org and h2.org, made by enrolment, are trashed by the other device.
+An edit of each here, saved before a poll: its PUT meets a 412 (a
+stale revision is refused first, the guide's \"Putting a node away\"),
+the head is read, trashed: the base takes it, and the edit is held,
+kept in the file, which stays where it is.  Nothing more goes, a poll
+neither; `techo-sync-behind' and `techo-missing' say so.  The other
+device untrashes both: a poll tells each, and sends nothing.  h.org's
+edit goes at a resume, h2.org's at the person's next save: each meets
+a 412, its head read, then lands.  Then both are forgotten."
+  (let* ((start (float-time))
+         (h (techo-e2e-new-note "h.org" (techo-e2e-plain-text "Held")))
+         (h2 (techo-e2e-new-note "h2.org" (techo-e2e-plain-text "Held two")))
+         (notes (list (cons "h.org" h) (cons "h2.org" h2)))
+         (mark nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (dolist (note notes)
+      (techo-e2e-check (concat "held: the other device trashes " (car note))
+        (eql (techo-e2e-put-away (cdr note) "trash") 200)))
+    (setq mark (techo-e2e-mark))
+    (dolist (note notes) (techo-e2e-append (car note) "* mine, held"))
+    (techo-e2e-check "held: each save's PUT meets a 412, its head is read, and nothing more goes"
+      (equal (techo-e2e-since mark)
+             '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+               ("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)))
+      (techo-e2e-since mark))
+    (dolist (note notes)
+      (let ((record (techo-sync-record (cdr note))) (file (techo-e2e-file (car note)))
+            (words " is in the server's trash: its edit is kept here, and nothing is sent while \
+it is there\\.  When it is on the server again you are told, and the edit goes at your next save \
+of it or M-x techo-sync-resume\\'"))
+        (techo-e2e-check (concat "held: " (car note) " rests on the trashed head, its edit kept and held")
+          (and (eq (plist-get record :state) 'idle) (techo-sync-pending-p record)
+               (equal (plist-get (plist-get record :base) :state) "trashed")
+               (eq (techo-sync-held record) 'held)
+               (string-suffix-p "* mine, held\n" (techo-e2e-bytes file)))
+          record)
+        (techo-e2e-check (concat "held: " (car note) " is told once; behind and the missing list say so")
+          (and (= 1 (techo-e2e-told start (car note) words))
+               (string-match-p (concat "\\`" (regexp-quote (car note)) words)
+                               (or (techo-sync-behind file) ""))
+               (equal (nth 3 (assoc (cdr note) (techo-missing))) 'trashed)
+               (string-match-p (concat "\\`" (regexp-quote (car note)) words)
+                               (or (nth 4 (assoc (cdr note) (techo-missing))) "")))
+          (techo-sync-behind file) (assoc (cdr note) (techo-missing)))))
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "held: a poll reads the page only, and moves no file"
+      (and (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200)))
+           (cl-every (lambda (note) (and (file-exists-p (techo-e2e-file (car note)))
+                                         (not (file-exists-p (concat (techo-e2e-file (car note))
+                                                                     "_trash")))))
+                     notes))
+      (techo-e2e-since mark))
+    (dolist (note notes)
+      (techo-e2e-check (concat "held: the other device untrashes " (car note))
+        (eql (techo-e2e-put-away (cdr note) "untrash") 200)))
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "held: the untrash is polled, each told once; nothing is sent"
+      (and (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200)))
+           (cl-every (lambda (note)
+                       (= 1 (techo-e2e-told start (car note) " is on the server again: its edit, \
+kept here, goes at your next save of it or M-x techo-sync-resume\\'")))
+                     notes)
+           (null (assoc h (techo-missing))))
+      (techo-e2e-since mark))
+    ;; h.org: a resume.  h2.org: the next save.
+    (dolist (case `(("h.org" ,h "* mine, held\n" ,(lambda () (techo-sync-resume
+                                                                (techo-e2e-file "h.org"))
+                                                    (techo-e2e-wait)))
+                    ("h2.org" ,h2 "* mine, held\n* and a save\n"
+                     ,(lambda () (techo-e2e-append "h2.org" "* and a save")))))
+      (setq mark (techo-e2e-mark))
+      (funcall (nth 3 case))
+      (let ((node (techo-e2e-node (nth 1 case))) (record (techo-sync-record (nth 1 case))))
+        (techo-e2e-check (concat "held: " (car case) "'s edit goes on its base: a 412, the head read, \
+then the edit lands on it")
+          (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+                                              ("PUT" "/v1/nodes/ID" 200)))
+               (equal (alist-get 'state node) "active")
+               (string-suffix-p (nth 2 case) (alist-get 'body node))
+               (eq (plist-get record :state) 'idle) (not (techo-sync-pending-p record))
+               (null (plist-get record :untrashed)) (null (plist-get record :behind)))
+          (techo-e2e-since mark) node record)))
+    (dolist (note notes) (techo-sync-forget (techo-e2e-file (car note))))))
+
+(defun techo-e2e-held-at-the-proxy ()
+  "A PUT held at the proxy while the other device trashes its Note (slice M3a4).
+p2.org's save goes; the proxy holds the PUT, unsent, while the other
+device trashes p2.org; released, the server answers 412, not 409
+`wrong_state': a stale revision is refused first (the guide, \"Putting
+a node away\").  The head is read, trashed, and the edit is held.
+Untrashed and polled, `techo-sync-retry' sends nothing, no save being
+refused, and says so; a resume sends the edit, two PUTs with request
+IDs of their own, the last landing.  Then p2.org is forgotten."
+  (let* ((start (float-time))
+         (id (techo-e2e-new-note "p2.org" (techo-e2e-plain-text "Proxy")))
+         (file (techo-e2e-file "p2.org")) (mark nil) (sent nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-control "hold" '((method . "PUT") (prefix . "/v1/nodes/")))
+    (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-max))
+      (insert "* mine, held at the proxy\n")
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-check "proxy: the other device trashes p2.org while its PUT is held"
+      (eql (techo-e2e-put-away id "trash") 200))
+    (techo-e2e-control "release")
+    (techo-e2e-wait)
+    (techo-e2e-check "proxy: released, the PUT meets a 412, the head is read; nothing more goes"
+      (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)))
+      (techo-e2e-since mark))
+    (techo-e2e-check "proxy: the edit is held on the trashed head"
+      (eq (techo-sync-held (techo-sync-record id)) 'held)
+      (techo-sync-record id))
+    (techo-e2e-check "proxy: the other device untrashes p2.org" (eql (techo-e2e-put-away id "untrash") 200))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (setq mark (techo-e2e-mark))
+    (techo-sync-retry file)
+    (techo-e2e-wait)
+    (techo-e2e-check "proxy: a retry sends nothing, saying no save was refused"
+      (and (null (techo-e2e-since mark))
+           (= 1 (techo-e2e-told start "p2.org" " has no refused save to send again\\'")))
+      (techo-e2e-since mark))
+    (techo-sync-resume file)
+    (techo-e2e-wait)
+    (let ((puts (seq-filter (lambda (s) (equal (nth 1 s) "PUT"))
+                            (reverse (seq-take techo-e2e-sent (- (length techo-e2e-sent) sent)))))
+          (node (techo-e2e-node id)))
+      (techo-e2e-check "proxy: a resume sends it: a 412, the head read, then it lands, each PUT \
+with a request ID of its own"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+                                            ("PUT" "/v1/nodes/ID" 200)))
+             (= 3 (length puts)) (= 3 (length (seq-uniq (mapcar (lambda (s) (nth 5 s)) puts))))
+             (equal (alist-get 'state node) "active")
+             (string-suffix-p "* mine, held at the proxy\n" (alist-get 'body node)))
+        puts node))
+    (techo-sync-forget file)))
+
+(defun techo-e2e-archived ()
+  "An archived head after a 412 is taken (slice M3a4): the edit merges and lands.
+ar.org, made by enrolment: the other device retitles it, then archives
+it.  An edit here, saved: its PUT meets a 412, the head is read,
+archived; the other device's title merges into the file with the
+edit, and the merge goes to the archived Note, which stays archived on
+the server, holding both.  The person is told once.  Then ar.org is
+forgotten."
+  (let* ((start (float-time))
+         (id (techo-e2e-new-note "ar.org" (techo-e2e-plain-text "Archive")))
+         (file (techo-e2e-file "ar.org"))
+         (theirs (concat "Archived elsewhere " techo-e2e-scripts))
+         (mark nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-edit id theirs (alist-get 'body (techo-e2e-node id)))
+    (techo-e2e-check "archived: the other device archives ar.org"
+      (eql (techo-e2e-put-away id "archive") 200))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-append "ar.org" "* mine, after the archive")
+    (let ((record (techo-sync-record id)) (node (techo-e2e-node id)) (bytes (techo-e2e-bytes file)))
+      (techo-e2e-check "archived: one PUT, answered 412, the head read, then the merge's PUT lands"
+        (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+                                        ("PUT" "/v1/nodes/ID" 200)))
+        (techo-e2e-since mark))
+      (techo-e2e-check "archived: the server holds both, and the Note is archived there still"
+        (and (equal (alist-get 'state node) "archived") (equal (alist-get 'title node) theirs)
+             (string-suffix-p "* mine, after the archive\n" (alist-get 'body node)))
+        node)
+      (techo-e2e-check "archived: the file holds both; the record rests on the archived node"
+        (and (string-search (concat "#+title: " theirs "\n") bytes)
+             (string-suffix-p "* mine, after the archive\n" bytes)
+             (eq (plist-get record :state) 'idle) (not (techo-sync-pending-p record))
+             (equal (plist-get (plist-get record :base) :state) "archived")
+             (eql (plist-get (plist-get record :base) :revision) (alist-get 'revision node)))
+        record bytes)
+      (techo-e2e-check "archived: the person is told once"
+        (= 1 (techo-e2e-told start "ar.org" " is archived on the server: its edit is sent to the \
+archived Note\\'"))))
+    (techo-sync-forget file)))
+
+(defun techo-e2e-retry-and-cancel ()
+  "A refused save sent again; a create that never left taken back (slice M3a4).
+rt.org's save of an empty tag is refused (400); `techo-sync-retry'
+sends the same save again, its body the same bytes, with a new request
+ID, and the server refuses it again; the person takes the tag out,
+adds a line and saves, and it lands.  c.org's first save is past the
+title's limit, so it makes no create; `techo-sync-cancel' forgets it,
+its file kept, and the proxy's log shows no request for its node.
+Then rt.org is forgotten."
+  (let* ((start (float-time))
+         (id (techo-e2e-new-note "rt.org" (techo-e2e-plain-text "Retry")))
+         (file (techo-e2e-file "rt.org")) (mark (techo-e2e-mark)) (sent (length techo-e2e-sent)))
+    (with-current-buffer (find-file-noselect file)
+      (techo-e2e-set-property "TECHO_TAGS" techo-e2e-refused-tags)
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (techo-sync-retry file)
+    (techo-e2e-wait)
+    (let ((puts (seq-filter (lambda (s) (equal (nth 1 s) "PUT"))
+                            (reverse (seq-take techo-e2e-sent (- (length techo-e2e-sent) sent))))))
+      (techo-e2e-check "retry: the refused save goes again, the same bytes, a new request ID; \
+refused again"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 400) ("PUT" "/v1/nodes/ID" 400)))
+             (= 2 (length puts))
+             (not (equal (nth 5 (car puts)) (nth 5 (cadr puts))))
+             (equal (nth 6 (car puts)) (nth 6 (cadr puts)))
+             (= 1 (techo-e2e-told start "rt.org" ": its refused save goes again, with a new \
+request ID\\'")))
+        puts (techo-e2e-since mark)))
+    (setq mark (techo-e2e-mark))
+    ;; The tag out alone is the text the server holds: nothing would be due.
+    (with-current-buffer (find-file-noselect file)
+      (techo-e2e-set-property "TECHO_TAGS" nil)
+      (goto-char (point-max))
+      (insert "* fixed\n")
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (techo-e2e-check "retry: the tag taken out and a line added, the save lands"
+      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+           (eq (plist-get (techo-sync-record id) :state) 'idle))
+      (techo-e2e-since mark) (techo-sync-record id))
+    (techo-sync-forget file)
+    (let* ((wire (techo-e2e-wire)) (cfile (techo-e2e-file "c.org"))
+           (cid (techo-e2e-new-note "c.org" (concat "#+title: " (make-string 1001 ?x) "\n* body\n")))
+           (bytes (techo-e2e-bytes cfile)))
+      (techo-e2e-check "cancel: c.org's create is held for its title, never sent"
+        (let ((record (techo-sync-record cid)))
+          (and (eq (plist-get record :state) 'queued) (null (plist-get record :ids))))
+        (techo-sync-record cid))
+      (techo-sync-cancel cfile)
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (techo-e2e-check "cancel: c.org is forgotten, its file kept as it was, the person told"
+        (and (null (techo-sync-record cid)) (equal (techo-e2e-bytes cfile) bytes)
+             (not (member (file-truename cfile) (techo-sync-field :enrolled)))
+             (= 1 (techo-e2e-told start "c.org" " is cancelled: its create never left, so nothing \
+was sent; it is no longer synced, and its file is kept as it is\\'")))
+        (techo-sync-record cid))
+      (let ((entries (append (alist-get 'entries (techo-e2e-control "wire" `((since . ,wire)))) nil)))
+        (techo-e2e-check "cancel: the proxy's log shows no request for c.org's node"
+          (and entries (cl-notany (lambda (e) (string-search cid (aref e 1))) entries))
+          entries)))))
 
 ;;;; The restore mark: a real techo restore
 
@@ -2598,7 +2879,9 @@ No poll timer: the round trip polls by hand."
                                                               (plist-get request :url)))
                                                "?"))
                             (cdr (assoc "Techo-Mark" (plist-get request :headers)))
-                            (float-time))
+                            (float-time)
+                            (cdr (assoc "Techo-Request-Id" (plist-get request :headers)))
+                            (secure-hash 'sha256 (or (plist-get request :body) "")))
                       techo-e2e-sent)))
   (run-at-time 0 0.002 #'techo-e2e-tick)
   ;; Before any key: the backup a restore that rolls the keys back takes.
@@ -2622,6 +2905,10 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-techo-at)
     (techo-e2e-content-type)
     (techo-e2e-missing (techo-e2e-trash))
+    (techo-e2e-trash-held)
+    (techo-e2e-held-at-the-proxy)
+    (techo-e2e-archived)
+    (techo-e2e-retry-and-cancel)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)
@@ -2849,11 +3136,16 @@ the feed's end; and no write of this session met a 412."
   (concat "#+title: Kill trash " techo-e2e-scripts "\n* body\n")
   "The text of kt.org before its enrolment.")
 
+(defconst techo-e2e-kills-trash-line "* held while it was trashed\n"
+  "The line the person adds to kt.org while the server has it in its trash (M3a4).")
+
 (defun techo-e2e-kills-trash-text (id)
-  "Return kt.org's text once enrolled, node ID's: enrolment's drawer, no tags line.
-A change of state writes nothing, so the end holds these bytes."
-  (format ":PROPERTIES:\n:ID: %s\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n:END:\n%s"
-          id techo-e2e-kills-trash-plain))
+  "Return kt.org's text at the end, node ID's: enrolment's drawer, no tags line.
+And the person's line, held while the Note was trashed, then sent
+\(slice M3a4).  A change of state writes nothing, and a merge that
+keeps the save neither, so the end holds these bytes."
+  (format ":PROPERTIES:\n:ID: %s\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n:END:\n%s%s"
+          id techo-e2e-kills-trash-plain techo-e2e-kills-trash-line))
 
 (defun techo-e2e-kills-trash-id ()
   "Return the ID of kt.org, from the file or from its local trash; or nil."
@@ -2875,8 +3167,12 @@ run after a kill does again only what is not done yet."
   "The trash trip (M2d1), each step done again unless it is done.
 Log in; make kt.org, its drawer whole, and enrol and save it, which
 creates it; the other device trashes it, and a poll moves it to
-kt.org_trash; untrashes it, and a poll moves it back; trashes and
-deletes it, and a poll moves it to its trash again, gone and purged."
+kt.org_trash; untrashes it, and a poll moves it back.  The other
+device trashes it again; the person adds a line, once, before a poll:
+its PUT meets a 412, the head is read, trashed, and the edit is held;
+untrashed, a poll tells, and a resume sends it, which lands (slice
+M3a4).  Then the other device trashes and deletes it, and a poll moves
+it to its trash again, gone and purged."
   (let ((file (techo-e2e-kills-trash-file)) (id nil))
     (techo-e2e-check "kills: signed in"
       (eq (techo-sync-login (techo-e2e-getenv "EMAIL") (techo-e2e-password)) 'signed-in)
@@ -2907,8 +3203,32 @@ deletes it, and a poll moves it to its trash again, gone and purged."
     (techo-e2e-kills-step id "trashed" 2 "untrash")
     (techo-sync-poll)
     (techo-e2e-kills-wait)
+    ;; An edit held for the server's trash, then sent (slice M3a4).
     (techo-e2e-kills-step id "active" 3 "trash")
-    (techo-e2e-kills-step id "trashed" 4 "delete")
+    (let ((marker (expand-file-name "held-line" (techo-e2e-getenv "DIR"))))
+      (if (file-exists-p marker)
+          (techo-e2e-check "kills: the client lost the person's line in kt.org"
+            (seq-some (lambda (f) (and (file-exists-p f)
+                                       (string-search techo-e2e-kills-trash-line (techo-e2e-bytes f))))
+                      (list file (techo-e2e-kills-trash-file t))))
+        (techo-e2e-kills-visit (lambda ()
+                                 (goto-char (point-max))
+                                 (insert techo-e2e-kills-trash-line)
+                                 (write-region "saved\n" nil marker nil 'silent))
+                               file)))
+    (techo-e2e-kills-wait)
+    (techo-e2e-kills-step id "trashed" 4 "untrash")
+    (techo-sync-poll)
+    (techo-e2e-kills-wait)
+    (when (file-exists-p file) (techo-sync-resume file))
+    (techo-e2e-kills-wait)
+    (let ((node (techo-e2e-node id)))
+      (when (and (eql (alist-get 'revision node) 6) (equal (alist-get 'state node) "active"))
+        (techo-e2e-check "kills: kt.org's held edit landed, once untrashed and resumed"
+          (string-suffix-p techo-e2e-kills-trash-line (alist-get 'body node))
+          node)))
+    (techo-e2e-kills-step id "active" 6 "trash")
+    (techo-e2e-kills-step id "trashed" 7 "delete")
     (techo-sync-poll)
     (techo-e2e-kills-wait)
     (techo-e2e-kills-restore-trip)))
@@ -3117,17 +3437,23 @@ and its other lines stay as the server holds them."
                       (string-replace (techo-e2e-kills-merge-line n)
                                       (techo-e2e-kills-merge-line n text) body)))))
 
-(defun techo-e2e-kills-merge-undo (id revision mine merged)
+(defun techo-e2e-kills-merge-undo (id revision mine merged &optional later)
   "Check node ID's undo record, km.org being the merge of REVISION.
 MINE is the body the person saved before that merge, MERGED the
 merge's: whichever kill the merge crossed, its undo puts back MINE.
 Once the file holds anything else the record may be gone (a save that
-is not the merge drops it), and nothing is checked."
+is not the merge drops it), and nothing is checked.  LATER names the
+markers of the person's later saves (`techo-e2e-kills-merge-marker'):
+once one is there the file may hold another Note though its body and
+title are the merge's, as the empty tag's save makes it (slice M3a4's
+sweep met it, killed right after that save)."
   (let ((value (plist-get (techo-note-project (techo-e2e-bytes (techo-e2e-kills-merge-file)))
                           :value))
         (merge (plist-get (techo-sync-record id) :merge)))
     (when (and (equal (plist-get value :body) merged)
-               (equal (plist-get value :title) techo-e2e-kills-merge-title))
+               (equal (plist-get value :title) techo-e2e-kills-merge-title)
+               (not (seq-some (lambda (name) (file-exists-p (techo-e2e-kills-merge-marker name)))
+                              later)))
       (techo-e2e-check (format "kills: the merge of revision %d undoes to the person's text"
                                revision)
         (and (eql (plist-get merge :revision) revision)
@@ -3144,7 +3470,10 @@ the file, then to the server, `If-Match' the head's revision.  A merge
 after a request given up: the person's empty tag is refused (400),
 its request given up; the other device changes line 8; the person
 takes the tag out and changes line 3: a 412, the head read, the
-given-up request looked up (`unknown_request'), the merge.
+given-up request looked up (`unknown_request'), the merge.  A merge
+into an archived head (slice M3a4): the other device changes line 7
+and archives km.org; the person changes line 1: a 412, the head read,
+archived and taken, the merge sent into the archived Note.
 A settle read: a slice-8 cursor planted once, the other device changes
 line 9 before the poll, and the poll's 410 starts the feed again; the
 read of km.org it makes writes that change into the file.  After each
@@ -3184,7 +3513,8 @@ holds what was typed, and never types it again.  Then a restore
     (techo-e2e-kills-merge-mine 2 "TWO, mine")
     (techo-e2e-kills-wait)
     (techo-e2e-kills-merge-undo id 2 (techo-e2e-kills-merge-body '(2 . "TWO, mine"))
-                                (techo-e2e-kills-merge-body '(2 . "TWO, mine") '(5 . "FIVE, theirs")))
+                                (techo-e2e-kills-merge-body '(2 . "TWO, mine") '(5 . "FIVE, theirs"))
+                                '("tag-empty"))
     ;; A merge after a request given up.  The refused save is made once;
     ;; till the person takes the empty tag out, the file keeps it.
     (let ((marker (techo-e2e-kills-merge-marker "tag-empty"))
@@ -3204,6 +3534,22 @@ holds what was typed, and never types it again.  Then a restore
                                                                 '(5 . "FIVE, theirs"))
                                 (techo-e2e-kills-merge-body '(2 . "TWO, mine") '(3 . "THREE, mine")
                                                             '(5 . "FIVE, theirs") '(8 . "EIGHT, theirs")))
+    ;; A merge into an archived head (slice M3a4): the other device changes
+    ;; line 7, then archives km.org, once; the person changes line 1: a
+    ;; 412, the head read, archived, taken, and the merge lands in it.
+    (techo-e2e-kills-merge-theirs id 7 "SEVEN, theirs")
+    (when (and (equal (alist-get 'state (techo-e2e-node id)) "active")
+               (not (file-exists-p (techo-e2e-kills-merge-marker "mine-1"))))
+      (techo-e2e-check "kills: the other device archives km.org"
+        (eql (techo-e2e-put-away id "archive") 200)))
+    (techo-e2e-kills-merge-mine 1 "ONE, mine")
+    (techo-e2e-kills-wait)
+    (techo-e2e-kills-merge-undo id 7 (techo-e2e-kills-merge-body '(1 . "ONE, mine") '(2 . "TWO, mine")
+                                                                '(3 . "THREE, mine") '(5 . "FIVE, theirs")
+                                                                '(8 . "EIGHT, theirs"))
+                                (techo-e2e-kills-merge-body '(1 . "ONE, mine") '(2 . "TWO, mine")
+                                                            '(3 . "THREE, mine") '(5 . "FIVE, theirs")
+                                                            '(7 . "SEVEN, theirs") '(8 . "EIGHT, theirs")))
     ;; A settle read.  Once: a kill right after the plant's commit plants
     ;; it again.  Its 410 is what this build does, not the guide's promise.
     (unless (file-exists-p planted)
@@ -3212,13 +3558,13 @@ holds what was typed, and never types it again.  Then a restore
     (techo-e2e-kills-merge-theirs id 9 "NINE, theirs")
     (techo-sync-poll)
     (techo-e2e-kills-wait)
-    ;; Checked before the restore's poll, whose revision 7 holds line 9 too.
+    ;; Checked before the restore's poll, whose revision 10 holds line 9 too.
     (unless (file-exists-p (techo-e2e-kills-merge-marker "backed-up"))
       (let ((record (techo-sync-record id)))
-        (techo-e2e-check "kills: the settle read wrote the other device's line 9, revision 6"
+        (techo-e2e-check "kills: the settle read wrote the other device's line 9, revision 9"
           (and (string-search (techo-e2e-kills-merge-line 9 "NINE, theirs")
                               (techo-e2e-bytes file))
-               (eql (plist-get (plist-get record :base) :revision) 6)
+               (eql (plist-get (plist-get record :base) :revision) 9)
                (null (plist-get record :settle)))
           record (techo-e2e-bytes file))))
     (techo-e2e-kills-merge-restore id)))
@@ -3226,10 +3572,10 @@ holds what was typed, and never types it again.  Then a restore
 (defun techo-e2e-kills-merge-restore (id)
   "Restore the server under node ID's Note, km.org, so a settle read takes.
 A backup; the other device changes line 4 and a poll writes it into
-the file, revision 7; the server is restored to the backup, a new mark
-and no revision 7.  A poll then meets it: the feed starts again, and
-the read of km.org shows revision 6 under the new mark while the Note
-held 7 and no edit: `taken', revision 6 written into the file, whose
+the file, revision 10; the server is restored to the backup, a new mark
+and no revision 10.  A poll then meets it: the feed starts again, and
+the read of km.org shows revision 9 under the new mark while the Note
+held 10 and no edit: `taken', revision 9 written into the file, whose
 acknowledgement settles the Note.  Each part once, by its marker; the
 restore's keeps the mark held before it."
   (let ((backed (techo-e2e-kills-merge-marker "backed-up"))
@@ -3244,9 +3590,9 @@ restore's keeps the mark held before it."
       (techo-sync-poll)
       (techo-e2e-kills-wait)
       (let ((record (techo-sync-record id)))
-        (techo-e2e-check "kills: before the restore, km.org holds revision 7, line 4 the other \
+        (techo-e2e-check "kills: before the restore, km.org holds revision 10, line 4 the other \
 device's"
-          (and (eql (plist-get (plist-get record :base) :revision) 7)
+          (and (eql (plist-get (plist-get record :base) :revision) 10)
                (string-search (techo-e2e-kills-merge-line 4 "FOUR, lost to the restore")
                               (techo-e2e-bytes (techo-e2e-kills-merge-file))))
           record))
@@ -3262,10 +3608,10 @@ device's"
     (techo-e2e-kills-wait)))
 
 (defconst techo-e2e-kills-merge-final
-  (list '(2 . "TWO, mine") '(3 . "THREE, mine") '(5 . "FIVE, theirs") '(8 . "EIGHT, theirs")
-        '(9 . "NINE, theirs"))
+  (list '(1 . "ONE, mine") '(2 . "TWO, mine") '(3 . "THREE, mine") '(5 . "FIVE, theirs")
+        '(7 . "SEVEN, theirs") '(8 . "EIGHT, theirs") '(9 . "NINE, theirs"))
   "The lines of km.org changed at the end, each (N . TEXT).
-The person's 2 and 3, the other device's 5, 8 and 9.")
+The person's 1, 2 and 3, the other device's 5, 7, 8 and 9.")
 
 (defun techo-e2e-kills-merge-text (id)
   "Return the bytes of km.org, node ID's, at the merge trip's end.
@@ -3417,8 +3763,9 @@ with its ID and replayed: %S" rid (seq-filter (lambda (e) (equal (alist-get 'rid
 One node, created once.  km.org holds the text this file works out
 \(`techo-e2e-kills-merge-text'), not one copied from a run; the
 server holds the title and the body this file works out, at revision
-6, the six writes the trip makes before the backup, the seventh gone
-with the restore: with the bytes, the evidence that nothing was lost.
+9, the nine changes the trip makes before the backup (the archive
+among them, slice M3a4), the tenth gone with the restore: with the
+bytes, the evidence that nothing was lost.  The node is archived.
 The record is at rest on it, under the restored server's new mark:
 nothing given up, no intent, no review, nothing stopped or to settle.
 The cursor is at the feed's end.  The writes either Emacs sent pass
@@ -3444,19 +3791,20 @@ whole, never killed, sent exactly the trip's wire."
       (and (equal (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) (list id))
            (= 1 (seq-count (lambda (i) (equal (alist-get 'op i) "create")) items)))
       items)
-    (techo-e2e-check "kills: km.org's bytes are the drawer, the title, and lines 2, 3, 5, 8 and \
-9 changed in place"
+    (techo-e2e-check "kills: km.org's bytes are the drawer, the title, and lines 1, 2, 3, 5, 7, \
+8 and 9 changed in place"
       (equal (techo-e2e-bytes file) text)
       (techo-e2e-bytes file) text)
-    (techo-e2e-check "kills: the server holds that title and body at revision 6: six writes, \
-none twice"
+    (techo-e2e-check "kills: the server holds that title and body at revision 9, archived: nine \
+changes, none twice"
       (and (equal (alist-get 'title node) techo-e2e-kills-merge-title)
-           (equal (alist-get 'body node) body)
-           (eql (alist-get 'revision node) 6) (= (length items) 6))
+           (equal (alist-get 'body node) body) (equal (alist-get 'state node) "archived")
+           (eql (alist-get 'revision node) 9) (= (length items) 9))
       node items)
     (techo-e2e-check "kills: the record is at rest at the server's revision, nothing undecided"
       (and (eq (plist-get record :machine) 'upload) (eq (plist-get record :state) 'idle)
            (eql (plist-get (plist-get record :base) :revision) (alist-get 'revision node))
+           (equal (plist-get (plist-get record :base) :state) "archived")
            (not (techo-sync-pending-p record))
            (not (or (plist-get record :in-flight) (plist-get record :owed)
                     (plist-get record :given-up) (plist-get record :intent)
@@ -3486,8 +3834,8 @@ been shown, in order"
       (null replay)
       replay)
     (unless (file-exists-p (expand-file-name "killed" (techo-e2e-getenv "DIR")))
-      (techo-e2e-check "kills: the trip, run whole, crosses both merges, the settle read and \
-the restore"
+      (techo-e2e-check "kills: the trip, run whole, crosses the three merges, the settle read \
+and the restore"
         (equal (seq-drop-while (lambda (r) (not (equal (car r) "PUT"))) (techo-e2e-since 0))
                '(("PUT" "/v1/nodes/ID" 201)
                  ;; A merge after a final 412.
@@ -3497,18 +3845,21 @@ the restore"
                  ("PUT" "/v1/nodes/ID" 400) ("PUT" "/v1/nodes/ID" 412)
                  ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/requests/ID" 404)
                  ("PUT" "/v1/nodes/ID" 200)
+                 ;; A merge into an archived head (M3a4).
+                 ("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+                 ("PUT" "/v1/nodes/ID" 200)
                  ;; The planted 410: latest, the settle read, the page.
                  ("GET" "/v1/changes" 410) ("GET" "/v1/changes/latest" 200)
                  ("GET" "/v1/nodes/ID" 200) ("GET" "/v1/changes" 200)
-                 ;; Revision 7 polled in; then, restored, the page's 410, the
+                 ;; Revision 10 polled in; then, restored, the page's 410, the
                  ;; sync's read, latest, the read that takes, the page.
                  ("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)
                  ("GET" "/v1/changes" 410) ("GET" "/v1/changes/latest" 200)
                  ("GET" "/v1/changes/latest" 200) ("GET" "/v1/nodes/ID" 200)
                  ("GET" "/v1/changes" 200)))
         (techo-e2e-since 0))
-      (techo-e2e-check "kills: the trip, run whole, told the person revision 7 was lost"
-        (cl-some (lambda (l) (string-prefix-p "km.org: the server no longer holds revision 7"
+      (techo-e2e-check "kills: the trip, run whole, told the person revision 10 was lost"
+        (cl-some (lambda (l) (string-prefix-p "km.org: the server no longer holds revision 10"
                                               (nth 2 l)))
                  techo-sync-log)
         (seq-take techo-sync-log 8)))))

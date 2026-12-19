@@ -17,7 +17,8 @@ from mutation_runner import Check, Mutant, Suite, main
 PLANS = Path(__file__).resolve().parent
 ROOT = PLANS.parent
 STORE, SYNC = 'techo-store.el', 'techo-sync.el'
-FILES = ('techo-machine.el', STORE, 'techo-http.el', 'techo-note.el', SYNC, 'test/techo-store-test.el')
+FILES = ('techo-machine.el', 'techo-queue.el', STORE, 'techo-http.el', 'techo-note.el', SYNC,
+         'test/techo-store-test.el')
 ERT = 'store-ert'
 
 OPEN = ("  (let ((problem (techo-store-floor-problem)))\n"
@@ -151,13 +152,13 @@ MUTANTS = (
      '       (when nil\n         (techo-store-put-sync', 'a-restart-ends-every-backoff'),
     (SYNC, 'resume-not-one-event', '(techo-sync--event (lambda () (techo-sync--resume-1 file)))',
      '(progn (techo-sync--open) (techo-sync--resume-1 file))', 'each-event-is-one-transaction-and-sends-after-it'),
-    (SYNC, 'forget-not-one-event', '(techo-sync--event (lambda () (techo-sync--forget-1 file)))',
-     '(progn (techo-sync--open) (techo-sync--forget-1 file))', 'each-event-is-one-transaction-and-sends-after-it'),
+    (SYNC, 'forget-not-one-event', '(techo-sync--event (lambda () (techo-sync--forget-1 file anyway)))',
+     '(progn (techo-sync--open) (techo-sync--forget-1 file anyway))', 'each-event-is-one-transaction-and-sends-after-it'),
     # M1a4: a waiting Note, kept in its record, waits in a later session till its facts change; it says so.
     (SYNC, 'waiting-not-shown', "(when (memq level '(stop wait refused user))",
      "(when (memq level '(stop refused user))", 'a-waiting-note-waits-in-a-later-session-till-a-step-ends-it'),
-    (SYNC, 'waiting-tried-at-each-sign-in', '    (and waiting (techo-sync--may-step-p record)\n         (not (equal',
-     '    (and waiting (techo-sync--may-step-p record)\n         (or t (equal',
+    (SYNC, 'waiting-tried-at-each-sign-in', '         (not (equal (techo-sync-facts record (plist-get waiting :event)',
+     '         (or t (equal (techo-sync-facts record (plist-get waiting :event)',
      'a-waiting-note-waits-in-a-later-session-till-a-step-ends-it'),
     (SYNC, 'waiting-stops-instead',
      '     ((and (plist-get taken :no-row) (memq event techo-sync--client-events))\n',
