@@ -6,7 +6,7 @@ the mark in the models. The shell took it in M1r3
 
 A revision number is true only inside one history of the database. After
 `techo restore`, revision 2 can be other text than the revision 2 the
-client holds. The guide at the pin (`3a37dba`, "The restore mark") gives
+client holds. The guide at the pin (`d05caf1`, "The restore mark") gives
 the database a **mark**, shown on its answers and taken back on writes; a
 write whose mark is not the database's is a `412` `restored`, and nothing
 is written. This note says how the client uses it. The guide is the

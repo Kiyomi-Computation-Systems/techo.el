@@ -549,7 +549,7 @@ The one list for this slice. Each: the sentence to add, why the client
 needs it, what the client does today.
 
 **Answered, and contract at the pin since slice M1r1** (`6c2d7a1`; the pin
-is `3a37dba` since 2026-12-18, `da5e736`, `c2e63f0`, `aab486a`, `fc17c17`, `4b829a3` and `748a236` before it, and each sentence below is unchanged there but the cursor's, which now adds "and never empty"): Q1,
+is `d05caf1` since 2026-12-19, `3a37dba`, `da5e736`, `c2e63f0`, `aab486a`, `fc17c17`, `4b829a3` and `748a236` before it, and each sentence below is unchanged there but the cursor's, which now adds "and never empty"): Q1,
 since `0af1484`: "`updated` changes only when `revision` does." The
 cursor's bound, too: "It is at most 255 characters." Q3, as the server's
 slice 11, in another shape than asked: the mark is its own header, not
