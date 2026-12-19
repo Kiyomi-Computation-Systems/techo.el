@@ -13,17 +13,21 @@
 
 ;;; Commentary:
 
-;; The functional core of the operation queue (`.plans/operations.md'),
-;; part I (slice M3a2): a node's request frozen and sent, its timeouts
-;; and resumes, every answer to it, the reads and lookups that follow a
-;; final 412 or a restore, the rebase of its steps onto a head, and the
-;; restore mark's rule 5 for the node.  It does no I/O and keeps no
-;; state.  The queue table, `techo-machine-queue', is the control:
+;; The functional core of the operation queue (`.plans/operations.md'):
+;; a node's request frozen and sent, its timeouts and resumes, every
+;; answer to it, the reads and lookups that follow a final 412 or a
+;; restore, the rebase of its steps onto a head, and the restore mark's
+;; rule 5 for the node (slice M3a2); a person's commands, refused at
+;; once where the projected state would refuse them, the order of a
+;; node's steps and what each waits on, cancel, retry, a person's
+;; resolution, the queue's re-check, and what another node's step or a
+;; tag command does to a node (slice M3a3).  It does no I/O and keeps
+;; no state.  The queue table, `techo-machine-queue', is the control:
 ;; this file works out the facts its guards name (`techo-queue-facts')
 ;; and the values its effects write (`techo-queue-apply-effects'), and
 ;; `techo-queue-take' takes one event whole.  No production Note runs
-;; on it yet: M3a4 joins it to the shell, and M3a3 adds the user's
-;; commands, cancel, retry and the re-check.
+;; on it yet: M3a4 joins it to the shell.  Edge records and the bulk
+;; tag command are not here: their machines are not tabled.
 ;;
 ;; A record is the node's own, `:machine' `queue':
 ;;
@@ -59,6 +63,18 @@
 ;;
 ;; An event's context, a plist:
 ;;
+;;   :command     a person's command, the event's data: (:op make :id
+;;                :kind :parent :save :status) for a node made;
+;;                (:op promote :id :task :parent :save :task-save) for
+;;                a promotion, given to its Task's `make' and to its
+;;                Note's `promote'; (:op save :save) for a save; (:op OP
+;;                :arg) for a step queued, OP one of
+;;                `techo-queue-commands'.  A cancel, a retry and a
+;;                resolution take none
+;;   :folder      for `recheck-queued', the folder whose move-children
+;;                answer re-checks its children
+;;   :old         for `carrier-marked', the old tag of the tag command
+;;                whose loop finished
 ;;   :records     the other nodes' records
 ;;   :sync        the client's sync record: `:synced', `:suspect'
 ;;   :mark-facts  the mark facts of an answer or a read, worked out by
@@ -77,9 +93,34 @@
 ;;   :rid-new     the request ID a freeze takes
 ;;   :seq         the client's step counter, the store's `:queue-seq'
 ;;
-;; A read, a lookup or an ask reads exactly what `techo-queue-reads'
-;; names; one of them left out of the context stops the step, for
-;; absent is not the server's word.
+;; A read, a lookup, an ask or a person's resolution reads exactly what
+;; `techo-queue-reads' names; one of them left out of the context stops
+;; the step, for absent is not the server's word.  So does a command, a
+;; folder or an old tag the event needs and is not given.
+;;
+;; A step can raise an event on other nodes: a move-children answer
+;; re-checks each child of the folder, a cancel of a create in review
+;; orphans what depends on it, and any step the model follows with
+;; `orphan_waiters' orphans each node at rest waiting on a node now
+;; lost.  `techo-queue-take' names them (`:others'); the shell takes
+;; each in turn, on the records as the step left them.
+;;
+;; The shell's contract, which the model's one event per transition
+;; asks of it:
+;;
+;; - A step's record and the records of the `:others' events it names
+;;   are committed in one transaction: none, or all.
+;; - A promotion is one transaction: its Task's `make', then its
+;;   Note's `promote', given the Task's record and the counter the make
+;;   left.
+;; - An `:others' event raised twice is safe: the second stops, for an
+;;   orphaned node is no longer at rest and a child re-checked has its
+;;   re-check queued already.
+;; - `carrier-marked' is the shell's to raise on each node, with the
+;;   old tag, when a tag command's loop finishes: the core never names
+;;   it, for the tag command is not a node's step.
+;; - The step counter, `:seq', is the store's; a step that queues one
+;;   is given it, or stops.
 ;;
 ;; The model the core is held to is `.plans/check-operations.py': each
 ;; function below names the model's function it follows.  The model's
@@ -98,8 +139,8 @@
 (require 'techo-machine)
 
 (define-error 'techo-queue-error "Techo queue error")
-(define-error 'techo-queue-outside-slice
-              "Not taken by the queue core of slice M3a2" 'techo-queue-error)
+(define-error 'techo-queue-not-tabled
+              "Not an event or an effect of the queue table" 'techo-queue-error)
 (define-error 'techo-queue-no-rule "No rule of the queue for this" 'techo-queue-error)
 (define-error 'techo-queue-not-given
               "A read the step needs was not given, so nothing is decided" 'techo-queue-error)
@@ -137,10 +178,49 @@
             request-id-reused restored)
   "The events of an answer to a node's own request.")
 
+(defconst techo-queue-user-events '(make save promote command cancel retry resolve)
+  "The events of a person's command.")
+
+(defconst techo-queue-other-events '(orphaned recheck-queued carrier-marked)
+  "The events another node's step, or a tag command's loop, raises on a node.")
+
 (defconst techo-queue-events
-  (append '(dispatch timeout resume read look ask restore-learned)
-          techo-queue-answers)
-  "The events this slice's core takes.  M3a3 takes the rest.")
+  (append techo-queue-user-events
+          '(dispatch recheck timeout resume read look ask restore-learned)
+          techo-queue-answers techo-queue-other-events)
+  "The events the core takes: every event of the queue table.")
+
+(defconst techo-queue--orphaning-events
+  (append techo-queue-user-events '(read look ask restore-learned) techo-queue-answers)
+  "The events the model follows with `orphan_waiters'.
+Each node at rest waiting on one lost is then orphaned, the node that
+took the event among them.  A send, a timeout, a resume and a re-check
+are not followed by it.")
+
+(defconst techo-queue-commands
+  '(move done wontdo reopen archive unarchive trash untrash purge folder-purge)
+  "The person's commands that queue a step on a node.")
+
+(defconst techo-queue-folders '("project" "journal")
+  "The kinds of node that hold others.")
+
+(defconst techo-queue-holds
+  '(("project" "project" "journal" "note" "task" "contact") ("journal" "note"))
+  "The kinds each kind of folder may hold; any other kind holds none.")
+
+(defconst techo-queue-life-steps
+  '(("active" . archive) ("archived" . unarchive) ("active" . trash) ("archived" . trash)
+    ("trashed" . untrash))
+  "The lifecycle steps the server takes, each (STATE . OP): a state, a step.
+A pair not here is one the server refuses.  The pairs of the model's
+`LIFE_TABLE'; the state each leaves is `techo-queue-targets''.")
+
+(defconst techo-queue-task-steps
+  '(("TODO" . done) ("WONTDO" . done) ("TODO" . wontdo) ("DONE" . wontdo) ("DONE" . reopen)
+    ("WONTDO" . reopen))
+  "The Task commands the server takes, each (STATUS . OP): a status, a command.
+A pair not here is one the server refuses.  The pairs of the model's
+`TASK_TABLE'; the status each leaves is `techo-queue-targets''.")
 
 ;;;; Values
 
@@ -150,6 +230,21 @@
     (while pairs
       (setq out (plist-put out (pop pairs) (pop pairs))))
     out))
+
+(defun techo-queue--given (plist key what)
+  "Return KEY of PLIST, WHAT the core was given; signal when PLIST has no KEY.
+A datum the core must read and was not given stops the step
+\(`techo-queue-not-given'): nil, when it is given, is a value, such as
+the top level for a parent; absent is never taken for one."
+  (if (plist-member plist key)
+      (plist-get plist key)
+    (signal 'techo-queue-not-given (list what key))))
+
+(defun techo-queue--seq (seq)
+  "Return SEQ, the client's step counter, or signal when it was not given.
+A step queued takes the counter's value, so one with no counter
+stops (`techo-queue-not-given'), never queued at 0."
+  (or seq (signal 'techo-queue-not-given (list 'seq))))
 
 (defun techo-queue--same-p (keys a b)
   "Return non-nil when plists A and B hold `equal' values at each of KEYS."
@@ -285,11 +380,31 @@ to decide; the tags merge as sets."
 
 ;;;; Dependencies and what may go (operations.md E)
 
+(defun techo-queue--index (records)
+  "Return a fresh table of RECORDS by node ID, the first of each ID kept."
+  (let ((index (make-hash-table :test #'equal :size (max 1 (length records)))))
+    (dolist (record records)
+      (let ((id (plist-get record :id)))
+        (unless (gethash id index) (puthash id record index))))
+    index))
+
+(defun techo-queue--indexed (context)
+  "Return CONTEXT with its `:records' indexed by node ID, CONTEXT not changed.
+A record is then found in constant time (`techo-queue--record-of'),
+not by a walk of every record: a step that asks of each node what it
+waits on stays linear in the records.  A CONTEXT indexed already is
+returned as it is."
+  (if (plist-get context :index)
+      context
+    (append (list :index (techo-queue--index (plist-get context :records))) context)))
+
 (defun techo-queue--record-of (id record context)
-  "Return the record of node ID: RECORD's own, or one of CONTEXT's `:records'."
-  (if (equal id (plist-get record :id))
-      record
-    (seq-find (lambda (other) (equal (plist-get other :id) id)) (plist-get context :records))))
+  "Return the record of node ID: RECORD's own, or one of CONTEXT's `:records'.
+By CONTEXT's `:index' when it has one (`techo-queue--indexed')."
+  (cond ((equal id (plist-get record :id)) record)
+        ((plist-get context :index) (gethash id (plist-get context :index)))
+        (t (seq-find (lambda (other) (equal (plist-get other :id) id))
+                     (plist-get context :records)))))
 
 (defun techo-queue--known-p (id record context)
   "Return non-nil when node ID's create is answered and the node is not gone.
@@ -377,6 +492,176 @@ condition.  CONTEXT as `techo-queue-condition' has it.  The model's
          (throw 'done (cons nil why)))
         (cons nil 'done)))))
 
+(defun techo-queue--event-taken (record event context)
+  "Return the event RECORD takes for EVENT, with CONTEXT.
+A dispatch with a re-check due is the re-check: it reads, and sends
+nothing (`techo-queue--recheck-due').  Any other event is itself."
+  (if (and (eq event 'dispatch) (techo-queue--recheck-due record context)) 'recheck event))
+
+(defun techo-queue--recheck-due (record context)
+  "Return how RECORD's re-check is due now, or nil when none is.
+`settled' for a review a late answer settled, which the queue
+re-checks before any other step of the node (operations.md I);
+`queued' for a re-check a move-children answer queued, the step
+RECORD may send now.  CONTEXT as `techo-queue-eligible' has it.  The
+model's `dispatches', for a re-check."
+  (pcase (plist-get record :state)
+    ('review (and (plist-get record :settled) 'settled))
+    ('idle (and (eq (plist-get (car (techo-queue-eligible record context)) :op) 'recheck)
+                'queued))))
+
+(defun techo-queue--holds-purge-p (record)
+  "Return non-nil when RECORD has a purge still to do.
+The model's `holds_purge'."
+  (techo-queue--has-op-p (techo-queue-steps record) 'purge))
+
+(defun techo-queue-projected (record)
+  "Return RECORD's node projected: as the work it has still to do will leave it.
+From its base, or, with none, from a node of its kind not yet made:
+revision 0, active, under no parent, with no content, a Task with the
+status it is made with.  Then each step's effect in turn: the frozen
+step's while it is out, then the queue's.  RECORD is not changed.
+The model's `projected'."
+  (seq-reduce #'techo-queue-effect (techo-queue-steps record)
+              (or (plist-get record :base)
+                  (list :kind (plist-get record :kind) :revision 0 :state "active" :parent nil
+                        :text "" :mentions nil :tags nil :status (plist-get record :task-status)))))
+
+(defun techo-queue-lost-p (id record context)
+  "Return non-nil when node ID will never meet a condition others wait on.
+It has no record, or it is purged, dead or watched.  ID nil, the top
+level, is never lost.  RECORD and CONTEXT as `techo-queue--record-of'
+has them; RECORD may be nil.  The model's `lost'."
+  (and id
+       (let ((other (techo-queue--record-of id record context)))
+         (or (null other) (memq (plist-get other :state) '(purged dead watch))))))
+
+(defun techo-queue--depends (record step)
+  "Return the node STEP of RECORD waits on (operations.md E), or nil.
+A create's, a move's or a move-children's new parent; the Task a
+promotion's content waits on.  The model's `depends'."
+  (pcase (plist-get step :op)
+    ((or 'create 'move 'children) (plist-get step :arg))
+    ('replace (plist-get record :dependency))))
+
+(defun techo-queue--into-p (id step)
+  "Return non-nil when STEP is a create, a move or a move-children into node ID."
+  (and (memq (plist-get step :op) '(create move children)) (equal (plist-get step :arg) id)))
+
+(defun techo-queue--every (record context)
+  "Return RECORD, when there is one, and CONTEXT's `:records': every node."
+  (append (and record (list record)) (plist-get context :records) nil))
+
+(defun techo-queue-dependants (id record context)
+  "Return the IDs of the other nodes waiting on node ID, a fresh sorted list.
+A node with a create, a move or a move-children into ID still to do,
+or a promotion's content queued waiting on ID's create.  A purge is
+refused at the command while one does, and so is a cancel of ID's
+create.  RECORD and CONTEXT's `:records' are every node.  The model's
+`dependants'."
+  (let ((out nil))
+    (dolist (other (techo-queue--every record context))
+      (let ((other-id (plist-get other :id)))
+        (when (and (not (equal other-id id))
+                   (or (seq-some (lambda (step) (techo-queue--into-p id step))
+                                 (techo-queue-steps other))
+                       (and (equal (plist-get other :dependency) id)
+                            (techo-queue--has-op-p (plist-get other :queue) 'replace))))
+          (cl-pushnew other-id out :test #'equal))))
+    (sort out #'string<)))
+
+(defun techo-queue--dependants-on (id record context)
+  "Return the nodes waiting on node ID's create, or with a step into it.
+A fresh sorted list; RECORD and CONTEXT's `:records' are every node.
+The model's `dependants_on', which a cancel in review orphans."
+  (let ((out nil))
+    (dolist (other (techo-queue--every record context))
+      (when (or (seq-some (lambda (step) (techo-queue--into-p id step)) (techo-queue-steps other))
+                (equal (plist-get other :dependency) id))
+        (cl-pushnew (plist-get other :id) out :test #'equal)))
+    (sort out #'string<)))
+
+(defun techo-queue--waits-on-lost-p (record context)
+  "Return non-nil when RECORD, at rest, has a step queued waiting on a node lost.
+CONTEXT's `:records' are the other nodes."
+  (and (eq (plist-get record :state) 'idle)
+       (seq-some (lambda (step)
+                   (techo-queue-lost-p (techo-queue--depends record step) record context))
+                 (plist-get record :queue))))
+
+(defun techo-queue-orphan (record context)
+  "Return RECORD orphaned, when at rest a step of it waits on a node lost.
+Orphaned is a review, `orphaned', for the person to cancel the step
+or point it elsewhere: waiting on a node lost is never an end
+\(operations.md E).  Any other record is RECORD as it is.  CONTEXT's
+`:records' are the other nodes.  RECORD is not changed.  The model's
+`orphan_waiters', for one node."
+  (if (techo-queue--waits-on-lost-p record context)
+      (techo-queue--put record :state 'review :reason 'orphaned)
+    record))
+
+(defun techo-queue--holds-kind-p (folder kind)
+  "Return non-nil when a node of kind FOLDER may hold a node of KIND."
+  (member kind (cdr (assoc folder techo-queue-holds))))
+
+(defun techo-queue--loop-p (id parent record context)
+  "Return non-nil when node ID is PARENT or above it in the projected tree.
+Each node's parent is its projected one; a node with no record ends
+the climb.  RECORD and CONTEXT as `techo-queue--record-of' has them."
+  (let ((node parent) (seen nil) (loop nil))
+    (while (and node (not loop) (not (member node seen)))
+      (if (equal node id)
+          (setq loop t)
+        (push node seen)
+        (let ((other (techo-queue--record-of node record context)))
+          (setq node (and other (plist-get (techo-queue-projected other) :parent))))))
+    loop))
+
+(defun techo-queue-precheck (record op arg context)
+  "Return why the person's command OP, with ARG, on RECORD is refused, or nil.
+A step the projected state (the base, then the frozen step, then the
+queue) would refuse is refused when the person gives it, not queued
+\(operations.md C).  The reasons: `no-node', no record, or one dead,
+purged, watched or stopped; `purge-queued', anything after a purge;
+for a move, `trashed', `no-parent' (none, or one with a purge
+queued), `kind' (a parent that cannot hold it) or `loop' (a parent
+it is above); for a Task command, `not-a-task', `trashed' or
+`status' (a status the command cannot leave); for a lifecycle step,
+`state'; for a purge or a folder purge, `depended-on', while another
+node's step depends on it; for a purge, `state' (not trashed); for a
+folder purge, `kind' (no folder).  OP is one of
+`techo-queue-commands'.  CONTEXT's `:records' are the other nodes.
+The model's `precheck'."
+  (let ((id (plist-get record :id))
+        (kind (plist-get record :kind)))
+    (cond
+     ((or (null record) (memq (plist-get record :state) '(dead purged watch stopped))) 'no-node)
+     ((techo-queue--holds-purge-p record) 'purge-queued)
+     (t
+      (let ((projected (techo-queue-projected record)))
+        (cond
+         ((eq op 'move)
+          (let ((parent (and arg (techo-queue--record-of arg record context))))
+            (cond ((equal (plist-get projected :state) "trashed") 'trashed)
+                  ((null arg) nil)
+                  ((or (null parent) (techo-queue--holds-purge-p parent)) 'no-parent)
+                  ((not (techo-queue--holds-kind-p
+                         (plist-get (techo-queue-projected parent) :kind) kind))
+                   'kind)
+                  ((techo-queue--loop-p id arg record context) 'loop))))
+         ((memq op '(done wontdo reopen))
+          (cond ((not (equal kind "task")) 'not-a-task)
+                ((equal (plist-get projected :state) "trashed") 'trashed)
+                ((not (member (cons (plist-get projected :status) op) techo-queue-task-steps))
+                 'status)))
+         ((memq op '(archive unarchive trash untrash))
+          (unless (member (cons (plist-get projected :state) op) techo-queue-life-steps)
+            'state))
+         ((and (memq op '(purge folder-purge)) (techo-queue-dependants id record context))
+          'depended-on)
+         ((eq op 'purge) (unless (equal (plist-get projected :state) "trashed") 'state))
+         ((eq op 'folder-purge) (unless (member kind techo-queue-folders) 'kind))))))))
+
 ;;;; The model's steps on one record
 
 (defun techo-queue--projected-content (record)
@@ -393,7 +678,8 @@ A replace is queued, at SEQ, while the latest save differs from the
 content the server will hold once the frozen request lands, and
 leaves when the difference is gone; a cancelled node has none.  SEQ
 is the client's step counter, moved on when the slot takes its
-value.  A node dead, purged, watched or stopped is as it was.
+value; nil, not given, stops a slot to queue (`techo-queue--seq').  A
+node dead, purged, watched or stopped is as it was.
 Nothing is changed.  The model's `with_slot'."
   (if (memq (plist-get record :state) '(dead purged watch stopped))
       (cons record seq)
@@ -403,7 +689,7 @@ Nothing is changed.  The model's `with_slot'."
            (save (plist-get record :save))
            (want (and projected save (not (plist-get record :cancelled))
                       (not (techo-queue--same-p '(:text :mentions :tags) save projected)))))
-      (cond ((and want (not has))
+      (cond ((and want (not has) (techo-queue--seq seq))
              (cons (techo-queue--put record :queue
                                      (append queue (list (techo-queue--step 'replace nil seq))))
                    (1+ seq)))
@@ -431,7 +717,8 @@ whole.  The model's `settle'."
          (base (plist-get record :base)))
     (when (and (plist-get record :cancelled) base
                (not (equal (plist-get base :state) "trashed"))
-               (not (techo-queue--has-op-p (plist-get record :queue) 'trash 'purge)))
+               (not (techo-queue--has-op-p (plist-get record :queue) 'trash 'purge))
+               (techo-queue--seq seq))
       (setq record (techo-queue--put record :queue
                                      (append (plist-get record :queue)
                                              (list (techo-queue--step 'trash nil seq))))
@@ -554,15 +841,17 @@ The model's `freeze'."
 
 (defun techo-queue--dispatched (record context)
   "Return RECORD with the step it may send now frozen, CONTEXT the event's.
-Nothing while a sync is due.  The model's `dispatches', for one node."
+Nothing while a sync is due.  A re-check due is no send: the dispatch
+is the re-check's (`techo-queue--event-taken').  The model's
+`dispatches', for one node."
   (if (techo-queue--syncing-p context)
       record
     (let ((step (car (techo-queue-eligible record context))))
       (unless step
         (signal 'techo-queue-no-rule (list 'dispatch (cdr (techo-queue-eligible record context)))))
-      ;; The model reads a re-check, never sends it: M3a3's event.
+      ;; A re-check is read, never sent: the dispatch is the re-check's.
       (when (eq (plist-get step :op) 'recheck)
-        (signal 'techo-queue-outside-slice (list 'dispatch 'recheck)))
+        (signal 'techo-queue-no-rule (list 'dispatch 'recheck)))
       (unless (or (eq (plist-get step :op) 'children) (plist-get context :rid-new))
         (signal 'techo-queue-no-rule (list 'dispatch 'no-request-id)))
       (techo-queue--freeze record step (plist-get context :rid-new)
@@ -1062,6 +1351,360 @@ The model's `watch'."
                  (throw 'done (cons (techo-queue--put record :state 'dead :given-up nil) seq))))))
       (cons record seq))))
 
+;;;; A person's commands (operations.md C, F, J)
+
+(defun techo-queue--command (context)
+  "Return CONTEXT's command, the person's, or signal `techo-queue-not-given'."
+  (or (plist-get context :command) (signal 'techo-queue-not-given (list 'command))))
+
+(defun techo-queue--queue-step (record step seq)
+  "Return (RECORD . SEQ), STEP queued last in RECORD at SEQ, the counter moved on.
+The model's `queue_step'."
+  (techo-queue--seq seq)
+  (cons (techo-queue--put record :queue (append (plist-get record :queue)
+                                                (list (techo-queue--put step :seq seq))))
+        (1+ seq)))
+
+(defun techo-queue--make-refused-p (kind parent context)
+  "Return non-nil when a node of KIND made under PARENT is refused at the command.
+PARENT is none of ours, cannot hold KIND, or has a purge queued; nil,
+the top level, refuses nothing.  CONTEXT's `:records' are the nodes."
+  (and parent
+       (let ((folder (techo-queue--record-of parent nil context)))
+         ;; A parent with no record has no kind, and holds none.
+         (or (not (techo-queue--holds-kind-p (plist-get folder :kind) kind))
+             (techo-queue--holds-purge-p folder)))))
+
+(defun techo-queue--made (seq context)
+  "Return (RECORD . SEQ) for the node of CONTEXT's command, or (nil . SEQ).
+A make: the node's record, its save as given, its create queued at
+SEQ, its base read under the mark synced to; but nothing when the
+parent refuses it at the command (`techo-queue--make-refused-p').  A
+promotion's Task: made the same way, a Task to do, its parent
+unchecked (operations.md E).  The model's `user', for `make' and for
+`promote''s Task."
+  (let* ((command (techo-queue--command context))
+         (promote (eq (plist-get command :op) 'promote))
+         (kind (if promote "task" (techo-queue--given command :kind 'command)))
+         (parent (techo-queue--given command :parent 'command)))
+    (if (and (not promote) (techo-queue--make-refused-p kind parent context))
+        (cons nil seq)
+      (techo-queue--queue-step
+       (list :id (techo-queue--given command (if promote :task :id) 'command)
+             :machine 'queue :kind kind :base nil
+             :save (techo-queue--given command (if promote :task-save :save) 'command) :queue nil
+             :state 'idle :attempt nil :sends 0 :given-up nil :reason nil :true-base nil
+             :head nil :copy nil :freezes 0 :dependency nil
+             :task-status (if promote "TODO" (techo-queue--given command :status 'command))
+             :cancelled nil :settled nil :loops 0 :base-mark (techo-queue--synced context)
+             :held nil :landing-taken nil)
+       (techo-queue--step 'create parent) seq))))
+
+(defun techo-queue--saved (record seq context)
+  "Return (RECORD . SEQ) after a save of CONTEXT's command: the latest save.
+The content slot is made whole at SEQ.  A node with no record, or
+dead, purged, watched, stopped or cancelled, takes no save: signal
+`techo-queue-no-rule'.  The model's `user', for `save'."
+  (let ((command (techo-queue--command context)))
+    (when (or (null record) (memq (plist-get record :state) '(dead purged watch stopped))
+              (plist-get record :cancelled))
+      (signal 'techo-queue-no-rule (list 'save (plist-get record :state))))
+    (techo-queue-with-slot (techo-queue--put record :save (techo-queue--given command :save 'command))
+                           seq)))
+
+(defun techo-queue--promoted (record seq context)
+  "Return (RECORD . SEQ), RECORD's Note promoted by CONTEXT's command.
+Its save stripped as given, its next content step waiting on the
+Task's create, the content slot made whole at SEQ, the counter the
+Task's make left.  The model's `user', for `promote''s Note."
+  (let ((command (techo-queue--command context)))
+    (unless record (signal 'techo-queue-no-rule (list 'promote 'none)))
+    (techo-queue-with-slot (techo-queue--put record
+                                             :save (techo-queue--given command :save 'command)
+                                             :dependency (techo-queue--given command :task 'command))
+                           seq)))
+
+(defun techo-queue--commanded (record seq context)
+  "Return (RECORD . SEQ) after CONTEXT's command queues a step on RECORD.
+Refused at the command (`techo-queue-precheck'), nothing changes.  A
+folder purge is one compound, its steps sharing the group SEQ: untrash
+first when the folder is projected trashed, then move-children to its
+own parent, trash, and DELETE, which keeps the loop's target.  Any
+other command queues its step, a move with its new parent.  Each step
+takes the counter's next value.  The model's `user', for a command."
+  (let* ((command (techo-queue--command context))
+         (op (plist-get command :op))
+         (arg (and (eq op 'move) (techo-queue--given command :arg 'command))))
+    (unless (memq op techo-queue-commands)
+      (signal 'techo-queue-no-rule (list 'command op)))
+    (cond
+     ((techo-queue-precheck record op arg context) (cons record seq))
+     ((eq op 'folder-purge)
+      (let* ((projected (techo-queue-projected record))
+             (parent (plist-get projected :parent))
+             (out (cons record seq)))
+        (dolist (step (append (and (equal (plist-get projected :state) "trashed")
+                                   (list (techo-queue--step 'untrash nil 0 seq)))
+                              (list (techo-queue--step 'children parent 0 seq)
+                                    (techo-queue--step 'trash nil 0 seq)
+                                    (techo-queue--step 'purge parent 0 seq))))
+          (setq out (techo-queue--queue-step (car out) step (cdr out))))
+        out))
+     (t (techo-queue--queue-step record (techo-queue--step op arg) seq)))))
+
+(defun techo-queue--cancel-review (record seq)
+  "Return (RECORD . SEQ) after a cancel of RECORD's create in review.
+Never sent, or an `identity' review not settled (the node is not
+ours): dropped, nil.  An `unresolved' review not settled: a copy of
+ours may have made the node, so it is watched, its frozen request
+given up with the others.  Any other review is ours: it ends as it
+would, and its trash follows.  The model's `cancel_review', for the
+node; what depends on it is orphaned (`techo-queue-others')."
+  (let ((reason (plist-get record :reason))
+        (settled (plist-get record :settled))
+        (attempt (plist-get record :attempt))
+        (given-up (plist-get record :given-up)))
+    (cons (cond
+           ((and (zerop (or (plist-get record :freezes) 0)) (null attempt) (null given-up)) nil)
+           ((and (eq reason 'identity) (not settled)) nil)
+           ((and (eq reason 'unresolved) (not settled))
+            (techo-queue--put record :state 'watch :given-up (append given-up (and attempt (list attempt)))
+                              :attempt nil :queue nil :cancelled t :save nil))
+           (t (techo-queue--put record :cancelled t
+                                :queue (seq-remove (lambda (step) (eq (plist-get step :op) 'replace))
+                                                   (plist-get record :queue)))))
+          seq)))
+
+(defun techo-queue--cancelled (record seq context)
+  "Return (RECORD . SEQ) after the person cancels RECORD's step (operations.md F).
+A refused step that is no create is dropped with the rest of its
+compound.  An orphaned step is dropped.  Any other cancel is of a
+create: in review, `techo-queue--cancel-review'; refused while
+another node's step depends on it (nothing changes); never sent,
+dropped, nil; refused or at rest with nothing frozen, watched; frozen,
+it runs to its answer, cancelled, and its trash follows.  A node with
+no record, cancelled already, or known and none of these, takes no
+cancel: signal `techo-queue-no-rule'.  CONTEXT's `:records' are the
+other nodes.  The model's `cancel'."
+  (let ((state (plist-get record :state))
+        (queue (plist-get record :queue))
+        (base (plist-get record :base)))
+    (cond
+     ((or (null record) (plist-get record :cancelled))
+      (signal 'techo-queue-no-rule (list 'cancel state)))
+     ((and (eq state 'refused) queue (not (eq (plist-get (car queue) :op) 'create)))
+      (let ((grp (plist-get (car queue) :grp)))
+        (techo-queue-with-slot
+         (techo-queue--put record :state 'idle :reason nil
+                           :queue (seq-remove (lambda (step) (and grp (eql (plist-get step :grp) grp)))
+                                              (cdr queue)))
+         seq)))
+     ((and (eq state 'review) (eq (plist-get record :reason) 'orphaned) base)
+      (techo-queue-with-slot
+       (techo-queue--put record :state 'idle :reason nil
+                         :queue (seq-remove (lambda (step)
+                                              (techo-queue-lost-p (techo-queue--depends record step)
+                                                                  record context))
+                                            queue))
+       seq))
+     (base (signal 'techo-queue-no-rule (list 'cancel 'known)))
+     ((eq state 'review) (techo-queue--cancel-review record seq))
+     ((techo-queue-dependants (plist-get record :id) record context) (cons record seq))
+     ((and (eq state 'idle) (null (plist-get record :attempt)) (null (plist-get record :given-up))
+           (zerop (or (plist-get record :freezes) 0)))
+      (cons nil seq))
+     ((and (memq state '(refused idle)) (null (plist-get record :attempt)))
+      (cons (techo-queue--put record :state 'watch :queue nil :cancelled t :save nil) seq))
+     (t (cons (techo-queue--put record :cancelled t
+                                :queue (seq-remove (lambda (step) (eq (plist-get step :op) 'replace))
+                                                   queue))
+              seq)))))
+
+(defun techo-queue--retried (record)
+  "Return RECORD's refused step released by the person's retry, at rest.
+Its next dispatch freezes it with a new ID.  Any other record takes
+no retry: signal `techo-queue-no-rule'.  The model's `user', for
+`retry'."
+  (unless (eq (plist-get record :state) 'refused)
+    (signal 'techo-queue-no-rule (list 'retry (plist-get record :state))))
+  (techo-queue--put record :state 'idle :reason nil))
+
+(defun techo-queue--field-of (op)
+  "Return the field of a step of OP: `state', `parent' or `status'; or nil."
+  (let ((field (alist-get op techo-queue-fields)))
+    (and field (intern (substring (symbol-name field) 1)))))
+
+(defun techo-queue--resolved (record seq context)
+  "Return (RECORD . SEQ) once the person resolves RECORD's review (J).
+The head as CONTEXT's read has it now is taken: gone, the node is
+gone; for `has_children', the folder purge goes on; for any other,
+the steps on the field in question and a create are dropped, the
+others kept, the head is the base, and its content is the save for a
+prose review.  A review settled is the queue's, one `orphaned' is
+cancelled or pointed elsewhere, and any other record has no review:
+signal `techo-queue-no-rule'.  The model's `resolve'."
+  (let ((reason (plist-get record :reason)))
+    (unless (and (eq (plist-get record :state) 'review) (not (plist-get record :settled)))
+      (signal 'techo-queue-no-rule (list 'resolve (plist-get record :state))))
+    (let ((head (techo-queue--live context)))
+      (cond
+       ((null head) (cons (techo-queue--gone record) seq))
+       ((eq reason 'orphaned) (signal 'techo-queue-no-rule (list 'resolve 'orphaned)))
+       ((eq reason 'has_children) (cons (techo-queue--put record :state 'idle :reason nil) seq))
+       (t (techo-queue--settle
+           (techo-queue--put record :base head
+                             :queue (seq-remove (lambda (step)
+                                                  (or (eq (plist-get step :op) 'create)
+                                                      (eq (techo-queue--field-of
+                                                           (plist-get step :op))
+                                                          reason)))
+                                                (plist-get record :queue))
+                             :save (if (eq reason 'prose)
+                                       (techo-queue--content head)
+                                     (plist-get record :save))
+                             :given-up nil :attempt nil :true-base nil :head nil :reason nil)
+           seq (techo-queue--synced context)))))))
+
+;;;; The re-check (I) and other nodes' events
+
+(defun techo-queue--rechecked (record context)
+  "Return RECORD re-checked by the queue, to read and then Decide once.
+A review settled is read from the true base it learnt, or its base;
+a re-check queued is read from the base, its step done.  RECORD with
+none due (`techo-queue--recheck-due') signals `techo-queue-no-rule'.
+CONTEXT as `techo-queue-eligible' has it.  The model's `dispatches',
+for a re-check."
+  (pcase (techo-queue--recheck-due record context)
+    ('settled
+     (let ((record (techo-queue--put record :state 'read :head nil :reason nil)))
+       (if (or (plist-get record :true-base) (plist-get record :copy))
+           record
+         (techo-queue--put record :true-base (plist-get record :base)))))
+    ('queued
+     (let ((step (car (techo-queue-eligible record context))))
+       (techo-queue--put record :state 'read :true-base (plist-get record :base) :head nil
+                         :queue (seq-remove (lambda (other) (eq other step))
+                                            (plist-get record :queue)))))
+    (_ (signal 'techo-queue-no-rule (list 'recheck (plist-get record :state))))))
+
+(defun techo-queue--orphan-due-p (record context)
+  "Return non-nil when RECORD, at rest, depends on a node lost or cancelled.
+The nodes it depends on: the new parent of a create, a move or a
+move-children of its steps, and the Task a promotion waits on.  One
+lost orphans it, the model's `orphan_waiters'; a create cancelled in
+review orphans what depends on it, the model's `cancel_review': the
+union of the two.  CONTEXT's `:records' are the other nodes, as they
+are after the step that raised the orphan."
+  (and (eq (plist-get record :state) 'idle)
+       (seq-some (lambda (id)
+                   (or (techo-queue-lost-p id record context)
+                       (plist-get (techo-queue--record-of id record context) :cancelled)))
+                 (delq nil (cons (plist-get record :dependency)
+                                 (mapcar (lambda (step)
+                                           (and (memq (plist-get step :op) '(create move children))
+                                                (plist-get step :arg)))
+                                         (techo-queue-steps record)))))))
+
+(defun techo-queue--orphaned (record context)
+  "Return RECORD, at rest, orphaned: a node it depends on is lost (E).
+Or a create it depends on was cancelled in review.  Any other record
+takes no such event, not at rest, or no longer depending on a node
+lost, as when an orphan arrives after the node recovered: signal
+`techo-queue-no-rule', a stop, for the model raises none then
+\(`techo-queue--orphan-due-p').  CONTEXT's `:records' are the other
+nodes after the step that raised it.  The model's `orphan' and
+`orphan_waiters', for one node another node's step orphans
+\(`techo-queue-others')."
+  (unless (techo-queue--orphan-due-p record context)
+    (signal 'techo-queue-no-rule (list 'orphaned (plist-get record :state))))
+  (techo-queue--put record :state 'review :reason 'orphaned))
+
+(defun techo-queue--child-p (record folder)
+  "Return non-nil when RECORD is a child the queue re-checks under FOLDER.
+Its base is under FOLDER, it is not dead, purged or watched, and no
+re-check is queued for it already."
+  (let ((base (plist-get record :base)))
+    (and base (equal (plist-get base :parent) folder)
+         (not (memq (plist-get record :state) '(dead purged watch)))
+         (not (techo-queue--has-op-p (plist-get record :queue) 'recheck)))))
+
+(defun techo-queue--recheck-queued (record context)
+  "Return RECORD with a re-check queued first: CONTEXT's `:folder' moved children.
+A move-children answer names no child, and one lost cannot be
+replayed, so every child under the folder is read again (E).  A
+record that is no such child takes no re-check: signal
+`techo-queue-no-rule'.  The model's `on_children', for a child."
+  (let ((folder (or (plist-get context :folder) (signal 'techo-queue-not-given (list 'folder)))))
+    (unless (techo-queue--child-p record folder)
+      (signal 'techo-queue-no-rule (list 'recheck-queued folder)))
+    (techo-queue--put record :queue (cons (techo-queue--step 'recheck)
+                                          (plist-get record :queue)))))
+
+(defun techo-queue--carrier-marked (record context)
+  "Return RECORD with each request carrying CONTEXT's `:old' tag marked a carrier.
+Its frozen request and each given up whose body's tags hold the old
+name, recorded before the tag command's loop finished (H).  The
+model's `on_bulk', for one node."
+  (unless (plist-member context :old) (signal 'techo-queue-not-given (list 'old)))
+  (let ((old (plist-get context :old)))
+    (cl-flet ((mark (request)
+                (if (and request (member old (plist-get (plist-get request :body) :tags)))
+                    (techo-queue--put request :carrier t)
+                  request)))
+      (techo-queue--put record :attempt (mark (plist-get record :attempt))
+                        :given-up (mapcar #'mark (plist-get record :given-up))))))
+
+(defun techo-queue--answer-to-children-p (record context)
+  "Return non-nil when CONTEXT's answer to RECORD's move-children call is taken.
+Not set aside for its mark, nor a 412 `restored', on a node not
+dead, purged or stopped: as `techo-queue--answered' takes it."
+  (let ((answer (plist-get context :answer))
+        (attempt (plist-get record :attempt)))
+    (and attempt (eq (techo-queue--op attempt) 'children)
+         (equal (plist-get attempt :rid) (plist-get answer :rid))
+         (memq (plist-get record :state) '(out stalled))
+         (not (seq-intersection (plist-get context :mark-facts) '(syncing mark-old mark-new)))
+         (not (equal (plist-get answer :code) "restored")))))
+
+(defun techo-queue-others (record event context after)
+  "Return the events other nodes take next because of EVENT on RECORD, in order.
+Each is (ID EVENT . MORE), MORE what the event's context needs beyond
+the records.  AFTER is RECORD after the step.  A move-children answer
+taken re-checks each child under the folder (`recheck-queued', with
+the folder); a cancel of a create in review orphans each node at rest
+depending on it; and after an event of `techo-queue--orphaning-events'
+each other node at rest waiting on a node now lost is orphaned.  A
+node may take two events, a re-check and then an orphan, never one
+event twice.  CONTEXT's `:records' are the other nodes before the
+step.  The model's `on_children', `cancel_review' and
+`orphan_waiters'."
+  (let* ((id (or (plist-get record :id) (plist-get after :id)))
+         (others (sort (copy-sequence (plist-get context :records))
+                       (lambda (a b) (string< (plist-get a :id) (plist-get b :id)))))
+         (now (techo-queue--indexed (list :records (append (and after (list after)) others nil))))
+         (seen (make-hash-table :test #'equal))
+         (out nil))
+    (cl-flet ((raise (one)
+                (unless (gethash one seen)
+                  (puthash one t seen)
+                  (push one out))))
+      (when (and (memq event techo-queue-answers)
+                 (techo-queue--answer-to-children-p record context))
+        (dolist (other others)
+          (when (techo-queue--child-p other id)
+            (raise (list (plist-get other :id) 'recheck-queued :folder id)))))
+      (when (and (eq event 'cancel) (eq (plist-get record :state) 'review)
+                 (null (plist-get record :base)))
+        (dolist (other-id (techo-queue--dependants-on id record context))
+          (let ((other (techo-queue--record-of other-id nil context)))
+            (when (eq (plist-get other :state) 'idle)
+              (raise (list other-id 'orphaned))))))
+      (when (memq event techo-queue--orphaning-events)
+        (dolist (other others)
+          (when (techo-queue--waits-on-lost-p other now)
+            (raise (list (plist-get other :id) 'orphaned))))))
+    (nreverse out)))
+
 ;;;; Facts
 
 (defun techo-queue--decide-facts (record true-base head)
@@ -1227,26 +1870,86 @@ The model's `queue_answer_facts' in `.plans/machine_traces.py'."
           (add 'step-own))))
     (nreverse facts)))
 
+(defun techo-queue--make-facts (context)
+  "Return the facts of a make of CONTEXT's command.
+Its parent refuses it at the command, or is lost, so the node is
+orphaned at once; a promotion's Task is never refused."
+  (let* ((command (techo-queue--command context))
+         (parent (techo-queue--given command :parent 'command)))
+    (cond ((and (not (eq (plist-get command :op) 'promote))
+                (techo-queue--make-refused-p (techo-queue--given command :kind 'command) parent
+                                             context))
+           (list 'refused-at-command))
+          ((techo-queue-lost-p parent nil context) (list 'waits-on-lost)))))
+
+(defun techo-queue--command-facts (record context)
+  "Return the facts of CONTEXT's command on RECORD.
+Refused at the command, or, queued, waiting on a node lost: a move's
+new parent, a folder purge's target."
+  (let* ((command (techo-queue--command context))
+         (op (plist-get command :op))
+         (arg (and (eq op 'move) (techo-queue--given command :arg 'command))))
+    (cond ((techo-queue-precheck record op arg context) (list 'refused-at-command))
+          ((techo-queue-lost-p (pcase op
+                                 ('move arg)
+                                 ('folder-purge (plist-get (techo-queue-projected record) :parent)))
+                               record context)
+           (list 'waits-on-lost)))))
+
+(defun techo-queue--cancel-facts (record context)
+  "Return the facts of a cancel of RECORD, CONTEXT's `:records' the other nodes."
+  (let ((state (plist-get record :state))
+        (queue (plist-get record :queue))
+        (reason (plist-get record :reason))
+        (settled (plist-get record :settled))
+        (facts nil))
+    (when (and (eq state 'refused) queue (not (eq (plist-get (car queue) :op) 'create)))
+      (push 'refused-step facts))
+    (when (and (eq state 'review) (eq reason 'orphaned) (plist-get record :base))
+      (push 'orphaned-review facts))
+    (when (plist-get record :base) (push 'has-base facts))
+    (when (and (zerop (or (plist-get record :freezes) 0)) (null (plist-get record :attempt))
+               (null (plist-get record :given-up)))
+      (push 'never-sent facts))
+    (when (and (eq reason 'identity) (not settled)) (push 'identity-review facts))
+    (when (and (eq reason 'unresolved) (not settled)) (push 'unresolved-review facts))
+    (when (techo-queue-dependants (plist-get record :id) record context) (push 'depended-on facts))
+    (when (plist-get record :attempt) (push 'frozen facts))
+    (nreverse facts)))
+
+(defun techo-queue--resolve-facts (record context)
+  "Return the facts of the person's resolution of RECORD, with CONTEXT's head."
+  (cond ((null (techo-queue--live context))
+         (cons 'head-gone (and (techo-queue--holds-purge-p record) (list 'purge-queued))))
+        ((eq (plist-get record :reason) 'has_children) (list 'has-children-review))))
+
 (defun techo-queue-facts (record event context)
   "Return the facts that hold for EVENT on RECORD, a list of symbols.
 Every fact of the event's kind is worked out, live or not, from RECORD,
-CONTEXT's other records, its sync record and the event's own data: an
-answer, a read's head, copies and lookups, and the mark facts the
-caller gives.  For `restore-learned', only what the restore holds
-again.  Signal `techo-queue-outside-slice' for an event of M3a3's.
-The model's facts as `.plans/machine_traces.py' exports them."
+CONTEXT's other records, its sync record and the event's own data: a
+command, an answer, a read's head, copies and lookups, and the mark
+facts the caller gives.  For `restore-learned', only what the restore
+holds again; for another node's event, only a landing taken.  A
+dispatch with a re-check due has the re-check's.  Signal
+`techo-queue-not-tabled' for an event the table has not.  The
+model's facts as `.plans/machine_traces.py' exports them."
   (unless (memq event techo-queue-events)
-    (signal 'techo-queue-outside-slice (list event)))
+    (signal 'techo-queue-not-tabled (list event)))
   (let ((facts nil)
+        (event (techo-queue--event-taken record event context))
         (given (plist-get record :given-up))
         (mark-facts (plist-get context :mark-facts)))
     (cl-flet ((add (more) (setq facts (append facts more nil))))
-      (if (eq event 'restore-learned)
-          (add (append (and (null (plist-get record :base)) '(no-base))
-                       (and (plist-get record :landing-taken) '(took-landing))
-                       (and (plist-get record :held) '(held))
-                       (and (seq-some (lambda (request) (plist-get request :landed)) given)
-                            '(given-up-landed))))
+      (cond
+       ((eq event 'restore-learned)
+        (add (append (and (null (plist-get record :base)) '(no-base))
+                     (and (plist-get record :landing-taken) '(took-landing))
+                     (and (plist-get record :held) '(held))
+                     (and (seq-some (lambda (request) (plist-get request :landed)) given)
+                          '(given-up-landed)))))
+       ((memq event techo-queue-other-events)
+        (when (plist-get record :landing-taken) (add '(took-landing))))
+       (t
         (when record
           (unless (equal (plist-get record :base-mark) (techo-queue--synced context))
             (add '(base-mark-stale)))
@@ -1255,6 +1958,13 @@ The model's facts as `.plans/machine_traces.py' exports them."
         (when (and (techo-queue--syncing-p context) (memq event '(dispatch timeout resume)))
           (add '(syncing)))
         (pcase event
+          ('make (add (techo-queue--make-facts context)))
+          ('command (add (techo-queue--command-facts record context)))
+          ('cancel (add (techo-queue--cancel-facts record context)))
+          ('resolve (add (techo-queue--resolve-facts record context)))
+          ('recheck
+           (when (or (plist-get record :true-base) (plist-get record :copy))
+             (add '(true-base-held))))
           ('timeout
            (when (>= (or (plist-get record :sends) 0) techo-queue-attempt-budget)
              (add '(budget-spent))))
@@ -1273,7 +1983,7 @@ The model's facts as `.plans/machine_traces.py' exports them."
            (let ((attempt (plist-get record :attempt)))
              (when (and attempt (not (equal (plist-get attempt :mark)
                                             (techo-queue--synced context))))
-               (add '(sent-mark-stale))))))))
+               (add '(sent-mark-stale)))))))))
     (delete-dups facts)))
 
 ;;;; A step whole
@@ -1281,25 +1991,44 @@ The model's facts as `.plans/machine_traces.py' exports them."
 (defun techo-queue--outcome (record event context)
   "Return (RECORD . SEQ), the model's step on RECORD for EVENT, with CONTEXT.
 SEQ is the client's step counter after it.  The values every effect
-writes are read from it."
-  (let ((seq (or (plist-get context :seq) 0)))
-    (pcase event
-      ((and (or 'read 'look 'ask)
-            (guard (seq-intersection (plist-get context :mark-facts) '(mark-old mark-new))))
-       ;; An atomic read's answer shows the database's mark, read with its
-       ;; data: another than the one synced to, it is set aside (rule 3).
-       (cons record seq))
-      ('dispatch (cons (techo-queue--dispatched record context) seq))
-      ('timeout (cons (techo-queue--timed-out record context) seq))
-      ('resume (cons (techo-queue--resumed record context) seq))
-      ('read (techo-queue--read record seq context))
-      ('look (techo-queue--look record seq context))
-      ('ask (techo-queue--ask record seq context))
-      ('restore-learned
-       (cons (techo-queue--restore-learned record (techo-queue--synced context)) seq))
-      ((pred (lambda (event) (memq event techo-queue-answers)))
-       (techo-queue--answered record seq context))
-      (_ (signal 'techo-queue-outside-slice (list event))))))
+writes are read from it.  After an event of
+`techo-queue--orphaning-events', a record at rest waiting on a node
+lost is orphaned (`techo-queue-orphan')."
+  (let* ((seq (plist-get context :seq))
+         (event (techo-queue--event-taken record event context))
+         (out (pcase event
+                ((and (or 'read 'look 'ask)
+                      (guard (seq-intersection (plist-get context :mark-facts)
+                                               '(mark-old mark-new))))
+                 ;; An atomic read's answer shows the database's mark, read with
+                 ;; its data: another than the one synced to, it is set aside
+                 ;; (rule 3).
+                 (cons record seq))
+                ('make (techo-queue--made seq context))
+                ('save (techo-queue--saved record seq context))
+                ('promote (techo-queue--promoted record seq context))
+                ('command (techo-queue--commanded record seq context))
+                ('cancel (techo-queue--cancelled record seq context))
+                ('retry (cons (techo-queue--retried record) seq))
+                ('resolve (techo-queue--resolved record seq context))
+                ('dispatch (cons (techo-queue--dispatched record context) seq))
+                ('recheck (cons (techo-queue--rechecked record context) seq))
+                ('timeout (cons (techo-queue--timed-out record context) seq))
+                ('resume (cons (techo-queue--resumed record context) seq))
+                ('read (techo-queue--read record seq context))
+                ('look (techo-queue--look record seq context))
+                ('ask (techo-queue--ask record seq context))
+                ('restore-learned
+                 (cons (techo-queue--restore-learned record (techo-queue--synced context)) seq))
+                ((pred (lambda (event) (memq event techo-queue-answers)))
+                 (techo-queue--answered record seq context))
+                ('orphaned (cons (techo-queue--orphaned record context) seq))
+                ('recheck-queued (cons (techo-queue--recheck-queued record context) seq))
+                ('carrier-marked (cons (techo-queue--carrier-marked record context) seq))
+                (_ (signal 'techo-queue-not-tabled (list event))))))
+    (if (and (car out) (memq event techo-queue--orphaning-events))
+        (cons (techo-queue-orphan (car out) context) (cdr out))
+      out)))
 
 (defconst techo-queue--effect-keys
   '((copy . :copy) (frozen . :attempt) (head . :head) (held . :held)
@@ -1316,13 +2045,14 @@ Each effect names one field: `clear-F' writes none, `set-F' and
 `write-F' the value the event's step gives it, worked out from
 RECORD and CONTEXT, the event (`:event') and its data, as the model
 does (`techo-queue--outcome').  `keep-content-slot' writes the queue,
-`drop-record' drops the record (nil).  SENDS holds the frozen request
-once for each `send-request'.  CLIENT is (:queue-seq SEQ), the
-client's step counter, moved where the queue is written.  RECORD is
-copied first, never changed.  Signal `techo-queue-outside-slice' for
-an effect or an event beyond this slice."
+`new-record' the whole record the step makes, `drop-record' drops the
+record (nil).  SENDS holds the frozen request once for each
+`send-request'.  CLIENT is (:queue-seq SEQ), the client's step
+counter, moved where the queue is written.  RECORD is copied first,
+never changed.  Signal `techo-queue-not-tabled' for an effect or an
+event the table has not."
   (let* ((outcome nil)
-         (seq (or (plist-get context :seq) 0))
+         (seq (plist-get context :seq))
          (out (copy-sequence record))
          (sends 0))
     (cl-flet ((after ()
@@ -1334,16 +2064,17 @@ an effect or an event beyond this slice."
           (cond
            ((eq effect 'send-request) (setq sends (1+ sends)))
            ((eq effect 'drop-record) (setq out nil))
+           ((eq effect 'new-record) (setq out (copy-sequence (car (after)))))
            ((eq effect 'keep-content-slot)
             (setq out (plist-put out :queue (plist-get (car (after)) :queue))))
            ((string-match "\\`\\(set\\|clear\\|write\\)-\\(.+\\)\\'" name)
             (let ((how (match-string 1 name))
                   (key (alist-get (intern (match-string 2 name)) techo-queue--effect-keys)))
-              (unless key (signal 'techo-queue-outside-slice (list effect)))
+              (unless key (signal 'techo-queue-not-tabled (list effect)))
               (setq out (plist-put out key (if (equal how "clear")
                                                nil
                                              (plist-get (car (after)) key))))))
-           (t (signal 'techo-queue-outside-slice (list effect))))))
+           (t (signal 'techo-queue-not-tabled (list effect))))))
       ;; A step queued takes the counter's next value: the counter moves
       ;; where the queue is written.
       (when (seq-intersection effects '(keep-content-slot write-queue))
@@ -1368,16 +2099,31 @@ facts the model computes for EVENT (`.plans/machines.md')."
 
 (defun techo-queue-take (record event context)
   "Take EVENT, with CONTEXT, on RECORD, changing nothing.
-Return (:record R :sends SENDS :next STATE :client CLIENT), R nil when
-the step drops the record; or (:stop WHY) when no row takes it, the
-facts hold one no row names, a read it needs was not given, or a
-value is beyond this slice; or when the table's next state, or the
-record its effects write, is not the one the core's own step reaches:
-the two must agree, or nothing is written.  The facts are
-`techo-queue-facts', the table `techo-machine-queue', the values
-`techo-queue-apply-effects'.  RECORD nil is a node with none."
+Return (:record R :sends SENDS :next STATE :client CLIENT :event TAKEN
+:others OTHERS), R nil when the step drops the record, TAKEN the event
+taken (a dispatch with a re-check due is the re-check), OTHERS the
+events it raises on other nodes (`techo-queue-others'); or (:stop
+WHY) when no row takes it, the facts hold one no row names, a read or
+a datum it needs was not given, or the event has no rule for the
+record; or when the table's next state, or the record its effects
+write, is not the one the core's own step reaches: the two must
+agree, or nothing is written.  The facts are `techo-queue-facts', the
+table `techo-machine-queue', the values `techo-queue-apply-effects'.
+RECORD nil is a node with none.  CONTEXT's records are indexed by ID
+once a step, so a step is linear in the records.
+
+The shell commits R, CLIENT and, after taking each, the records of
+the OTHERS events, in one transaction.  It takes each of OTHERS in
+order, on the records as this step left them; one taken twice stops
+the second time (an orphaned node is no longer at rest, a child has
+its re-check queued already), so a retried transaction is safe.  A
+promotion's Task `make' and Note `promote' are one transaction too.
+The core never names `carrier-marked': the shell raises it on each
+node when a tag command's loop finishes."
   (condition-case problem
-      (let* ((state (if record (plist-get record :state) 'none))
+      (let* ((context (techo-queue--indexed context))
+             (event (techo-queue--event-taken record event context))
+             (state (if record (plist-get record :state) 'none))
              (facts (techo-queue-facts record event context))
              (stray (seq-difference facts (techo-queue--event-facts event)))
              (step (and (not stray)
@@ -1409,7 +2155,8 @@ core's step to `%s', and their records differ; nothing was changed"
                                         event state (car step)
                                         (plist-get (car model) :state)))
                   (list :record after :sends sends :next (car step)
-                        :client client))))))))
+                        :client client :event event
+                        :others (techo-queue-others record event context after)))))))))
     ((techo-queue-error techo-machine-error)
      (list :stop (format "`%s' on `%s': %s; nothing was changed"
                          event (if record (plist-get record :state) 'none)
@@ -1426,7 +2173,8 @@ core's step to `%s', and their records differ; nothing was changed"
 ;;;; What a read reads
 
 (defun techo-queue-reads (record event)
-  "Return what EVENT, a read, a lookup or an ask, takes in for RECORD.
+  "Return what EVENT takes in for RECORD from the server.
+EVENT is a read, a lookup, an ask or a resolution.
 A plist (:head HEAD :copy REVISION :copy-found FOUND :found IDS):
 HEAD non-nil when the step reads the node now (or knows it purged);
 REVISION, a copy it reads; FOUND non-nil when it reads the copy at the
@@ -1460,8 +2208,9 @@ event."
              (if landed
                  (setq copy (and copies (plist-get landed :revision)))
                (setq found (list (plist-get asked :rid)) copy-found (and copies t)))))))
-      ('ask (setq found (mapcar (lambda (request) (plist-get request :rid)) given))))
-    (and (memq event '(read look ask))
+      ('ask (setq found (mapcar (lambda (request) (plist-get request :rid)) given)))
+      ('resolve (setq head t)))
+    (and (memq event '(read look ask resolve))
          (list :head head :copy copy :copy-found copy-found :found found))))
 
 ;;;; A restart

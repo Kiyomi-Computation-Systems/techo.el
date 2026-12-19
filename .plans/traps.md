@@ -1426,3 +1426,33 @@ rule that avoids it.
   check-e2e-kills` side by side. Seen 2026-12-18.
 - **Rule:** a whole mutation run has the machine to itself; start
   nothing else that uses its cores until its exit line.
+
+## A hand-built queue step orphans its node when a record is left out
+
+- **Expected:** a unit step for the queue core needs only the
+  record of the node it steps.
+- **Happened:** a node with no record is lost, so a step that
+  leaves a move into P queued orphans its own node, and the take
+  stops: the table goes to `idle`, the core to `review`.
+- **See it again:** in a `techo-queue-test` spec, take `resolve`
+  on a review holding a queued move into "P", with no record for
+  "P" in the context: "their records differ; nothing was changed".
+  With P's record it is taken. Reproduced 2026-12-18.
+- **Rule:** give a hand-built step the record of every node its
+  steps wait on.
+
+## A trace step of an event another step raised shows the world before
+
+- **Expected:** a named step's records are the ones its event is
+  judged on.
+- **Happened:** the export logs an `orphaned` step from the world
+  before the step that raised it, where the node waited on is not
+  yet lost or cancelled. On those records each of the four
+  orphans stops; on the records the raising step left, each is
+  taken.
+- **See it again:** in `test/techo-queue-trace-test.el`, give an
+  `orphaned` step its own `records` in place of
+  `techo-queue-trace-test-records-after`: "No rule of the queue
+  for this: orphaned, idle". Reproduced 2026-12-18.
+- **Rule:** an event one step raises on another node is replayed
+  on the records the raising step left.

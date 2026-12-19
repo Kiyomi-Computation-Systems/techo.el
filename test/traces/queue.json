@@ -45,6 +45,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -240,6 +249,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "T",
+      "task",
+      null,
+      [
+       "t0",
+       [],
+       []
+      ],
+      "DONE"
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -449,6 +470,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "archive",
+      "N"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -507,6 +532,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -917,6 +951,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -1567,6 +1610,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "P",
+      "project",
+      null,
+      [
+       "p0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -1734,6 +1789,18 @@
    "name": "check-operations-specs.py AnswerRows.test_create_kinds_and_their_parents node C",
    "steps": [
     {
+     "command": [
+      "make",
+      "C",
+      "contact",
+      "J",
+      [
+       "c0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [],
      "event": "make",
      "facts": [
@@ -1781,6 +1848,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "N",
+      "note",
+      "J",
+      [
+       "n0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -1812,6 +1891,18 @@
    "name": "check-operations-specs.py AnswerRows.test_create_kinds_and_their_parents node T",
    "steps": [
     {
+     "command": [
+      "make",
+      "T",
+      "task",
+      "J",
+      [
+       "t0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [],
      "event": "make",
      "facts": [
@@ -1879,6 +1970,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -2445,6 +2541,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "archive",
+      "N"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -2868,6 +2968,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -3129,6 +3234,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -3641,6 +3751,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "purge",
+      "N"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -3839,6 +3953,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "purge",
+      "N"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -4038,6 +4156,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "purge",
+      "N"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -4320,6 +4442,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -4592,6 +4719,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -4819,6 +4955,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -5176,6 +5317,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -5392,6 +5542,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "T",
+      [
+       "t1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -5453,6 +5612,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "done",
+      "T"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -5879,6 +6042,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "done",
+      "T"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -6322,6 +6489,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -6733,6 +6905,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "retry",
+      "N"
+     ],
      "effects": [
       "clear-reason"
      ],
@@ -7543,6 +7719,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -7858,6 +8039,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "retry",
+      "N"
+     ],
      "effects": [
       "clear-reason"
      ],
@@ -8172,6 +8357,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -8658,6 +8848,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -9069,6 +9264,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "retry",
+      "N"
+     ],
      "effects": [
       "clear-reason"
      ],
@@ -9689,6 +9888,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -10004,6 +10208,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "retry",
+      "N"
+     ],
      "effects": [
       "clear-reason"
      ],
@@ -10619,6 +10827,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -11108,6 +11321,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -11279,6 +11501,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n2",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -11619,6 +11850,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -11939,6 +12179,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "untrash",
+      "N"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -12346,6 +12590,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -12421,6 +12670,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "archive",
+      "N"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -12795,6 +13048,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "purge",
+      "N"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -12864,6 +13121,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [],
      "event": "command",
      "facts": [
@@ -12922,6 +13184,10 @@
        []
       ]
      },
+     "command": [
+      "done",
+      "N"
+     ],
      "effects": [],
      "event": "command",
      "facts": [
@@ -12984,6 +13250,10 @@
        []
       ]
      },
+     "command": [
+      "done",
+      "T"
+     ],
      "effects": [],
      "event": "command",
      "facts": [
@@ -13047,6 +13317,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "A",
+      "B"
+     ],
      "effects": [],
      "event": "command",
      "facts": [
@@ -13118,6 +13393,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "B",
+      "A"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -13184,6 +13464,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "trash",
+      "N"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -13253,6 +13537,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [],
      "event": "command",
      "facts": [
@@ -13313,6 +13602,11 @@
        []
       ]
      },
+     "command": [
+      "move",
+      "T",
+      "J"
+     ],
      "effects": [],
      "event": "command",
      "facts": [
@@ -13379,6 +13673,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -13429,6 +13732,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n0",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -13482,6 +13794,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -13557,6 +13874,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -13624,6 +13950,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -13998,6 +14333,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -14420,6 +14760,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -14748,6 +15097,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -15236,6 +15594,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "done",
+      "T"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -15562,6 +15924,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -15865,6 +16236,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "purge",
+      "N"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -16156,6 +16531,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "done",
+      "T"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -16475,6 +16854,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "done",
+      "T"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -16768,6 +17151,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "C",
+      "note",
+      "P",
+      [
+       "c0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -16833,6 +17228,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "trash",
+      "G"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -16889,6 +17288,10 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "untrash",
+      "G"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -17344,6 +17747,18 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "make",
+      "T",
+      "task",
+      "G",
+      [
+       "t0",
+       [],
+       []
+      ],
+      "TODO"
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -17623,6 +18038,7 @@
      ],
      "event": "recheck-queued",
      "facts": [],
+     "folder": "F",
      "next": "idle",
      "node": "C1",
      "records": {
@@ -18005,6 +18421,10 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "folder-purge",
+      "F"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -20404,6 +20824,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "C",
+      "note",
+      "G",
+      [
+       "c0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -20665,6 +21097,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "trash",
+      "G"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -20939,6 +21375,17 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [
+        "B"
+       ],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -21213,6 +21660,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "B",
+      "note",
+      null,
+      [
+       "b0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -21486,6 +21945,7 @@
      ],
      "event": "recheck-queued",
      "facts": [],
+     "folder": "F",
      "next": "idle",
      "node": "C1",
      "records": {
@@ -21842,6 +22302,7 @@
      ],
      "event": "recheck-queued",
      "facts": [],
+     "folder": "F",
      "next": "idle",
      "node": "C2",
      "records": {
@@ -22187,6 +22648,10 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "folder-purge",
+      "F"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -22668,6 +23133,11 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -22745,6 +23215,15 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -22897,6 +23376,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "P",
+      "project",
+      null,
+      [
+       "p0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -22945,6 +23436,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "P",
+      "project",
+      null,
+      [
+       "p0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -23021,6 +23524,11 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "move",
+      "T",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -23100,6 +23608,10 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "done",
+      "T"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -23273,6 +23785,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -23570,6 +24091,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      "Q",
+      [
+       "x0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -23857,6 +24390,18 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "make",
+      "C",
+      "note",
+      "P",
+      [
+       "c0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -24022,6 +24567,10 @@
      "client_after": {
       "seq": 4
      },
+     "command": [
+      "cancel",
+      "C"
+     ],
      "effects": [
       "drop-record"
      ],
@@ -24121,6 +24670,11 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -24312,6 +24866,10 @@
      "client_after": {
       "seq": 4
      },
+     "command": [
+      "cancel",
+      "N"
+     ],
      "effects": [
       "clear-reason",
       "keep-content-slot",
@@ -24385,6 +24943,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "trash",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -24634,6 +25196,10 @@
      "client_after": {
       "seq": 4
      },
+     "command": [
+      "untrash",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -24923,6 +25489,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "P",
+      "project",
+      null,
+      [
+       "p0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -24961,6 +25539,18 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "make",
+      "T",
+      "task",
+      "P",
+      [
+       "t0",
+       [],
+       []
+      ],
+      "TODO"
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -25029,6 +25619,10 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "done",
+      "T"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -25080,6 +25674,18 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "make",
+      "C",
+      "note",
+      "P",
+      [
+       "c0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -25320,6 +25926,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "P",
+      "project",
+      null,
+      [
+       "p0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -25542,6 +26160,18 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "make",
+      "C",
+      "note",
+      "P",
+      [
+       "c0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -25782,6 +26412,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "P",
+      "project",
+      null,
+      [
+       "p0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -26112,6 +26754,7 @@
      ],
      "event": "recheck-queued",
      "facts": [],
+     "folder": "F",
      "next": "idle",
      "node": "C1",
      "records": {
@@ -26427,6 +27070,10 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "folder-purge",
+      "F"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -26792,6 +27439,10 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "cancel",
+      "F"
+     ],
      "effects": [
       "clear-reason",
       "keep-content-slot",
@@ -26888,6 +27539,24 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "promote",
+      "S",
+      "T",
+      "Q",
+      [
+       "s1",
+       [
+        "T"
+       ],
+       []
+      ],
+      [
+       "t0",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-dependency",
@@ -26938,6 +27607,24 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "promote",
+      "S",
+      "T",
+      "Q",
+      [
+       "s1",
+       [
+        "T"
+       ],
+       []
+      ],
+      [
+       "t0",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -27265,6 +27952,11 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -27342,6 +28034,10 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "trash",
+      "N"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -27814,6 +28510,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "P",
+      "project",
+      null,
+      [
+       "p0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -28091,6 +28799,24 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "promote",
+      "S",
+      "T",
+      "Q",
+      [
+       "s1",
+       [
+        "T"
+       ],
+       []
+      ],
+      [
+       "t0",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-dependency",
@@ -28408,6 +29134,24 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "promote",
+      "S",
+      "T",
+      "Q",
+      [
+       "s1",
+       [
+        "T"
+       ],
+       []
+      ],
+      [
+       "t0",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -28737,6 +29481,7 @@
      ],
      "event": "recheck-queued",
      "facts": [],
+     "folder": "F",
      "next": "idle",
      "node": "C1",
      "records": {
@@ -29032,6 +29777,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "trash",
+      "F"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -29284,6 +30033,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "F",
+      [
+       "f1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -29378,6 +30136,10 @@
      "client_after": {
       "seq": 6
      },
+     "command": [
+      "folder-purge",
+      "F"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -30893,6 +31655,7 @@
      ],
      "event": "recheck-queued",
      "facts": [],
+     "folder": "F",
      "next": "idle",
      "node": "C1",
      "records": {
@@ -31188,6 +31951,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "F",
+      [
+       "f1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -31579,6 +32351,10 @@
      "client_after": {
       "seq": 5
      },
+     "command": [
+      "folder-purge",
+      "F"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -33058,6 +33834,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "C",
+      "note",
+      "F",
+      [
+       "my unsent note",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -33351,6 +34139,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "folder-purge",
+      "F"
+     ],
      "effects": [],
      "event": "command",
      "facts": [
@@ -33429,6 +34221,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "folder-purge",
+      "F"
+     ],
      "effects": [],
      "event": "command",
      "facts": [
@@ -33520,6 +34316,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "F"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -33609,6 +34410,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "N",
+      [
+       "n1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -34187,6 +34997,7 @@
      ],
      "event": "recheck-queued",
      "facts": [],
+     "folder": "F",
      "next": "idle",
      "node": "C1",
      "records": {
@@ -34539,6 +35350,7 @@
      ],
      "event": "recheck-queued",
      "facts": [],
+     "folder": "F",
      "next": "idle",
      "node": "C2",
      "records": {
@@ -34876,6 +35688,7 @@
      ],
      "event": "recheck-queued",
      "facts": [],
+     "folder": "F",
      "next": "idle",
      "node": "C2",
      "records": {
@@ -35214,6 +36027,10 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "folder-purge",
+      "F"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -36525,6 +37342,7 @@
      ],
      "event": "recheck-queued",
      "facts": [],
+     "folder": "F",
      "next": "idle",
      "node": "C1",
      "records": {
@@ -36827,6 +37645,10 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "folder-purge",
+      "F"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -37140,6 +37962,10 @@
      "client_after": {
       "seq": 3
      },
+     "command": [
+      "folder-purge",
+      "F"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -37202,6 +38028,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "C",
+      "note",
+      "P",
+      [
+       "c0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -37270,6 +38108,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -37736,6 +38579,18 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "make",
+      "C",
+      "note",
+      "P",
+      [
+       "c0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -37783,6 +38638,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "P",
+      "project",
+      null,
+      [
+       "p0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -37826,6 +38693,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "cancel",
+      "P"
+     ],
      "effects": [],
      "event": "cancel",
      "facts": [
@@ -37875,6 +38746,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      null,
+      [
+       "x0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -37905,6 +38788,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "cancel",
+      "X"
+     ],
      "effects": [
       "drop-record"
      ],
@@ -37938,6 +38825,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      null,
+      [
+       "x0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -38062,6 +38961,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "cancel",
+      "X"
+     ],
      "effects": [
       "set-cancelled",
       "write-queue"
@@ -38365,6 +39268,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      null,
+      [
+       "x0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -38494,6 +39409,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "trash",
+      "X"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -38571,6 +39490,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "cancel",
+      "X"
+     ],
      "effects": [
       "set-cancelled",
       "write-queue"
@@ -38899,6 +39822,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "N",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -39370,6 +40298,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      "Q",
+      [
+       "x0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -39731,6 +40671,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "cancel",
+      "X"
+     ],
      "effects": [
       "clear-save",
       "set-cancelled",
@@ -40076,6 +41020,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      "Q",
+      [
+       "x0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -40437,6 +41393,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "cancel",
+      "X"
+     ],
      "effects": [
       "clear-save",
       "set-cancelled",
@@ -40788,6 +41748,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      "Q",
+      [
+       "x0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -41067,6 +42039,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "cancel",
+      "X"
+     ],
      "effects": [
       "clear-save",
       "set-cancelled",
@@ -41372,6 +42348,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "cancel",
+      "P"
+     ],
      "effects": [
       "set-cancelled",
       "write-queue"
@@ -41424,6 +42404,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      null,
+      [
+       "x0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -41596,6 +42588,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "cancel",
+      "X"
+     ],
      "effects": [
       "drop-record"
      ],
@@ -41634,6 +42630,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "cancel",
+      "C"
+     ],
      "effects": [
       "drop-record"
      ],
@@ -41871,6 +42871,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "cancel",
+      "P"
+     ],
      "effects": [
       "set-cancelled",
       "write-queue"
@@ -42379,6 +43383,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "cancel",
+      "P"
+     ],
      "effects": [
       "clear-frozen",
       "clear-save",
@@ -42440,6 +43448,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "cancel",
+      "C"
+     ],
      "effects": [
       "drop-record"
      ],
@@ -42532,6 +43544,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "cancel",
+      "P"
+     ],
      "effects": [
       "clear-frozen",
       "clear-save",
@@ -42830,6 +43846,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "purge",
+      "N"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -43350,6 +44370,7 @@
      ],
      "event": "recheck-queued",
      "facts": [],
+     "folder": "F",
      "next": "idle",
      "node": "C1",
      "records": {
@@ -43645,6 +44666,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "trash",
+      "F"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -43897,6 +44922,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "F",
+      [
+       "f1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -43991,6 +45025,10 @@
      "client_after": {
       "seq": 6
      },
+     "command": [
+      "folder-purge",
+      "F"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -45496,6 +46534,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "archive",
+      "A"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -45862,6 +46904,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "trash",
+      "B"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -46127,6 +47173,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -46401,6 +47456,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "cancel",
+      "C"
+     ],
      "effects": [
       "drop-record"
      ],
@@ -46507,6 +47566,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "cancel",
+      "P"
+     ],
      "effects": [
       "clear-frozen",
       "clear-save",
@@ -46563,6 +47626,20 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "A",
+      "note",
+      null,
+      [
+       "a0",
+       [
+        "B"
+       ],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -46838,6 +47915,7 @@
      "facts": [],
      "next": "idle",
      "node": "Q",
+     "old": "old",
      "records": {
       "X": {
        "given": [
@@ -46923,6 +48001,20 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      "Q",
+      [
+       "x0",
+       [],
+       [
+        "old"
+       ]
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -47411,6 +48503,7 @@
      "facts": [],
      "next": "refused",
      "node": "X",
+     "old": "old",
      "records": {
       "Q": {
        "base": {
@@ -47528,6 +48621,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "retry",
+      "X"
+     ],
      "effects": [
       "clear-reason"
      ],
@@ -48099,6 +49196,7 @@
      "facts": [],
      "next": "idle",
      "node": "Y",
+     "old": "old",
      "records": {
       "Q": {
        "base": {
@@ -48209,6 +49307,17 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "Y",
+      [
+       "y1",
+       [],
+       [
+        "old"
+       ]
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -48358,6 +49467,7 @@
      "facts": [],
      "next": "idle",
      "node": "Q",
+     "old": "old",
      "records": {
       "X": {
        "base": {
@@ -48427,6 +49537,20 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      "Q",
+      [
+       "x0",
+       [],
+       [
+        "old"
+       ]
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -49036,6 +50160,7 @@
      "facts": [],
      "next": "idle",
      "node": "X",
+     "old": "old",
      "records": {
       "Q": {
        "base": {
@@ -49130,6 +50255,7 @@
      "facts": [],
      "next": "idle",
      "node": "Y",
+     "old": "old",
      "records": {
       "Q": {
        "base": {
@@ -49214,6 +50340,7 @@
      "facts": [],
      "next": "idle",
      "node": "Q",
+     "old": "old",
      "records": {
       "X": {
        "given": [
@@ -49315,6 +50442,7 @@
      "facts": [],
      "next": "idle",
      "node": "Q",
+     "old": "old",
      "records": {
       "X": {
        "base": {
@@ -49384,6 +50512,20 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      "Q",
+      [
+       "x0",
+       [],
+       [
+        "old"
+       ]
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -49872,6 +51014,7 @@
      "facts": [],
      "next": "refused",
      "node": "X",
+     "old": "old",
      "records": {
       "Q": {
        "base": {
@@ -50120,6 +51263,7 @@
      "facts": [],
      "next": "idle",
      "node": "X",
+     "old": "old",
      "records": {
       "Q": {
        "base": {
@@ -50214,6 +51358,7 @@
      "facts": [],
      "next": "idle",
      "node": "Y",
+     "old": "old",
      "records": {
       "Q": {
        "base": {
@@ -50321,6 +51466,7 @@
      "facts": [],
      "next": "idle",
      "node": "Y",
+     "old": "old",
      "records": {
       "Q": {
        "base": {
@@ -50384,6 +51530,20 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      "Q",
+      [
+       "x0",
+       [],
+       [
+        "old"
+       ]
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -50719,6 +51879,7 @@
      "facts": [],
      "next": "idle",
      "node": "Q",
+     "old": "old",
      "records": {
       "X": {
        "base": {
@@ -50788,6 +51949,20 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "X",
+      "note",
+      "Q",
+      [
+       "x0",
+       [],
+       [
+        "old"
+       ]
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -51133,6 +52308,7 @@
      "facts": [],
      "next": "idle",
      "node": "X",
+     "old": "old",
      "records": {
       "Q": {
        "base": {
@@ -51227,6 +52403,7 @@
      "facts": [],
      "next": "idle",
      "node": "Y",
+     "old": "old",
      "records": {
       "Q": {
        "base": {
@@ -51821,6 +52998,10 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "resolve",
+      "P"
+     ],
      "effects": [
       "clear-copy",
       "clear-frozen",
@@ -51855,6 +53036,38 @@
         []
        ]
       }
+     },
+     "server": {
+      "copies": [
+       [
+        1,
+        {
+         "kind": "project",
+         "rev": 1,
+         "state": "active",
+         "text": "p0"
+        }
+       ]
+      ],
+      "head": {
+       "kind": "project",
+       "rev": 1,
+       "state": "active",
+       "text": "p0"
+      },
+      "lookups": [
+       [
+        "P1",
+        1,
+        {
+         "kind": "project",
+         "rev": 1,
+         "state": "active",
+         "text": "p0"
+        }
+       ]
+      ],
+      "mark": 0
      },
      "state": "review"
     }
@@ -52203,6 +53416,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "B",
+      [
+       "b1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -53472,6 +54694,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "P",
+      "note",
+      "F",
+      [
+       "p0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -53897,6 +55131,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "retry",
+      "P"
+     ],
      "effects": [
       "clear-reason"
      ],
@@ -54916,6 +56154,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "B",
+      [
+       "b1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -56185,6 +57432,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "P",
+      "note",
+      "F",
+      [
+       "p0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -56610,6 +57869,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "retry",
+      "P"
+     ],
      "effects": [
       "clear-reason"
      ],
@@ -57699,6 +58962,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "B",
+      [
+       "b1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -58705,6 +59977,18 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "make",
+      "P",
+      "project",
+      null,
+      [
+       "p0",
+       [],
+       []
+      ],
+      null
+     ],
      "effects": [
       "new-record",
       "write-queue"
@@ -59766,6 +61050,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -60630,6 +61923,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -60857,6 +62159,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a2",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -61485,6 +62796,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -62421,6 +63741,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "A",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -63674,6 +64999,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "B",
+      [
+       "b1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -64992,6 +66326,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -65224,6 +66567,11 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "move",
+      "A",
+      "P"
+     ],
      "effects": [
       "write-queue"
      ],
@@ -65581,6 +66929,10 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "retry",
+      "A"
+     ],
      "effects": [
       "clear-reason"
      ],
@@ -67463,6 +68815,15 @@
      "client_after": {
       "seq": 2
      },
+     "command": [
+      "save",
+      "B",
+      [
+       "b1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -68836,6 +70197,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -69048,6 +70418,7 @@
      "facts": [],
      "next": "idle",
      "node": "Y",
+     "old": "old",
      "state": "idle"
     }
    ]
@@ -69380,6 +70751,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -69612,6 +70992,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -69872,6 +71261,15 @@
       "seq": 2,
       "synced": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -70880,6 +72278,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "B",
+      [
+       "b1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -71817,6 +73224,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -71945,6 +73361,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -72950,6 +74375,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -73755,6 +75189,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -74650,6 +76093,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"
@@ -75516,6 +76968,15 @@
      "client_after": {
       "seq": 1
      },
+     "command": [
+      "save",
+      "A",
+      [
+       "a1",
+       [],
+       []
+      ]
+     ],
      "effects": [
       "keep-content-slot",
       "set-save"

@@ -503,7 +503,7 @@ attempt budget) before it rests Refused.
 
 ## Executable verification
 
-**The production core** (M3a2, [techo-queue.el](../techo-queue.el))
+**The production core** (M3a2, M3a3, [techo-queue.el](../techo-queue.el))
 is this model's step in Elisp, pure, held to the named traces
 ([machines.md](machines.md#what-is-outside-the-tables)). Where it
 departs from the model, on purpose:
@@ -514,10 +514,42 @@ departs from the model, on purpose:
 - **A replayed answer's node has no body** (the guide). The core
   takes the prose it sent or the base's, and stops where it holds
   neither.
-- **A freeze with no request ID, a lookup with nothing to ask, and a
-  queued re-check at a dispatch** (M3a3's) are stops.
+- **A freeze with no request ID and a lookup with nothing to ask**
+  are stops. So is a command missing a datum it reads, and a step
+  queued with no counter.
+- **A dispatch with a re-check due is the re-check,** the model's
+  label for it: nothing is sent.
+- **A promotion is two steps,** the Task's `make` then the Note's
+  `promote`, where the model has one event.
+- **A late `orphaned` is a stop:** the event is taken only by a
+  node at rest that still depends on a node lost or cancelled.
+- **The model's `precheck` tests `n not in HOLDS[q.kind]`,** a
+  node's ID against kind names: always true. The core judges the
+  kind alone.
 - **A purged landing of a given-up create** keeps the record's kind,
   where the model writes "note".
+
+**The shell's contract** (the docstring of `techo-queue-take`): a
+step's record and the records of the events it names in `:others`
+commit in one transaction, taken in order on the records as the
+step left them; a promotion's two steps are one transaction; an
+event raised twice stops the second time; `carrier-marked` is the
+shell's to raise. Records are found by ID through an index made
+once a step: among 10,000 records with 5,000 waiting on a folder,
+a save takes 16 ms byte-compiled (3.1 s before the index).
+
+**Before any node runs on the queue (M3b), the model must meet**
+what the table has no row for, where the core stops today:
+
+- a `save` on a node that is `stalled`, in `look`, in `review` or
+  in `watch`;
+- a `cancel` in `read`, `look` or `watch`; of a refused step that
+  was ever sent; of an orphaned step on a node that has sent; of a
+  settled identity review;
+- a `command` in `watch`;
+- a create in an `orphaned` review that has sent before: its
+  cancel keeps it as a cancelled review, and then no cancel,
+  resolution or dispatch has a rule: it stays in review for good.
 
 **For M3a4's seam:** a node here has no props or content type, so
 "as it was" is weaker than the shell's until the seam puts them in.

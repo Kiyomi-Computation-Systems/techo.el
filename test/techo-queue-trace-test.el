@@ -12,8 +12,11 @@
 ;; Each step starts from the model's own record before it, not from the
 ;; step before: the node's record, the other nodes' records and the sync
 ;; record are built from the step's `before', `records' and `client', and
-;; the event's data from its `answer' or, for a read, a lookup or an ask,
-;; from what the model's atomic read saw (`server').  Then:
+;; the event's data from its `answer'; for a read, a lookup, an ask or a
+;; person's resolution, from what the model's atomic read saw
+;; (`server'); for a person's event, from the script's `command'; for a
+;; re-check queued or a carrier marked, from the `folder' or the `old'
+;; tag another node's event gave it.  Then:
 ;;
 ;; - the event of an answer is the trace's (`techo-queue-answer-event');
 ;; - the core's facts are the trace's, as a set (`techo-queue-facts');
@@ -28,7 +31,16 @@
 ;; - the model's step as the core ports it (`techo-queue--outcome', which
 ;;   the effects' values are read from) gives every value of the model's
 ;;   record after, the state included, not only those the step's effects
-;;   name (`outcome:KEY').
+;;   name (`outcome:KEY');
+;; - for a read, a lookup, an ask or a resolution, the whole step taken
+;;   again on only the data `techo-queue-reads' names is the same.
+;;
+;; And across nodes: each event the core's whole step raises on another
+;; node (`techo-queue-others': an orphan, a re-check queued) is one the
+;; model's same event raised there, and each the model raised is one the
+;; core's step names.  The model's steps of one event on two nodes are
+;; matched by the world before it: the same spec run, the same records
+;; and the same client.
 ;;
 ;; The mark facts of an answer or a read are the caller's: the shell's
 ;; `techo-sync--note-mark-facts', on the answer as the wire carries its
@@ -41,12 +53,14 @@
 ;; request ID for a freeze is the node's ID and the count of its
 ;; freezes; the core is given it (`:rid-new').
 ;;
-;; The events of M3a3 (a save, a user's command, a cancel, a retry, a
-;; resolve, the re-check and another node's events) are excused by name,
-;; one entry each, until M3a3 takes them: the core signals that they are
-;; beyond its slice.  Every entry of `techo-queue-trace-test-exceptions'
-;; excuses only the difference its reason names, and one that excuses
-;; none fails the specs.
+;; Every step of every event replays.  The one exception is by design:
+;; a promotion is one event of the model with two node steps, the
+;; Task's make and the Note's promote, and the export gives both the
+;; counter after the whole of it; the core takes the Task's make first,
+;; which leaves the counter one short of that, and the Note's promote
+;; from the counter the make left.  Every entry of
+;; `techo-queue-trace-test-exceptions' excuses only the difference its
+;; reason names, and one that excuses none fails the specs.
 ;;
 ;; `make test' runs it, with the other ERT suites.
 
@@ -96,36 +110,38 @@
     "request-id-reused" "restored")
   "The events of an answer to a node's own request.")
 
-(defconst techo-queue-trace-test-slice
-  (append '("dispatch" "timeout" "resume" "read" "look" "ask" "restore-learned")
-          techo-queue-trace-test-answers)
-  "The events slice M3a2's core takes.")
+(defconst techo-queue-trace-test-user
+  '("make" "save" "promote" "command" "cancel" "retry" "resolve")
+  "The events of a person's command.")
 
-(defconst techo-queue-trace-test-later
-  '("make" "save" "promote" "command" "cancel" "retry" "resolve" "recheck"
-    "orphaned" "recheck-queued" "carrier-marked")
-  "The events M3a3 takes: a user's, the re-check's and another node's.")
+(defconst techo-queue-trace-test-others
+  '("orphaned" "recheck-queued" "carrier-marked")
+  "The events another node's step, or a tag command's loop, raises on a node.")
+
+(defconst techo-queue-trace-test-slice
+  (append techo-queue-trace-test-user
+          '("dispatch" "recheck" "timeout" "resume" "read" "look" "ask" "restore-learned")
+          techo-queue-trace-test-answers techo-queue-trace-test-others)
+  "Every event of the queue: the core takes them all.")
 
 ;;;; Where the core may differ
 
-(defun techo-queue-trace-test-later-exception (event)
-  "Return the exception that excuses each step of EVENT, an event of M3a3's.
-Their facts, the core's whole step and the core's own step, which it
-signals beyond its slice; and the effects' values the core cannot
-work out without that step, but a retry's: its rows write only
-`clear-reason', which needs none.  The values the core does write on
-such a step are held, not excused."
-  (list (intern (concat "m3a3-" event))
-        (if (equal event "retry") '(facts state outcome) '(facts state effects outcome))
-        "M3a3"
-        (format "The event `%s' is M3a3's (a user's command, cancel, retry, resolve, \
-the re-check or another node's event): the core signals that it is beyond its \
-slice, so it computes no fact, takes no step and writes no value it must work \
-out for it." event)
-        (lambda (step _difference) (equal (plist-get step :event) event))))
+(defun techo-queue-trace-test-promotion-p (step)
+  "Return non-nil when STEP's command is a promotion."
+  (equal (car (plist-get step :command)) "promote"))
 
 (defconst techo-queue-trace-test-exceptions
-  (mapcar #'techo-queue-trace-test-later-exception techo-queue-trace-test-later)
+  (list (list 'promotion-shares-the-counter '(client taken:client outcome:client) "by design"
+              "A promotion is one event of the model with two node steps, the Task's \
+`make' and the Note's `promote', and the export gives both the client's counter \
+after the whole promotion.  The core takes the Task's make first, from the counter \
+before, and it leaves the counter one past the Task's create; the Note's promote \
+is given the counter the make left (`techo-queue-trace-test-context') and ends \
+where the model's does.  So only the Task's make differs, and only in the counter \
+it leaves."
+              (lambda (step _difference)
+                (and (equal (plist-get step :event) "make")
+                     (techo-queue-trace-test-promotion-p step)))))
   "Where the core may differ from a model's step, and why.
 Each entry is (NAME COMPARISONS SLICE REASON PREDICATE).  PREDICATE, a
 function of a step as `techo-queue-trace-test-steps' returns it and of
@@ -264,23 +280,56 @@ own record."
 
 ;;;; The core on one step
 
+(defun techo-queue-trace-test-command (command)
+  "Return COMMAND, a model's script command, as the core's; nil for none."
+  (when command
+    (let ((op (intern (nth 0 command))))
+      (pcase op
+        ('make (list :op op :id (nth 1 command) :kind (nth 2 command) :parent (nth 3 command)
+                     :save (techo-queue-trace-test-content (nth 4 command))
+                     :status (nth 5 command)))
+        ('promote (list :op op :id (nth 1 command) :task (nth 2 command) :parent (nth 3 command)
+                        :save (techo-queue-trace-test-content (nth 4 command))
+                        :task-save (techo-queue-trace-test-content (nth 5 command))))
+        ('save (list :op op :save (techo-queue-trace-test-content (nth 2 command))))
+        (_ (list :op op :arg (nth 2 command)))))))
+
 (defun techo-queue-trace-test-context (step)
   "Return the core's context for STEP's event, built from the step's values.
 The other records, the sync record, the client's step counter and the
-request ID a freeze would take; an answer, decoded, and its mark facts;
-a read's head, copies and lookups, and its mark facts."
+request ID a freeze would take; a person's command; an answer,
+decoded, and its mark facts; a read's head, copies and lookups, and
+its mark facts; a resolution's head; the folder or the old tag
+another node's event gave.  A promotion's Note takes its step after
+the Task's make, as a shell does: the Task's record that make left is
+among the others, and the counter is the one it left.  An orphan is
+taken once the step that raised it is committed: the other records
+are those that step left (`techo-queue-trace-test-records-after')."
   (let* ((id (plist-get step :node))
          (event (intern (plist-get step :event)))
          (client (plist-get step :client))
          (sync (techo-queue-trace-test-sync client))
          (answer (plist-get step :answer))
-         (server (plist-get step :server)))
+         (server (plist-get step :server))
+         (command (techo-queue-trace-test-command (plist-get step :command)))
+         (records (if (eq event 'orphaned)
+                      (techo-queue-trace-test-records-after step)
+                    (techo-queue-trace-test-records (plist-get step :records))))
+         (seq (techo-queue-trace-test-get client :seq 0)))
+    (when (eq event 'promote)
+      (let ((made (techo-queue-take nil 'make (list :command command :records records
+                                                    :sync sync :seq seq))))
+        (setq records (append records (list (plist-get made :record)))
+              seq (plist-get (plist-get made :client) :queue-seq))))
     (append
-     (list :records (techo-queue-trace-test-records (plist-get step :records))
+     (list :records records
            :sync sync
-           :seq (techo-queue-trace-test-get client :seq 0)
+           :seq seq
            :rid-new (format "%s%d" id
                             (1+ (techo-queue-trace-test-get (plist-get step :before) :k 0))))
+     (when command (list :command command))
+     (when (plist-member step :folder) (list :folder (plist-get step :folder)))
+     (when (plist-member step :old) (list :old (plist-get step :old)))
      (when answer
        (list :answer (techo-queue-trace-test-answer answer)
              :mark-facts (techo-sync--note-mark-facts
@@ -289,7 +338,11 @@ a read's head, copies and lookups, and its mark facts."
                            (plist-get answer :status)
                            (techo-queue-trace-test-get answer :mark 0))
                           event)))
-     (when server
+     (when (and server (eq event 'resolve))
+       ;; The person's resolution reads the head alone, and judges no mark.
+       (list :head (plist-get (techo-queue-trace-test-server server (plist-get step :before))
+                              :head)))
+     (when (and server (not (eq event 'resolve)))
        (append (techo-queue-trace-test-server server (plist-get step :before))
                (list :mark-facts (techo-sync--note-mark-facts
                                   sync (techo-queue-trace-test-wire 200 (plist-get server :mark))
@@ -531,6 +584,18 @@ differences there are and the first five."
   "The facts of a read, a lookup and a watched create's ask are the model's."
   (techo-queue-trace-test-check '("read" "look" "ask") '(facts)))
 
+(ert-deftest techo-queue-trace-test-user-facts ()
+  "The facts of a person's command, cancel, retry and resolution are the model's."
+  (techo-queue-trace-test-check techo-queue-trace-test-user '(facts)))
+
+(ert-deftest techo-queue-trace-test-recheck-facts ()
+  "The facts of the queue's re-check are the model's."
+  (techo-queue-trace-test-check '("recheck") '(facts)))
+
+(ert-deftest techo-queue-trace-test-other-facts ()
+  "The facts of an event another node's step or a tag command raised are the model's."
+  (techo-queue-trace-test-check techo-queue-trace-test-others '(facts)))
+
 (ert-deftest techo-queue-trace-test-restore-facts ()
   "The facts of a restore learnt are the model's."
   (techo-queue-trace-test-check '("restore-learned") '(facts)))
@@ -557,20 +622,119 @@ differences there are and the first five."
 
 (ert-deftest techo-queue-trace-test-reads ()
   "A shell that gathers only the reads the core names gets the same step."
-  (techo-queue-trace-test-check '("read" "look" "ask") '(reads)))
+  (techo-queue-trace-test-check '("read" "look" "ask" "resolve") '(reads)))
 
-(ert-deftest techo-queue-trace-test-later-events-excused ()
-  "Every step of an event of M3a3's is excused by name, and the core takes none.
-Where the core writes the values of such a step, they are the model's."
-  (techo-queue-trace-test-check techo-queue-trace-test-later
-                                (append '(facts state effects outcome record client)
-                                        techo-queue-trace-test-keys))
+(ert-deftest techo-queue-trace-test-every-event ()
+  "The core takes every event of the queue table, and each has a named step."
   (should (equal (sort (mapcar #'symbol-name techo-queue-events) #'string<)
                  (sort (copy-sequence techo-queue-trace-test-slice) #'string<)))
-  (should (equal (sort (append techo-queue-trace-test-slice techo-queue-trace-test-later)
-                       #'string<)
+  (should (equal (sort (copy-sequence techo-queue-trace-test-slice) #'string<)
                  (sort (mapcar #'symbol-name (plist-get techo-machine-queue :events))
-                       #'string<))))
+                       #'string<)))
+  (let ((steps (car (techo-queue-trace-test-replay))))
+    (should (equal (seq-remove (lambda (event)
+                                 (seq-some (lambda (step) (equal (plist-get step :event) event))
+                                           steps))
+                               techo-queue-trace-test-slice)
+                   nil))))
+
+;;;; Across nodes
+
+(defun techo-queue-trace-test-run (step)
+  "Return the spec run STEP is of: its trace's name less the node."
+  (replace-regexp-in-string " node [^ ]+" "" (plist-get step :trace)))
+
+(defun techo-queue-trace-test-world (step)
+  "Return the world before STEP as its values have it.
+Its spec run, every node's record by ID (STEP's node's and the
+others'), and the client: the same for each node's step of one event."
+  (list (techo-queue-trace-test-run step)
+        (sort (append (and (plist-get step :before)
+                           (list (cons (plist-get step :node) (plist-get step :before))))
+                      (cl-loop for (key values) on (plist-get step :records) by #'cddr
+                               collect (cons (substring (symbol-name key) 1) values)))
+              (lambda (a b) (string< (car a) (car b))))
+        (plist-get step :client)))
+
+(defvar techo-queue-trace-test--worlds nil
+  "The steps of a node's own event, by the world before them, kept once read.")
+
+(defun techo-queue-trace-test-causes (step)
+  "Return the other nodes' part of the model's event that raised STEP's.
+Their own steps in the world before STEP."
+  (unless techo-queue-trace-test--worlds
+    (let ((table (make-hash-table :test #'equal)))
+      (dolist (one (techo-queue-trace-test-steps))
+        (unless (member (plist-get one :event) techo-queue-trace-test-others)
+          (push one (gethash (techo-queue-trace-test-world one) table))))
+      (setq techo-queue-trace-test--worlds table)))
+  (seq-remove (lambda (one) (equal (plist-get one :node) (plist-get step :node)))
+              (gethash (techo-queue-trace-test-world step) techo-queue-trace-test--worlds)))
+
+(defun techo-queue-trace-test-records-after (step)
+  "Return STEP's other records as the step that raised its event left them.
+The core's records.  The model's step of the other node in the same
+world is committed first, as a shell does: its node's record is the
+one that step left, or none where it dropped the record."
+  (let ((causes (techo-queue-trace-test-causes step)))
+    (cl-loop for (key values) on (plist-get step :records) by #'cddr
+             for id = (substring (symbol-name key) 1)
+             for cause = (seq-find (lambda (one) (equal (plist-get one :node) id)) causes)
+             for after = (if cause (plist-get cause :after) values)
+             when after collect (techo-queue-trace-test-record after id))))
+
+(defun techo-queue-trace-test-across ()
+  "Return where the core's events on other nodes differ from the model's.
+Each difference is (WORLD-RUN NODE EVENT DATA WHO): WHO `model' for
+an event the model raised and no step of the core named in that
+world, `core' for one the core named and the model did not raise,
+`twice' for one the model raised, or one step of the core named, more
+than once.  DATA is what the event is given beyond the records: a
+re-check's folder."
+  (let ((raised (make-hash-table :test #'equal))
+        (named (make-hash-table :test #'equal))
+        (worlds nil)
+        (differences nil))
+    (dolist (step (car (techo-queue-trace-test-replay)))
+      (let ((event (plist-get step :event))
+            (world (techo-queue-trace-test-world step)))
+        (cl-pushnew world worlds :test #'equal)
+        (cond
+         ((member event '("orphaned" "recheck-queued"))
+          (let ((one (list (plist-get step :node) event
+                           (and (plist-member step :folder) (list :folder (plist-get step :folder))))))
+            (when (member one (gethash world raised))
+              (push (append (list (car world)) one '(twice)) differences))
+            (push one (gethash world raised))))
+         ((not (member event techo-queue-trace-test-others))
+          (let ((ones (mapcar (lambda (other)
+                                (list (car other) (symbol-name (cadr other)) (cddr other)))
+                              (plist-get (techo-queue-take
+                                          (techo-queue-trace-test-record (plist-get step :before)
+                                                                         (plist-get step :node))
+                                          (intern event) (techo-queue-trace-test-context step))
+                                         :others))))
+            (dolist (one (cl-remove-duplicates ones :test #'equal))
+              (when (> (cl-count one ones :test #'equal) 1)
+                (push (append (list (car world)) one '(twice)) differences)))
+            (setf (gethash world named) (append ones (gethash world named))))))))
+    (dolist (world worlds)
+      (dolist (one (gethash world raised))
+        (unless (member one (gethash world named))
+          (push (append (list (car world)) one '(model)) differences)))
+      (dolist (one (gethash world named))
+        (unless (member one (gethash world raised))
+          (push (append (list (car world)) one '(core)) differences))))
+    differences))
+
+(ert-deftest techo-queue-trace-test-others ()
+  "The events the core gives other nodes are those the model gave them.
+An orphan, after a node others wait on is lost or a create in review
+is cancelled; a re-check queued, after a move-children answer."
+  (let ((steps (car (techo-queue-trace-test-replay))))
+    (should (seq-some (lambda (step) (equal (plist-get step :event) "orphaned")) steps))
+    (should (seq-some (lambda (step) (equal (plist-get step :event) "recheck-queued")) steps)))
+  (should (equal (techo-queue-trace-test-across) nil)))
 
 (provide 'techo-queue-trace-test)
 

@@ -457,6 +457,8 @@ kind.
 - **M3a1, done 2026-12-18:** the pre-checks, a Note's `at`, the
   `at` and `content-type` reviews.
 - **M3a2, done 2026-12-18:** the queue core, part I, and its replay.
+- **M3a3, done 2026-12-18:** the queue core, part II: every event
+  of the table.
 - **Host checks per slice** (the owner, 2026-12-18): `make
   check-e2e`, `make check-e2e-kills KILL_TRIPS=both`, `make
   check-e2e-breakages MERGE_TRIP=0`. The merge trip runs at a

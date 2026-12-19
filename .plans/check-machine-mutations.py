@@ -339,8 +339,16 @@ EXPORT = (
      "    out['copies'] = [[rev, queue_plain(node)] for (i, rev), node in sorted(s.copies, key=lambda x: x[0])]"),
     ('export-queue-given-up-ids-not-looked-up', "    rids = {g.rid for g in r.given} | {x.rid for x in (r.frozen, r.took) if x is not None}",
      "    rids = {x.rid for x in (r.frozen, r.took) if x is not None}"),
-    ('export-queue-read-unshown', "                               server=w.server if event in ('read', 'look', 'ask') else None))",
-     "                               server=w.server if event in ('read', 'look') else None))"),
+    ('export-queue-read-unshown', "                               server=w.server if event in ('read', 'look', 'ask', 'resolve') else None,",
+     "                               server=w.server if event in ('read', 'look', 'resolve') else None,"),
+    # Slice M3a3: what a person's event, a resolution and another node's event were given.
+    ('export-queue-command-dropped', "                               command=data if head == 'user' else None))",
+     "                               command=None))"),
+    ('export-queue-resolve-unread', "                               server=w.server if event in ('read', 'look', 'ask', 'resolve') else None,",
+     "                               server=w.server if event in ('read', 'look', 'ask') else None,"),
+    ('export-queue-folder-dropped', "    if event == 'recheck-queued':\n        return {'folder'",
+     "    if False:\n        return {'folder'"),
+    ('export-queue-old-tag-dropped', "        return {'old': w.client.bulk.old}", "        return {'old': None}"),
 )
 
 # The generator. Each changes the tables it gives from the committed traces,
