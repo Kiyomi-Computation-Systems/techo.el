@@ -34,12 +34,12 @@ close-out under **Close-outs**, newest first.
   ([local-boundary.md](local-boundary.md)); the create and upload machines
   on the server's request ID ([note-create.md](note-create.md),
   [note-upload.md](note-upload.md)).
-- **The server pin is `3a37dba`** ([server_pin.py](server_pin.py)), Techo
+- **The server pin is `d05caf1`** ([server_pin.py](server_pin.py)), Techo
   `main` after its slice 13, the OpenAPI description, and its guide
-  PRs #42 to #55 (moved from `da5e736` on 2026-12-18). Both server
+  PRs #42 to #56 (moved from `3a37dba` on 2026-12-19). Both server
   probes, `make check-e2e`, its two shorter kill trips and its
   breakages without the merge trip's pass there, on the host,
-  2026-12-18.
+  2026-12-19.
 - **The models and the tables hold the restore mark** (M1r2,
   [restore-mark.md](restore-mark.md)): a mark kept with every base, a
   sync whose own read gives the mark, nothing settled or sent while it
@@ -111,9 +111,6 @@ close-out under **Close-outs**, newest first.
   [milestones.md](milestones.md#m3b-folders-parents-and-moves).
   M3b1 gives the queue table the rows it lacks
   ([operations.md](operations.md#executable-verification)).
-- **The pin is behind:** the server's guide PR #56 (`d05caf1`)
-  says what a move changes and names `wrong_state` for a trashed
-  node. Nothing relies on it until the pin moves.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -240,6 +237,26 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+### The pin moves to d05caf1 (2026-12-19)
+
+- **What moved:** the server's guide PR #56, four sentences this
+  client asked for while planning M3b, and no server code: `git
+  diff 3a37dba d05caf1` touches `docs/api.md` only.
+- **The guide now says:** a replace, a restore or a move of a
+  trashed node is a `409` `wrong_state`; an archived node "can be
+  moved, and an archived folder can be a parent: archiving changes
+  neither"; "A move changes the node's parent, its revision and
+  `updated`, and nothing else"; `move-children` shows "one `move`
+  item for each child it moved, and none for the folder".
+- **What this build does, not the guide:** `move-children`
+  refuses a request ID, so those items carry no request (the
+  server session's word).
+- **The client is unchanged.** M3b builds on these.
+- **Evidence:** citations renumbered by `make renumber-citations`;
+  both server probes; the records check; on the host the round
+  trip, the two shorter kill trips and the breakages without the
+  merge trip's, at the pin.
 
 ### M3 slice M3a4: Notes meet the queue core (2026-12-19)
 
