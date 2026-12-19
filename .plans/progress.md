@@ -105,8 +105,9 @@ close-out under **Close-outs**, newest first.
   the owner's nine decisions): M3a1 (2026-12-18), the pre-checks
   and a Note's `at`; M3a2 (2026-12-18), the queue core, part I.
   M3a3 (2026-12-18), the queue core, part II; M3a4 (2026-12-19),
-  Notes on the queue, through a seam. **M3a's exit is next:** the
-  whole mutation suites, `make check-models`, `make check-all`.
+  Notes on the queue, through a seam. **M3a is done** (2026-12-19):
+  its exit passed, the last run of `make check-all`
+  ([close-out](#the-gates-are-cut-to-an-hour-2026-12-19)).
 - **Then M3b,** in five slices, the owner's decisions in
   [milestones.md](milestones.md#m3b-folders-parents-and-moves).
   M3b1 gives the queue table the rows it lacks
@@ -203,9 +204,10 @@ close-out under **Close-outs**, newest first.
   end-to-end checks. The quick run gives each mutant the tests its
   record names first, and the whole suite to a new mutant or one those
   tests no longer fail; it rewrites the suite's record as a quick
-  record, so the records check holds a slice's new mutants. Whole
-  mutation suites, their whole records and `make check-all` run
-  before a stack of slices merges and at a milestone's exit. The records check
+  record. Since 2026-12-19 that is the gate
+  ([README.md](README.md#what-gates-a-merge)): no whole run of a
+  production suite gates a merge, and `make check-canary` is no
+  gate. The records check, with its models,
   reuses an exploration's kept output unless that model's own sources
   changed (its file and the files it names; M1d3a): a slice that edits
   the mutants, the records check or the trace export runs none again
@@ -237,6 +239,51 @@ close-out under **Close-outs**, newest first.
   core ([milestones.md](milestones.md#m2a-the-incoming-core)).
 
 ## Close-outs
+
+A count of tests or mutants in a close-out before 2026-12-19 is not
+that day's: a records rule, now gone, rewrote each to the figure
+current when a later slice merged.
+
+### The gates are cut to an hour (2026-12-19)
+
+- **Why.** M3a's exit run of the shell mutation suite passed six
+  hours: each mutant ran the whole shell ERT suite, 107 s, six at
+  a time. The owner set a limit of an hour on any gating run.
+- **A read-only review of the tests** (Opus) found: every defect
+  in the ledger that lost or overwrote text was found by a review,
+  none by a mutation suite, an exploration, a kill sweep or a
+  breakage; in 16 days shell code grew 3.7 times, shell tests 9
+  times and shell mutants 12 times; a quarter of `make test`, five
+  of six probes and five mutation suites checked the M0
+  prototypes, not production.
+- **Decided by the owner:** the review's strategy B
+  ([README.md](README.md#what-gates-a-merge)). The gate keeps the
+  production tests, the quick mutation run, the real server's
+  round trip with two kill trips, and one review. The prototypes,
+  probes, explorations and their mutants are a canary, no gate.
+- **Delivers:** `make check-slice` as the gate; `make
+  check-canary`, `make check-prototypes` and `make
+  check-frozen-mutations`; `check-all` and `check-mutations` are
+  gone; `TRANSPORT=` on the host's round trip and kill sweep; the
+  records check holds no count quoted in prose.
+- **One slow test.** A login spec's set-up was one scripted answer
+  short, so each of its five logouts waited 11 s for a revoke no
+  one answered: 58 s of the shell suite's 107 s. It takes 3 s now.
+- **M3a's exit passed first,** at pin `d05caf1`, by the old
+  measure: `make check-all` whole (the shell suite alone 22,038 s),
+  no new survivor; the three kill trips on both transports (28, 56
+  and 67 points); 57 of 57 breakages. Its first try stopped at the
+  scan-budget probe, 40.3 ms against a budget of 40; the second
+  measured 39.3.
+- **Left:** the breakages that change the same code as a shell
+  mutant (the review counted 37 of 57; not recounted); exact wire
+  lists in the round trip; a first slice under the new gate, to
+  measure it.
+- **The gate, measured on 18 cores:** `make check-slice`, 517 s
+  (the tests 75 s; the quick runs 334 s for the shell, 34 s for
+  the store and 55 s for the queue); the round trip on url.el,
+  53 s; its two shorter kill trips, 440 s. Seventeen minutes in
+  all, each passing.
 
 ### The pin moves to d05caf1 (2026-12-19)
 

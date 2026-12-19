@@ -59,6 +59,15 @@
 * A test is not finished when it passes. It is finished when you have watched
   it fail.
 * Prefer a check to a comment.
+* What gates a merge is `make check-slice` and the host's round trip and
+  two shorter kill trips: under an hour, all told. The plan map says what
+  is in it and what is not (`.plans/README.md`, "What gates a merge").
+* Write a mutant only for a guard on a person's text: a write, an intent,
+  `If-Match`, a request ID, recovery. None for wording or logs.
+* A new test asserts why a message is shown, not its whole sentence; one
+  test per family of messages holds the words.
+* Review a slice once its code and tests pass, before the gate runs. The
+  review asks one thing first: can text be lost, overwritten or sent twice?
 
 ## Closing ritual
 

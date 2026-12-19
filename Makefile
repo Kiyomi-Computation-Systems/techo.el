@@ -17,7 +17,7 @@ GOAL = $(strip $(if $(MAKECMDGOALS),$(MAKECMDGOALS),$@))
 
 # One physical line: check-help reads it with awk, and fails if it ends in
 # a backslash.
-.PHONY: help check-help check-guix check-guix-inside test checkdoc machine-traces machine-tables check-models check-probes check-mutations mutation-records check-records check-tag-normalization check-server check-e2e check-e2e-kills check-e2e-breakages renumber-citations check-slice check-all
+.PHONY: help check-help check-guix check-guix-inside test check-prototypes checkdoc machine-traces machine-tables check-models check-probes check-frozen-mutations mutation-records check-records check-tag-normalization check-server check-e2e check-e2e-kills check-e2e-breakages renumber-citations check-slice check-canary
 
 .DEFAULT_GOAL := help
 
@@ -85,7 +85,13 @@ test: ## Run the named protocol and incoming cases, check the machine traces and
 	$(PYTHON) -B $(PLANS)/check-mutation-runner.py
 	$(PYTHON) -B $(PLANS)/check-model-output.py
 	$(PYTHON) -B $(PLANS)/check-run-together.py
-	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-local-boundary.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -l test/techo-machine-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-sync-trace-test.el -l test/techo-create-trace-test.el -l test/techo-upload-trace-test.el -l test/techo-feed-trace-test.el -l test/techo-store-test.el -l test/techo-queue-test.el -l test/techo-queue-trace-test.el -f ert-run-tests-batch-and-exit
+	$(BATCH) -l test/techo-machine-test.el -l test/techo-note-test.el -l test/techo-http-test.el -l test/techo-sync-test.el -l test/techo-sync-trace-test.el -l test/techo-create-trace-test.el -l test/techo-upload-trace-test.el -l test/techo-feed-trace-test.el -l test/techo-store-test.el -l test/techo-queue-test.el -l test/techo-queue-trace-test.el -f ert-run-tests-batch-and-exit
+
+# The M0 prototypes' own specs, out of the gates since 2026-12-19
+# (.plans/README.md, "What gates a merge"): the canary runs them.
+check-prototypes: ## Run the M0 prototypes' ERT specs (tags, incoming writes, local boundary, body contract, identity)
+	@scripts/require-tools "$(GOAL)" $(EMACS)
+	$(BATCH) -l $(PLANS)/check-org-tags.el -l $(PLANS)/check-incoming-writes.el -l $(PLANS)/check-local-boundary.el -l $(PLANS)/check-body-contract.el -l $(PLANS)/check-identity.el -f ert-run-tests-batch-and-exit
 
 checkdoc: ## Fail on any checkdoc complaint in the package's Elisp, then byte-compile it with warnings as errors
 	@scripts/require-tools "$(GOAL)" $(EMACS)
@@ -132,14 +138,15 @@ check-probes: ## Run the local-save, promotion, owner-lock and store probes, whi
 	$(BATCH) -l $(PLANS)/probe-scan-budget.el -f techo-probe-scan-budget
 	$(BATCH) -l $(PLANS)/probe-store-kill.el -f techo-probe-store-kill
 
-# Each suite's mutants run against its whole suite (.plans/mutation_runner.py).
-# A survivor fails the run unless the suite lists it with the slice that
-# will kill it; a listed survivor that is now killed fails it too.
+# The suites of the M0 prototypes and of the models, each mutant against
+# its whole suite (.plans/mutation_runner.py): out of the gates, run by
+# the canary. The production suites (shell, store, queue) run quick, in
+# check-slice; a whole run of one is `make mutation-records`, and no gate.
 # The suites that run ERT go first, one after another: some of their
 # specifications measure time, and a loaded machine fails them, which
 # would read as a kill. The model suites then run side by side. Each
 # suite runs TECHO_JOBS mutants at once (6 unless set).
-check-mutations: ## Run every mutant against its whole suite, in scratch copies
+check-frozen-mutations: ## Run the prototypes' and the models' mutants against their whole suites, in scratch copies
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	$(PYTHON) -B $(PLANS)/check-runner-mutations.py
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 1 \
@@ -147,10 +154,7 @@ check-mutations: ## Run every mutant against its whole suite, in scratch copies
 	  check-body-contract-mutations.py \
 	  check-incoming-write-mutations.py \
 	  check-org-tag-mutations.py \
-	  check-local-boundary-mutations.py \
-	  check-shell-mutations.py \
-	  check-store-mutations.py \
-	  check-queue-mutations.py
+	  check-local-boundary-mutations.py
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 5 \
 	  check-tag-mutations.py \
 	  check-tag-bulk-mutations.py \
@@ -158,7 +162,7 @@ check-mutations: ## Run every mutant against its whole suite, in scratch copies
 	  check-operations-mutations.py \
 	  check-machine-mutations.py
 
-mutation-records: ## Rerun the mutants and rewrite the mutation records under .plans/
+mutation-records: ## Rerun every mutant against its whole suite (hours; no gate) and rewrite the mutation records under .plans/
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 1 \
 	  'check-identity-mutations.py --report $(PLANS)/identity-mutations.md' \
@@ -176,9 +180,11 @@ mutation-records: ## Rerun the mutants and rewrite the mutation records under .p
 	  'check-operations-mutations.py --report $(PLANS)/operations-mutations.md' \
 	  'check-machine-mutations.py --report $(PLANS)/machine-mutations.md'
 
-check-records: ## Fail if a plan record contradicts the server pin, the container's versions or the models' counts
+# MODELS=1 also holds each state and transition count a record quotes to
+# what the explorations print (the canary's; check-models runs first).
+check-records: ## Fail if a plan record contradicts the server pin or the container's versions; MODELS=1 adds the models' counts
 	@scripts/require-tools "$(GOAL)" $(PYTHON)
-	$(PYTHON) -B $(PLANS)/check-records.py
+	$(PYTHON) -B $(PLANS)/check-records.py $(if $(MODELS),,--no-models)
 
 # Need git and the sibling ../techo checkout with its dependencies built,
 # so they cannot run in the container. scripts/server-env puts both pinned
@@ -203,9 +209,12 @@ renumber-citations: ## (host) Renumber the records' server citations from commit
 # A disposable server at the pin (temporary database, account and port),
 # then Emacs in batch through test/techo-e2e.el: once with url.el, and once
 # with curl when the host has it (.plans/one-note.md).
-check-e2e: ## (host) One Note round trip, every stop and the measurements, against a real Techo server at the pin
+# TRANSPORT picks the transports, as --transport takes them: `both' unless
+# set; a slice runs `url', the transport the client uses unless told.
+TRANSPORT ?= both
+check-e2e: ## (host) One Note round trip, every stop and the measurements, against a real Techo server at the pin; TRANSPORT=url|curl|both (default both)
 	@scripts/require-tools "$(GOAL)" guix git
-	scripts/server-env python3 -B test/check-e2e.py
+	scripts/server-env python3 -B test/check-e2e.py --transport $(TRANSPORT)
 
 # For k = 1, 2, ...: the round trip killed with SIGKILL right after its k-th
 # kill point (a commit that writes, or a worker's write of a Note file), then
@@ -213,11 +222,12 @@ check-e2e: ## (host) One Note round trip, every stop and the measurements, again
 # 0k's, the local trash's, and the merge trip's, whose end checks the order of
 # the writes in the proxy's node log. A PUT's applied answer, before the client
 # takes it, is a kill point too. KILL_TRIPS picks the trips, as --trip takes
-# them: `all' unless set; a slice runs `both', the two shorter ones.
+# them: `all' unless set; a slice runs `both', the two shorter ones, with
+# TRANSPORT=url.
 KILL_TRIPS ?= all
 check-e2e-kills: ## (host) Kill the round trip after each of its commits and file writes in turn, against a real Techo server, and check that each finishes right; KILL_TRIPS=0k|trash|merge|both|all (default all)
 	@scripts/require-tools "$(GOAL)" guix git
-	scripts/server-env python3 -B test/check-e2e.py --kills --trip $(KILL_TRIPS)
+	scripts/server-env python3 -B test/check-e2e.py --kills --trip $(KILL_TRIPS) --transport $(TRANSPORT)
 
 # Each deliberate breakage of the shell must fail check-e2e: a few minutes.
 # MERGE_TRIP=0 leaves out the merge trip's kill sweep and the breakages only
@@ -227,24 +237,27 @@ check-e2e-breakages: ## (host) Break the shell on purpose, once per breakage, an
 	@scripts/require-tools "$(GOAL)" guix git
 	TECHO_E2E_MERGE_TRIP=$(MERGE_TRIP) scripts/server-env python3 -B $(PLANS)/check-e2e-breakages.py
 
-# In this order: the probes measure time and kill processes, so they run
-# before the checks that load every core; check-records reuses what
-# check-models printed.
-# What a slice runs: the specs, the lint, and the quick run of the mutation
-# suites whose files it touched: each mutant meets first the tests its
-# record names as failing for it, and the whole suite only when none of
-# them fails, as a new mutant's does (mutation_runner.py, --quick).  Each
-# quick run rewrites its suite's record as a quick record, so the records
-# check counts the mutants a slice added; only a whole run (mutation-records)
-# shows that every test is failed by some mutant.  SUITES names them as
-# check-NAME-mutations.py does, e.g. `make check-slice SUITES="shell"`.  The
-# whole of check-all runs before a stack of slices merges and at a
-# milestone's exit.
-SUITES ?= shell store
-check-slice: check-help test checkdoc ## Run the specs, the lint, the quick mutation run of SUITES (default: shell store), which rewrites their records as quick records, and the records check
+# What gates a merge (.plans/README.md, "What gates a merge"): the specs,
+# the lint, and the quick run of the production mutation suites: each
+# mutant meets first the tests its record names as failing for it, and
+# the whole suite only when none of them fails, as a new mutant's does
+# (mutation_runner.py, --quick).  Each quick run rewrites its suite's
+# record as a quick record.  SUITES names them as check-NAME-mutations.py
+# does, e.g. `make check-slice SUITES="shell"`.  On the host a slice adds
+# `make check-e2e TRANSPORT=url` and `make check-e2e-kills KILL_TRIPS=both
+# TRANSPORT=url`; a milestone's exit runs both without the variables, and
+# `make check-e2e-breakages`.
+SUITES ?= shell store queue
+check-slice: check-help test checkdoc ## The gate: the specs, the lint, the quick mutation run of SUITES (default: shell store queue), which rewrites their records as quick records, and the records check
 	@scripts/require-tools "$(GOAL)" $(EMACS) $(PYTHON)
 	TECHO_JOBS=$${TECHO_JOBS:-6} $(PYTHON) -B $(PLANS)/run_together.py --jobs 1 \
 	  $(foreach s,$(SUITES),'check-$(s)-mutations.py --quick $(PLANS)/$(s)-mutations.md --report $(PLANS)/$(s)-mutations.md')
 	$(MAKE) check-records
 
-check-all: check-help test checkdoc check-probes check-models check-mutations check-records ## Run every check that needs no server
+# No gate: the M0 prototypes, the probes, the explorations and the
+# prototypes' and models' mutants, once a milestone on an idle machine.
+# The probes measure time and kill processes, so they run before the
+# checks that load every core.  A layer that twice finds a defect the
+# gates missed goes back into check-slice.
+check-canary: check-prototypes check-probes check-models check-frozen-mutations ## No gate: the prototypes' specs, the probes, the explorations and the frozen mutation suites, then the records check with the models' counts
+	$(MAKE) check-records MODELS=1

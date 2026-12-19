@@ -11159,7 +11159,11 @@ login reads the key."
         ;; A scope signed in and out before: the login below is not its first.
         (let ((techo-sync-test-script
                (append (techo-sync-test-login-script techo-sync-test-k1 techo-sync-test-key)
-                       (list (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
+                       ;; The login's pump asks for the feed's end once
+                       ;; more: unanswered, it took the revoke's answer,
+                       ;; and the logout waited out its 11 s.
+                       (list (lambda (_) (techo-sync-test-answer 200 '((cursor . "c9") (seq . 9))))
+                             (lambda (_) (techo-sync-test-answer 200 '((revoked . 1))))))))
           (techo-sync-login "ada@example.com" "pass word")
           (techo-sync-logout)))
       (setq techo-sync-test-sent nil techo-sync-log nil)

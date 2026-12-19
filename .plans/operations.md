@@ -564,7 +564,7 @@ past the base, has no row and stops.
 Run `python3 -B .plans/check-operations.py` (in `make check-models`), its
 named specs `python3 -B .plans/check-operations-specs.py` (in `make test`),
 and its mutants `python3 -B .plans/check-operations-mutations.py` (in `make
-check-mutations`). The [model](check-operations.py) keeps a pure client
+check-frozen-mutations`). The [model](check-operations.py) keeps a pure client
 apart from a server of its own. The server holds nodes (kind, revision,
 state, parent, a content token with its `id:` links, tags, a Task's status),
 the revisions that keep a copy, the edges, and the request-ID table with its

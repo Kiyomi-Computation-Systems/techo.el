@@ -448,7 +448,7 @@ Notes need.
   the other tables too, and `make test` pins the committed one.
 - **Effects name fields, not actions.** M1 may want actions with
   arguments, as identity's are; the rows would not change.
-- **`check-all` runs `checkdoc`, not `machine-traces`**: the second writes
+- **`check-slice` runs `checkdoc`, not `machine-traces`**: the second writes
   the committed files; their checks run in `test` and `check-models`.
 - **The facts mirror the models' code.** A fact the export computes wrongly
   would make the table agree with a wrong reading of the model. The

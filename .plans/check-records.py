@@ -220,16 +220,11 @@ MUTATION_RECORDS = {'tag-model-mutations.md': 'check-tag-mutations.py',
                     'shell-mutations.md': 'check-shell-mutations.py',
                     'store-mutations.md': 'check-store-mutations.py',
                     'queue-mutations.md': 'check-queue-mutations.py'}
-# The shell's ERT suites (slice 0k), counted together as "shell".
-SHELL_TESTS = ('techo-note-test.el', 'techo-http-test.el', 'techo-sync-test.el', 'techo-sync-trace-test.el',
-               'techo-create-trace-test.el', 'techo-upload-trace-test.el', 'techo-feed-trace-test.el')
-# The queue core's ERT suites (slice M3a2), counted together as "queue".
-QUEUE_TESTS = ('techo-queue-test.el', 'techo-queue-trace-test.el')
-SUMMARY = re.compile(r'\d+ mutants: \d+ killed, \d+ survived')
-
 
 def rule_mutation_counts():
-    """A mutant or spec count a record quotes is the one its suite has now."""
+    """Each mutation record's own count is the one its suite has now.
+    Counts quoted in other records are not held to it (2026-12-19): the rule
+    rewrote dated close-outs to today's figures."""
     summaries = {}
     for record, script in MUTATION_RECORDS.items():
         suite = runpy.run_path(str(HERE / script))['SUITE']      # read, not run
@@ -237,64 +232,6 @@ def rule_mutation_counts():
         summaries[record] = f'{total} mutants: {total - survived} killed, {survived} survived'
         if summaries[record] + '.' not in (HERE / record).read_text():
             bad('mutation-counts', record, f'the suite has "{summaries[record]}"; run make mutation-records')
-    specs = {'org': len(re.findall(r'^\(ert-deftest ', (HERE / 'check-org-tags.el').read_text(), re.M)),
-             'incoming': len(re.findall(r'^\((?:ert-deftest|techo-in-crash-spec) ',
-                                        (HERE / 'check-incoming-writes.el').read_text(), re.M)),
-             'body': len(re.findall(r'^\(ert-deftest ', (HERE / 'check-body-contract.el').read_text(), re.M)),
-             'identity': len(re.findall(r'^\(ert-deftest ', (HERE / 'check-identity.el').read_text(), re.M)),
-             'local': len(re.findall(r'^\(ert-deftest ', (HERE / 'check-local-boundary.el').read_text(), re.M)),
-             'shell': sum(len(re.findall(r'^\(ert-deftest ', (HERE.parent / 'test' / name).read_text(), re.M))
-                          for name in SHELL_TESTS),
-             'store': len(re.findall(r'^\(ert-deftest ', (HERE.parent / 'test' / 'techo-store-test.el').read_text(),
-                                     re.M)),
-             'queue': sum(len(re.findall(r'^\(ert-deftest ', (HERE.parent / 'test' / name).read_text(), re.M))
-                          for name in QUEUE_TESTS)}
-    tags = len(re.findall(r'^    def test_', (HERE / 'check-tag-nodes.py').read_text(), re.M))
-    operations = len(re.findall(r'^    def test_', (HERE / 'check-operations-specs.py').read_text(), re.M))
-    bulk = len(re.findall(r'^    def test_', (HERE / 'check-tag-bulk-specs.py').read_text(), re.M))
-    incoming = len(re.findall(r'^    def test_', (HERE / 'check-feed-contract.py').read_text(), re.M))
-    for path in records():
-        if path.name in MUTATION_RECORDS:
-            continue
-        for line, text in units(path):
-            where = f'{path.name}:{line}'
-            linked = [record for record in MUTATION_RECORDS if record in text]
-            for quoted in SUMMARY.findall(text.replace('*', '')):
-                if len(linked) != 1:
-                    bad('mutation-counts', where, f'"{quoted}" must sit beside a link to exactly one mutation record')
-                elif quoted != summaries[linked[0]]:
-                    bad('mutation-counts', where, f'"{quoted}", but {linked[0]} has "{summaries[linked[0]]}"')
-            if re.search(r'\b\d+ (\w+ )?mutants\b(?!:)', text) and 'historical' not in text.lower():
-                bad('mutation-counts', where,
-                    'quote a mutant count as "N mutants: K killed, S survived", so it can be checked')
-            for count, word in re.findall(r'(\d+) (?:([\w-]+) )?ERT specifications', text):
-                # The word before "ERT" names the suite when it can; else the text around it does.
-                named = word.lower() in ('body-contract', 'incoming', 'org-tag', 'identity', 'local-boundary',
-                                         'shell', 'store', 'queue')
-                context = word.lower() if named else (text + ' ' + path.name).lower()
-                suite = ('body' if 'body-contract' in context else 'incoming' if 'incoming' in context
-                         else 'org' if 'org-tag' in context else 'identity' if 'identity' in context
-                         else 'local' if 'local-boundary' in context
-                         else 'shell' if 'shell' in context
-                         else 'store' if 'store' in context
-                         else 'queue' if 'queue' in context
-                         else None)
-                if suite is None:
-                    bad('mutation-counts', where, 'name the suite an ERT count belongs to')
-                elif int(count) != specs[suite]:
-                    bad('mutation-counts', where, f'{count} ERT specifications; the {suite} suite has {specs[suite]}')
-            for count in re.findall(r'(\d+) named tag specifications', text):
-                if int(count) != tags:
-                    bad('mutation-counts', where, f'{count} named tag specifications; there are {tags}')
-            for count in re.findall(r'(\d+) named operations specifications', text):
-                if int(count) != operations:
-                    bad('mutation-counts', where, f'{count} named operations specifications; there are {operations}')
-            for count in re.findall(r'(\d+) named bulk specifications', text):
-                if int(count) != bulk:
-                    bad('mutation-counts', where, f'{count} named bulk specifications; there are {bulk}')
-            for count in re.findall(r'(\d+) named incoming specifications', text):
-                if int(count) != incoming:
-                    bad('mutation-counts', where, f'{count} named incoming specifications; there are {incoming}')
 
 
 TWINS = re.compile(r'^### Production twins\b.*$', re.M)
