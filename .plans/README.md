@@ -185,6 +185,34 @@ Important boundaries to carry into implementation:
   and what they do not. General body projection,
   guarded resolution and production worker coordination remain milestone work.
 
+## What gates a merge
+
+Decided by the owner on 2026-12-19, after a whole run passed six hours
+([progress.md](progress.md#the-gates-are-cut-to-an-hour-2026-12-19)).
+No run that gates a merge may take longer than an hour. A slice's
+gate took seventeen minutes on 18 cores that day.
+
+- **A slice's gate.** `make check-slice`: the production ERT suites,
+  the named protocol cases, the lint, the quick mutation run of the
+  shell, store and queue suites, and the records check. On the host:
+  `make check-e2e TRANSPORT=url` and `make check-e2e-kills
+  KILL_TRIPS=both TRANSPORT=url`. Then one read-only review.
+- **A milestone's exit adds** both transports, the merge kill trip
+  (`make check-e2e`, `make check-e2e-kills`) and `make
+  check-e2e-breakages`.
+- **No gate: the canary.** `make check-canary` runs the M0
+  prototypes' specs, the probes, the explorations and the prototypes'
+  and models' mutation suites, once a milestone on an idle machine.
+  A layer that twice finds a defect the gates missed goes back into
+  the gate. A model is still run by hand while a slice that changes
+  the protocol is designed.
+- **Gone.** The whole run of a production mutation suite (`make
+  mutation-records` still makes one, in hours); with it, the rule
+  that every production test is failed by some mutant. The records
+  check no longer holds a count quoted in prose to today's figure.
+- **New mutants** are for guards on a person's text only: a write,
+  an intent, `If-Match`, a request ID, recovery.
+
 ## Replaying checks
 
 Local checks require Python 3.10+ and Emacs with Org and native SQLite support.
@@ -201,13 +229,15 @@ Org 9.7.11 and SQLite 3.39.3, Python 3.12, loopback-only network, no git).
 launcher and then the toolchain inside the container:
 
 ```sh
-scripts/guix-env make test             # named protocol cases and ERT suites
+scripts/guix-env make test             # named protocol cases and the production ERT suites
+scripts/guix-env make checkdoc         # checkdoc and the byte-compiler on the production Elisp
+scripts/guix-env make check-records    # the records against pin and versions
+scripts/guix-env make check-slice      # the gate: the three above and the quick mutation run
+scripts/guix-env make check-prototypes # the M0 prototypes' ERT specs
 scripts/guix-env make check-models     # bounded state explorations
 scripts/guix-env make check-probes     # local-save/promotion crash probes
-scripts/guix-env make check-mutations  # every mutant against its whole suite
-scripts/guix-env make checkdoc         # checkdoc and the byte-compiler on the production Elisp
-scripts/guix-env make check-records    # the records against pin, versions and counts
-scripts/guix-env make check-all        # all of the above
+scripts/guix-env make check-frozen-mutations  # the prototypes' and models' mutants, whole suites
+scripts/guix-env make check-canary     # no gate: the four above, and the records' model counts
 make check-server                      # (host) both probes against a real Techo server
 make check-e2e                         # (host) one Note round trip against a real Techo server
 make check-e2e-kills                   # (host) the round trip killed after each commit, then finished; KILL_TRIPS=both runs the two shorter trips
@@ -216,9 +246,9 @@ make check-tag-normalization          # (host) the refused lists and the fold ag
 ```
 
 `check-models` runs its scripts side by side, and so do the model suites of
-`check-mutations`; the suites that run ERT go one after another. `TECHO_JOBS`
-sets how many mutants run at once. `check-all` took 50 minutes on 18 cores,
-measured 2026-12-03.
+`check-frozen-mutations`; the suites that run ERT go one after another.
+`TECHO_JOBS` sets how many mutants run at once. `make test` took 78 seconds
+on 18 cores, measured 2026-12-19.
 
 The container shares only this directory, so the server-dependent probes at
 the end of this section run on the host. The targets run the commands below.

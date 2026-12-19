@@ -461,11 +461,12 @@ kind.
   of the table.
 - **M3a4, done 2026-12-19:** Notes meet the queue core through a
   seam; decisions 4, 5, 6 and 9 built.
-- **Host checks per slice** (the owner, 2026-12-18): `make
-  check-e2e`, `make check-e2e-kills KILL_TRIPS=both`, `make
-  check-e2e-breakages MERGE_TRIP=0`. The merge trip runs at a
-  stack's merge, at a milestone's exit, and when a slice touches
-  the merge or recovery.
+- **M3a's exit passed, 2026-12-19.**
+- **Host checks per slice** (the owner, 2026-12-19, in place of
+  2026-12-18's): `make check-e2e TRANSPORT=url` and `make
+  check-e2e-kills KILL_TRIPS=both TRANSPORT=url`. Both transports,
+  the merge trip and the breakages run at a milestone's exit
+  ([README.md](README.md#what-gates-a-merge)).
 
 ### M3b. Folders, parents and moves
 

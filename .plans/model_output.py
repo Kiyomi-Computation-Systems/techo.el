@@ -1,7 +1,7 @@
 """Run a model once and keep what it printed, for check-records.py to reuse.
 
-`make check-all` runs every exploration in `check-models`, and
-check-records.py needs the same printed counts. A kept output is reused
+`make check-canary` runs every exploration in `check-models`, and
+check-records.py, with its models, needs the same printed counts. A kept output is reused
 only while the model's own sources are byte for byte what they were when it
 ran; otherwise the model runs again. Its sources are its file and every
 Python file beside it that it names, and those they name: an `import`, or
