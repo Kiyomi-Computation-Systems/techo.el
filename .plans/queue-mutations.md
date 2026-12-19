@@ -10,18 +10,24 @@ traces, and the events a step raises on other nodes).
 Each breaks one guard or one value; none touches the table, which
 [machine-mutations.md](machine-mutations.md) mutates.
 
-388 mutants: 388 killed, 0 survived.
+390 mutants: 389 killed, 1 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-388 met only the tests the previous record names for them, and one of
+389 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 0 met the whole suite and stopped
+only those that failed. The other 1 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `queue-ert` 117 tests.
+Baseline: `queue-ert` 121 tests.
+
+## Survivors
+
+| Mutant | File | Left to |
+|---|---|---|
+| `m3-cancel-review-never-sent-kept` | `techo-queue.el` | equivalent since M3b1: a create in review that never sent is only ever orphaned (identity needs a 412 and unresolved a frozen request: the table's rows say (not never-sent) and frozen), and the orphaned branch drops one holding no given-up ID just the same; the branch stays to mirror the model's cancel_review. |
 
 ## Killed
 
@@ -142,7 +148,7 @@ Baseline: `queue-ert` 117 tests.
 | `fact-loop-again-past-the-budget` | `techo-queue.el` | killed | queue-ert: `test-a-folder-purge-loops-again-within-its-budget` (its recorded tests, run alone) |
 | `fact-review-own-missed` | `techo-queue.el` | killed | queue-ert: `trace-test-answer-facts`, `trace-test-states` (its recorded tests, run alone) |
 | `fact-given-up-copy-step-missed` | `techo-queue.el` | killed | queue-ert: `trace-test-answer-facts`, `trace-test-states` (its recorded tests, run alone) |
-| `fact-step-own-missed` | `techo-queue.el` | killed | queue-ert: `test-a-late-replay-past-its-write-at-rest-reads-the-true-base`, `test-a-replay-without-a-prose-the-core-holds-stops`, `trace-test-answer-facts` (its recorded tests, run alone) |
+| `fact-step-own-missed` | `techo-queue.el` | killed | queue-ert: `trace-test-answer-facts` (its recorded tests, run alone) |
 | `fact-sent-mark-stale-missed` | `techo-queue.el` | killed | queue-ert: `trace-test-answer-facts`, `trace-test-states` (its recorded tests, run alone) |
 | `fact-answer-marks-missed` | `techo-queue.el` | killed | queue-ert: `trace-test-answer-facts`, `trace-test-states` (its recorded tests, run alone) |
 | `fact-restore-no-base-missed` | `techo-queue.el` | killed | queue-ert: `test-a-restore-asks-every-landing-anew`, `trace-test-restore-facts`, `trace-test-states` (its recorded tests, run alone) |
@@ -152,7 +158,7 @@ Baseline: `queue-ert` 117 tests.
 | `effects-counter-never-moves` | `techo-queue.el` | killed | queue-ert: `test-a-cancelled-create-answered-owes-its-trash-and-no-slot`, `test-a-cancelled-create-resolved-owes-its-trash`, `test-a-command-missing-a-datum-stops` (its recorded tests, run alone) |
 | `effects-slot-not-written` | `techo-queue.el` | killed | queue-ert: `test-slot-leaves-once-the-save-is-the-base`, `trace-test-states`, `trace-test-values` (its recorded tests, run alone) |
 | `effects-drop-keeps-the-record` | `techo-queue.el` | killed | queue-ert: `test-a-create-dropped-in-review-orphans-its-promoted-note`, `test-drop-record-leaves-none`, `trace-test-states` (its recorded tests, run alone) |
-| `take-stray-facts-taken` | `techo-queue.el` | killed | queue-ert: `test-a-lookup-found-with-no-copy-is-purged`, `test-a-lookup-unknown-with-more-to-ask-has-no-row` (its recorded tests, run alone) |
+| `take-stray-facts-taken` | `techo-queue.el` | killed | queue-ert: `test-a-lookup-found-with-no-copy-is-purged` (its recorded tests, run alone) |
 | `take-next-state-not-written` | `techo-queue.el` | killed | queue-ert: `test-a-cancelled-create-answered-owes-its-trash-and-no-slot`, `test-a-cancelled-create-resolved-owes-its-trash`, `test-a-cancelled-orphan-keeps-its-other-steps` (its recorded tests, run alone) |
 | `take-judges-the-record-state-none` | `techo-queue.el` | killed | queue-ert: `test-a-cancelled-create-answered-owes-its-trash-and-no-slot`, `test-a-cancelled-create-resolved-owes-its-trash`, `test-a-cancelled-orphan-keeps-its-other-steps` (its recorded tests, run alone) |
 | `restart-stalled-times-out` | `techo-queue.el` | killed | queue-ert: `test-restart-times-out-a-request-in-flight` (its recorded tests, run alone) |
@@ -259,7 +265,6 @@ Baseline: `queue-ert` 117 tests.
 | `m3-folder-purge-no-group` | `techo-queue.el` | killed | queue-ert: `test-a-step-queued-on-a-node-lost-is-orphaned-at-once`, `trace-test-outcomes`, `trace-test-step-records` (its recorded tests, run alone) |
 | `m3-move-forgets-its-parent` | `techo-queue.el` | killed | queue-ert: `test-a-command-missing-a-datum-stops`, `test-a-parent-whose-delete-is-out-takes-nothing-into-it`, `test-a-step-queued-on-a-node-lost-is-orphaned-at-once` (its recorded tests, run alone) |
 | `m3-command-refused-queued` | `techo-queue.el` | killed | queue-ert: `test-a-parent-whose-delete-is-out-takes-nothing-into-it`, `test-precheck-a-purge-and-a-node-gone`, `trace-test-outcomes` (its recorded tests, run alone) |
-| `m3-cancel-review-never-sent-kept` | `techo-queue.el` | killed | queue-ert: `trace-test-outcomes`, `trace-test-states` (its recorded tests, run alone) |
 | `m3-cancel-identity-settled-dropped` | `techo-queue.el` | killed | queue-ert: `test-cancels-and-a-retry-no-model-met` (its recorded tests, run alone) |
 | `m3-cancel-unresolved-settled-watched` | `techo-queue.el` | killed | queue-ert: `trace-test-others`, `trace-test-outcomes`, `trace-test-states` (its recorded tests, run alone) |
 | `m3-cancel-unresolved-forgets-the-frozen` | `techo-queue.el` | killed | queue-ert: `trace-test-outcomes`, `trace-test-step-records`, `trace-test-values` (its recorded tests, run alone) |
@@ -323,7 +328,7 @@ Baseline: `queue-ert` 117 tests.
 | `m3-fact-refused-step-missed` | `techo-queue.el` | killed | queue-ert: `trace-test-states`, `trace-test-user-facts` (its recorded tests, run alone) |
 | `m3-fact-orphaned-review-missed` | `techo-queue.el` | killed | queue-ert: `test-a-cancelled-orphan-keeps-its-other-steps`, `trace-test-states`, `trace-test-user-facts` (its recorded tests, run alone) |
 | `m3-fact-has-base-missed` | `techo-queue.el` | killed | queue-ert: `test-a-cancelled-orphan-keeps-its-other-steps`, `trace-test-states`, `trace-test-user-facts` (its recorded tests, run alone) |
-| `m3-fact-never-sent-missed` | `techo-queue.el` | killed | queue-ert: `test-a-cancelled-orphan-keeps-its-other-steps`, `trace-test-states`, `trace-test-user-facts` (its recorded tests, run alone) |
+| `m3-fact-never-sent-missed` | `techo-queue.el` | killed | queue-ert: `trace-test-states`, `trace-test-user-facts` (its recorded tests, run alone) |
 | `m3-fact-identity-review-missed` | `techo-queue.el` | killed | queue-ert: `test-a-create-dropped-in-review-orphans-its-promoted-note`, `trace-test-states`, `trace-test-user-facts` (its recorded tests, run alone) |
 | `m3-fact-unresolved-review-missed` | `techo-queue.el` | killed | queue-ert: `test-a-create-in-review-cancelled-orphans-what-waits-at-rest`, `test-a-step-finds-each-record-by-its-id`, `trace-test-others` (its recorded tests, run alone) |
 | `m3-fact-depended-on-missed` | `techo-queue.el` | killed | queue-ert: `trace-test-states`, `trace-test-user-facts` (its recorded tests, run alone) |
@@ -415,3 +420,5 @@ Baseline: `queue-ert` 117 tests.
 | `r-others-cancel-only-when-kept` | `techo-queue.el` | killed | queue-ert: `test-a-create-dropped-in-review-orphans-its-promoted-note` (its recorded tests, run alone) |
 | `m3-others-recheck-names-no-folder` | `techo-queue.el` | killed | queue-ert: `test-a-move-children-answer-rechecks-each-child-under-the-folder`, `test-one-answer-may-recheck-and-orphan-one-child`, `trace-test-others` (its recorded tests, run alone) |
 | `m3-recheck-frozen` | `techo-queue.el` | killed | queue-ert: `test-a-recheck-step-is-never-frozen` (its recorded tests, run alone) |
+| `m3b1-orphan-that-sent-dropped-not-watched` | `techo-queue.el` | killed | queue-ert: `test-an-orphaned-create-that-sent-is-watched-or-dropped`, `trace-test-outcomes`, `trace-test-states` (its recorded tests, run alone) |
+| `m3b1-save-in-watch-sent` | `techo-queue.el` | killed | queue-ert: `test-a-watched-create-keeps-a-save-and-refuses-a-command`, `trace-test-outcomes`, `trace-test-states` (its recorded tests, run alone) |

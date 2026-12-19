@@ -630,8 +630,9 @@ queue) would refuse is refused when the person gives it, not queued
 \(operations.md C).  The reasons: `no-node', no record, or one dead,
 purged, watched or stopped; `purge-queued', anything after a purge;
 for a move, `trashed', `no-parent' (none, or one with a purge
-queued), `kind' (a parent that cannot hold it) or `loop' (a parent
-it is above); for a Task command, `not-a-task', `trashed' or
+queued), `kind' (a parent that cannot hold it), `parent-trashed' (a
+parent in the server's trash as the client knows it, O2) or `loop' (a
+parent it is above); for a Task command, `not-a-task', `trashed' or
 `status' (a status the command cannot leave); for a lifecycle step,
 `state'; for a purge or a folder purge, `depended-on', while another
 node's step depends on it; for a purge, `state' (not trashed); for a
@@ -654,6 +655,7 @@ The model's `precheck'."
                   ((not (techo-queue--holds-kind-p
                          (plist-get (techo-queue-projected parent) :kind) kind))
                    'kind)
+                  ((techo-queue--parent-trashed-p parent) 'parent-trashed)
                   ((techo-queue--loop-p id arg record context) 'loop))))
          ((memq op '(done wontdo reopen))
           (cond ((not (equal kind "task")) 'not-a-task)
@@ -1371,15 +1373,27 @@ The model's `queue_step'."
                                                 (list (techo-queue--put step :seq seq))))
         (1+ seq)))
 
+(defun techo-queue--parent-trashed-p (folder)
+  "Return non-nil when FOLDER, a record, is in the server's trash, as known here.
+Its projected state is trashed: its base trashed with no untrash of
+ours queued, or a trash of ours queued.  A create or a move into it is
+refused at the command (the owner's decision O2, 2026-12-19); one
+queued before it was trashed still waits (operations.md E).  The
+model's `parent_trashed'."
+  (equal (plist-get (techo-queue-projected folder) :state) "trashed"))
+
 (defun techo-queue--make-refused-p (kind parent context)
   "Return non-nil when a node of KIND made under PARENT is refused at the command.
-PARENT is none of ours, cannot hold KIND, or has a purge queued; nil,
-the top level, refuses nothing.  CONTEXT's `:records' are the nodes."
+PARENT is none of ours, cannot hold KIND, has a purge queued, or is in
+the server's trash as the client knows it (O2); nil, the top level,
+refuses nothing.  CONTEXT's `:records' are the nodes.  The model's
+`make_refused'."
   (and parent
        (let ((folder (techo-queue--record-of parent nil context)))
          ;; A parent with no record has no kind, and holds none.
          (or (not (techo-queue--holds-kind-p (plist-get folder :kind) kind))
-             (techo-queue--holds-purge-p folder)))))
+             (techo-queue--holds-purge-p folder)
+             (techo-queue--parent-trashed-p folder)))))
 
 (defun techo-queue--made (seq context)
   "Return (RECORD . SEQ) for the node of CONTEXT's command, or (nil . SEQ).
@@ -1408,15 +1422,21 @@ unchecked (operations.md E).  The model's `user', for `make' and for
 
 (defun techo-queue--saved (record seq context)
   "Return (RECORD . SEQ) after a save of CONTEXT's command: the latest save.
-The content slot is made whole at SEQ.  A node with no record, or
-dead, purged, watched, stopped or cancelled, takes no save: signal
-`techo-queue-no-rule'.  The model's `user', for `save'."
+The content slot is made whole at SEQ.  A watched create, cancelled by
+the person, keeps the save in its file and takes nothing: RECORD is as
+it was, so the watch keeps its one job, a trash if a copy of the create
+landed.  A node with no record, or dead, purged, stopped or cancelled,
+takes no save: signal `techo-queue-no-rule'.  The model's `user', for
+`save'."
   (let ((command (techo-queue--command context)))
-    (when (or (null record) (memq (plist-get record :state) '(dead purged watch stopped))
-              (plist-get record :cancelled))
+    (cond
+     ((and record (eq (plist-get record :state) 'watch)) (cons record seq))
+     ((or (null record) (memq (plist-get record :state) '(dead purged stopped))
+          (plist-get record :cancelled))
       (signal 'techo-queue-no-rule (list 'save (plist-get record :state))))
-    (techo-queue-with-slot (techo-queue--put record :save (techo-queue--given command :save 'command))
-                           seq)))
+     (t (techo-queue-with-slot (techo-queue--put record :save
+                                                 (techo-queue--given command :save 'command))
+                               seq)))))
 
 (defun techo-queue--promoted (record seq context)
   "Return (RECORD . SEQ), RECORD's Note promoted by CONTEXT's command.
@@ -1461,11 +1481,15 @@ takes the counter's next value.  The model's `user', for a command."
 (defun techo-queue--cancel-review (record seq)
   "Return (RECORD . SEQ) after a cancel of RECORD's create in review.
 Never sent, or an `identity' review not settled (the node is not
-ours): dropped, nil.  An `unresolved' review not settled: a copy of
-ours may have made the node, so it is watched, its frozen request
-given up with the others.  Any other review is ours: it ends as it
-would, and its trash follows.  The model's `cancel_review', for the
-node; what depends on it is orphaned (`techo-queue-others')."
+ours): dropped, nil.  An `orphaned' review of a create that sent
+before, nothing frozen: as a refused create (operations.md F), a
+watch keeps its given-up IDs, for a copy may have landed before its
+parent was lost; holding none, every copy it sent is settled as never
+landing, and it is dropped, nil.  An `unresolved' review not settled:
+a copy of ours may have made the node, so it is watched, its frozen
+request given up with the others.  Any other review is ours: it ends
+as it would, and its trash follows.  The model's `cancel_review', for
+the node; what depends on it is orphaned (`techo-queue-others')."
   (let ((reason (plist-get record :reason))
         (settled (plist-get record :settled))
         (attempt (plist-get record :attempt))
@@ -1473,6 +1497,9 @@ node; what depends on it is orphaned (`techo-queue-others')."
     (cons (cond
            ((and (zerop (or (plist-get record :freezes) 0)) (null attempt) (null given-up)) nil)
            ((and (eq reason 'identity) (not settled)) nil)
+           ((and (eq reason 'orphaned) (null attempt))
+            (and given-up
+                 (techo-queue--put record :state 'watch :queue nil :cancelled t :save nil)))
            ((and (eq reason 'unresolved) (not settled))
             (techo-queue--put record :state 'watch :given-up (append given-up (and attempt (list attempt)))
                               :attempt nil :queue nil :cancelled t :save nil))
@@ -1911,12 +1938,16 @@ new parent, a folder purge's target."
         (facts nil))
     (when (and (eq state 'refused) queue (not (eq (plist-get (car queue) :op) 'create)))
       (push 'refused-step facts))
-    (when (and (eq state 'review) (eq reason 'orphaned) (plist-get record :base))
+    (when (and (eq state 'review) (eq reason 'orphaned))
       (push 'orphaned-review facts))
     (when (plist-get record :base) (push 'has-base facts))
     (when (and (zerop (or (plist-get record :freezes) 0)) (null (plist-get record :attempt))
                (null (plist-get record :given-up)))
       (push 'never-sent facts))
+    ;; An orphaned create holding given-up IDs is watched, one holding
+    ;; none dropped (operations.md F, M3b1).
+    (when (and (eq state 'review) (eq reason 'orphaned) (plist-get record :given-up))
+      (push 'given-up-held facts))
     (when (and (eq reason 'identity) (not settled)) (push 'identity-review facts))
     (when (and (eq reason 'unresolved) (not settled)) (push 'unresolved-review facts))
     (when (techo-queue-dependants (plist-get record :id) record context) (push 'depended-on facts))
@@ -1966,6 +1997,13 @@ model's facts as `.plans/machine_traces.py' exports them."
         (pcase event
           ('make (add (techo-queue--make-facts context)))
           ('command (add (techo-queue--command-facts record context)))
+          ;; The retried step back at rest, waiting on a node lost: it is
+          ;; orphaned at once (M3b1).
+          ('retry (when (seq-some (lambda (step)
+                                    (techo-queue-lost-p (techo-queue--depends record step)
+                                                        record context))
+                                  (plist-get record :queue))
+                    (add '(waits-on-lost))))
           ('cancel (add (techo-queue--cancel-facts record context)))
           ('resolve (add (techo-queue--resolve-facts record context)))
           ('recheck

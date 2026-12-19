@@ -597,6 +597,27 @@ that already starts with a drawer."
               "\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"
               (apply #'concat lines)))))
 
+(defun techo-note-new-id (text id)
+  "Return TEXT, a Note file's, with its drawer's ID made ID: (:text NEW).
+Only the ID line changes: the comment head, every other line of the
+drawer, the title and the body keep their bytes.  NEW projects to
+TEXT's Note with ID for its ID and every other field as it was;
+anything else, or a TEXT that is no Note, is (:refused RULE :detail
+DETAIL).  Slice M3b1: a Note whose ID is another node's takes a new
+one before it is forgotten (`techo-sync-forget')."
+  (catch 'techo-note-refused
+    (let* ((doc (techo-note--parse text))
+           (new (techo-note--render
+                 (plist-put (copy-sequence doc) :drawer
+                            (techo-note--drawer-set (plist-get doc :drawer) "ID" id))))
+           (was (plist-get (techo-note-project text) :value))
+           (now (plist-get (techo-note-project new) :value)))
+      (if (and was now (equal (plist-get now :id) id)
+               (equal (plist-put (copy-sequence now) :id nil)
+                      (plist-put (copy-sequence was) :id nil)))
+          (list :text new)
+        (techo-note--refuse 'unrepresentable :changed)))))
+
 ;;;; The line merge
 
 (defconst techo-note-merge-cells 1000000

@@ -5555,7 +5555,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
             refused-step orphaned-review identity-review unresolved-review
             frozen budget-spent true-base-held rule-9-due copy-due copy-missing
             head-gone field-changed-both prose-conflict found no-node
-            has-children-review)
+            others-unsettled has-children-review)
     :exclusive ((moved left emptied)
                 (held-given-found held-given-unknown held-given-landed))
     :effects (clear-copy clear-frozen clear-head clear-held clear-landing-taken
@@ -5580,16 +5580,15 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
            (set-reason write-queue))
      (idle command ((not took-landing) (not held) (not refused-at-command)
                     (not waits-on-lost)) idle (write-queue))
-     (idle cancel ((not took-landing) never-sent depended-on (not has-base)
-                   (not refused-step) (not orphaned-review)
+     (idle cancel ((not took-landing) (not given-up-held) depended-on
+                   (not has-base) (not refused-step) (not orphaned-review)
                    (not identity-review) (not unresolved-review) (not frozen))
            idle
            ())
-     (idle cancel ((not took-landing) never-sent (not depended-on)
-                   (not has-base) (not refused-step) (not orphaned-review)
-                   (not identity-review) (not unresolved-review) (not frozen))
-           none
-           (drop-record))
+     (idle cancel ((not took-landing) (not given-up-held) never-sent
+                   (not depended-on) (not has-base) (not refused-step)
+                   (not orphaned-review) (not identity-review)
+                   (not unresolved-review) (not frozen)) none (drop-record))
      (idle dispatch (syncing (not base-mark-stale)) idle ())
      (idle dispatch ((not syncing)) out
            (clear-reason set-frozen write-freezes write-queue
@@ -5675,7 +5674,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                      (not purged) past-revision (not purge-step)
                      (not create-step) (not copy-step) given-up-held
                      (not purge-queued) (not trash-owed) given-up
-                     (not given-up-copy-step) step-own (not no-base)) read
+                     (not given-up-copy-step) (not no-base)) read
            (clear-copy clear-frozen clear-head clear-reason set-landing-taken
             set-true-base write-given-up write-queue write-request-count))
      (idle replayed (mark-old (not mark-new) (not syncing)
@@ -5701,7 +5700,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                      (not purged) (not past-revision) (not purge-step)
                      (not create-step) (not copy-step) given-up-held
                      (not purge-queued) (not trash-owed) given-up
-                     (not given-up-copy-step) step-own (not no-base)) idle
+                     (not given-up-copy-step) (not no-base)) idle
            (clear-copy clear-frozen clear-head clear-reason clear-settled
             clear-true-base keep-content-slot set-base write-given-up
             write-queue write-request-count))
@@ -5787,8 +5786,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                                 (not purge-step) (not create-step)
                                 (not copy-step) given-up-held
                                 (not purge-queued) given-up
-                                (not given-up-copy-step) step-own (not no-base))
-           idle
+                                (not given-up-copy-step) (not no-base)) idle
            ())
      (idle precondition-failed ((not mark-old) (not syncing)
                                 (not sent-mark-stale) (not base-mark-stale)
@@ -5849,7 +5847,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not base-mark-stale) (not took-landing) (not held)
                     (not live) (not move-children) (not create-step)
                     (not copy-step) given-up-held (not purge-queued) given-up
-                    (not given-up-copy-step) step-own (not no-base)) idle ())
+                    (not given-up-copy-step) (not no-base)) idle ())
      (idle refused ((not mark-old) (not syncing) (not sent-mark-stale)
                     (not base-mark-stale) (not took-landing) (not held)
                     (not live) (not move-children) (not create-step)
@@ -5916,9 +5914,14 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                    refused-at-command (not waits-on-lost)) out ())
      (out command ((not took-landing) (not held) (not refused-at-command)
                    (not waits-on-lost)) out (write-queue))
-     (out cancel ((not took-landing) (not never-sent) (not depended-on)
-                  (not has-base) (not refused-step) (not orphaned-review)
-                  (not identity-review) (not unresolved-review) frozen) out
+     (out cancel ((not took-landing) (not given-up-held) (not never-sent)
+                  depended-on (not has-base) (not refused-step)
+                  (not orphaned-review) (not identity-review)
+                  (not unresolved-review) frozen) out ())
+     (out cancel ((not took-landing) (not given-up-held) (not never-sent)
+                  (not depended-on) (not has-base) (not refused-step)
+                  (not orphaned-review) (not identity-review)
+                  (not unresolved-review) frozen) out
           (set-cancelled write-queue))
      (out timeout (syncing (not base-mark-stale)) out ())
      (out timeout ((not syncing) budget-spent) stalled ())
@@ -5994,6 +5997,16 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                    (not base-mark-stale) (not took-landing) (not held) live
                    applied-for-us (not move-children) (not moved) (not left)
                    (not emptied) (not purge-step) (not create-step) copy-step
+                   given-up-held (not purge-queued) (not trash-owed)
+                   (not review-own) (not given-up) (not given-up-copy-step)
+                   (not step-own) (not no-base)) idle
+          (clear-copy clear-frozen clear-head clear-reason clear-settled
+           clear-true-base keep-content-slot set-base write-given-up
+           write-request-count))
+     (out applied ((not mark-old) (not syncing) (not sent-mark-stale)
+                   (not base-mark-stale) (not took-landing) (not held) live
+                   applied-for-us (not move-children) (not moved) (not left)
+                   (not emptied) (not purge-step) (not create-step) copy-step
                    (not given-up-held) (not trash-owed) (not review-own)
                    (not given-up) (not given-up-copy-step) (not step-own)
                    (not no-base)) idle
@@ -6034,10 +6047,9 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                    (not base-mark-stale) (not took-landing) (not held)
                    (not live) applied-for-us (not move-children) (not moved)
                    (not left) (not emptied) (not purge-step) (not create-step)
-                   (not copy-step) given-up-held (not purge-queued)
-                   (not trash-owed) (not review-own) given-up
-                   (not given-up-copy-step) (not step-own) (not no-base)) out
-          (write-given-up))
+                   given-up-held (not purge-queued) (not trash-owed)
+                   (not review-own) given-up (not given-up-copy-step)
+                   (not step-own) (not no-base)) out (write-given-up))
      (out applied (mark-old (not syncing) sent-mark-stale base-mark-stale
                    (not took-landing) (not held) (not live) applied-for-us
                    (not move-children) (not moved) (not left) (not emptied)
@@ -6111,6 +6123,40 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                    (not trash-owed) (not review-own) (not given-up)
                    (not given-up-copy-step) (not step-own) (not no-base)) idle
           (clear-frozen write-request-count))
+     (out replayed (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) (not took-landing) (not held)
+                    (not live) applied-for-us (not purged) (not past-revision)
+                    (not purge-step) create-step copy-step given-up-held
+                    (not purge-queued) (not trash-owed) given-up
+                    given-up-copy-step (not step-own) no-base) out ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale)
+                    (not took-landing) (not held) (not live) applied-for-us
+                    (not purged) past-revision (not purge-step) create-step
+                    copy-step given-up-held (not purge-queued) (not trash-owed)
+                    given-up given-up-copy-step (not step-own) no-base) out
+          (write-given-up))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale)
+                    (not took-landing) (not held) (not live) applied-for-us
+                    (not purged) past-revision (not purge-step)
+                    (not create-step) given-up-held (not purge-queued)
+                    (not trash-owed) given-up (not given-up-copy-step)
+                    (not step-own) (not no-base)) out (write-given-up))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale)
+                    (not took-landing) (not held) (not live) applied-for-us
+                    (not purged) (not past-revision) (not purge-step)
+                    create-step copy-step given-up-held (not purge-queued)
+                    (not trash-owed) given-up given-up-copy-step (not step-own)
+                    no-base) out (write-given-up))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale)
+                    (not took-landing) (not held) (not live) applied-for-us
+                    (not purged) (not past-revision) (not purge-step)
+                    (not create-step) given-up-held (not purge-queued)
+                    (not trash-owed) given-up (not given-up-copy-step)
+                    (not step-own) (not no-base)) out (write-given-up))
      (out replayed ((not mark-old) (not mark-new) (not syncing)
                     (not sent-mark-stale) (not base-mark-stale)
                     (not took-landing) (not held) live applied-for-us
@@ -6118,6 +6164,15 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     copy-step (not purge-queued) (not trash-owed)
                     (not given-up) (not given-up-copy-step) (not step-own)
                     no-base) read
+          (clear-frozen clear-head clear-reason clear-true-base set-copy
+           set-landing-taken write-given-up write-request-count))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale)
+                    (not took-landing) (not held) live applied-for-us
+                    (not purged) past-revision (not purge-step)
+                    (not create-step) copy-step given-up-held
+                    (not purge-queued) (not trash-owed) (not given-up)
+                    (not given-up-copy-step) (not step-own) (not no-base)) read
           (clear-frozen clear-head clear-reason clear-true-base set-copy
            set-landing-taken write-given-up write-request-count))
      (out replayed ((not mark-old) mark-new (not sent-mark-stale)
@@ -6150,6 +6205,14 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not given-up-copy-step) (not step-own) (not no-base)) read
           (clear-frozen clear-head clear-reason clear-true-base set-copy
            set-landing-taken write-given-up write-request-count))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale)
+                    (not took-landing) (not held) (not live) applied-for-us
+                    (not purged) past-revision (not purge-step)
+                    (not create-step) copy-step (not given-up-held)
+                    (not purge-queued) (not trash-owed) (not given-up)
+                    (not given-up-copy-step) (not step-own) (not no-base)) out
+          ())
      (out replayed ((not mark-old) mark-new (not sent-mark-stale)
                     (not base-mark-stale) (not took-landing) (not held) live
                     applied-for-us (not purged) past-revision (not purge-step)
@@ -6189,15 +6252,49 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not step-own) (not no-base)) read
           (clear-copy clear-frozen clear-head clear-reason set-landing-taken
            set-true-base write-given-up write-request-count))
-     (out replayed ((not mark-old) (not mark-new) (not syncing)
-                    (not sent-mark-stale) base-mark-stale (not took-landing)
-                    (not held) live applied-for-us (not purged)
-                    (not past-revision) (not purge-step) create-step copy-step
+     (out replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not took-landing) (not held) (not live)
+                    applied-for-us (not purged) past-revision (not purge-step)
+                    (not create-step) (not copy-step) (not given-up-held)
                     (not purge-queued) (not trash-owed) (not given-up)
-                    (not given-up-copy-step) (not step-own) no-base) idle
-          (clear-copy clear-frozen clear-head clear-reason clear-settled
-           clear-true-base keep-content-slot set-base write-base-mark
-           write-given-up write-request-count))
+                    (not given-up-copy-step) (not step-own) (not no-base)) out
+          ())
+     (out replayed (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) (not took-landing) (not held)
+                    (not live) applied-for-us (not purged) past-revision
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not purge-queued) (not trash-owed)
+                    (not given-up) (not given-up-copy-step) (not step-own)
+                    (not no-base)) out ())
+     (out replayed ((not mark-old) mark-new (not sent-mark-stale)
+                    (not base-mark-stale) (not took-landing) (not held)
+                    (not live) applied-for-us (not purged) past-revision
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not purge-queued) (not trash-owed)
+                    (not given-up) (not given-up-copy-step) (not step-own)
+                    (not no-base)) out ())
+     (out replayed ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
+                    (not base-mark-stale) (not took-landing) (not held)
+                    (not live) applied-for-us (not purged) past-revision
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not purge-queued) (not trash-owed)
+                    (not given-up) (not given-up-copy-step) (not step-own)
+                    (not no-base)) out ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not took-landing) (not held) (not live)
+                    applied-for-us (not purged) past-revision (not purge-step)
+                    (not create-step) (not copy-step) (not given-up-held)
+                    (not purge-queued) (not trash-owed) (not given-up)
+                    (not given-up-copy-step) (not step-own) (not no-base)) out
+          ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale)
+                    (not took-landing) (not held) (not live) applied-for-us
+                    (not purged) past-revision (not purge-step)
+                    (not create-step) (not copy-step) (not given-up-held)
+                    (not purge-queued) (not trash-owed) (not given-up)
+                    (not given-up-copy-step) (not step-own) (not no-base)) out
+          ())
      (out replayed ((not mark-old) (not mark-new) (not syncing)
                     (not sent-mark-stale) (not base-mark-stale)
                     (not took-landing) (not held) live applied-for-us purged
@@ -6210,10 +6307,34 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not sent-mark-stale) (not base-mark-stale)
                     (not took-landing) (not held) live applied-for-us purged
                     (not past-revision) (not purge-step) (not create-step)
-                    (not copy-step) (not given-up-held) (not purge-queued)
-                    (not trash-owed) (not given-up) (not given-up-copy-step)
-                    (not step-own) (not no-base)) dead
+                    (not given-up-held) (not purge-queued) (not trash-owed)
+                    (not given-up) (not given-up-copy-step) (not step-own)
+                    (not no-base)) dead
           (clear-frozen clear-reason write-queue))
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) (not base-mark-stale)
+                    (not took-landing) (not held) (not live) applied-for-us
+                    purged (not past-revision) (not purge-step)
+                    (not create-step) (not copy-step) (not given-up-held)
+                    (not purge-queued) (not trash-owed) (not given-up)
+                    (not given-up-copy-step) (not step-own) (not no-base)) out
+          ())
+     (out replayed ((not mark-new) (not syncing) sent-mark-stale
+                    base-mark-stale (not took-landing) (not held) (not live)
+                    applied-for-us (not purged) (not past-revision)
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not purge-queued) (not trash-owed)
+                    (not given-up) (not given-up-copy-step) (not step-own)
+                    (not no-base)) out ())
+     (out replayed ((not mark-old) (not mark-new) (not syncing)
+                    (not sent-mark-stale) base-mark-stale (not took-landing)
+                    (not held) live applied-for-us (not purged)
+                    (not past-revision) (not purge-step) create-step copy-step
+                    (not purge-queued) (not trash-owed) (not given-up)
+                    (not given-up-copy-step) (not step-own) no-base) idle
+          (clear-copy clear-frozen clear-head clear-reason clear-settled
+           clear-true-base keep-content-slot set-base write-base-mark
+           write-given-up write-request-count))
      (out replayed ((not mark-old) mark-new syncing (not sent-mark-stale)
                     (not base-mark-stale) (not took-landing) (not held) live
                     applied-for-us (not purged) (not past-revision)
@@ -6227,6 +6348,13 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not purge-queued) (not trash-owed) (not given-up)
                     (not given-up-copy-step) (not step-own) (not no-base)) out
           ())
+     (out replayed ((not mark-old) mark-new syncing (not sent-mark-stale)
+                    (not base-mark-stale) (not took-landing) (not held)
+                    (not live) applied-for-us (not purged) (not past-revision)
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not purge-queued) (not trash-owed)
+                    (not given-up) (not given-up-copy-step) (not step-own)
+                    (not no-base)) out ())
      (out replayed ((not mark-old) mark-new (not syncing) (not sent-mark-stale)
                     (not base-mark-stale) (not took-landing) (not held) live
                     applied-for-us (not purged) (not past-revision)
@@ -6240,6 +6368,13 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not purge-queued) (not trash-owed) (not given-up)
                     (not given-up-copy-step) (not step-own) (not no-base)) out
           ())
+     (out replayed ((not mark-old) mark-new (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) (not took-landing) (not held)
+                    (not live) applied-for-us (not purged) (not past-revision)
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not purge-queued) (not trash-owed)
+                    (not given-up) (not given-up-copy-step) (not step-own)
+                    (not no-base)) out ())
      (out replayed ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
                     (not base-mark-stale) (not took-landing) (not held) live
                     applied-for-us (not purged) (not past-revision)
@@ -6290,9 +6425,9 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not sent-mark-stale) (not base-mark-stale)
                     (not took-landing) (not held) live applied-for-us
                     (not purged) (not past-revision) (not purge-step)
-                    (not create-step) copy-step (not given-up-held)
-                    (not purge-queued) (not trash-owed) (not given-up)
-                    (not given-up-copy-step) (not step-own) (not no-base)) idle
+                    (not create-step) copy-step (not purge-queued)
+                    (not trash-owed) (not given-up) (not given-up-copy-step)
+                    (not step-own) (not no-base)) idle
           (clear-copy clear-frozen clear-head clear-reason clear-settled
            clear-true-base keep-content-slot set-base write-given-up
            write-request-count))
@@ -6309,96 +6444,17 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
      (out replayed (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
                     (not base-mark-stale) (not took-landing) (not held)
                     (not live) applied-for-us (not purged) (not past-revision)
-                    (not purge-step) create-step copy-step given-up-held
-                    (not purge-queued) (not trash-owed) given-up
-                    given-up-copy-step (not step-own) no-base) out ())
-     (out replayed ((not mark-old) (not mark-new) (not syncing)
-                    (not sent-mark-stale) (not base-mark-stale)
-                    (not took-landing) (not held) (not live) applied-for-us
-                    (not purged) past-revision (not purge-step) create-step
-                    copy-step given-up-held (not purge-queued) (not trash-owed)
-                    given-up given-up-copy-step (not step-own) no-base) out
-          (write-given-up))
-     (out replayed ((not mark-old) (not mark-new) (not syncing)
-                    (not sent-mark-stale) (not base-mark-stale)
-                    (not took-landing) (not held) (not live) applied-for-us
-                    (not purged) past-revision (not purge-step)
-                    (not create-step) (not copy-step) given-up-held
-                    (not purge-queued) (not trash-owed) given-up
-                    (not given-up-copy-step) (not step-own) (not no-base)) out
-          (write-given-up))
-     (out replayed ((not mark-old) (not mark-new) (not syncing)
-                    (not sent-mark-stale) (not base-mark-stale)
-                    (not took-landing) (not held) (not live) applied-for-us
-                    (not purged) (not past-revision) (not purge-step)
-                    create-step copy-step given-up-held (not purge-queued)
-                    (not trash-owed) given-up given-up-copy-step (not step-own)
-                    no-base) out (write-given-up))
-     (out replayed ((not mark-old) (not mark-new) (not syncing)
-                    (not sent-mark-stale) (not base-mark-stale)
-                    (not took-landing) (not held) (not live) applied-for-us
-                    (not purged) (not past-revision) (not purge-step)
-                    (not create-step) (not copy-step) given-up-held
-                    (not purge-queued) (not trash-owed) given-up
-                    (not given-up-copy-step) (not step-own) (not no-base)) out
-          (write-given-up))
-     (out replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
-                    base-mark-stale (not took-landing) (not held) (not live)
-                    applied-for-us (not purged) (not purge-step)
-                    (not create-step) (not copy-step) (not given-up-held)
-                    (not purge-queued) (not trash-owed) (not given-up)
-                    (not given-up-copy-step) (not step-own) (not no-base)) out
-          ())
-     (out replayed (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
-                    (not base-mark-stale) (not took-landing) (not held)
-                    (not live) applied-for-us (not purged) past-revision
-                    (not purge-step) (not create-step) (not copy-step)
-                    (not given-up-held) (not purge-queued) (not trash-owed)
-                    (not given-up) (not given-up-copy-step) (not step-own)
-                    (not no-base)) out ())
-     (out replayed (mark-old (not mark-new) (not syncing) (not sent-mark-stale)
-                    (not base-mark-stale) (not took-landing) (not held)
-                    (not live) applied-for-us (not purged) (not past-revision)
                     (not purge-step) (not create-step) (not given-up-held)
-                    (not purge-queued) (not trash-owed) (not given-up)
-                    (not given-up-copy-step) (not step-own) (not no-base)) out
-          ())
-     (out replayed ((not mark-old) mark-new (not sent-mark-stale)
-                    (not base-mark-stale) (not took-landing) (not held)
-                    (not live) applied-for-us (not purged) (not purge-step)
-                    (not create-step) (not copy-step) (not given-up-held)
                     (not purge-queued) (not trash-owed) (not given-up)
                     (not given-up-copy-step) (not step-own) (not no-base)) out
           ())
      (out replayed ((not mark-old) (not mark-new) syncing (not sent-mark-stale)
                     (not base-mark-stale) (not took-landing) (not held)
-                    (not live) applied-for-us (not purged) (not purge-step)
-                    (not create-step) (not copy-step) (not given-up-held)
-                    (not purge-queued) (not trash-owed) (not given-up)
-                    (not given-up-copy-step) (not step-own) (not no-base)) out
-          ())
-     (out replayed ((not mark-old) (not mark-new) (not syncing) sent-mark-stale
-                    base-mark-stale (not took-landing) (not held) (not live)
-                    applied-for-us (not purged) (not purge-step)
-                    (not create-step) (not copy-step) (not given-up-held)
-                    (not purge-queued) (not trash-owed) (not given-up)
-                    (not given-up-copy-step) (not step-own) (not no-base)) out
-          ())
-     (out replayed ((not mark-old) (not mark-new) (not syncing)
-                    (not sent-mark-stale) (not base-mark-stale)
-                    (not took-landing) (not held) (not live) applied-for-us
-                    purged (not past-revision) (not purge-step)
-                    (not create-step) (not copy-step) (not given-up-held)
-                    (not purge-queued) (not trash-owed) (not given-up)
-                    (not given-up-copy-step) (not step-own) (not no-base)) out
-          ())
-     (out replayed ((not mark-old) (not mark-new) (not syncing)
-                    (not sent-mark-stale) (not base-mark-stale)
-                    (not took-landing) (not held) (not live) applied-for-us
-                    (not purged) past-revision (not purge-step)
-                    (not create-step) (not given-up-held) (not purge-queued)
-                    (not trash-owed) (not given-up) (not given-up-copy-step)
-                    (not step-own) (not no-base)) out ())
+                    (not live) applied-for-us (not purged) (not past-revision)
+                    (not purge-step) (not create-step) (not copy-step)
+                    (not given-up-held) (not purge-queued) (not trash-owed)
+                    (not given-up) (not given-up-copy-step) (not step-own)
+                    (not no-base)) out ())
      (out replayed ((not mark-old) (not mark-new) (not syncing)
                     (not sent-mark-stale) (not base-mark-stale)
                     (not took-landing) (not held) (not live) applied-for-us
@@ -6475,9 +6531,9 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                                (not sent-mark-stale) (not base-mark-stale)
                                (not took-landing) (not held) live
                                (not purge-step) (not create-step) copy-step
-                               (not given-up-held) (not purge-queued)
-                               (not given-up) (not given-up-copy-step)
-                               (not step-own) (not no-base)) read
+                               (not purge-queued) (not given-up)
+                               (not given-up-copy-step) (not step-own)
+                               (not no-base)) read
           (clear-frozen clear-head set-true-base write-queue
            write-request-count))
      (out precondition-failed ((not mark-old) (not syncing)
@@ -6547,6 +6603,13 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                                given-up-held (not purge-queued) given-up
                                given-up-copy-step (not step-own) no-base) out
           ())
+     (out precondition-failed ((not mark-old) (not syncing)
+                               (not sent-mark-stale) (not base-mark-stale)
+                               (not took-landing) (not held) (not live)
+                               (not purge-step) (not create-step) copy-step
+                               given-up-held (not purge-queued)
+                               (not given-up-copy-step) (not step-own)
+                               (not no-base)) out ())
      (out precondition-failed ((not mark-old) (not syncing)
                                (not sent-mark-stale) (not base-mark-stale)
                                (not took-landing) (not held) (not live)
@@ -6660,6 +6723,11 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                    (not live) (not move-children) create-step copy-step
                    given-up-held (not purge-queued) given-up given-up-copy-step
                    (not step-own) no-base) out ())
+     (out refused ((not mark-old) (not syncing) (not sent-mark-stale)
+                   (not base-mark-stale) (not took-landing) (not held)
+                   (not live) (not move-children) (not create-step) copy-step
+                   given-up-held (not purge-queued) (not given-up-copy-step)
+                   (not step-own) (not no-base)) out ())
      (out refused ((not mark-old) (not syncing) (not sent-mark-stale)
                    (not base-mark-stale) (not took-landing) (not held)
                    (not live) (not move-children) (not create-step) copy-step
@@ -6824,9 +6892,40 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
             write-base-mark write-given-up write-queue write-request-count))
      (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
                  (not purge-queued) (not trash-owed) (not rule-9-due) copy-due
+                 copy-missing (not head-gone) (not field-changed-both)
+                 (not prose-conflict)) dead
+           (clear-frozen clear-reason write-queue))
+     (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
+                 (not purge-queued) trash-owed (not rule-9-due) copy-due
+                 (not copy-missing) (not head-gone) (not field-changed-both)
+                 (not prose-conflict)) idle
+           (clear-copy clear-frozen clear-head clear-landing-taken clear-reason
+            clear-settled clear-true-base keep-content-slot set-base set-save
+            write-given-up write-queue write-request-count))
+     (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
+                 (not purge-queued) (not trash-owed) (not rule-9-due) copy-due
                  (not copy-missing) (not head-gone) field-changed-both
                  (not prose-conflict)) review
            (clear-copy clear-settled set-head set-reason set-true-base))
+     (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
+                 (not purge-queued) (not trash-owed) (not rule-9-due) copy-due
+                 (not copy-missing) (not head-gone) (not field-changed-both)
+                 prose-conflict) review
+           (clear-copy clear-settled set-head set-reason set-true-base))
+     (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
+                 (not purge-queued) (not trash-owed) (not rule-9-due) copy-due
+                 (not copy-missing) (not head-gone) (not field-changed-both)
+                 (not prose-conflict)) idle
+           (clear-copy clear-frozen clear-head clear-landing-taken clear-reason
+            clear-settled clear-true-base keep-content-slot set-base set-save
+            write-given-up write-queue write-request-count))
+     (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
+                 (not purge-queued) trash-owed (not rule-9-due) (not copy-due)
+                 (not copy-missing) (not head-gone) (not field-changed-both)
+                 (not prose-conflict)) idle
+           (clear-copy clear-frozen clear-head clear-landing-taken clear-reason
+            clear-settled clear-true-base keep-content-slot set-base set-save
+            write-given-up write-queue write-request-count))
      (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
                  (not purge-queued) (not trash-owed) (not rule-9-due)
                  (not copy-due) (not copy-missing) (not head-gone)
@@ -6838,16 +6937,9 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                  (not field-changed-both) prose-conflict) review
            (clear-settled set-head set-reason))
      (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
-                 (not purge-queued) trash-owed (not rule-9-due) (not copy-due)
-                 (not copy-missing) (not head-gone) (not field-changed-both)
-                 (not prose-conflict)) idle
-           (clear-copy clear-frozen clear-head clear-landing-taken clear-reason
-            clear-settled clear-true-base keep-content-slot set-base set-save
-            write-given-up write-queue write-request-count))
-     (read read ((not mark-new) (not base-mark-stale) took-landing (not held)
                  (not purge-queued) (not trash-owed) (not rule-9-due)
-                 (not copy-missing) (not head-gone) (not field-changed-both)
-                 (not prose-conflict)) idle
+                 (not copy-due) (not copy-missing) (not head-gone)
+                 (not field-changed-both) (not prose-conflict)) idle
            (clear-copy clear-frozen clear-head clear-landing-taken clear-reason
             clear-settled clear-true-base keep-content-slot set-base set-save
             write-given-up write-queue write-request-count))
@@ -6902,14 +6994,6 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
            (clear-copy clear-frozen clear-head clear-reason clear-settled
             clear-true-base keep-content-slot set-base set-save write-given-up
             write-queue write-request-count))
-     (read applied ((not mark-old) (not syncing) (not sent-mark-stale)
-                    (not base-mark-stale) (not took-landing) (not held)
-                    (not live) applied-for-us (not move-children) (not moved)
-                    (not left) (not emptied) (not purge-step) (not create-step)
-                    (not copy-step) given-up-held (not purge-queued)
-                    (not trash-owed) (not review-own) given-up
-                    (not given-up-copy-step) step-own (not no-base)) read
-           (write-given-up))
      (read applied (mark-old (not syncing) sent-mark-stale base-mark-stale
                     (not took-landing) held (not live) applied-for-us
                     (not move-children) (not moved) (not left) (not emptied)
@@ -6917,20 +7001,20 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not purge-queued) (not trash-owed) (not review-own)
                     given-up given-up-copy-step (not step-own) no-base) read
            ())
+     (read applied ((not mark-old) (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) (not took-landing) (not held)
+                    (not live) applied-for-us (not move-children) (not moved)
+                    (not left) (not emptied) (not purge-step) (not create-step)
+                    (not copy-step) given-up-held (not purge-queued)
+                    (not trash-owed) (not review-own) given-up
+                    (not given-up-copy-step) (not no-base)) read
+           (write-given-up))
      (read applied (mark-old (not syncing) sent-mark-stale base-mark-stale
                     (not took-landing) held (not live) applied-for-us
                     (not move-children) (not moved) (not left) (not emptied)
-                    (not purge-step) create-step copy-step given-up-held
-                    (not purge-queued) (not trash-owed) (not review-own)
-                    (not given-up) (not given-up-copy-step) (not step-own)
-                    no-base) read ())
-     (read applied (mark-old (not syncing) sent-mark-stale base-mark-stale
-                    (not took-landing) held (not live) applied-for-us
-                    (not move-children) (not moved) (not left) (not emptied)
-                    (not purge-step) create-step copy-step (not given-up-held)
-                    (not purge-queued) (not trash-owed) (not review-own)
-                    (not given-up) (not given-up-copy-step) (not step-own)
-                    no-base) read ())
+                    (not purge-step) create-step copy-step (not purge-queued)
+                    (not trash-owed) (not review-own) (not given-up)
+                    (not given-up-copy-step) (not step-own) no-base) read ())
      (read applied (mark-old (not syncing) sent-mark-stale base-mark-stale
                     (not took-landing) held (not live) applied-for-us
                     (not move-children) (not moved) (not left) (not emptied)
@@ -6996,7 +7080,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                      (not purged) (not purge-step) (not create-step)
                      (not copy-step) given-up-held (not purge-queued)
                      (not trash-owed) given-up (not given-up-copy-step)
-                     step-own (not no-base)) read (write-given-up))
+                     (not no-base)) read (write-given-up))
      (read replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
                      base-mark-stale (not took-landing) held (not live)
                      applied-for-us (not purged) past-revision (not purge-step)
@@ -7216,8 +7300,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                                 (not purge-step) (not create-step)
                                 (not copy-step) given-up-held
                                 (not purge-queued) given-up
-                                (not given-up-copy-step) step-own (not no-base))
-           read
+                                (not given-up-copy-step) (not no-base)) read
            ())
      (read precondition-failed ((not mark-old) (not syncing)
                                 (not sent-mark-stale) (not base-mark-stale)
@@ -7280,7 +7363,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not base-mark-stale) (not took-landing) (not held)
                     (not live) (not move-children) (not create-step)
                     (not copy-step) given-up-held (not purge-queued) given-up
-                    (not given-up-copy-step) step-own (not no-base)) read ())
+                    (not given-up-copy-step) (not no-base)) read ())
      (read refused ((not mark-old) (not syncing) (not sent-mark-stale)
                     (not base-mark-stale) (not took-landing) (not held)
                     (not live) (not move-children) (not create-step)
@@ -7370,63 +7453,80 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
      (read restore-learned ((not took-landing) (not given-up-landed)
                             (not no-base)) read
            (clear-copy clear-head set-true-base write-given-up))
+     (look save ((not base-mark-stale) (not took-landing)) look
+           (keep-content-slot set-save))
+     (look command ((not base-mark-stale) (not took-landing) (not held)
+                    refused-at-command (not waits-on-lost)) look ())
      (look command (base-mark-stale (not took-landing) held
                     (not refused-at-command) (not waits-on-lost)) look
            (write-queue))
      (look command ((not base-mark-stale) (not took-landing) (not held)
-                    refused-at-command (not waits-on-lost)) look ())
+                    (not refused-at-command) (not waits-on-lost)) look
+           (write-queue))
+     (look cancel ((not took-landing) (not given-up-held) (not never-sent)
+                   depended-on (not has-base) (not refused-step)
+                   (not orphaned-review) (not identity-review)
+                   (not unresolved-review) (not frozen)) look ())
+     (look cancel ((not took-landing) (not given-up-held) (not never-sent)
+                   (not depended-on) (not has-base) (not refused-step)
+                   (not orphaned-review) (not identity-review)
+                   (not unresolved-review) (not frozen)) look
+           (set-cancelled write-queue))
      (look look ((not mark-new) base-mark-stale held (not held-given-found)
                  (not held-given-unknown) (not held-given-landed)
                  (not as-it-was) create-step copy-step (not no-base)
                  (not field-changed-both) (not prose-conflict) found
-                 (not no-node)) read
+                 (not no-node) (not others-unsettled)) read
            (clear-frozen clear-head clear-held set-copy set-landing-taken
             write-request-count))
      (look look ((not mark-new) base-mark-stale held (not held-given-found)
                  (not held-given-unknown) (not held-given-landed)
                  (not as-it-was) (not create-step) copy-step (not no-base)
                  (not field-changed-both) (not prose-conflict) found
-                 (not no-node)) read
+                 (not no-node) (not others-unsettled)) read
            (clear-frozen clear-head clear-held clear-reason clear-true-base
             set-copy set-landing-taken write-given-up write-request-count))
      (look look ((not mark-new) base-mark-stale held (not held-given-found)
                  (not held-given-unknown) (not held-given-landed)
                  (not as-it-was) (not create-step) (not copy-step)
                  (not no-base) (not field-changed-both) (not prose-conflict)
-                 found (not no-node)) read
+                 found (not no-node) (not others-unsettled)) read
            (clear-copy clear-frozen clear-head clear-held clear-reason
             set-landing-taken set-true-base write-given-up write-request-count))
      (look look ((not mark-new) base-mark-stale held (not held-given-found)
                  (not held-given-unknown) (not held-given-landed) as-it-was
                  (not copy-step) (not no-base) (not field-changed-both)
-                 (not prose-conflict) (not found) (not no-node)) out
+                 (not prose-conflict) (not found) (not no-node)
+                 (not others-unsettled)) out
            (clear-head clear-held clear-true-base set-frozen write-base-mark
             write-request-count))
      (look look ((not mark-new) base-mark-stale held held-given-landed
                  (not as-it-was) (not create-step) (not copy-step)
                  (not no-base) (not field-changed-both) (not prose-conflict)
-                 (not found) (not no-node)) look
+                 (not found) (not no-node) (not others-unsettled)) look
            (clear-frozen clear-held write-queue write-request-count))
      (look look ((not mark-new) base-mark-stale held (not held-given-found)
                  (not held-given-unknown) (not held-given-landed)
                  (not as-it-was) (not create-step) (not copy-step)
                  (not no-base) (not field-changed-both) prose-conflict
-                 (not found) (not no-node)) review
+                 (not found) (not no-node) (not others-unsettled)) review
            (clear-frozen clear-held clear-settled set-reason set-true-base
             write-queue write-request-count))
      (look look ((not mark-new) base-mark-stale held held-given-found
                  (not as-it-was) (not create-step) (not copy-step)
                  (not no-base) (not field-changed-both) (not prose-conflict)
-                 (not found) (not no-node)) look (write-given-up))
+                 (not found) (not no-node) (not others-unsettled)) look
+           (write-given-up))
      (look look ((not mark-new) base-mark-stale held held-given-unknown
                  (not as-it-was) (not create-step) (not copy-step)
                  (not no-base) (not field-changed-both) (not prose-conflict)
-                 (not found) (not no-node)) look (write-given-up))
+                 (not found) (not no-node) (not others-unsettled)) look
+           (write-given-up))
      (look look ((not mark-new) base-mark-stale held (not held-given-found)
                  (not held-given-unknown) (not held-given-landed)
                  (not as-it-was) (not create-step) (not copy-step)
                  (not no-base) (not field-changed-both) (not prose-conflict)
-                 (not found) (not no-node)) idle
+                 (not found) (not no-node) (not others-unsettled)) idle
            (clear-copy clear-frozen clear-head clear-held clear-reason
             clear-settled clear-true-base keep-content-slot set-base set-save
             write-base-mark write-given-up write-queue write-request-count))
@@ -7434,34 +7534,38 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                  (not held-given-found) (not held-given-unknown)
                  (not held-given-landed) (not as-it-was) (not create-step)
                  (not copy-step) no-base (not field-changed-both)
-                 (not prose-conflict) found (not no-node)) look ())
+                 (not prose-conflict) found (not no-node)
+                 (not others-unsettled)) look ())
      (look look (mark-new (not base-mark-stale) (not held)
                  (not held-given-found) (not held-given-unknown)
                  (not held-given-landed) (not as-it-was) (not create-step)
                  (not copy-step) no-base (not field-changed-both)
-                 (not prose-conflict) (not found) no-node) look ())
+                 (not prose-conflict) (not found) no-node
+                 (not others-unsettled)) look ())
      (look look (mark-new (not base-mark-stale) (not held)
                  (not held-given-found) (not held-given-unknown)
                  (not held-given-landed) (not as-it-was) (not create-step)
                  (not copy-step) (not no-base) (not field-changed-both)
-                 (not prose-conflict) (not found) (not no-node)) look ())
+                 (not prose-conflict) (not found) (not no-node)
+                 (not others-unsettled)) look ())
      (look look ((not mark-new) (not held) (not held-given-found)
                  (not held-given-unknown) (not held-given-landed)
                  (not as-it-was) (not create-step) (not copy-step) no-base
                  (not field-changed-both) (not prose-conflict) found
-                 (not no-node)) read
+                 (not no-node) (not others-unsettled)) read
            (clear-head set-copy set-landing-taken write-given-up write-queue))
      (look look ((not mark-new) base-mark-stale (not held)
                  (not held-given-found) (not held-given-unknown)
                  (not held-given-landed) (not as-it-was) (not create-step)
                  (not copy-step) no-base (not field-changed-both)
-                 (not prose-conflict) (not found) no-node) idle
-           (clear-head write-given-up))
+                 (not prose-conflict) (not found) no-node
+                 (not others-unsettled)) idle (clear-head write-given-up))
      (look look ((not mark-new) base-mark-stale (not held)
                  (not held-given-found) (not held-given-unknown)
                  (not held-given-landed) (not as-it-was) (not create-step)
                  (not copy-step) (not no-base) (not field-changed-both)
-                 (not prose-conflict) (not found) (not no-node)) idle
+                 (not prose-conflict) (not found) (not no-node)
+                 (not others-unsettled)) idle
            (clear-copy clear-frozen clear-head clear-reason clear-settled
             clear-true-base keep-content-slot set-base set-save write-base-mark
             write-given-up write-queue write-request-count))
@@ -7469,25 +7573,35 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                  (not held-given-found) (not held-given-unknown)
                  (not held-given-landed) (not as-it-was) (not create-step)
                  (not copy-step) (not no-base) (not field-changed-both)
-                 prose-conflict found (not no-node)) review
+                 (not prose-conflict) (not found) (not no-node)
+                 others-unsettled) look (write-given-up))
+     (look look ((not mark-new) (not base-mark-stale) (not held)
+                 (not held-given-found) (not held-given-unknown)
+                 (not held-given-landed) (not as-it-was) (not create-step)
+                 (not copy-step) (not no-base) (not field-changed-both)
+                 prose-conflict found (not no-node) (not others-unsettled))
+           review
            (clear-settled set-reason set-true-base write-given-up write-queue))
      (look look ((not mark-new) (not base-mark-stale) (not held)
                  (not held-given-found) (not held-given-unknown)
                  (not held-given-landed) (not as-it-was) (not create-step)
                  (not copy-step) (not no-base) (not field-changed-both)
-                 prose-conflict (not found) (not no-node)) review
+                 prose-conflict (not found) (not no-node)
+                 (not others-unsettled)) review
            (clear-settled set-reason write-given-up))
      (look look ((not mark-new) (not base-mark-stale) (not held)
                  (not held-given-found) (not held-given-unknown)
                  (not held-given-landed) (not as-it-was) (not create-step)
                  (not copy-step) (not no-base) field-changed-both
-                 (not prose-conflict) (not found) (not no-node)) review
+                 (not prose-conflict) (not found) (not no-node)
+                 (not others-unsettled)) review
            (clear-settled set-reason write-given-up))
      (look look ((not mark-new) (not base-mark-stale) (not held)
                  (not held-given-found) (not held-given-unknown)
                  (not held-given-landed) (not as-it-was) (not create-step)
                  (not copy-step) (not no-base) (not field-changed-both)
-                 (not prose-conflict) (not no-node)) idle
+                 (not prose-conflict) (not no-node) (not others-unsettled))
+           idle
            (clear-copy clear-frozen clear-head clear-reason clear-settled
             clear-true-base keep-content-slot set-base set-save write-given-up
             write-queue write-request-count))
@@ -7537,6 +7651,13 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not base-mark-stale) (not took-landing) (not held)
                     (not live) applied-for-us (not move-children) (not moved)
                     (not left) (not emptied) (not purge-step) (not create-step)
+                    (not copy-step) given-up-held (not purge-queued) trash-owed
+                    (not review-own) given-up given-up-copy-step step-own
+                    no-base) look (write-given-up))
+     (look applied ((not mark-old) (not syncing) (not sent-mark-stale)
+                    (not base-mark-stale) (not took-landing) (not held)
+                    (not live) applied-for-us (not move-children) (not moved)
+                    (not left) (not emptied) (not purge-step) (not create-step)
                     (not copy-step) given-up-held (not purge-queued)
                     (not trash-owed) (not review-own) given-up
                     given-up-copy-step step-own no-base) look
@@ -7547,7 +7668,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not left) (not emptied) (not purge-step) (not create-step)
                     (not copy-step) given-up-held (not purge-queued)
                     (not trash-owed) (not review-own) given-up
-                    (not given-up-copy-step) step-own (not no-base)) look
+                    (not given-up-copy-step) (not no-base)) look
            (write-given-up))
      (look replayed (mark-old (not mark-new) (not syncing) sent-mark-stale
                      base-mark-stale (not took-landing) held (not live)
@@ -7605,7 +7726,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                      (not purged) past-revision (not purge-step)
                      (not create-step) (not copy-step) given-up-held
                      (not purge-queued) (not trash-owed) given-up
-                     (not given-up-copy-step) step-own (not no-base)) look
+                     (not given-up-copy-step) (not no-base)) look
            (write-given-up))
      (look replayed ((not mark-old) (not mark-new) (not syncing)
                      (not sent-mark-stale) (not base-mark-stale)
@@ -7621,7 +7742,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                      (not purged) (not past-revision) (not purge-step)
                      (not create-step) (not copy-step) given-up-held
                      (not purge-queued) (not trash-owed) given-up
-                     (not given-up-copy-step) step-own (not no-base)) look
+                     (not given-up-copy-step) (not no-base)) look
            (write-given-up))
      (look precondition-failed (mark-old (not syncing) sent-mark-stale
                                 base-mark-stale (not took-landing) held
@@ -7687,8 +7808,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                                 (not purge-step) (not create-step)
                                 (not copy-step) given-up-held
                                 (not purge-queued) given-up
-                                (not given-up-copy-step) step-own (not no-base))
-           look
+                                (not given-up-copy-step) (not no-base)) look
            ())
      (look precondition-failed ((not mark-old) (not syncing)
                                 (not sent-mark-stale) (not base-mark-stale)
@@ -7733,7 +7853,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                     (not base-mark-stale) (not took-landing) (not held)
                     (not live) (not move-children) (not create-step)
                     (not copy-step) given-up-held (not purge-queued) given-up
-                    (not given-up-copy-step) step-own (not no-base)) look ())
+                    (not given-up-copy-step) (not no-base)) look ())
      (look refused ((not mark-old) (not syncing) (not sent-mark-stale)
                     (not base-mark-stale) (not took-landing) (not held)
                     (not live) (not move-children) (not create-step)
@@ -7780,13 +7900,15 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
      (look restore-learned ((not took-landing) (not given-up-landed)
                             (not no-base)) read
            (clear-copy clear-head set-true-base write-given-up))
+     (stalled save ((not base-mark-stale) (not took-landing)) stalled
+              (keep-content-slot set-save))
      (stalled command ((not base-mark-stale) (not took-landing) (not held)
                        (not refused-at-command) (not waits-on-lost)) stalled
               (write-queue))
-     (stalled cancel ((not took-landing) (not never-sent) (not depended-on)
-                      (not has-base) (not refused-step) (not orphaned-review)
-                      (not identity-review) (not unresolved-review) frozen)
-              stalled
+     (stalled cancel ((not took-landing) (not given-up-held) (not never-sent)
+                      (not depended-on) (not has-base) (not refused-step)
+                      (not orphaned-review) (not identity-review)
+                      (not unresolved-review) frozen) stalled
               (set-cancelled write-queue))
      (stalled resume (syncing (not base-mark-stale)) out
               (write-request-count))
@@ -7815,10 +7937,10 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                        (not base-mark-stale) (not took-landing) (not held) live
                        applied-for-us (not move-children) (not moved)
                        (not left) (not emptied) (not purge-step)
-                       (not create-step) (not copy-step) (not given-up-held)
-                       (not purge-queued) (not trash-owed) (not review-own)
-                       (not given-up) (not given-up-copy-step) (not step-own)
-                       (not no-base)) idle
+                       (not create-step) (not copy-step) (not purge-queued)
+                       (not trash-owed) (not review-own) (not given-up)
+                       (not given-up-copy-step) (not step-own) (not no-base))
+              idle
               (clear-copy clear-frozen clear-head clear-reason clear-settled
                clear-true-base keep-content-slot set-base write-given-up
                write-request-count))
@@ -7862,8 +7984,8 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                         (not sent-mark-stale) (not base-mark-stale)
                         (not took-landing) (not held) live applied-for-us
                         (not purged) past-revision (not purge-step)
-                        (not create-step) copy-step (not given-up-held)
-                        (not purge-queued) (not trash-owed) (not given-up)
+                        (not create-step) copy-step (not purge-queued)
+                        (not trash-owed) (not given-up)
                         (not given-up-copy-step) (not step-own) (not no-base))
               read
               (clear-frozen clear-head clear-reason clear-true-base set-copy
@@ -7872,8 +7994,8 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                         (not sent-mark-stale) (not base-mark-stale)
                         (not took-landing) (not held) live applied-for-us
                         (not purged) past-revision (not purge-step)
-                        (not create-step) (not copy-step) (not given-up-held)
-                        (not purge-queued) (not trash-owed) (not given-up)
+                        (not create-step) (not copy-step) (not purge-queued)
+                        (not trash-owed) (not given-up)
                         (not given-up-copy-step) (not step-own) (not no-base))
               read
               (clear-copy clear-frozen clear-head clear-reason
@@ -7912,10 +8034,9 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                         (not sent-mark-stale) (not base-mark-stale)
                         (not took-landing) (not held) live applied-for-us
                         (not purged) (not past-revision) (not purge-step)
-                        (not create-step) (not given-up-held)
-                        (not purge-queued) (not trash-owed) (not given-up)
-                        (not given-up-copy-step) (not step-own) (not no-base))
-              idle
+                        (not create-step) (not purge-queued) (not trash-owed)
+                        (not given-up) (not given-up-copy-step) (not step-own)
+                        (not no-base)) idle
               (clear-copy clear-frozen clear-head clear-reason clear-settled
                clear-true-base keep-content-slot set-base write-given-up
                write-request-count))
@@ -7931,9 +8052,9 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                                    (not sent-mark-stale) (not base-mark-stale)
                                    (not took-landing) (not held) live
                                    (not purge-step) (not create-step)
-                                   (not given-up-held) (not purge-queued)
-                                   (not given-up) (not given-up-copy-step)
-                                   (not step-own) (not no-base)) read
+                                   (not purge-queued) (not given-up)
+                                   (not given-up-copy-step) (not step-own)
+                                   (not no-base)) read
               (clear-frozen clear-head set-true-base write-queue
                write-request-count))
      (stalled not-found (live (not purge-step) (not copy-step)
@@ -7949,7 +8070,7 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
      (stalled refused ((not mark-old) (not syncing) (not sent-mark-stale)
                        (not base-mark-stale) (not took-landing) (not held) live
                        (not move-children) (not create-step) (not copy-step)
-                       (not given-up-held) (not purge-queued) (not given-up)
+                       (not purge-queued) (not given-up)
                        (not given-up-copy-step) (not step-own) (not no-base))
               refused
               (clear-frozen keep-content-slot set-reason write-given-up
@@ -7985,17 +8106,22 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
      (refused command ((not base-mark-stale) (not took-landing) (not held)
                        (not refused-at-command) (not waits-on-lost)) refused
               (write-queue))
-     (refused cancel ((not took-landing) never-sent (not depended-on) has-base
-                      refused-step (not orphaned-review) (not identity-review)
-                      (not unresolved-review) (not frozen)) idle
-              (clear-reason keep-content-slot write-queue))
-     (refused cancel ((not took-landing) (not never-sent) (not depended-on)
-                      (not has-base) (not refused-step) (not orphaned-review)
+     (refused cancel ((not took-landing) (not given-up-held) (not depended-on)
+                      has-base refused-step (not orphaned-review)
                       (not identity-review) (not unresolved-review)
-                      (not frozen)) watch
+                      (not frozen)) idle
+              (clear-reason keep-content-slot write-queue))
+     (refused cancel ((not took-landing) (not given-up-held) (not never-sent)
+                      depended-on (not has-base) (not refused-step)
+                      (not orphaned-review) (not identity-review)
+                      (not unresolved-review) (not frozen)) refused ())
+     (refused cancel ((not took-landing) (not given-up-held) (not never-sent)
+                      (not depended-on) (not has-base) (not refused-step)
+                      (not orphaned-review) (not identity-review)
+                      (not unresolved-review) (not frozen)) watch
               (clear-save set-cancelled write-queue))
-     (refused retry (base-mark-stale) idle (clear-reason))
-     (refused retry ((not base-mark-stale)) idle (clear-reason))
+     (refused retry ((not base-mark-stale) waits-on-lost) review (set-reason))
+     (refused retry ((not waits-on-lost)) idle (clear-reason))
      (refused applied (mark-old (not syncing) (not sent-mark-stale)
                        base-mark-stale (not took-landing) (not held) (not live)
                        applied-for-us (not move-children) (not moved)
@@ -8365,32 +8491,42 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
      (refused restore-learned ((not took-landing) (not given-up-landed))
               refused
               ())
+     (review save ((not base-mark-stale)) review (keep-content-slot set-save))
      (review command ((not base-mark-stale) (not held) refused-at-command
                       (not waits-on-lost)) review ())
-     (review command ((not took-landing) (not held) (not refused-at-command)
+     (review command (base-mark-stale (not took-landing) (not held)
+                      (not refused-at-command) (not waits-on-lost)) review
+             (write-queue))
+     (review command ((not base-mark-stale) (not held) (not refused-at-command)
                       (not waits-on-lost)) review (write-queue))
-     (review cancel (took-landing (not never-sent) (not has-base)
-                     (not refused-step) (not orphaned-review)
+     (review cancel ((not took-landing) given-up-held (not never-sent)
+                     (not has-base) (not refused-step) orphaned-review
                      (not identity-review) (not unresolved-review) (not frozen))
-             review
-             (set-cancelled write-queue))
-     (review cancel ((not took-landing) (not never-sent) (not has-base)
-                     (not refused-step) (not orphaned-review)
-                     (not identity-review) unresolved-review frozen) watch
-             (clear-frozen clear-save set-cancelled write-given-up write-queue))
-     (review cancel ((not took-landing) never-sent (not depended-on) has-base
-                     (not refused-step) orphaned-review (not identity-review)
-                     (not unresolved-review) (not frozen)) idle
+             watch
+             (clear-save set-cancelled write-queue))
+     (review cancel ((not took-landing) (not given-up-held) (not depended-on)
+                     has-base (not refused-step) orphaned-review
+                     (not identity-review) (not unresolved-review) (not frozen))
+             idle
              (clear-reason keep-content-slot write-queue))
-     (review cancel ((not took-landing) never-sent (not depended-on)
-                     (not has-base) (not refused-step) (not orphaned-review)
+     (review cancel ((not took-landing) (not given-up-held) (not depended-on)
+                     (not has-base) (not refused-step) orphaned-review
                      (not identity-review) (not unresolved-review) (not frozen))
              none
              (drop-record))
-     (review cancel ((not took-landing) (not never-sent) (not depended-on)
+     (review cancel (took-landing (not given-up-held) (not never-sent)
                      (not has-base) (not refused-step) (not orphaned-review)
-                     identity-review (not unresolved-review) (not frozen)) none
-             (drop-record))
+                     (not identity-review) (not unresolved-review) (not frozen))
+             review
+             (set-cancelled write-queue))
+     (review cancel ((not took-landing) (not given-up-held) (not never-sent)
+                     (not depended-on) (not has-base) (not refused-step)
+                     (not orphaned-review) identity-review
+                     (not unresolved-review) (not frozen)) none (drop-record))
+     (review cancel ((not took-landing) (not given-up-held) (not never-sent)
+                     (not has-base) (not refused-step) (not orphaned-review)
+                     (not identity-review) unresolved-review frozen) watch
+             (clear-frozen clear-save set-cancelled write-given-up write-queue))
      (review resolve (took-landing (not has-children-review)) idle
              (clear-copy clear-frozen clear-head clear-landing-taken
               clear-reason clear-settled clear-true-base keep-content-slot
@@ -8482,11 +8618,21 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                                   (not step-own) (not no-base)) review ())
      (review precondition-failed ((not mark-old) (not syncing)
                                   (not sent-mark-stale) (not base-mark-stale)
-                                  (not held) (not live) (not purge-step)
-                                  (not create-step) (not copy-step)
-                                  (not given-up-held) (not purge-queued)
-                                  (not given-up) (not given-up-copy-step)
-                                  (not step-own) (not no-base)) review ())
+                                  took-landing (not held) (not live)
+                                  (not purge-step) (not create-step)
+                                  (not copy-step) (not given-up-held)
+                                  (not purge-queued) (not given-up)
+                                  (not given-up-copy-step) (not step-own)
+                                  (not no-base)) review ())
+     (review precondition-failed ((not mark-old) (not syncing)
+                                  (not sent-mark-stale) (not base-mark-stale)
+                                  (not took-landing) (not held) (not live)
+                                  (not purge-step) (not create-step)
+                                  (not copy-step) (not given-up-held)
+                                  (not purge-queued) (not given-up)
+                                  (not given-up-copy-step) (not step-own))
+             review
+             ())
      (review refused ((not mark-old) (not syncing) (not sent-mark-stale)
                       (not base-mark-stale) (not held) (not live)
                       (not move-children) (not create-step) (not copy-step)
@@ -8506,6 +8652,9 @@ and `not-so-far' for the reads and the lookup, `restored' for a 412
                        (not no-base)) review ())
      (review restore-learned ((not took-landing) (not given-up-landed)
                               (not no-base)) review ())
+     (watch save ((not base-mark-stale) (not took-landing)) watch ())
+     (watch command ((not base-mark-stale) (not took-landing) (not held)
+                     refused-at-command (not waits-on-lost)) watch ())
      (watch ask (found) idle
             (clear-copy clear-frozen clear-head clear-reason clear-settled
              clear-true-base keep-content-slot set-base write-given-up

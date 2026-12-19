@@ -39,6 +39,16 @@ Note round trip against a disposable server (`make check-e2e`).
   not sent. When the Note is on the server again you are told, and
   the edit goes at your next save of it or `M-x techo-sync-resume`.
   If it is still in the trash then, it is held again, saying so.
+- A save the client gave up on that turns out to have landed is
+  read back from the server and merged from, not guessed at.
+- A new Note whose ID another Note on the server already has, as
+  after copying a Note file, goes to review and sends nothing.
+  `M-x techo-sync-forget` gives its file a new ID; enrol it again
+  to make it as a new Note.
+- `M-x techo-sync-cancel` says why it refuses a Note being read
+  after a `412`.
+- A request that times out with url.el no longer makes Emacs ask
+  whether to kill a running process.
 - `M-x techo-sync-retry` sends a refused save again, under a new
   request ID.
 - `M-x techo-sync-cancel` takes back a new Note whose create never

@@ -173,60 +173,30 @@ DIFFERENCE is (effects WANT GOT); VALUE a symbol, `base' or `outcome'."
   (equal (nth 2 difference) (list :outside (list value))))
 
 (defconst techo-create-trace-test-exceptions
-  `((decide (facts state effects) "M3b"
-            "A head read with the outcome known is a create's Decide, a merge \
-not in this slice.  Where the models compute `life-changed', `meta-changed', \
-`merge-conflict' or `merge-kept', the shell computes its own `create-merge' in \
-their place and stops before the step (`techo-sync--shell-stops'); nor can it \
-write the head as the base."
+  `((rebase (facts state) "none: by design"
+            "The queue's rebase replaces 0c's hand-off for the state (operations.md \
+D, the owner's decision 4, slice M3a4), for a create of ours found landed as \
+for an upload's 412 (slice M3b1): a head in another state under the same \
+parent is decided as any other (`techo-sync--create-decide'), where the create \
+model hands it off.  Only another parent hands off."
             ,(lambda (step difference)
-               (and (techo-create-trace-test-event-p step "head")
-                    (techo-create-trace-test-fact-p step "outcome-known")
-                    (pcase (car difference)
-                      ('facts (techo-create-trace-test-facts-but-p
-                               difference '("life-changed" "meta-changed"
-                                            "merge-conflict" "merge-kept")
-                               '("create-merge")))
-                      ('state (techo-create-trace-test-stops-p
-                               difference "merging into its node is not in this slice"))
-                      ('effects (techo-create-trace-test-unwritten-p difference 'base))))))
-    (late-answer (state effects) "M3b"
-                 "A 201 or a replay that is not our latest request's own live \
-answer (an older copy's, a given-up ID's), and that its mark does not set \
-aside, gives a base (a 201) or an outcome (a replay) the shell \
-cannot write: it stops (one-note.md, \"The stops\").  A landing is read back \
-in M3b."
-                 ,(lambda (step difference)
-                    (let ((value (if (techo-create-trace-test-event-p step "created")
-                                     'base
-                                   'outcome)))
-                      (and (techo-create-trace-test-event-p step "created" "replayed")
-                           (not (and (techo-create-trace-test-fact-p step "own")
-                                     (techo-create-trace-test-fact-p step "live")))
-                           (not (techo-create-trace-test-set-aside-by-p step))
-                           (pcase (car difference)
-                             ('state (techo-create-trace-test-stops-p
-                                      difference (format "writes (%s)" value)))
-                             ('effects (techo-create-trace-test-unwritten-p
-                                        difference value)))))))
-    (revision (facts state effects) "M3b"
-              "Reading revision 1 back (`fetching') is M3b's: the shell sends no \
-such read, computes no `tags-acknowledged' for its answer and cannot write its \
-base."
-              ,(lambda (step difference)
-                 (and (techo-create-trace-test-event-p step "revision")
+               (let* ((before (plist-get step :before))
+                      (head (plist-get (plist-get step :answer) :data))
+                      (payload (plist-get head :payload)))
+                 (and (techo-create-trace-test-event-p step "head")
+                      (techo-create-trace-test-fact-p step "life-changed")
+                      (equal (plist-get step :next) "handoff")
+                      (equal (plist-get payload :parent)
+                             (plist-get (plist-get before :frozen) :parent))
+                      (not (equal (techo-create-trace-test-get head :state "active") "active"))
                       (pcase (car difference)
-                        ('facts (techo-create-trace-test-facts-but-p
-                                 difference '("tags-acknowledged")))
-                        ('state (techo-create-trace-test-stops-p difference "writes (base)"))
-                        ('effects (techo-create-trace-test-unwritten-p difference 'base))))))
-    (apply (state effects) "M3b"
-           "Applying a create's merge is M3b's: the shell cannot write its base."
-           ,(lambda (step difference)
-              (and (techo-create-trace-test-event-p step "apply")
-                   (pcase (car difference)
-                     ('state (techo-create-trace-test-stops-p difference "writes (base)"))
-                     ('effects (techo-create-trace-test-unwritten-p difference 'base))))))
+                        ('facts (seq-some (lambda (decided)
+                                            (techo-create-trace-test-facts-but-p
+                                             difference '("life-changed") decided))
+                                          '(nil ("merge-kept") ("merge-conflict")
+                                            ("meta-changed"))))
+                        ('state (not (techo-create-trace-test-ends-in-p
+                                      difference "handoff"))))))))
     (maker-parent (:maker-parent taken:maker-parent) "M3b"
                   "A parent is outside the slice (TECHO_PARENT is refused): the \
 shell writes no maker's parent (`write-maker-parent')."
@@ -481,12 +451,13 @@ RECORD's next (`techo-sync--asking'), as the model's is."
 (defun techo-create-trace-test-kind (data)
   "Return the kind of the shell's request the answer DATA is to, or nil.
 A lookup for a lookup's own answers and a 404 that names an ID; a read
-of the node for a read's and a 404 that names none; a create for the
-rest.  A fault or a 401 to any request is the same
-event to every kind.  A read of a revision is no request of the
-shell's (M3b): nil.  So is no answer."
+of the node for a read's and a 404 that names none; a read of
+revision 1 for a revision's copy and its 404 (`getrev', slice M3b1); a
+create for the rest.  A fault or a 401 to any request is the same
+event to every kind.  No answer: nil."
   (let ((kind (plist-get data :kind)))
-    (cond ((or (null kind) (member kind '("rev" "norev"))) nil)
+    (cond ((null kind) nil)
+          ((member kind '("rev" "norev")) 'getrev)
           ((member kind '("found" "unknown")) 'lookup)
           ((equal kind "404") (if (plist-get data :rid) 'lookup 'get))
           ((equal kind "read") 'get)

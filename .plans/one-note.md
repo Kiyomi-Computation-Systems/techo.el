@@ -583,6 +583,40 @@ row of a state the shell carries on from, or reads in for the mark, for
 an event it feeds, reads only facts the shell computes and writes only
 effects it handles (a spec checks the tables).
 
+## A landed write read back, and a create's `412` (M3b1)
+
+- **A given-up write found landed is read back.** The lookup names
+  its revision; `GET /v1/nodes/{id}/revisions/{r}` reads that copy,
+  which becomes the base, and Decide works from it. A copy at
+  another revision than asked is not taken: the Note stops. A
+  copy's `404` reads the node to tell a purge from a server that
+  lost the copy.
+- **The request budget of 4 is spent by then** (the `PUT`, the
+  head, the lookup, the copy), so the Note stalls once and one
+  `techo-sync-resume` reads the head again and finishes.
+- **For a Note this needs a restore of the server.** A given-up
+  replace cannot land later: the server judges the same request
+  the same way unless the revision moves. What this build does,
+  not the guide's promise.
+- **A create's echoed `412`** runs the same lookups. One found:
+  revision 1 is read, then the head, then Decide; a merge or a
+  review is handed to the upload machine. A head archived or
+  trashed is taken as the upload takes it; a head under another
+  parent stops the Note until M3b3.
+- **None found is review `identity`:** the ID is another node's,
+  as when a Note file was copied. Nothing is sent, and a save is
+  kept. `techo-sync-forget` writes a new ID into the file's
+  drawer, by the write a merge uses, then forgets the Note; enrolled
+  again it is made anew. Forget refuses, changing nothing, when the
+  file changed since its last save here, a buffer has unsaved
+  edits, or the file cannot be written.
+- **Cancel refuses** a Note being read after a `412` (`reading`)
+  and one already cancelled and watched (`watched`).
+- **A timeout with url.el** sets the request's sentinel aside
+  before deleting its process: url.el sent the request again by
+  itself, and Emacs then asked whether to kill a running process.
+  Only the round trip shows it.
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and
@@ -902,9 +936,8 @@ decide each Note's step; around them:
   done: [machines.md](machines.md));
   starting again on a `410` (M2a2, done). Provisional landings, rollback
   proofs and a cache of heads are not built.
-- **The rest of the tables:** reading back a given-up write found
-  landed, and a create's `412`; re-keying (M3e); the queue's order among Notes and
-  its other steps (M3a).
+- **The rest of the tables:** re-keying (M3e); a move as a queue
+  step (M3b4).
 - **The rest of the Org contract:** local-only text and its anchors, a
   title after body text, parents, links, `TECHO_ID`, bodies that are not
   Org, props in an upload (M3a to M3d, M4b), the tag preview (M4a).

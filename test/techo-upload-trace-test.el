@@ -272,51 +272,6 @@ the file is M4a's (`canonical-write')."
                         (not (equal (plist-get want :tags) (plist-get got :tags)))
                         (equal (plist-put (copy-sequence want) :tags nil)
                                (plist-put (copy-sequence got) :tags nil))))))
-    (late-answer (state effects) "M3b"
-                 "A 200 or a replay that is not our latest request's own live \
-answer (an older copy's, a given-up ID's), that its mark does not set aside and that names a node, gives a base, an outcome, given-up IDs or \
-an acknowledgment the shell cannot write: it stops (one-note.md, \"The \
-stops\").  Learning a landing is M3b's (the owner's decision 8, \
-2026-12-18)."
-                 ,(lambda (step difference)
-                    (and (techo-upload-trace-test-event-p step "applied" "replayed")
-                         (not (techo-upload-trace-test-own-live-p step))
-                         (not (techo-upload-trace-test-set-aside-by-p step))
-                         (not (techo-upload-trace-test-fact-p step "purged"))
-                         (not (equal (plist-get step :next) "fetching"))
-                         (pcase (car difference)
-                           ('state (techo-upload-trace-test-writes-p
-                                    difference 'base 'outcome 'given-up 'tag-ack))
-                           ('effects (techo-upload-trace-test-unwritten-p
-                                      difference 'base 'outcome 'given-up 'tag-ack))))))
-    (landing (facts state effects) "M3b"
-             "A landing to read back (`fetching'): a given-up ID found landed by \
-a head read or a resume's settle, a refusal whose rest or a replay at rest \
-recovers a given-up write, a 200 for the ID being looked up.  Its outcome, or \
-the recovered request, is a value the shell cannot write: no request ID went \
-with a head read or a resume, and a recovered request is no new freeze.  It \
-stops.  A given-up ID's 200 while looking computes no `given-up-landed' for the \
-ID it marks, so no row takes it, and its outcome is not our own."
-             ,(lambda (step difference)
-                (let ((looking (and (techo-upload-trace-test-event-p step "applied")
-                                    (equal (plist-get step :state) "looking")
-                                    (techo-upload-trace-test-fact-p step "given-up"))))
-                  (and (equal (plist-get step :next) "fetching")
-                       (or looking
-                           (techo-upload-trace-test-event-p step "head" "resume" "refused")
-                           (and (techo-upload-trace-test-event-p step "replayed")
-                                (equal (plist-get step :state) "refused")))
-                       (pcase (car difference)
-                         ('facts (and looking (techo-upload-trace-test-facts-but-p
-                                               difference '("given-up-landed"))))
-                         ('state (if looking
-                                     (techo-upload-trace-test-stops-p difference "has no row")
-                                   (techo-upload-trace-test-writes-p
-                                    difference :rid-sent :rid-new)))
-                         ('effects (if looking
-                                       (techo-upload-trace-test-unwritten-p difference 'outcome)
-                                     (techo-upload-trace-test-unwritten-p
-                                      difference :rid-sent :rid-new))))))))
     (purged-replay (state effects) "M3e"
                    "A replay of a purged node makes the ID dead with its outcome, \
 which the shell cannot write: `techo-sync--outcome' takes a replay's only with \
@@ -330,18 +285,6 @@ models go `dead'; a purge is M3e's."
                              ('state (techo-upload-trace-test-writes-p difference 'outcome))
                              ('effects (techo-upload-trace-test-unwritten-p
                                         difference 'outcome))))))
-    (revision (facts state effects) "M3b"
-              "Reading our write's copy back (`fetching') is M3b's: the shell \
-sends no such read, computes no `tags-acknowledged' for its answer and cannot \
-write its base, nor its acknowledgment."
-              ,(lambda (step difference)
-                 (and (techo-upload-trace-test-event-p step "revision")
-                      (pcase (car difference)
-                        ('facts (techo-upload-trace-test-facts-but-p
-                                 difference '("tags-acknowledged")))
-                        ('state (techo-upload-trace-test-writes-p difference 'base))
-                        ('effects (techo-upload-trace-test-unwritten-p
-                                   difference 'base 'tag-ack))))))
     (canonical-write (facts effects taken:save taken:tag-ack) "M4a"
                      "Writing the acknowledged tags back into the file is M4a's: \
 the shell raises no `canonical-write' and computes no `acknowledged' for it, so \
@@ -602,21 +545,23 @@ a lookup's data, its revision and the node."
 BEFORE is the step's record before, the model's, which no answer's
 kind needs now.  A fault names the request it answers; a lookup's own
 answers, and a plain 404 to one, answer a lookup; a read's, and a 404
-that names no request ID, a read of the node; the rest a PUT.  A read
-of a revision is no request of the shell's (M3b): nil.  So is no
-answer."
+that names no request ID, a read of the node; a revision's copy, and
+its 404, a read of the copy (`getrev', slice M3b1); the rest a PUT.
+No answer: nil."
   (ignore before)
   (let ((kind (plist-get data :kind)) (lookup 'lookup))
-    (cond ((or (null kind) (member kind '("rev" "norev"))) nil)
+    (cond ((null kind) nil)
+          ((member kind '("rev" "norev")) 'getrev)
           ((member kind '("found" "unknown")) lookup)
           ((equal kind "read") 'get)
           ((equal kind "404")
            (cond ((equal (plist-get data :data) "lookup") lookup)
+                 ((equal (plist-get data :data) "getrev") 'getrev)
                  ((plist-get data :rid) 'put)
                  (t 'get)))
           ((member kind '("401" "503" "500" "504"))
            (pcase (plist-get data :data)
-             ("put" 'put) ("get" 'get) ("lookup" lookup)))
+             ("put" 'put) ("get" 'get) ("getrev" 'getrev) ("lookup" lookup)))
           (t 'put))))
 
 (defun techo-upload-trace-test-sent (data before kind)

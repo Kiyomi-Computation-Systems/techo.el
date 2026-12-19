@@ -110,8 +110,9 @@ close-out under **Close-outs**, newest first.
   ([close-out](#the-gates-are-cut-to-an-hour-2026-12-19)).
 - **Then M3b,** in five slices, the owner's decisions in
   [milestones.md](milestones.md#m3b-folders-parents-and-moves).
-  M3b1 gives the queue table the rows it lacks
-  ([operations.md](operations.md#executable-verification)).
+  M3b1 (2026-12-19) gave the queue table the rows it lacked and
+  reads a landed write back. **M3b2 is next:** Projects and
+  Journals as files, top level only.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -243,6 +244,46 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3b1: the missing rows, and a landed write read back (2026-12-19)
+
+- **Delivers:** the queue table's missing rows, from two new
+  explorations; a given-up write found landed read back and
+  decided from; a create's echoed `412`, its lookups and review
+  `identity` ([one-note.md](one-note.md#a-landed-write-read-back-and-a-creates-412-m3b1));
+  the owner's decision 2 in the model and the core.
+- **The first slice under the new gate.** Build 1 h 35; review
+  9 minutes, before the gate; fixes 17 minutes; the gate, as it
+  passed:
+  `make check-slice` 572 s, the round trip 86 s, the three
+  kill trips on url.el 1125 s.
+- **The review found no way to lose text,** and reproduced two
+  dead ends, both fixed: the `identity` review's way out gave the
+  same ID again; a create found landed whose head was archived or
+  trashed stopped for good. The tests answered a revision read
+  with more fields than the server sends; a fixture in the
+  server's shape replaced them.
+- **The gate's first run failed on four older mutants** that had
+  come to survive. Two guards had lost their tests to rewrites;
+  one, on which request a recovered save is frozen under, had
+  moved into a branch nothing watched, where breaking it loses a
+  save; one is equivalent now and listed so. Ten minutes; the
+  second run passed.
+- **The plan's merge-trip phase cannot happen** against a server
+  that keeps the guide: a given-up replace of a Note never lands
+  later. The round trip holds the reachable case, an own write
+  landed and its answer lost.
+- **Found by the round trip:** url.el sent a timed-out request
+  again by itself, and Emacs then asked a question. Fixed in
+  `techo-http.el`; no ERT spec reproduces it, so no trap is
+  recorded.
+- **Left:** a read-back always stalls once, the budget being
+  spent (for the owner); the 13 new model specs have no model
+  mutant, by the new strategy, so the canary's whole run of the
+  operations suite will name them; a copy's `404` with the node
+  still there stops the Note.
+- **Evidence:** the gate above, each part passing; 998 ERT
+  tests; eight new mutants, each killed by name.
 
 ### The gates are cut to an hour (2026-12-19)
 

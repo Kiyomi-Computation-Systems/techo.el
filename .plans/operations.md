@@ -539,6 +539,13 @@ shell's to raise. Records are found by ID through an index made
 once a step: among 10,000 records with 5,000 waiting on a folder,
 a save takes 16 ms byte-compiled (3.1 s before the index).
 
+**Met in M3b1 (2026-12-19):** each of these is now a table row or
+a refusal before the table; a save in `watch` is kept and not
+sent, and an orphaned create that sent before is watched while it
+holds given-up IDs, else dropped. A settled identity review was
+not reached by any run: a named spec holds the argument. The
+list, as it stood:
+
 **Before any node runs on the queue (M3b), the model must meet**
 what the table has no row for, where the core stops today:
 
@@ -584,11 +591,11 @@ loss) reaches a named end, every step checked. It prints:
 
 | Run | Explored | Drained nodes rest in |
 |---|---|---|
-| Tree: a Project made locally, a child made in it, a Note moved into it, trashed and untrashed | 517,109 states, 1,795,097 transitions | 473 dead, 3,537 done, 543 refused, 140 waiting |
+| Tree: a Project made locally, a child made in it, a Note moved into it, trashed and untrashed | 527,729 states, 1,825,569 transitions | 559 dead, 3,951 done, 543 refused, 255 waiting |
 | Late copy: a move refused while its parent is trashed lands once it is untrashed | 24,517 states, 66,899 transitions | 1,371 done, 159 held, 181 refused, 143 review |
-| Waits: steps waiting on a parent not yet made or trashed by the user, steps behind them, and untrash | 66,243 states, 212,870 transitions | 170 done, 6 purged, 16 waiting |
+| Waits: steps waiting on a parent not yet made or trashed by the user, steps behind them, and untrash | 77,817 states, 247,720 transitions | 242 done, 6 purged, 20 waiting |
 | Depended on: a create and a move into a folder, then the folder purged while they wait, and after | 3,093 states, 9,751 transitions | 53 done, 6 purged |
-| Orphans: steps waiting on a parent a peer purges, orphaned, then cancelled | 374 states, 772 transitions | 18 dead, 45 done, 18 review, 12 waiting |
+| Orphans: steps waiting on a parent a peer purges, orphaned, then cancelled | 1,052 states, 2,197 transitions | 16 dead, 53 done, 17 review, 12 waiting |
 | Loop: a move into a parent a peer moves under it and trashes | 2,304 states, 5,611 transitions | 283 done, 97 refused |
 | Promotion and Task commands: the Note waits for its Task; done, reopen; peer status changes | 287,756 states, 1,004,426 transitions | 1,855 done, 83 refused, 188 review, 103 waiting |
 | Folder purge: move-children until moved is 0, trash, DELETE; a child trashed, one arriving late, the folder untrashed | 273,187 states, 905,674 transitions | 1,352 done, 156 purged, 172 review |
@@ -597,7 +604,7 @@ loss) reaches a named end, every step checked. It prints:
 | Cancel: a create never sent, maybe landed, refused and watched | 1,450 states, 4,107 transitions | 111 done, 22 refused, 11 watch |
 | Reviews: a settled review re-checked by the queue; a child waiting on its parent's review | 110 states, 188 transitions | 29 done, 4 refused, 4 waiting |
 | Loop, against a server with loop-first | 2,106 states, 5,125 transitions | 271 done, 85 refused |
-| Waits, against a server with no-trashed-children | 66,243 states, 212,870 transitions | 170 done, 6 purged, 16 waiting |
+| Waits, against a server with no-trashed-children | 77,817 states, 247,720 transitions | 242 done, 6 purged, 20 waiting |
 | Links, against a server with link-state-first | 145,194 states, 421,028 transitions | 1,205 done |
 | Restore: a backup and `techo restore`; a Project made, a Note replaced and moved into it, related to it | 722,709 states, 2,164,701 transitions | 4,151 done, 126 refused, 206 review |
 | Restore: a move refused and retried, the give-up rule's read and look across a restore, three peer acts | 588,384 states, 1,629,353 transitions | 16,575 done, 4,245 refused |
@@ -608,16 +615,18 @@ loss) reaches a named end, every step checked. It prints:
 | Restore, the give-up rule across it: a move a peer's edit outdates | 12,896 states, 34,118 transitions | 452 done |
 | Restore, the give-up rule across it: an archive a peer's edit outdates | 12,896 states, 34,118 transitions | 226 done |
 | Restore, the give-up rule across it: a Task's done a peer's edit outdates | 12,896 states, 34,118 transitions | 226 done |
+| Everywhere: a save and a cancel in every state a moved node meets | 74,547 states, 222,514 transitions | 3,695 done, 248 refused, 302 review |
+| Orphan that sent: a create refused, retried, orphaned by a peer's purge, cancelled, then commanded and saved | 13,093 states, 37,200 transitions | 286 dead, 655 done, 210 held, 777 refused, 272 review, 853 waiting, 35 watch |
 
 What each run reached, as printed (a count per transition):
 
 | Run | Reached |
 |---|---|
-| Tree | 843 a late applied answer for a given-up ID taken at rest, 10,072 a replay past its revision: the effect computed, 8,860 dead, 3,423 rebase: parent steps kept, 4,563 rebase: parent steps satisfied, 300 rebase: state adopted from the head, 22,532 rebase: state steps kept, 33,150 refused invalid_parent, 2,731 stalled |
+| Tree | 843 a late applied answer for a given-up ID taken at rest, 10,172 a replay past its revision: the effect computed, 9,148 dead, 92 rebase: parent adopted from the head, 3,423 rebase: parent steps kept, 4,563 rebase: parent steps satisfied, 300 rebase: state adopted from the head, 22,808 rebase: state steps kept, 33,150 refused invalid_parent, 2,837 stalled |
 | Late copy | 212 a given-up ID marked landed while a request is out, 113 a late applied answer for a given-up ID taken at rest, 538 a replay past its revision: the copy read, 383 a replay past its revision: the effect computed, 404 rebase: parent steps kept, 1,210 rebase: state adopted from the head, 1,473 refused invalid_parent, 655 review prose, 532 the give-up rule: a lookup settled a given-up ID |
 | Waits | 5,436 purged, 19,605 rebase: parent adopted from the head, 117,630 the queue re-checked a node |
 | Depended on | 288 purged, 1,848 rebase: parent adopted from the head, 7,536 the queue re-checked a node |
-| Orphans | 11 dead, 16 review orphaned |
+| Orphans | 9 dead, 14 review orphaned |
 | Loop | 90 a given-up ID marked landed while a request is out, 55 a late applied answer for a given-up ID taken at rest, 328 refused invalid_parent, 260 refused would_loop, 80 the give-up rule: a lookup settled a given-up ID |
 | Promotion and Task commands | 41 a given-up ID marked landed while a request is out, 34 a late applied answer for a given-up ID taken at rest, 7,241 a replay past its revision: the copy read, 5,482 rebase: status adopted from the head, 36 rebase: status steps kept, 4,575 rebase: status steps satisfied, 528 refused invalid_parent, 6,654 review prose, 4,575 review status, 35 the give-up rule: a lookup settled a given-up ID, 1,231 stalled |
 | Folder purge | 1,802 a replay past its revision: the copy read, 1,776 a replay past its revision: the effect computed, 11,025 purged, 112,622 rebase: parent adopted from the head, 57,292 rebase: state adopted from the head, 6,794 review has_children, 7,230 review state, 606 the give-up rule: a lookup settled a given-up ID, 545,496 the queue re-checked a node |
@@ -637,6 +646,8 @@ What each run reached, as printed (a count per transition):
 | Restore, the give-up rule across it: a move a peer's edit outdates | 231 a replay past its revision: the effect computed, 431 after the restore: found: the backup held it, 252 after the restore: lost to the restore: idle, 361 after the restore: sent again as it was, 2,091 after the restore: the mark showed it, 369 rebase: parent steps kept, 91 stalled |
 | Restore, the give-up rule across it: an archive a peer's edit outdates | 231 a replay past its revision: the effect computed, 431 after the restore: found: the backup held it, 252 after the restore: lost to the restore: idle, 361 after the restore: sent again as it was, 2,091 after the restore: the mark showed it, 369 rebase: state steps kept, 91 stalled |
 | Restore, the give-up rule across it: a Task's done a peer's edit outdates | 231 a replay past its revision: the copy read, 431 after the restore: found: the backup held it, 252 after the restore: lost to the restore: idle, 361 after the restore: sent again as it was, 2,091 after the restore: the mark showed it, 369 rebase: status steps kept, 91 stalled |
+| Everywhere | 968 a given-up ID marked landed while a request is out, 256 a late applied answer for a given-up ID taken at rest, 1,759 a replay past its revision: the copy read, 805 a replay past its revision: the effect computed, 850 rebase: parent steps kept, 2,414 refused invalid_parent, 1,889 review prose, 802 stalled, 1,924 the give-up rule: a lookup settled a given-up ID |
+| Orphan that sent | 229 a replay past its revision: the copy read, 1,425 dead, 835 rebase: state adopted from the head, 6,352 refused invalid_parent, 1,125 review orphaned, 7 watch orphaned |
 
 What a restore's sync met, over every restore run (`COVER`, printed by the model; every required cell
 reached):
@@ -670,7 +681,7 @@ reached):
 | stalled | move | 66 |
 | stalled | replace | 48 |
 
-All checks passed in every run. The twenty-four run to a fixpoint, with no depth
+All checks passed in every run. The twenty-six run to a fixpoint, with no depth
 cut, in about ten minutes in the container. Three run the client against a
 server with a quirk, the other way from this build where the guide is silent
 ([above](#this-build-where-the-guide-is-silent)). The last nine, M1r2's, hold

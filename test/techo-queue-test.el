@@ -585,18 +585,21 @@ only the fact is held here."
     (should (plist-get (techo-queue-test-take record 'ask :found (list (list "N1" 1)))
                        :stop))))
 
-(ert-deftest techo-queue-test-a-lookup-unknown-with-more-to-ask-has-no-row ()
-  "A lookup unknown with another given-up ID at the base still to ask: no model met it, so the step stops."
-  (let ((record (techo-queue-test-record
-                 :state 'look :head (techo-queue-test-node :revision 5)
-                 :given-up (list (techo-queue-test-request 'replace :rid "N1")
-                                 (techo-queue-test-request 'replace :rid "N2")))))
+(ert-deftest techo-queue-test-a-lookup-unknown-with-more-to-ask-asks-the-next ()
+  "A lookup unknown with another given-up ID still to ask: the next is asked.
+M3b1's run `everywhere' met it: the one asked leaves the given-up IDs,
+and the Note stays in the give-up rule's look."
+  (let* ((record (techo-queue-test-record
+                  :state 'look :head (techo-queue-test-node :revision 5)
+                  :given-up (list (techo-queue-test-request 'replace :rid "N1")
+                                  (techo-queue-test-request 'replace :rid "N2"))))
+         (taken (techo-queue-test-take record 'look :found '(("N1")))))
     (should (equal (techo-queue-facts record 'look (list :found '(("N1")) :sync '(:synced "m0")))
                    '(others-unsettled)))
-    (should (string-match-p "no model has met `look' with `others-unsettled'"
-                            (or (plist-get (techo-queue-test-take record 'look :found '(("N1")))
-                                           :stop)
-                                "")))))
+    (should (eq (plist-get taken :next) 'look))
+    (should (equal (mapcar (lambda (g) (plist-get g :rid))
+                           (plist-get (plist-get taken :record) :given-up))
+                   '("N2")))))
 
 ;;;; Round 2: a re-check is never sent (item 1)
 
@@ -1309,17 +1312,83 @@ sent, whatever a server would answer."
     (should (plist-get (plist-get taken :record) :cancelled))
     (should-not (plist-get (plist-get taken :record) :queue))))
 
+(ert-deftest techo-queue-test-a-refused-move-that-was-sent-is-cancelled ()
+  "A refused move whose ID was given up, cancelled, is dropped alone: the steps behind it and its given-up ID kept (M3b1, row 7)."
+  (let* ((refused (techo-queue-test-record
+                   :state 'refused :reason 'invalid_parent
+                   :queue (list (techo-queue-test-step 'move "P" 3) (techo-queue-test-step 'archive nil 4))
+                   :given-up (list (techo-queue-test-request 'move :arg "P"))))
+         (taken (techo-queue-test-take refused 'cancel)))
+    (should (eq (plist-get taken :next) 'idle))
+    (should (equal (plist-get (plist-get taken :record) :queue)
+                   (list (techo-queue-test-step 'archive nil 4))))
+    (should-not (plist-get (plist-get taken :record) :reason))
+    (should (equal (plist-get (plist-get taken :record) :given-up)
+                   (plist-get refused :given-up)))
+    (should-not (plist-get taken :sends))))
+
+(ert-deftest techo-queue-test-a-watched-create-keeps-a-save-and-refuses-a-command ()
+  "A watched create takes a save and a command and changes nothing: the save stays in its file, the command is refused at once (M3b1, rows 4 and 10)."
+  (let ((watched (techo-queue-test-record
+                  :base nil :state 'watch :cancelled t :save nil :reason 'invalid_parent
+                  :given-up (list (techo-queue-test-request 'create :if-match nil :was nil)))))
+    (dolist (taken (list (techo-queue-test-take watched 'save
+                                                :command (list :op 'save :save
+                                                               (techo-queue-test-content "n2")))
+                         (techo-queue-test-take watched 'command :command '(:op archive))))
+      (should (eq (plist-get taken :next) 'watch))
+      (should (equal (plist-get taken :record) watched))
+      (should-not (plist-get taken :sends)))
+    (should (equal (techo-queue-facts watched 'command (list :command '(:op archive)
+                                                             :sync '(:synced "m0")))
+                   '(refused-at-command)))))
+
+(ert-deftest techo-queue-test-an-orphaned-create-that-sent-is-watched-or-dropped ()
+  "An orphaned create that sent before, cancelled: watched while it holds a given-up ID, dropped when it holds none; what waits on it is orphaned (M3b1, row 11)."
+  (let* ((orphan (techo-queue-test-folder
+                  :id "C" :base nil :state 'review :reason 'orphaned :freezes 1
+                  :queue (list (techo-queue-test-step 'create "P" 3))
+                  :given-up (list (techo-queue-test-request 'create :rid "C1" :arg "P" :if-match nil
+                                                            :was nil))))
+         (child (techo-queue-test-record :id "D" :base nil :freezes 0
+                                         :queue (list (techo-queue-test-step 'create "C" 4))))
+         (watched (techo-queue-test-take orphan 'cancel :records (list child)))
+         ;; Dropped, as only a spec made by hand meets it: no node waits on it.
+         (dropped (techo-queue-test-take (plist-put (copy-sequence orphan) :given-up nil) 'cancel)))
+    (should (eq (plist-get watched :next) 'watch))
+    (let ((record (plist-get watched :record)))
+      (should (plist-get record :cancelled))
+      (should-not (plist-get record :queue))
+      (should-not (plist-get record :save))
+      (should (equal (plist-get record :given-up) (plist-get orphan :given-up))))
+    (should (equal (plist-get watched :others) '(("D" orphaned))))
+    (should (equal (list (plist-get dropped :next) (plist-get dropped :record)) '(none nil)))
+    (dolist (taken (list watched dropped))
+      (should-not (plist-get taken :sends)))))
+
+(ert-deftest techo-queue-test-o2-nothing-is-filed-into-a-folder-in-the-trash ()
+  "A move or a make into a folder in the server's trash as the client knows it is refused at the command: its base trashed, or a trash of ours queued; an untrash of ours queued lets it in (O2)."
+  (let* ((trashed (techo-queue-test-node :kind "project" :text "" :state "trashed"))
+         (cases (list (cons (techo-queue-test-folder :base trashed) 'parent-trashed)
+                      (cons (techo-queue-test-folder :queue (list (techo-queue-test-step 'trash)))
+                            'parent-trashed)
+                      (cons (techo-queue-test-folder :base trashed
+                                                     :queue (list (techo-queue-test-step 'untrash)))
+                            nil))))
+    (pcase-dolist (`(,folder . ,why) cases)
+      (let* ((context (list :records (list folder)))
+             (make (list :op 'make :id "C" :kind "note" :parent "P"
+                         :save (techo-queue-test-content "c0") :status nil))
+             (made (techo-queue-test-take nil 'make :records (list folder) :command make)))
+        (should (eq (techo-queue-precheck (techo-queue-test-record) 'move "P" context) why))
+        (if why
+            (progn (should (eq (plist-get made :next) 'none))
+                   (should-not (plist-get made :record)))
+          (should (eq (plist-get made :next) 'idle)))))))
+
 (ert-deftest techo-queue-test-cancels-and-a-retry-no-model-met ()
   "Cancels and a retry no exploration reached, held on the core's own step.
 The take stops on each, for want of a row."
-  ;; A refused move with its ID given up: dropped alone, the steps behind it kept.
-  (let ((refused (techo-queue-test-record
-                  :state 'refused :reason 'invalid_parent
-                  :queue (list (techo-queue-test-step 'move "P" 3) (techo-queue-test-step 'archive nil 4))
-                  :given-up (list (techo-queue-test-request 'move :arg "P")))))
-    (should (stringp (plist-get (techo-queue-test-take refused 'cancel) :stop)))
-    (should (equal (plist-get (car (techo-queue-test-own-step refused 'cancel)) :queue)
-                   (list (techo-queue-test-step 'archive nil 4)))))
   ;; A refused replace cancelled: the save still differs, so the slot takes its place again, last.
   (let ((step (techo-queue-test-own-step
                (techo-queue-test-record
