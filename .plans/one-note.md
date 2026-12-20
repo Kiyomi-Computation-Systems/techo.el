@@ -274,7 +274,8 @@ The base does not move under a held edit, so a release costs one
 
 <a id="the-missing-list"></a>**The missing list and restore** (M2d2).
 `M-x techo-missing` lists each Note whose file is missing here, or
-that the server trashed, purged or no longer holds, and why. It is
+that the server trashed, purged or no longer holds, or that has a
+folder in the server's trash above it, and why. It is
 worked out from the disk each time: nothing is stored, nothing is
 sent, and no timer runs it. Nothing is ever sent for a file deleted
 here. A Note is listed by the first kind that fits:
@@ -287,6 +288,7 @@ here. A Note is listed by the first kind that fits:
 | trashed | it is in the server's trash | where its text is; `RET` visits |
 | gone | the server does not hold it | where its text is |
 | deleted | nothing at its name: deleted, renamed or moved here | `r` restores; its hold and way out when held |
+| folder-trashed | a folder above it, among those synced here, is in the server's trash (M3b5) | the folder's name; `RET` visits |
 
 A directory that still holds other files, emptied of this one, cannot
 be told from a deletion.
@@ -802,6 +804,40 @@ effects it handles (a spec checks the tables).
   third parent still stops. A move behind an upload holding a
   given-up ID still waits (the owner, 2026-12-20).
 
+## A folder in the server's trash (M3b5)
+
+- **A node under a trashed folder is not trashed.** It still
+  syncs, its saves are sent, and nothing moves to the local
+  trash. It is listed by `techo-missing` as in the trash with the
+  nearest such folder (the owner's decision 3: folders synced
+  here only). A node in the trash itself keeps its own row.
+- **The walk** (`techo-sync-trashed-above`) goes up the base
+  parents through the records and reads nothing from the server.
+  It ends at the top level, at a folder not held, purged or gone,
+  and at a node already met.
+- **Told once,** at the end of a page with items, and once when
+  the folder is untrashed. The store field `:trashed-above` holds
+  the pairs told; a pair leaves when the folder is untrashed, or
+  silently when the node moves out, is trashed, purged, gone or
+  forgotten. An error there is logged and holds no cursor back.
+- **One judgement of "in the trash".** A folder the feed showed
+  untrashed, its own edit still held, counts as out of the trash
+  for the listing, the pre-check, a waiting child and the words.
+  A create or move into it was held before and is now sent; the
+  server judges the parent, and a refusal is kept.
+- **A refusal's words name the folder.** `parent-trashed`: which
+  folder, that only the folder it is filed in counts, untrash it
+  or file elsewhere. `parent-gone`: the folder is deleted, file
+  elsewhere. `parent-refused`: a `409` `invalid_parent` the
+  records cannot explain. The code is read for the words only: a
+  `409` is refused whatever its code. One with no code is told by
+  its status.
+- **Where the row can be stale:** a folder changed since the last
+  poll; a folder or node that has not yet taken its item; a
+  folder not synced here is never seen.
+- **Not built:** the buffer's words and hiding in lists and
+  completion (body-contract.md D4) are M4c's.
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and
@@ -1246,7 +1282,9 @@ decide each Note's step; around them:
   a write whose answer the kill took went again with its ID and was
   replayed. The bytes and the revision are the evidence that nothing
   was lost; the log shows the order.
-- `make check-e2e-breakages` (host): fifty-seven deliberate breakages, each
+- `make check-e2e-breakages` (host): twenty-nine deliberate breakages (the
+  twenty-eight that were a shell mutant's change byte for byte were cut
+  on 2026-12-20; some named below are among them), each
   of which the round trip fails: a wrong `If-Match`, no body in the
   replace, the cursor never moved, the remote edit written to another
   file, a `412` taken as applied, no request ID on the replace or on the

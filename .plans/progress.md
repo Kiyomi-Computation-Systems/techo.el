@@ -116,8 +116,9 @@ close-out under **Close-outs**, newest first.
   at create; B1 goes round trip. M3b3b (2026-12-19): parents from
   the server. M3b4a (2026-12-19): a Note's move, its plain
   answers. M3b4b (2026-12-20): a move's `412`, and both devices
-  moving. **M3b5 is next:** trashed folders shown, and M3b's
-  exit.
+  moving. M3b5 (2026-12-20): trashed folders shown. **M3b's exit
+  passed on 2026-12-20. M3c is next:** Tasks and promotion; its
+  plan and the owner's decisions come first.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -249,6 +250,42 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3b5: trashed folders shown, and M3b's exit (2026-12-20)
+
+- **Delivers:** a node under a folder in the server's trash is
+  listed and told once, and stays active; refusals name the
+  folder
+  ([one-note.md](one-note.md#a-folder-in-the-servers-trash-m3b5)).
+  One more phase against a real server. No model, table or trace
+  changed.
+- **The review found no way to lose text.** It reproduced two
+  cases of false words: "untrash it" for a folder deleted on the
+  server, and a folder told "on the server again" then held as in
+  the trash. The second came from two judgements of "in the
+  trash"; there is one now, and a create into such a folder is
+  sent where it was held.
+- **Breakages:** five had lost their sites to earlier slices and
+  point again. Twenty-eight of the fifty-seven were a shell
+  mutant's change byte for byte, checked by a script, and are
+  cut: twenty-nine are left. Eight more share a guard with a
+  shell mutant at another site or with another fault; kept.
+- **M3b's exit, as the plan map now says:** the slice's gate with
+  all three kill trips, curl for the round trip and the two
+  shorter trips, and the breakages. The merge trip no longer runs
+  on curl.
+  `make check-slice` 675 s; the round trip 150 s on url.el and
+  160 s on curl; the kill trips 1324 s on url.el and 471 s
+  on curl; the breakages 2505 s. 5285 s in all, 88 minutes.
+- **Past the hour in all,** though no one run was: the breakages
+  took forty-two minutes with half of them cut, most of it the
+  eight that run the merge trip's sweep. For the owner: cut or
+  sample those before M3c's exit.
+- **Not run:** `make check-canary`, owed once a milestone on an
+  idle machine.
+- **Under the gate:** build 41 minutes; review 14; fixes 8.
+- **Evidence:** the exit, each part passing; 1,141 ERT tests; six
+  new shell mutants, each killed by name.
 
 ### M3 slice M3b4b: a move's `412` (2026-12-20)
 

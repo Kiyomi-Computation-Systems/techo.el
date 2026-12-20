@@ -47,6 +47,12 @@ Note round trip against a disposable server (`make check-e2e`).
   is kept.
 - `M-x techo-sync-enrol` now sends a file with no unsaved edits at
   once.
+- A Note under a Project or Journal in the server's trash is
+  listed by `M-x techo-missing` as in the trash with it. It is
+  not trashed itself and still syncs. You are told once, and once
+  when the folder is untrashed.
+- Filing into a folder in the server's trash, or one deleted
+  there, says which folder and how to go on.
 - A move that meets a newer version on the server is read and
   sent again by itself. When both devices moved a Note, a review
   offers keeping your parent or taking the server's

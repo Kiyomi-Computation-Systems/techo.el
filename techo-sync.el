@@ -227,6 +227,19 @@
 ;; which hold every write, a merge's too; a review is kept only on a
 ;; file naming its node's parent (`techo-sync--keep-parent-problem').
 ;;
+;; A folder in the server's trash above a node (slice M3b5).  Trashing a
+;; folder trashes nothing in it: a node under one stays active, syncs,
+;; and keeps its file where it is.  `techo-missing' lists it, naming the
+;; nearest folder above it in the trash, worked out from the records of
+;; the folders synced here at the time of asking, never read from the
+;; server (`techo-sync-trashed-above'); a node in the trash itself shows
+;; its own row only.  After each page with items the person is told
+;; once of a node newly under such a folder, and of one out of it again;
+;; what was told is kept in the store, so a restart tells nothing again
+;; (`techo-sync--say-trashed-above').  A create or a move into a folder
+;; in the trash says which folder, that only that one counts, and what
+;; to do (`techo-sync-refusal-words').
+;;
 ;; The store (slice M1a, `techo-store.el', `.plans/store.md') keeps the
 ;; records, the server's fields and the sync record in SQLite.  Each
 ;; event is one transaction (`techo-sync--event'): everything it
@@ -1131,8 +1144,7 @@ Pure, given VIEW-OF."
              'parent-not-held)
             ((not (member kind (cdr (assoc (plist-get folder :kind) techo-queue-holds))))
              'parent-kind)
-            ((equal (plist-get (techo-queue-projected folder) :state) "trashed")
-             'parent-trashed)
+            ((techo-sync--trashed-view-p folder) 'parent-trashed)
             ((> (techo-sync--folders-above parent view-of) techo-sync-folders-above-most)
              'parent-too-deep)))))
 
@@ -3335,12 +3347,24 @@ bytes as the server stores them (413 props_too_large).  The file is kept as it i
 sent again till a save that differs" (techo-sync--name record) techo-sync-props-most))
           ((and (eq state 'refused) (plist-get context :answer))
            (let* ((answer (plist-get context :answer))
-                  (json (techo-sync--json answer)))
-             (techo-sync--log
-              'refused "%s: the server refused the save: %s %s %s.  Change \
+                  (json (techo-sync--json answer))
+                  ;; A create refused for its parent, in the trash (slice M3b5).
+                  (parent (and (eq (plist-get record :machine) 'create)
+                               (null (plist-get record :base))
+                               (eql (plist-get answer :status) 409)
+                               (techo-sync--refused-parent-words
+                                (plist-get (or (plist-get record :frozen) (plist-get record :save))
+                                           :parent)
+                                (alist-get 'code json)))))
+             (if parent
+                 (techo-sync--log 'refused "%s: the server refused the save (%s): %s.  Then \
+M-x techo-sync-retry, or a save, sends it again" (techo-sync--name record)
+                                  (techo-sync--status-words 409 (alist-get 'code json)) parent)
+               (techo-sync--log
+                'refused "%s: the server refused the save: %s %s %s.  Change \
 the Note and save again"
-              (techo-sync--name record) (plist-get answer :status)
-              (or (alist-get 'code json) "") (or (alist-get 'detail json) ""))))
+                (techo-sync--name record) (plist-get answer :status)
+                (or (alist-get 'code json) "") (or (alist-get 'detail json) "")))))
           ((eq state 'established) (techo-sync--hand-off id))
           ((and (eq (plist-get record :machine) 'create) (memq state '(merging review))
                 (plist-get record :base))
@@ -3818,11 +3842,16 @@ CONTEXT is the step's.  Nothing for any other step."
       ('(out . idle)
        (techo-sync--log 'user "%s is moved %s" name where))
       ('(out . refused)
-       (let ((decoded (plist-get context :answer)))
+       (let* ((decoded (plist-get context :answer))
+              ;; Refused for its new parent, in the trash (slice M3b5).
+              (parent (and (eql (plist-get decoded :status) 409)
+                           (techo-sync--refused-parent-words (plist-get step :arg)
+                                                             (plist-get decoded :code)))))
          (techo-sync--log
-          'refused "%s was not moved %s: the server refused it (%s %s).  M-x techo-sync-retry \
+          'refused "%s was not moved %s: the server refused it (%s)%s.  M-x techo-sync-retry \
 sends the move again; M-x techo-sync-cancel drops it and puts its TECHO_PARENT back %s"
-          name where (plist-get decoded :status) (or (plist-get decoded :code) "")
+          name where (techo-sync--status-words (plist-get decoded :status) (plist-get decoded :code))
+          (if parent (concat ": " parent) "")
           (techo-sync--parent-words (plist-get (plist-get before :base) :parent)))))
       ('(out . stalled)
        (techo-sync--stop (plist-get before :id)
@@ -4522,13 +4551,24 @@ for one (`techo-sync--move-wanted', slice M3b4a)."
   "Return node ID's record as the queue sees it, or nil when none is held here.
 `techo-sync--queue-view'; a node the feed showed purged or gone from
 the server (`:purged', `:gone') is lost, its view's state `purged'
-\(the model's `lost'), whatever its machine's state.  Reads the store."
+\(the model's `lost'), whatever its machine's state.  A node the feed
+showed out of the trash while its own edit is held for it (`:untrashed',
+slice M3a4) keeps its trashed base, but is not in the trash for any
+other node that judges it, a child's create or move: its view's base
+is `active' (`techo-sync--folder-in-trash-p', the one judgement of a
+folder in the trash, slice M3b5).  Only whether it is trashed counts
+there; an archive the item showed is not kept.  Used only for the
+nodes another node waits on or names.  Reads the store."
   (let ((record (and id techo-sync--store (techo-sync-record id))))
     (and record
          (let ((view (techo-sync--queue-view record)))
-           (if (or (plist-get record :purged) (plist-get record :gone))
-               (plist-put view :state 'purged)
-             view)))))
+           (cond ((or (plist-get record :purged) (plist-get record :gone))
+                  (plist-put view :state 'purged))
+                 ((and (equal (plist-get (plist-get view :base) :state) "trashed")
+                       (not (techo-sync--folder-in-trash-p record)))
+                  (plist-put view :base (plist-put (copy-sequence (plist-get view :base))
+                                                   :state "active")))
+                 (t view))))))
 
 (defun techo-sync--queue-context (view)
   "Return the queue's context for VIEW: the records of the nodes it waits on.
@@ -4586,12 +4626,16 @@ the store."
 
 (defun techo-sync--parent-name (id)
   "Return a name for node ID, a parent: its title, else its file's name.
-The ID itself when it is not held here.  Reads the store."
-  (let* ((record (and id techo-sync--store (techo-sync-record id)))
-         (title (plist-get (or (plist-get record :save) (plist-get record :base)) :title)))
-    (cond ((null record) id)
-          ((and title (not (equal title ""))) title)
-          (t (techo-sync--name record)))))
+The ID itself when it is not held here (`techo-sync--folder-name').
+Reads the store."
+  (let ((record (and id techo-sync--store (techo-sync-record id))))
+    (if record (techo-sync--folder-name record) id)))
+
+(defun techo-sync--folder-name (record)
+  "Return a name for RECORD's node, a folder: its title, else its file's name.
+Its latest save's title, else its base's.  Pure."
+  (let ((title (plist-get (or (plist-get record :save) (plist-get record :base)) :title)))
+    (if (and title (not (equal title ""))) title (techo-sync--name record))))
 
 (defun techo-sync--say-wait (id)
   "Tell the person node ID's create waits on its parent, or is orphaned.
@@ -5765,12 +5809,20 @@ of it waits.  Reads the store."
 (defun techo-sync-refusal-words (reason name &optional others)
   "Return the words of a command refused at once for REASON, NAME what it names.
 `reading' and `watched' refuse a cancel of the Note NAME
-\(`techo-sync-cancel-refusal'); `parent-trashed' refuses a create or a
-move into the folder NAME, in the server's trash as this client knows
-it (the owner's decision O2, 2026-12-19; `techo-queue-precheck');
-`depended-on' refuses a cancel of NAME while OTHERS, the names of
-Notes whose create waits on its, do (operations.md E, slice M3b3).
-Nil for another REASON.  Pure."
+\(`techo-sync-cancel-refusal'); `depended-on' refuses a cancel of NAME
+while OTHERS, the names of Notes whose create waits on its, do
+\(operations.md E, slice M3b3).  `parent-trashed' refuses a create or
+a move into the folder NAME, in the server's trash as this client
+knows it (the owner's decision O2, 2026-12-19;
+`techo-queue-precheck'), at the save or in the server's 409: which
+folder, that only the folder a node is filed in directly counts (the
+guide, \"Only the folder you name is looked at\"), and what to do
+\(slice M3b5).  `parent-refused' is the server's 409 `invalid_parent'
+to a create or a move into NAME, a folder this client does not know
+to be in the trash: another device may have trashed it since the
+last poll.  `parent-gone' is the server's 409 to a create or a move
+into NAME, a folder the feed showed deleted or that a read found gone:
+it cannot be untrashed.  Nil for another REASON.  Pure."
   (pcase reason
     ('depended-on (format "%s cannot be cancelled: the create of %s waits on its own; cancel \
 that first, or file it elsewhere" name (string-join others ", ")))
@@ -5778,8 +5830,47 @@ that first, or file it elsewhere" name (string-join others ", ")))
                       name))
     ('watched (format "%s cannot be cancelled: it is already cancelled, and watched until Techo \
 says whether its create landed" name))
-    ('parent-trashed (format "%s is in the server's trash: untrash it, or file this elsewhere"
-                             name))))
+    ('parent-trashed (format "its parent, %s, is in the server's trash: untrash it, or file this \
+elsewhere.  Only the folder it is filed in counts, not those above it" name))
+    ('parent-refused (format "its parent, %s, was refused by the server: another device may \
+have put it in the server's trash, deleted it or moved it too deep.  Only the folder it is filed \
+in counts, not those above it: poll to see, then untrash it, or file this elsewhere" name))
+    ('parent-gone (format "its parent, %s, is gone from the server: file this elsewhere, in a \
+Project or Journal synced here, or at the top level" name))))
+
+(defun techo-sync--trashed-view-p (view)
+  "Return non-nil when VIEW, a node's queue view, is in the server's trash.
+Its projected state (`techo-queue-projected'), as this client knows it:
+the pre-check `parent-trashed' (the owner's decision O2).  A folder's
+view from `techo-sync--node-view' is out of the trash once the feed
+showed it so, as the walk judges it (`techo-sync--folder-in-trash-p').
+Pure."
+  (and view (equal (plist-get (techo-queue-projected view) :state) "trashed")))
+
+(defun techo-sync--refused-parent-words (parent code)
+  "Return why a create or a move into PARENT was refused, in words; or nil.
+The server's 409, CODE its code, judged as the save's pre-check judges
+a parent (`techo-sync-parent-refusal'), lost first: PARENT, a folder
+held here, gone from the server (`techo-sync--lost-why'),
+`parent-gone'; in the server's trash as this client knows it
+\(`techo-sync--trashed-view-p'), `parent-trashed'; else, for
+`invalid_parent', `parent-refused' (`techo-sync-refusal-words', slice
+M3b5).  Nil for PARENT nil, the top level, and for any other 409.
+Words only: the step is Refused whatever the code (operations.md B).
+Reads the store."
+  (when parent
+    (let ((name (techo-sync--parent-name parent)))
+      (cond ((eq (techo-sync--lost-why parent) 'parent-gone)
+             (techo-sync-refusal-words 'parent-gone name))
+            ((techo-sync--trashed-view-p (techo-sync--node-view parent))
+             (techo-sync-refusal-words 'parent-trashed name))
+            ((equal code "invalid_parent")
+             (techo-sync-refusal-words 'parent-refused name))))))
+
+(defun techo-sync--status-words (status code)
+  "Return an answer's STATUS and CODE as told: \"409 invalid_parent\", or \"409\".
+CODE nil or empty, the status alone.  Pure."
+  (if (and (stringp code) (not (equal code ""))) (format "%s %s" status code) (format "%s" status)))
 
 ;;;###autoload
 (defun techo-sync-cancel (file)
@@ -10880,7 +10971,10 @@ applied, each in a commit of its own: a kill before leaves the page
 to be read again, and an item applied already is then skipped, held,
 and a Note behind already is kept so.  A poll kept during the page
 asks again, its Notes to catch up first.  The feed works: what its
-polls told once is forgotten (`techo-sync--say-once')."
+polls told once is forgotten (`techo-sync--say-once').  After a page
+with items, a node newly under a folder in the server's trash, or out
+of it again, is told once (`techo-sync--say-trashed-above', slice
+M3b5)."
   (setq techo-sync--said (assq-delete-all 'feed techo-sync--said))
   (let* ((page (plist-get techo-sync--feed :page))
          (items (alist-get 'items page))
@@ -10896,7 +10990,10 @@ polls told once is forgotten (`techo-sync--say-once')."
                 :catch-up (plist-get techo-sync--feed :catch-up)))
     (techo-sync--log 'page "a page of %d items applied; %s" (length items)
                      (if (plist-get techo-sync--feed :wanted) "more to ask"
-                       "caught up"))))
+                       "caught up"))
+    ;; Every change of a parent or a state on the server is an item, so
+    ;; an empty page changes no folder (slice M3b5).
+    (when (> (length items) 0) (techo-sync--say-trashed-above))))
 
 ;;;; The missing list and restore (slice M2d2)
 
@@ -10945,21 +11042,27 @@ FACTS is what the disk shows of RECORD's file now, a plist: `:dir' and
 when anything is at the file's name, a dangling link too; `:move',
 what the Note is told of its local trash now (`techo-sync--move-words',
 slice M2d1), or nil; `:held', non-nil when a move to or from its local
-trash is owed and waits.  KIND is the first of these that fits:
+trash is owed and waits; `:trashed-with', the name of the nearest
+folder above it in the server's trash, as the records hold them
+\(`techo-sync-trashed-above', slice M3b5), or nil.  KIND is the first
+of these that fits:
 
   `unavailable' its directory is not there, is remote or cannot be
                 read: nothing more of the file can be told;
   `held'        a move to or from its local trash waits: its words;
   `purged'      purged on the server (`:purged');
-  `trashed'     in the server's trash: its text in its local trash
-                \(`:trash'), or its base trashed, and the feed has not
-                shown it out of the trash since (`:untrashed', M3a4);
+  `trashed'     in the server's trash itself (`techo-sync--trashed-row-p');
   `gone'        the server does not hold it (`:gone'), a read's 404;
   `deleted'     nothing at its file's name, its directory there and not
                 empty: deleted, renamed or moved, which cannot be told
                 apart; the server keeps it, and a restore brings it back
                 \(`techo-restore-local-copy'), unless its record holds
-                it (`techo-sync--restore-hold'), which is said.
+                it (`techo-sync--restore-hold'), which is said;
+  `folder-trashed' a folder above it is in the server's trash: it is
+                not trashed itself, stays active and syncs (the guide,
+                \"Trashing a folder does not trash what is in it\";
+                body-contract.md D4).  A Note in the trash itself has
+                its own row only.
 
 For held, purged and trashed the words are those M2d1's words give
 the Note (`techo-sync--move-words'), so the list and
@@ -10983,10 +11086,7 @@ only in Techo's record of it"
            (cons 'purged (cond (lost (format "purged on the server, %s" lost-words))
                                ((plist-get facts :move))
                                (t (format "purged on the server; its text is kept in %s" file)))))
-          ((and (or (plist-get record :trash)
-                    (equal (plist-get (plist-get record :base) :state) "trashed"))
-                ;; Shown out of the trash since, its edit held (slice M3a4).
-                (not (plist-get record :untrashed)))
+          ((techo-sync--trashed-row-p record)
            (cons 'trashed (cond (lost (format "in the server's trash, %s" lost-words))
                                 ((plist-get facts :move))
                                 (t (format "in the server's trash; its text is in %s" file)))))
@@ -11000,7 +11100,10 @@ only in Techo's record of it"
            (cons 'deleted (if hold
                               (format "missing here (deleted, renamed or moved), and it cannot \
 be restored now: %s" hold)
-                            "missing here (deleted, renamed or moved); the server keeps it"))))))
+                            "missing here (deleted, renamed or moved); the server keeps it")))
+          ((plist-get facts :trashed-with)
+           (cons 'folder-trashed (techo-sync--trashed-with-words
+                                  (plist-get facts :trashed-with)))))))
 
 (defun techo-sync-missing-entries (records facts)
   "Return the missing list's entries for RECORDS, by FACTS about their files.
@@ -11009,16 +11112,155 @@ file now (`techo-sync-missing-kind').  Each entry is (ID NAME FILE KIND
 WORDS): NAME the Note's name (`techo-sync--name'), FILE the record's
 file, which for a Note in its local trash is the trash file, KIND and
 WORDS `techo-sync-missing-kind''s.  A Note whose file is where it was
-is not listed.  Missing is worked out from the disk each time, never
-stored (slice M2d2).  Pure."
-  (delq nil
-        (mapcar (lambda (record)
-                  (let* ((id (plist-get record :id))
-                         (kind (techo-sync-missing-kind record
-                                                        (alist-get id facts nil nil #'equal))))
-                    (and kind (list id (techo-sync--name record) (plist-get record :file)
-                                    (car kind) (cdr kind)))))
-                records)))
+is not listed, unless a folder above it is in the server's trash: the
+nearest such, among RECORDS (`techo-sync-trashed-above', slice M3b5),
+is its fact `:trashed-with'.  Missing is worked out from the disk and
+the records each time, never stored (slice M2d2).  Pure."
+  (let ((record-of (techo-sync--records-index records)))
+    (delq nil
+          (mapcar (lambda (record)
+                    (let* ((id (plist-get record :id))
+                           (folder (techo-sync-trashed-above record record-of))
+                           (kind (techo-sync-missing-kind
+                                  record
+                                  (append (alist-get id facts nil nil #'equal)
+                                          (and folder
+                                               (list :trashed-with
+                                                     (techo-sync--folder-name folder)))))))
+                      (and kind (list id (techo-sync--name record) (plist-get record :file)
+                                      (car kind) (cdr kind)))))
+                  records))))
+
+;;;; A folder in the server's trash above a node (slice M3b5)
+
+(defun techo-sync--trashed-row-p (record)
+  "Return non-nil when RECORD's Note is in the server's trash itself.
+Its text in its local trash (`:trash'), or its base trashed, and the
+feed has not shown it out of the trash since (`:untrashed', slice
+M3a4): the missing list's own `trashed' row (`techo-sync-missing-kind').
+Pure."
+  (and (or (plist-get record :trash)
+           (equal (plist-get (plist-get record :base) :state) "trashed"))
+       ;; Shown out of the trash since, its edit held (slice M3a4).
+       (not (plist-get record :untrashed))))
+
+(defun techo-sync--folder-in-trash-p (record)
+  "Return non-nil when RECORD's node, a folder, is in the server's trash.
+As the feed showed it: its base trashed, and not shown out of the trash
+since (`:untrashed', slice M3a4).  Where its file is does not count: a
+file not yet moved back from its local trash is on the server again.
+The one judgement of a folder in the trash: the walk's, and through
+`techo-sync--node-view' the pre-check's, a waiting child's and the
+words of a refusal (slice M3b5).  Pure."
+  (and (equal (plist-get (plist-get record :base) :state) "trashed")
+       (not (plist-get record :untrashed))))
+
+(defun techo-sync--records-index (records)
+  "Return a function of a node ID giving its record among RECORDS, or nil.  Pure."
+  (let ((index (make-hash-table :test #'equal)))
+    (dolist (record records) (puthash (plist-get record :id) record index))
+    (lambda (id) (gethash id index))))
+
+(defun techo-sync-trashed-above (record record-of)
+  "Return the nearest folder above RECORD's node in the server's trash, or nil.
+Its record; in the trash as the feed showed it
+\(`techo-sync--folder-in-trash-p').  The guide, \"Trashing a folder
+does not trash what is in it\": follow `parent' upward.  The node's
+parent on the server, its base's, then that folder's base's, and so
+on, each folder's record read by RECORD-OF, a function of a node ID
+that gives the record held here, or nil: only the folders this client
+holds records for are known (the owner's decision O3), and nothing is
+read from the server.  The walk ends at the top level, at a folder not
+held here, purged or gone, and at one met before: each node is looked
+at once, so a loop among the records ends.  RECORD with no base, a
+create not answered, is in no folder on the server yet: nil.  Pure,
+given RECORD-OF."
+  (let ((seen (list (plist-get record :id)))
+        (above (plist-get (plist-get record :base) :parent))
+        (found nil))
+    (while (and above (not found) (not (member above seen)))
+      (push above seen)
+      (let ((folder (funcall record-of above)))
+        (cond ((or (null folder) (plist-get folder :purged) (plist-get folder :gone))
+               (setq above nil))
+              ((techo-sync--folder-in-trash-p folder) (setq found folder))
+              (t (setq above (plist-get (plist-get folder :base) :parent))))))
+    found))
+
+(defun techo-sync--trashed-with-words (folder)
+  "Return why a node is listed under FOLDER, a name, in the server's trash.
+It is not trashed itself, and still syncs (slice M3b5).  Pure."
+  (format "in the trash with %s, a folder above it: it is not trashed itself and still syncs \
+here, and untrashing %s brings it back" folder folder))
+
+(defun techo-sync-trashed-above-pairs (records)
+  "Return ((ID . FOLDER) ...), each of RECORDS's nodes under a folder in the trash.
+FOLDER is the ID of the nearest folder above it in the server's trash,
+among RECORDS alone (`techo-sync-trashed-above').  A node in the
+trash itself (`techo-sync--trashed-row-p'), or purged or gone, is not
+one: its own words say where it is.  In RECORDS's order.  Pure."
+  (let ((record-of (techo-sync--records-index records)))
+    (cl-loop for record in records
+             for folder = (and (not (techo-sync--trashed-row-p record))
+                               (not (plist-get record :purged)) (not (plist-get record :gone))
+                               (techo-sync-trashed-above record record-of))
+             when folder collect (cons (plist-get record :id) (plist-get folder :id)))))
+
+(defun techo-sync-trashed-above-news (said now records)
+  "Return the lines to tell of nodes under a folder in the server's trash.
+SAID is what was told last, NOW what holds now, each ((ID . FOLDER)
+...) as `techo-sync-trashed-above-pairs' gives it over RECORDS.  Each
+node NOW names with a folder SAID does not name it with is in the
+trash with that folder.  Each SAID names and NOW does not, its record
+and its folder's still among RECORDS, neither in the trash, is out of
+it: the folder was untrashed.  One that left otherwise, moved out,
+trashed itself or forgotten, or its folder forgotten, is not told:
+its own words say so, or nothing is known.  Pure."
+  (let ((record-of (techo-sync--records-index records)))
+    (append
+     (cl-loop for (id . folder) in now
+              unless (member (cons id folder) said)
+              collect (format "%s is %s" (techo-sync--name (funcall record-of id))
+                              (techo-sync--trashed-with-words
+                               (techo-sync--folder-name (funcall record-of folder)))))
+     (cl-loop for (id . folder) in said
+              for node = (funcall record-of id)
+              for held = (funcall record-of folder)
+              when (and node held (not (assoc id now))
+                        (not (techo-sync--trashed-row-p node))
+                        (not (techo-sync--folder-in-trash-p held)))
+              collect (let ((name (techo-sync--folder-name held)))
+                        (format "%s is out of the trash with %s: %s is on the server again"
+                                (techo-sync--name node) name name))))))
+
+(defun techo-sync--say-trashed-above ()
+  "Tell the person once of each node newly under a folder in the server's trash.
+And once of each out of it again (`techo-sync-trashed-above-news').
+Worked out from the records as they are now, after each page of the
+feed that has items, never read from the server (slice M3b5): every
+change of a node's parent or state on the server is an item, ours
+too.  What was told is the field `:trashed-above', kept across
+sessions, so a restart tells nothing again; it is written only when it
+changes, to what holds now (`techo-sync-trashed-above-pairs'): a node
+leaves it once no folder held here above it is in the trash, its
+folder untrashed or forgotten, or it moved out, trashed itself or
+forgotten.  Nothing is sent.  In the event open, the page's last: an
+error in working it out is logged and writes nothing, so it never
+keeps the page's cursor back."
+  (let* ((said (techo-store-field techo-sync--store :trashed-above))
+         (worked (condition-case problem
+                     (let* ((records (mapcar (lambda (id) (techo-store-record techo-sync--store id))
+                                             (techo-store-ids techo-sync--store)))
+                            (now (techo-sync-trashed-above-pairs records)))
+                       (cons now (techo-sync-trashed-above-news said now records)))
+                   (error (techo-sync--log 'step "the folders in the server's trash were not \
+judged: %s" (error-message-string problem))
+                          nil))))
+    (when worked
+      (dolist (words (cdr worked))
+        (techo-sync--log 'user "%s" words))
+      (unless (equal (car worked) said)
+        (techo-store-set-field techo-sync--store :trashed-above (car worked))))))
 
 (defun techo-sync--dir-status (dir)
   "Return how DIR is: `there', `absent', `empty', `remote' or `unreadable'.
@@ -11056,8 +11298,9 @@ local trash (`techo-sync--move-words'), and whether a move owed waits
 (defun techo-sync--missing-now ()
   "Return the missing list's entries now, the store open first.
 Each record's file is judged on the disk as it is now
-\(`techo-sync--missing-facts', `techo-sync-missing-entries').  Nothing
-is sent and nothing is stored."
+\(`techo-sync--missing-facts', `techo-sync-missing-entries'), and the
+folders above its node on the records as they are now.  Nothing is
+sent and nothing is stored."
   (let ((records (mapcar #'techo-sync-record (techo-store-ids (techo-sync--open)))))
     (techo-sync-missing-entries
      records (mapcar (lambda (record) (cons (plist-get record :id)
@@ -11076,8 +11319,9 @@ is sent and nothing is stored."
 
 (define-derived-mode techo-missing-mode tabulated-list-mode "Techo missing"
   "The Notes missing here or away on the server, and why.
-Those Techo syncs whose file is missing here, and those the server
-trashed, purged or no longer holds.
+Those Techo syncs whose file is missing here, those the server
+trashed, purged or no longer holds, and those under a folder in the
+server's trash.
 \\<techo-missing-mode-map>\\[techo-missing-visit] visits the file an entry names;
 \\[techo-missing-restore] restores a file deleted here, and with a prefix one in a
 directory found empty; \\[revert-buffer] lists them again."
@@ -11118,13 +11362,17 @@ When no store opens the person is told why, and the rows stay."
 (defun techo-missing (&optional show)
   "List the Notes Techo syncs whose file is missing here, or which are away.
 Return the list.  Listed: a Note whose file is not at its name, or
-whose directory is not there, is empty or cannot be looked in; and a
+whose directory is not there, is empty or cannot be looked in; a
 Note the server trashed, purged or no longer holds, its text in its
-local trash or where it was, or its move to or from there waiting.
-Worked out from the disk now, never stored, and nothing is sent.  The
-list's entries, each (ID NAME FILE KIND WORDS), are
-`techo-sync-missing-entries''s; KIND is `deleted', `unavailable',
-`trashed', `purged', `gone' or `held' (`techo-sync-missing-kind').
+local trash or where it was, or its move to or from there waiting;
+and a Note under a folder in the server's trash, which is not trashed
+itself and still syncs, among the folders synced here (slice M3b5).
+Worked out from the disk and the records now, never stored, and
+nothing is sent: a folder trashed or untrashed on the server since
+the last poll is not known till the next.  The list's entries, each
+\(ID NAME FILE KIND WORDS), are `techo-sync-missing-entries''s; KIND is
+`deleted', `unavailable', `trashed', `purged', `gone', `held' or
+`folder-trashed' (`techo-sync-missing-kind').
 They go to the buffer `techo-missing-buffer', a tabulated list
 \(`techo-missing-mode'): \\<techo-missing-mode-map>\\[techo-missing-visit]
 visits an entry's file, \\[techo-missing-restore] restores a deleted one,

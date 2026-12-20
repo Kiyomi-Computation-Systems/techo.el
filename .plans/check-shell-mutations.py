@@ -2430,19 +2430,22 @@ MUTANTS = (
      "          ((and nil (plist-get facts :held)) (cons 'held (plist-get facts :move)))"),
     (SYNC, 'missing-purged-not-listed', "          ((plist-get record :purged)\n           (cons 'purged",
      "          ((and nil (plist-get record :purged))\n           (cons 'purged"),
-    (SYNC, 'missing-trashed-not-listed', "          ((and (or (plist-get record :trash)\n                    (equal (plist-get (plist-get record :base) :state) \"trashed\"))",
-     "          ((and nil (or (plist-get record :trash)\n                    (equal (plist-get (plist-get record :base) :state) \"trashed\"))"),
+    # M3b5: re-pointed; the clause is techo-sync--trashed-row-p's now.
+    (SYNC, 'missing-trashed-not-listed', "          ((techo-sync--trashed-row-p record)\n           (cons 'trashed",
+     "          ((and nil (techo-sync--trashed-row-p record))\n           (cons 'trashed"),
     # M3a4: a Note shown out of the trash, its edit held, is not listed in the trash.
-    (SYNC, 'missing-lists-untrashed-as-trashed', '                (not (plist-get record :untrashed)))\n',
-     '                t)\n'),
+    # M3b5: re-pointed into techo-sync--trashed-row-p.
+    (SYNC, 'missing-lists-untrashed-as-trashed', '       (not (plist-get record :untrashed))))\n\n(defun techo-sync--folder-in-trash-p',
+     '       t))\n\n(defun techo-sync--folder-in-trash-p'),
     (SYNC, 'missing-held-above-unavailable', "    (cond (away (cons 'unavailable away))\n          ((plist-get facts :held) (cons 'held (plist-get facts :move)))",
      "    (cond ((plist-get facts :held) (cons 'held (plist-get facts :move)))\n          (away (cons 'unavailable away))"),
     (SYNC, 'missing-purged-above-held', "          ((plist-get facts :held) (cons 'held (plist-get facts :move)))\n          ((plist-get record :purged)\n",
      "          ((plist-get record :purged) (cons 'purged (plist-get facts :move)))\n          ((plist-get facts :held) (cons 'held (plist-get facts :move)))\n          ((plist-get record :purged)\n"),
     (SYNC, 'missing-trashed-above-purged', "          ((plist-get record :purged)\n           (cons 'purged (cond (lost",
      "          ((plist-get record :trash) (cons 'trashed (plist-get facts :move)))\n          ((plist-get record :purged)\n           (cons 'purged (cond (lost"),
-    (SYNC, 'missing-gone-above-trashed', "          ((and (or (plist-get record :trash)\n                    (equal (plist-get (plist-get record :base) :state) \"trashed\"))",
-     "          ((plist-get record :gone) (cons 'gone \"g\"))\n          ((and (or (plist-get record :trash)\n                    (equal (plist-get (plist-get record :base) :state) \"trashed\"))"),
+    # M3b5: re-pointed, as missing-trashed-not-listed.
+    (SYNC, 'missing-gone-above-trashed', "          ((techo-sync--trashed-row-p record)\n           (cons 'trashed",
+     "          ((plist-get record :gone) (cons 'gone \"g\"))\n          ((techo-sync--trashed-row-p record)\n           (cons 'trashed"),
     (SYNC, 'missing-deleted-above-gone', "          ((plist-get record :gone)\n           (cons 'gone (if there",
      "          ((not there) (cons 'deleted \"d\"))\n          ((plist-get record :gone)\n           (cons 'gone (if there"),
     (SYNC, 'missing-lost-file-unsaid', '         (lost (and (not there) (not (plist-get record :trash))))',
@@ -3121,6 +3124,38 @@ MUTANTS = (
     (SYNC, 'agreed-on-a-move-to-make-injected',
      "          (content (cons (techo-sync--with-parent value (plist-get node :parent)) nil))",
      "          (nil nil)"),
+    # M3b5: a folder in the server's trash above a node.  The walk stops at the direct
+    # parent, so a Note two levels down goes unlisted; a Note in the trash itself is listed,
+    # or told, as in its folder's; a Note under a trashed folder is treated as trashed, its
+    # file moved to its local trash or its save held.
+    (SYNC, 'trashed-above-judges-the-parent-only',
+     "              (t (setq above (plist-get (plist-get folder :base) :parent))))))",
+     "              (t (setq above nil)))))"),
+    (SYNC, 'own-trashed-row-replaced-by-the-folder-s',
+     "          ((techo-sync--trashed-row-p record)\n           (cons 'trashed",
+     "          ((and (not (plist-get facts :trashed-with)) (techo-sync--trashed-row-p record))\n"
+     "           (cons 'trashed"),
+    (SYNC, 'trashed-itself-told-in-the-folder-s-trash',
+     "             for folder = (and (not (techo-sync--trashed-row-p record))",
+     "             for folder = (and t"),
+    (SYNC, 'folder-trash-moves-the-note',
+     "  (let ((away (or (equal (plist-get (plist-get record :base) :state) \"trashed\")\n"
+     "                  (plist-get record :purged)))",
+     "  (let ((away (or (equal (plist-get (plist-get record :base) :state) \"trashed\")\n"
+     "                  (plist-get record :purged)\n"
+     "                  (techo-sync-trashed-above record #'techo-sync-record)))"),
+    (SYNC, 'folder-trash-holds-the-save',
+     "    (cond ((null untrashed) (techo-sync--queue-why record))",
+     "    (cond ((techo-sync-trashed-above record #'techo-sync-record) 'held)\n"
+     "          ((null untrashed) (techo-sync--queue-why record))"),
+    # Review round: a folder the feed showed out of the trash, its own edit held, judged
+    # in the trash by a child's pre-check and dependency: told it is on the server again,
+    # the child is held as in the trash.
+    (SYNC, 'untrashed-folder-judged-trashed',
+     "                 ((and (equal (plist-get (plist-get view :base) :state) \"trashed\")\n"
+     "                       (not (techo-sync--folder-in-trash-p record)))",
+     "                 ((and nil (equal (plist-get (plist-get view :base) :state) \"trashed\")\n"
+     "                       (not (techo-sync--folder-in-trash-p record)))"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

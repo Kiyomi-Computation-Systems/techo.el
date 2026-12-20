@@ -61,6 +61,12 @@
 ;; and a move into a Project whose create the proxy holds waits for it
 ;; (`techo-e2e-moves').
 ;;
+;; A folder in the server's trash (slice M3b5): tc.org, under a Project
+;; the other device trashes, is listed in the trash with it, told once,
+;; and still syncs an edit; tn.org filed into the Project is held at its
+;; save, saying which folder; untrashed, the row goes, and tn.org saved
+;; again is made (`techo-e2e-trashed-folder').
+;;
 ;; Notes meet the queue through a seam (slice M3a4): ar.org, archived
 ;; by the other device, takes its 412's head, and the merge lands in
 ;; the archived Note; h.org and h2.org, trashed there, hold their
@@ -2894,6 +2900,106 @@ does, and agrees; nothing sent"
       (techo-e2e-since mark) (techo-sync-record nid))
     (dolist (file (list nfile xfile wfile qfile pfile)) (techo-sync-forget file))))
 
+;;;; A folder in the server's trash above a node (slice M3b5)
+
+(defun techo-e2e-trashed-folder ()
+  "A Note under a Project the other device trashed is listed, and syncs (M3b5).
+tp.org, a Project, and tc.org, a Note filed in it, both made here.
+1. The other device trashes tp.org: a poll reads the page only, moves
+tp.org to its local trash and lists tc.org in `techo-missing', naming
+the Project, and tells it once; tc.org's file stays where it is.
+2. An edit of tc.org is sent, one PUT, and lands; the next page, its
+item, tells nothing again.  3. tn.org, a new Note filed into the
+Project, is held at its save, `parent-trashed', and says which folder;
+nothing of it reaches the proxy.  4. The other device untrashes
+tp.org: tc.org's row is gone, and that is told once.  5. tn.org saved
+again goes: its create lands under the Project.  Then the files are
+forgotten."
+  (let* ((start (float-time)) (stamp (truncate (* 1000 (float-time))))
+         (pid (techo-sync-uuid stamp)) (cid (techo-sync-uuid (1+ stamp)))
+         (nid (techo-sync-uuid (+ 2 stamp)))
+         (pfile (techo-e2e-write "tp.org" (techo-e2e-folder-text pid "project" "Winter edition")))
+         (cfile (techo-e2e-write "tc.org" (techo-e2e-child-text cid pid "Under the trash")))
+         (nfile nil) (mark nil) (wire nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-enrol pfile)
+    (techo-e2e-enrol cfile)
+    (techo-e2e-wait)
+    (techo-e2e-check "trashed folder: tp.org and tc.org are made here, tc.org under tp.org"
+      (and (equal (alist-get 'parent (techo-e2e-node cid)) pid)
+           (eq (plist-get (techo-sync-record cid) :machine) 'upload)
+           (eq (plist-get (techo-sync-record pid) :machine) 'upload))
+      (techo-sync-record cid))
+    ;; 1. Trashed there: tc.org is listed, told once, and stays where it is.
+    (techo-e2e-check "trashed folder: the other device trashes tp.org"
+      (eql (techo-e2e-put-away pid "trash") 200))
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (let ((entry (assoc cid (techo-missing))))
+      (techo-e2e-check "trashed folder: tc.org is listed in the trash with tp.org and told once; its \
+file stays, tp.org's moves to its local trash; the page only read"
+        (and (eq (nth 3 entry) 'folder-trashed)
+             (string-search "in the trash with Winter edition" (nth 4 entry))
+             (= 1 (techo-e2e-told start "tc.org" " is in the trash with Winter edition"))
+             (file-exists-p cfile) (not (file-exists-p (concat cfile "_trash")))
+             (not (file-exists-p pfile)) (file-exists-p (concat pfile "_trash"))
+             (equal (plist-get (plist-get (techo-sync-record cid) :base) :state) "active")
+             (null (techo-e2e-node-paths mark)))
+        entry (techo-e2e-since mark) (techo-sync-record cid)))
+    ;; 2. It still syncs.
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-append "tc.org" "* edited while its folder is in the trash")
+    (let ((node (techo-e2e-node cid)))
+      (techo-e2e-check "trashed folder: an edit of tc.org is one PUT, and lands"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+             (string-suffix-p "* edited while its folder is in the trash\n" (alist-get 'body node))
+             (equal (alist-get 'state node) "active") (equal (alist-get 'parent node) pid)
+             (techo-e2e-agreed-p cfile cid))
+        (techo-e2e-since mark) node))
+    ;; The edit's own item is the next page's: it tells nothing again.
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "trashed folder: the next page, the edit's item, tells nothing again"
+      (and (= 1 (techo-e2e-told start "tc.org" " is in the trash with "))
+           (eq (nth 3 (assoc cid (techo-missing))) 'folder-trashed)))
+    ;; 3. A new Note filed into the trashed Project: held at its save.
+    (setq nfile (techo-e2e-write "tn.org" (techo-e2e-child-text nid pid "Filed into the trash"))
+          wire (techo-e2e-wire))
+    (techo-e2e-enrol nfile)
+    (techo-e2e-wait)
+    (techo-e2e-check "trashed folder: tn.org filed into tp.org is held at its save, saying which \
+folder; nothing of it reaches the proxy"
+      (and (eq (plist-get (techo-sync-precheck-hold (techo-sync-record nid)) :rule) 'parent-trashed)
+           (= 1 (techo-e2e-told start "tn.org" " is saved here but not sent: its parent, Winter \
+edition .*, is in the server's trash"))
+           (cl-notany (lambda (e) (string-search nid (aref e 1)))
+                      (alist-get 'entries (techo-e2e-control "wire" `((since . ,wire))))))
+      (techo-sync-record nid))
+    ;; 4. Untrashed there: the row goes, told once.
+    (techo-e2e-check "trashed folder: the other device untrashes tp.org"
+      (eql (techo-e2e-put-away pid "untrash") 200))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-check "trashed folder: untrashed, tc.org is no longer listed, and that is told once"
+      (and (null (assoc cid (techo-missing)))
+           (file-exists-p pfile)
+           (= 1 (techo-e2e-told start "tc.org" " is out of the trash with Winter edition")))
+      (techo-missing))
+    ;; 5. tn.org saved again: its create goes, under the Project.
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-append "tn.org" "* filed again")
+    (let ((node (techo-e2e-node nid)))
+      (techo-e2e-check "trashed folder: tn.org saved again goes, made under tp.org"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 201)))
+             (equal (alist-get 'parent node) pid)
+             (null (techo-sync-precheck-hold (techo-sync-record nid)))
+             (techo-e2e-agreed-p nfile nid))
+        (techo-e2e-since mark) node (techo-sync-record nid)))
+    (when (get-buffer techo-missing-buffer) (kill-buffer techo-missing-buffer))
+    (dolist (file (list nfile cfile pfile)) (techo-sync-forget file))))
+
 ;;;; A move's 412 (slice M3b4b)
 
 (defun techo-e2e-refile (file parent)
@@ -3809,6 +3915,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-moved-elsewhere)
     (techo-e2e-moves)
     (techo-e2e-move-met)
+    (techo-e2e-trashed-folder)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)

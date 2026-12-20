@@ -159,7 +159,7 @@ Read their bounds before extending a claim.
 | [incoming-write-verification.md](incoming-write-verification.md) | 73 incoming ERT specifications, six incoming crash checkpoints and the live HTTP case |
 | [incoming-write-mutations.md](incoming-write-mutations.md) | 110 mutants: 109 killed, 1 survived (it is equivalent) |
 | [machines.md](machines.md), [machine-mutations.md](machine-mutations.md) | Every named trace of the create, upload and queue models, and of the sync they share, replays through `../techo-machine.el`, and every named and explored transition, no-change ones included, has a row that agrees, and no row takes a combination of facts no model met; 165 mutants: 161 killed, 4 survived |
-| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 763 shell ERT specifications; 1229 mutants: 1227 killed, 2 survived (each equivalent); fifty-seven breakages the round trip or the kill sweep fails |
+| [one-note.md](one-note.md), [shell-mutations.md](shell-mutations.md) | 763 shell ERT specifications; 1229 mutants: 1227 killed, 2 survived (each equivalent); twenty-nine breakages the round trip or the kill sweep fails |
 | [store.md](store.md), [store-mutations.md](store-mutations.md) | 41 store ERT specifications, the round trip killed at each of its 16 commits in ERT, and at each of its 17 commits and file writes against a real server with both transports, a two-case SIGKILL probe; 70 mutants: 70 killed, 0 survived |
 | [operations.md](operations.md#executable-verification), [queue-mutations.md](queue-mutations.md) | 117 queue ERT specifications: all 751 named queue steps replayed through the core, one exception by design (a promotion's counter); 388 mutants: 388 killed, 0 survived |
 | [local-boundary.md](local-boundary.md), [local-boundary-mutations.md](local-boundary-mutations.md) | 50 local-boundary ERT specifications and the scan's measured budget; 117 mutants: 114 killed, 3 survived (each equivalent) |
@@ -197,9 +197,17 @@ gate took seventeen minutes on 18 cores that day.
   shell, store and queue suites, and the records check. On the host:
   `make check-e2e TRANSPORT=url` and `make check-e2e-kills
   KILL_TRIPS=both TRANSPORT=url`. Then one read-only review.
-- **A milestone's exit adds** both transports, the merge kill trip
-  (`make check-e2e`, `make check-e2e-kills`) and `make
-  check-e2e-breakages`.
+- **A milestone's exit** is the last slice's gate with all three
+  kill trips (`KILL_TRIPS=all`), and adds curl for the round trip
+  and the two shorter kill trips (`TRANSPORT=curl`,
+  `KILL_TRIPS=both`) and `make check-e2e-breakages`. The merge
+  trip runs on url.el alone: it tests recovery from the store.
+  A breakage that is a shell mutant's change, byte for byte, is
+  not kept. M3b's exit took 88 minutes in six parts, none over
+  forty-two (2026-12-20): past the hour in all. The breakages
+  were forty-two of them, the eight that need the merge trip's
+  sweep most of that; they are to be cut or sampled before
+  M3c's exit.
 - **No gate: the canary.** `make check-canary` runs the M0
   prototypes' specs, the probes, the explorations and the prototypes'
   and models' mutation suites, once a milestone on an idle machine.
