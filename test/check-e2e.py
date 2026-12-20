@@ -229,6 +229,8 @@ class Proxy(http.server.ThreadingHTTPServer):
         self.fail = None            # the next requests to fail: method (None: any), prefix, count, status,
                                     # retry_after (None: no header)
         self.hold = None            # the next request to hold till `release' (M3a4): method, prefix
+        self.lose = None            # the next request whose answer is dropped (M3b1): method, prefix, and
+                                    # whether the request after it is then held till `release'
         self.released = threading.Event()
         self.released.set()
         self.ready = threading.Event()
@@ -299,6 +301,14 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 # Slice M3a4: the next request by method and path prefix waits, unsent, till `release'.
                 self.server.released.clear()
                 self.server.hold = {'method': args.get('method'), 'prefix': args['prefix']}
+            elif what == 'lose':
+                # Slice M3b1: the next request by method and path prefix goes to the server, and its
+                # answer never comes back: the connection stays open, silent, for `seconds' (past the
+                # client's own timeout), then closes; with `hold_next', the request after it is held,
+                # unsent, till `release'.
+                self.server.lose = {'method': args.get('method'), 'prefix': args['prefix'],
+                                    'hold_next': bool(args.get('hold_next')),
+                                    'seconds': float(args.get('seconds', 45))}
             elif what == 'release':
                 self.server.hold = None
                 self.server.released.set()
@@ -376,6 +386,26 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.node_log(entry)
         else:
             answer, data = self.upstream(body)
+        with self.server.lock:
+            lose = self.server.lose
+            if lose and lose['method'] in (None, self.command) and self.path.startswith(lose['prefix']):
+                self.server.lose = None
+                if lose['hold_next']:
+                    self.server.released.clear()
+                    self.server.hold = {'method': lose['method'], 'prefix': lose['prefix']}
+                self.server.log.append({'method': self.command, 'path': self.path.split('?')[0],
+                                        'head_bytes': head, 'body_bytes': len(body), 'status': answer.status,
+                                        'answer_bytes': 0, 'lost': True,
+                                        'agent': (self.headers.get('User-Agent') or '').split('/')[0],
+                                        'header_names': sorted(k.lower() for k in self.headers.keys())})
+            else:
+                lose = None
+        if lose:
+            # Applied, its answer lost: nothing is written back.  The connection stays open past the
+            # client's timeout (a closed one may be retried by the transport on its own), then closes.
+            time.sleep(lose['seconds'])
+            self.close_connection = True
+            return
         if self.path.startswith('/v1/changes?') and answer.status == 200:
             page = json.loads(data)
             renamed = False

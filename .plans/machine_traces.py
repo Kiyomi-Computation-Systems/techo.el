@@ -1504,8 +1504,7 @@ def queue_facts(event, w, n, cfg, data):
     # (`orphan_waiters`): a step queued on a lost node orphans its own node at once.
     if event == 'make' and data[0] == 'make':
         parent = data[3]
-        pr = M['rec'](c, parent) if parent is not None else None
-        if parent is not None and (pr is None or data[2] not in M['HOLDS'][pr.kind] or M['holds_purge'](pr)):
+        if M['make_refused'](c, data[2], parent):
             facts.add('refused-at-command')
         elif M['lost'](c, parent):
             facts.add('waits-on-lost')
@@ -1520,15 +1519,21 @@ def queue_facts(event, w, n, cfg, data):
             facts.add('refused-at-command')
         elif M['lost'](c, arg if op == 'move' else M['projected'](c, n).parent if op == 'folder-purge' else None):
             facts.add('waits-on-lost')
+    elif event == 'retry':
+        # The retried step back at rest, waiting on a node lost: `orphan_waiters` orphans it at once (M3b1).
+        if any(M['lost'](c, M['depends'](r, st)) for st in r.queue):
+            facts.add('waits-on-lost')
     elif event == 'cancel':
         if r.ph == 'refused' and r.queue and r.queue[0].op != 'create':
             facts.add('refused-step')
-        if r.ph == 'review' and r.why == 'orphaned' and r.base is not None:
+        if r.ph == 'review' and r.why == 'orphaned':
             facts.add('orphaned-review')
         if r.base is not None:
             facts.add('has-base')
         if r.k == 0 and r.frozen is None and not r.given:
             facts.add('never-sent')
+        if r.ph == 'review' and r.why == 'orphaned' and r.given:
+            facts.add('given-up-held')         # an orphaned create holding given-up IDs is watched (F, M3b1)
         if r.why == 'identity' and not r.settled:
             facts.add('identity-review')
         if r.why == 'unresolved' and not r.settled:

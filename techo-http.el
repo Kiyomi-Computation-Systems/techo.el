@@ -246,11 +246,19 @@ STATUS is url.el's plist; REQUEST the request, for redaction."
           :detail (techo-http--redact (plist-get status :error) request))))
 
 (defun techo-http--url-close (buffer)
-  "Close url.el's request in BUFFER, its connection and the buffer."
+  "Close url.el's request in BUFFER, its connection and the buffer.
+url.el's sentinel is set aside first: on a connection it reused, its
+end-of-document sentinel sends the request again, in the same buffer,
+when the connection ends with no answer, and killing the buffer would
+then ask the person whether to kill that new process (slice M3b1's
+round trip met both).  The buffer is killed asking nothing."
   (when (buffer-live-p buffer)
     (let ((process (get-buffer-process buffer)))
-      (when process (delete-process process)))
-    (kill-buffer buffer)))
+      (when process
+        (set-process-sentinel process #'ignore)
+        (delete-process process)))
+    (let ((kill-buffer-query-functions nil))
+      (kill-buffer buffer))))
 
 (defun techo-http-url-transport (request callback)
   "Send REQUEST with url.el's `url-retrieve'; call CALLBACK with the answer.

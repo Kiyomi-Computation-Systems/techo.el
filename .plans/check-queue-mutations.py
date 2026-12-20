@@ -420,10 +420,10 @@ MUTANTS = (
     ('m3-precheck-folder-purge-any-kind', "         ((eq op 'folder-purge) (unless (member kind techo-queue-folders) 'kind))))))))",
      "         ((eq op 'folder-purge) nil)))))))"),
     # A person's commands (C, F, J).
-    ('m3-make-any-kind', '         (or (not (techo-queue--holds-kind-p (plist-get folder :kind) kind))\n             (techo-queue--holds-purge-p folder)))))',
-     '         (or nil\n             (techo-queue--holds-purge-p folder)))))'),
-    ('m3-make-under-a-purge', '             (techo-queue--holds-purge-p folder)))))',
-     '             nil))))'),
+    ('m3-make-any-kind', '         (or (not (techo-queue--holds-kind-p (plist-get folder :kind) kind))\n             (techo-queue--holds-purge-p folder)\n             (techo-queue--parent-trashed-p folder)))))',
+     '         (or nil\n             (techo-queue--holds-purge-p folder)\n             (techo-queue--parent-trashed-p folder)))))'),
+    ('m3-make-under-a-purge', '             (techo-queue--holds-purge-p folder)\n             (techo-queue--parent-trashed-p folder)))))',
+     '             nil\n             (techo-queue--parent-trashed-p folder)))))'),
     ('m3-promotion-task-refused', '    (if (and (not promote) (techo-queue--make-refused-p kind parent context))',
      '    (if (techo-queue--make-refused-p kind parent context)'),
     ('m3-make-forgets-the-status', ':task-status (if promote "TODO" (techo-queue--given command :status \'command))',
@@ -438,10 +438,10 @@ MUTANTS = (
      '                                                (list (techo-queue--put step :seq seq))))\n        seq))'),
     ('m3-queue-step-first', '  (cons (techo-queue--put record :queue (append (plist-get record :queue)\n                                                (list (techo-queue--put step :seq seq))))',
      '  (cons (techo-queue--put record :queue (append (list (techo-queue--put step :seq seq))\n                                                (plist-get record :queue)))'),
-    ('m3-save-to-a-cancelled-node', "    (when (or (null record) (memq (plist-get record :state) '(dead purged watch stopped))\n              (plist-get record :cancelled))",
-     "    (when (or (null record) (memq (plist-get record :state) '(dead purged watch stopped)))"),
-    ('m3-save-no-slot', "    (techo-queue-with-slot (techo-queue--put record :save (techo-queue--given command :save 'command))\n                           seq)))",
-     "    (cons (techo-queue--put record :save (techo-queue--given command :save 'command))\n                           seq)))"),
+    ('m3-save-to-a-cancelled-node', "     ((or (null record) (memq (plist-get record :state) '(dead purged stopped))\n          (plist-get record :cancelled))",
+     "     ((or (null record) (memq (plist-get record :state) '(dead purged stopped)))"),
+    ('m3-save-no-slot', "     (t (techo-queue-with-slot (techo-queue--put record :save\n                                                 (techo-queue--given command :save 'command))\n                               seq)))))",
+     "     (t (cons (techo-queue--put record :save\n                                                 (techo-queue--given command :save 'command))\n                               seq)))))"),
     ('m3-promote-waits-on-nothing', "                                             :dependency (techo-queue--given command :task 'command))",
      '                                             :dependency nil)'),
     ('m3-folder-purge-no-untrash', '        (dolist (step (append (and (equal (plist-get projected :state) "trashed")',
@@ -720,8 +720,8 @@ MUTANTS = (
      '         (now (list :records (append (and after (list after)) others nil)))'),
     ('m3-given-takes-absent-as-nil', '  (if (plist-member plist key)\n      (plist-get plist key)',
      '  (if t\n      (plist-get plist key)'),
-    ('m3-save-content-not-given-taken', "    (techo-queue-with-slot (techo-queue--put record :save (techo-queue--given command :save 'command))",
-     '    (techo-queue-with-slot (techo-queue--put record :save (plist-get command :save))'),
+    ('m3-save-content-not-given-taken', "                                                 (techo-queue--given command :save 'command))\n                               seq)))))",
+     '                                                 (plist-get command :save))\n                               seq)))))'),
     ('m3-move-arg-not-given-taken', "         (arg (and (eq op 'move) (techo-queue--given command :arg 'command))))\n    (unless (memq op techo-queue-commands)",
      "         (arg (and (eq op 'move) (plist-get command :arg))))\n    (unless (memq op techo-queue-commands)"),
     ('m3-fact-move-arg-not-given-taken', "         (arg (and (eq op 'move) (techo-queue--given command :arg 'command))))\n    (cond ((techo-queue-precheck",
@@ -766,8 +766,8 @@ MUTANTS = (
      "       (t (funcall (lambda (out) (if (plist-get record :cancelled) (cons (techo-queue--put (car out) :queue (seq-remove (lambda (s) (eq (plist-get s :op) 'trash)) (plist-get (car out) :queue))) (cdr out)) out)) (techo-queue--settle\n           (techo-queue--put record :base head\n                             :queue (seq-remove (lambda (step)\n                                                  (or (eq (plist-get step :op) 'create)\n                                                      (eq (techo-queue--field-of\n                                                           (plist-get step :op))\n                                                          reason)))\n                                                (plist-get record :queue))\n                             :save (if (eq reason 'prose)\n                                       (techo-queue--content head)\n                                     (plist-get record :save))\n                             :given-up nil :attempt nil :true-base nil :head nil :reason nil)\n           seq (techo-queue--synced context))))))))"),
     ('r-precheck-move-into-a-delete-out', "((or (null parent) (techo-queue--holds-purge-p parent)) 'no-parent)",
      "((or (null parent) (techo-queue--has-op-p (plist-get parent :queue) 'purge)) 'no-parent)"),
-    ('r-make-under-a-delete-out', '             (techo-queue--holds-purge-p folder)))))',
-     "             (techo-queue--has-op-p (plist-get folder :queue) 'purge)))))"),
+    ('r-make-under-a-delete-out', '             (techo-queue--holds-purge-p folder)\n             (techo-queue--parent-trashed-p folder)))))',
+     "             (techo-queue--has-op-p (plist-get folder :queue) 'purge)\n             (techo-queue--parent-trashed-p folder)))))"),
     ('r-cancel-frozen-forgets-the-given-up', "     (t (cons (techo-queue--put record :cancelled t\n                                :queue (seq-remove (lambda (step) (eq (plist-get step :op) 'replace))\n                                                   queue))",
      "     (t (cons (techo-queue--put record :cancelled t :given-up nil\n                                :queue (seq-remove (lambda (step) (eq (plist-get step :op) 'replace))\n                                                   queue))"),
     ('r-others-cancel-only-when-kept', "      (when (and (eq event 'cancel) (eq (plist-get record :state) 'review)\n                 (null (plist-get record :base)))",
@@ -776,6 +776,17 @@ MUTANTS = (
      "            (raise (list (plist-get other :id) 'recheck-queued :folder nil)))))"),
     ('m3-recheck-frozen', "      (when (eq (plist-get step :op) 'recheck)\n        (signal 'techo-queue-no-rule (list 'dispatch 'recheck)))\n",
      ''),
+    # M3b1: an orphaned create that sent before, cancelled, is watched while it holds a given-up ID; a save in
+    # `watch' changes nothing, so nothing of it is sent.
+    ('m3b1-orphan-that-sent-dropped-not-watched',
+     "            (and given-up\n                 (techo-queue--put record :state 'watch :queue nil :cancelled t :save nil)))",
+     "            nil)"),
+    ('m3b1-save-in-watch-sent',
+     "     ((and record (eq (plist-get record :state) 'watch)) (cons record seq))",
+     "     ((and record (eq (plist-get record :state) 'watch))\n"
+     "      (cons (techo-queue--put record :save (techo-queue--given command :save 'command)\n"
+     "                              :queue (list (techo-queue--step 'replace nil seq)))\n"
+     "            (1+ seq)))"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')
@@ -796,6 +807,13 @@ SUITE = Suite(
                                '-f', 'ert-run-tests-batch-and-exit'), prefix='techo-queue-', timeout=300),),
     mutants=tuple(Mutant(name, QUEUE, old, new) for name, old, new in MUTANTS),
     root=ROOT,
+    expected_survivors={
+        'm3-cancel-review-never-sent-kept': (
+            'equivalent since M3b1: a create in review that never sent is only ever orphaned (identity needs '
+            "a 412 and unresolved a frozen request: the table's rows say (not never-sent) and frozen), and "
+            'the orphaned branch drops one holding no given-up ID just the same; the branch stays to mirror '
+            "the model's cancel_review."),
+    },
 )
 
 if __name__ == '__main__':

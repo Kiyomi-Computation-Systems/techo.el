@@ -183,6 +183,29 @@
    "facts": [
     "applied-for-us",
     "given-up",
+    "given-up-held"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
     "given-up-held",
     "step-own"
    ],
@@ -215,6 +238,15 @@
    "facts": [
     "applied-for-us",
     "trash-owed"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "cancel",
+   "facts": [
+    "depended-on"
    ],
    "next": "idle",
    "state": "idle"
@@ -360,6 +392,16 @@
     "base-mark-stale",
     "mark-old",
     "no-base"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up",
+    "given-up-held"
    ],
    "next": "idle",
    "state": "idle"
@@ -522,6 +564,16 @@
    "event": "refused",
    "facts": [
     "given-up",
+    "given-up-held"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
     "given-up-held",
     "step-own"
    ],
@@ -672,6 +724,51 @@
     "step-own"
    ],
    "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held"
+   ],
+   "next": "idle",
+   "state": "idle"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "set-landing-taken",
+    "set-true-base",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "past-revision"
+   ],
+   "next": "read",
    "state": "idle"
   },
   {
@@ -1110,6 +1207,19 @@
    "facts": [
     "applied-for-us",
     "given-up",
+    "given-up-held"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
     "given-up-held",
     "step-own"
    ],
@@ -1122,6 +1232,15 @@
     "write-given-up"
    ],
    "event": "carrier-marked",
+   "facts": [],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
    "facts": [],
    "next": "look",
    "state": "look"
@@ -1507,6 +1626,17 @@
   },
   {
    "effects": [
+    "write-given-up"
+   ],
+   "event": "look",
+   "facts": [
+    "others-unsettled"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
     "clear-settled",
     "set-reason",
     "write-given-up"
@@ -1633,6 +1763,16 @@
    "event": "precondition-failed",
    "facts": [
     "given-up",
+    "given-up-held"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up",
     "given-up-held",
     "step-own"
    ],
@@ -1751,6 +1891,16 @@
     "held",
     "mark-old",
     "sent-mark-stale"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-held"
    ],
    "next": "look",
    "state": "look"
@@ -1997,6 +2147,33 @@
     "given-up-held",
     "no-base",
     "step-own"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held"
+   ],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "past-revision"
    ],
    "next": "look",
    "state": "look"
@@ -2188,12 +2365,31 @@
   },
   {
    "effects": [
+    "keep-content-slot",
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [],
+   "next": "look",
+   "state": "look"
+  },
+  {
+   "effects": [
     "new-record",
     "write-queue"
    ],
    "event": "make",
    "facts": [],
    "next": "idle",
+   "state": "none"
+  },
+  {
+   "effects": [],
+   "event": "make",
+   "facts": [
+    "refused-at-command"
+   ],
+   "next": "none",
    "state": "none"
   },
   {
@@ -2506,6 +2702,43 @@
   },
   {
    "effects": [
+    "write-given-up"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "given-up",
+    "given-up-held"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "given-up-held",
+    "live"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
     "clear-copy",
     "clear-frozen",
     "clear-head",
@@ -2807,6 +3040,16 @@
    "state": "out"
   },
   {
+   "effects": [],
+   "event": "cancel",
+   "facts": [
+    "depended-on",
+    "frozen"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
    "effects": [
     "set-cancelled",
     "write-queue"
@@ -2881,6 +3124,20 @@
    "event": "not-found",
    "facts": [],
    "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue"
+   ],
+   "event": "not-found",
+   "facts": [
+    "copy-step",
+    "live"
+   ],
+   "next": "dead",
    "state": "out"
   },
   {
@@ -3039,6 +3296,44 @@
     "no-base"
    ],
    "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "given-up",
+    "given-up-held"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "given-up-held"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "given-up-held",
+    "live"
+   ],
+   "next": "read",
    "state": "out"
   },
   {
@@ -3466,6 +3761,27 @@
    "effects": [],
    "event": "refused",
    "facts": [
+    "copy-step",
+    "given-up",
+    "given-up-held"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "copy-step",
+    "given-up-held"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
     "given-up",
     "given-up-held"
    ],
@@ -3952,6 +4268,80 @@
   },
   {
    "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "given-up",
+    "given-up-held"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "given-up",
+    "given-up-held",
+    "past-revision"
+   ],
+   "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "given-up-held",
+    "live"
+   ],
+   "next": "idle",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "set-landing-taken",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "given-up-held",
+    "live",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "out"
+  },
+  {
+   "effects": [
     "clear-copy",
     "clear-frozen",
     "clear-head",
@@ -4081,6 +4471,22 @@
     "syncing"
    ],
    "next": "out",
+   "state": "out"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "live",
+    "purged"
+   ],
+   "next": "dead",
    "state": "out"
   },
   {
@@ -5158,6 +5564,19 @@
    "facts": [
     "applied-for-us",
     "given-up",
+    "given-up-held"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up",
     "given-up-held",
     "step-own"
    ],
@@ -5478,6 +5897,16 @@
    "event": "precondition-failed",
    "facts": [
     "given-up",
+    "given-up-held"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up",
     "given-up-held",
     "step-own"
    ],
@@ -5687,6 +6116,21 @@
   },
   {
    "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "write-queue"
+   ],
+   "event": "read",
+   "facts": [
+    "copy-due",
+    "copy-missing",
+    "took-landing"
+   ],
+   "next": "dead",
+   "state": "read"
+  },
+  {
+   "effects": [
     "clear-copy",
     "clear-settled",
     "set-head",
@@ -5711,6 +6155,23 @@
     "took-landing"
    ],
    "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-settled",
+    "set-head",
+    "set-reason",
+    "set-true-base"
+   ],
+   "event": "read",
+   "facts": [
+    "copy-due",
+    "prose-conflict",
+    "took-landing"
+   ],
+   "next": "review",
    "state": "read"
   },
   {
@@ -5762,6 +6223,20 @@
     "took-landing"
    ],
    "next": "review",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-reason",
+    "set-head",
+    "write-queue"
+   ],
+   "event": "read",
+   "facts": [
+    "head-gone"
+   ],
+   "next": "dead",
    "state": "read"
   },
   {
@@ -5973,6 +6448,16 @@
     "mark-old",
     "no-base",
     "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [],
+   "event": "refused",
+   "facts": [
+    "given-up",
+    "given-up-held"
    ],
    "next": "read",
    "state": "read"
@@ -6340,6 +6825,33 @@
     "applied-for-us",
     "base-mark-stale",
     "took-landing"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held"
+   ],
+   "next": "read",
+   "state": "read"
+  },
+  {
+   "effects": [
+    "write-given-up"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up",
+    "given-up-held",
+    "past-revision"
    ],
    "next": "read",
    "state": "read"
@@ -7078,6 +7590,29 @@
    "state": "refused"
   },
   {
+   "effects": [],
+   "event": "cancel",
+   "facts": [
+    "depended-on"
+   ],
+   "next": "refused",
+   "state": "refused"
+  },
+  {
+   "effects": [
+    "clear-reason",
+    "keep-content-slot",
+    "write-queue"
+   ],
+   "event": "cancel",
+   "facts": [
+    "has-base",
+    "refused-step"
+   ],
+   "next": "idle",
+   "state": "refused"
+  },
+  {
    "effects": [
     "clear-frozen",
     "write-given-up"
@@ -7707,6 +8242,17 @@
   },
   {
    "effects": [
+    "set-reason"
+   ],
+   "event": "retry",
+   "facts": [
+    "waits-on-lost"
+   ],
+   "next": "review",
+   "state": "refused"
+  },
+  {
+   "effects": [
     "keep-content-slot",
     "set-save"
    ],
@@ -7808,6 +8354,21 @@
   },
   {
    "effects": [
+    "clear-save",
+    "set-cancelled",
+    "write-queue"
+   ],
+   "event": "cancel",
+   "facts": [
+    "depended-on",
+    "given-up-held",
+    "orphaned-review"
+   ],
+   "next": "watch",
+   "state": "review"
+  },
+  {
+   "effects": [
     "clear-reason",
     "keep-content-slot",
     "write-queue"
@@ -7827,7 +8388,8 @@
    ],
    "event": "cancel",
    "facts": [
-    "never-sent"
+    "never-sent",
+    "orphaned-review"
    ],
    "next": "none",
    "state": "review"
@@ -7866,6 +8428,17 @@
    "event": "command",
    "facts": [
     "refused-at-command",
+    "took-landing"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "write-queue"
+   ],
+   "event": "command",
+   "facts": [
     "took-landing"
    ],
    "next": "review",
@@ -8117,6 +8690,28 @@
   },
   {
    "effects": [
+    "keep-content-slot",
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [
+    "keep-content-slot",
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [
+    "took-landing"
+   ],
+   "next": "review",
+   "state": "review"
+  },
+  {
+   "effects": [
     "clear-copy",
     "clear-frozen",
     "clear-head",
@@ -8186,6 +8781,28 @@
     "live",
     "no-base",
     "trash-owed"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "applied",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
+    "live"
    ],
    "next": "idle",
    "state": "stalled"
@@ -8284,6 +8901,39 @@
    "event": "precondition-failed",
    "facts": [
     "copy-step",
+    "given-up-held",
+    "live"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "copy-step",
+    "live"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "set-true-base",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "precondition-failed",
+   "facts": [
+    "given-up-held",
     "live"
    ],
    "next": "read",
@@ -8339,6 +8989,23 @@
     "create-step",
     "live",
     "no-base"
+   ],
+   "next": "refused",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "keep-content-slot",
+    "set-reason",
+    "write-given-up",
+    "write-queue",
+    "write-request-count"
+   ],
+   "event": "refused",
+   "facts": [
+    "given-up-held",
+    "live"
    ],
    "next": "refused",
    "state": "stalled"
@@ -8512,6 +9179,51 @@
    "facts": [
     "applied-for-us",
     "copy-step",
+    "given-up-held",
+    "live"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-true-base",
+    "set-copy",
+    "set-landing-taken",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
+    "given-up-held",
+    "live",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "copy-step",
     "live"
    ],
    "next": "idle",
@@ -8557,6 +9269,49 @@
    "facts": [
     "applied-for-us",
     "copy-step",
+    "live",
+    "past-revision"
+   ],
+   "next": "read",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "clear-settled",
+    "clear-true-base",
+    "keep-content-slot",
+    "set-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
+    "live"
+   ],
+   "next": "idle",
+   "state": "stalled"
+  },
+  {
+   "effects": [
+    "clear-copy",
+    "clear-frozen",
+    "clear-head",
+    "clear-reason",
+    "set-landing-taken",
+    "set-true-base",
+    "write-given-up",
+    "write-request-count"
+   ],
+   "event": "replayed",
+   "facts": [
+    "applied-for-us",
+    "given-up-held",
     "live",
     "past-revision"
    ],
@@ -8774,6 +9529,16 @@
   },
   {
    "effects": [
+    "keep-content-slot",
+    "set-save"
+   ],
+   "event": "save",
+   "facts": [],
+   "next": "stalled",
+   "state": "stalled"
+  },
+  {
+   "effects": [
     "clear-copy",
     "clear-frozen",
     "clear-head",
@@ -8821,6 +9586,15 @@
   },
   {
    "effects": [],
+   "event": "command",
+   "facts": [
+    "refused-at-command"
+   ],
+   "next": "watch",
+   "state": "watch"
+  },
+  {
+   "effects": [],
    "event": "refused",
    "facts": [
     "given-up",
@@ -8855,6 +9629,13 @@
     "trash-owed"
    ],
    "next": "idle",
+   "state": "watch"
+  },
+  {
+   "effects": [],
+   "event": "save",
+   "facts": [],
+   "next": "watch",
    "state": "watch"
   }
  ],

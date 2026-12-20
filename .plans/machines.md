@@ -319,7 +319,7 @@ both has its row. These are outside.
     `If-None-Match` keeps from making a second node (for the owner).
   - **The queue** (M3a2, M3a3,
     [techo-queue-trace-test.el](../test/techo-queue-trace-test.el)):
-    all 751 named steps replay through `techo-queue-take`: the
+    all 866 named steps replay through `techo-queue-take`: the
     facts as a set, the state, the record after field by field,
     and the ported step whole. Every read, lookup, ask and
     resolution is taken again on only the data `techo-queue-reads`

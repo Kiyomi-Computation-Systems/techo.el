@@ -2130,6 +2130,150 @@ was sent; it is no longer synced, and its file is kept as it is\\'")))
           (and entries (cl-notany (lambda (e) (string-search cid (aref e 1))) entries))
           entries)))))
 
+;;;; A write landed, read back; a create's ID another's (slice M3b1)
+
+(defun techo-e2e-node-paths (mark)
+  "Return the shell's requests on Notes' nodes since MARK: (METHOD PATH STATUS).
+Each ID reads `ID'; the client-wide wait's probe and the feed's are left out."
+  (seq-filter (lambda (r) (string-prefix-p "/v1/nodes/" (nth 1 r))) (techo-e2e-since mark)))
+
+(defun techo-e2e-read-back ()
+  "A write that landed with its answer lost is read back, and decided from (M3b1).
+rb.org's edit is saved: the proxy sends its PUT on and drops the
+answer, and holds the PUT sent again for it.  The other device changes
+another line meanwhile.  Released, the same request, its ID the same,
+is replayed at the revision it made, the node past it: the client reads
+that revision's copy (`GET /v1/nodes/{id}/revisions/{r}'), then the
+head, and merges the other device's line into the file from it.  The
+server holds the edit exactly once, and nothing more is sent.  Then
+rb.org is forgotten."
+  (let* ((id (techo-e2e-new-note "rb.org" (concat (techo-e2e-plain-text "Read back")
+                                                  "* two\n* three\n")))
+         (file (techo-e2e-file "rb.org")) (mark nil) (sent nil) (landed nil)
+         (mine "* mine, its answer lost\n"))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-control "lose" '((method . "PUT") (prefix . "/v1/nodes/") (hold_next . t)
+                                (seconds . 45)))
+    (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+    ;; Saved with no wait: the PUT sent again stays out, held at the proxy.
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-max))
+      (insert mine)
+      (save-buffer)
+      (kill-buffer))
+    ;; The client's timeout, the client-wide wait and its probe come first.
+    (techo-e2e-until "read back: the PUT sent again is held at the proxy" 120
+                     (lambda () (>= (seq-count (lambda (s) (equal (nth 1 s) "PUT"))
+                                               (seq-take techo-e2e-sent (- (length techo-e2e-sent) sent)))
+                                    2)))
+    (setq landed (alist-get 'revision (techo-e2e-node id)))
+    (techo-e2e-check "read back: the lost PUT landed, its edit on the server"
+      (string-search mine (alist-get 'body (techo-e2e-node id)))
+      (techo-e2e-node id))
+    (let ((node (techo-e2e-node id)))
+      (techo-e2e-edit id (alist-get 'title node)
+                      (string-replace "* two\n" "* TWO, theirs\n" (alist-get 'body node))))
+    (techo-e2e-control "release")
+    (techo-e2e-wait)
+    (let* ((node (techo-e2e-node id)) (record (techo-sync-record id)) (bytes (techo-e2e-bytes file))
+           (puts (seq-filter (lambda (s) (equal (nth 1 s) "PUT"))
+                             (reverse (seq-take techo-e2e-sent (- (length techo-e2e-sent) sent))))))
+      (techo-e2e-check "read back: the same request sent again, replayed; the copy read, then the \
+head; nothing more sent"
+        (and (equal (cdr (techo-e2e-node-paths mark))
+                    (list '("PUT" "/v1/nodes/ID" 200)
+                          (list "GET" (format "/v1/nodes/ID/revisions/%d" landed) 200)
+                          '("GET" "/v1/nodes/ID" 200)))
+             (= 2 (length puts)) (equal (nth 5 (car puts)) (nth 5 (cadr puts))))
+        (techo-e2e-node-paths mark) puts)
+      (techo-e2e-check "read back: the server holds the edit exactly once, and the other line"
+        (and (= 1 (techo-e2e-count mine (alist-get 'body node)))
+             (string-search "* TWO, theirs\n" (alist-get 'body node)))
+        node)
+      (techo-e2e-check "read back: the file holds both; the record rests on the server's revision"
+        (and (= 1 (techo-e2e-count mine bytes)) (string-search "* TWO, theirs\n" bytes)
+             (eq (plist-get record :state) 'idle) (not (techo-sync-pending-p record))
+             (eql (plist-get (plist-get record :base) :revision) (alist-get 'revision node)))
+        record bytes))
+    (techo-sync-forget file)))
+
+(defun techo-e2e-count (needle haystack)
+  "Return how many times NEEDLE is in HAYSTACK."
+  (let ((count 0) (start 0))
+    (while (setq start (string-search needle haystack start))
+      (setq count (1+ count) start (+ start (length needle))))
+    count))
+
+(defun techo-e2e-identity ()
+  "A create whose ID another device used first: a review `identity' (M3b1).
+The other device makes a node under an ID; then id.org, holding that
+ID in its drawer, is enrolled and saved here.  Its create meets an
+echoed 412, and no ID of this Note's was given up: the node is not
+ours.  The Note goes to review, told once, and nothing more is sent;
+the other device's node is untouched, and a resolve sends nothing.
+Forget gives the file a new ID, nothing else in it changed; enrolled
+and saved again, it is made under that ID with its text, and the
+other device's node is still untouched.  Then id.org is forgotten."
+  (let* ((start (float-time)) (id (techo-sync-uuid (truncate (* 1000 (float-time)))))
+         (file (techo-e2e-file "id.org"))
+         (theirs (concat "Theirs first " techo-e2e-scripts)) (mark nil))
+    (let ((answer (techo-e2e-other "PUT" (concat "/v1/nodes/" id)
+                                   `((kind . "note") (title . ,theirs) (body . "* theirs\n")
+                                     (content_type . "text/org"))
+                                   '(("If-None-Match" . "*")))))
+      (techo-e2e-check "identity: the other device makes a node under the ID"
+        (eql (plist-get answer :status) 201)
+        answer))
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-new-note "id.org" (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: note\n"
+                                         ":TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                                         "#+title: Mine, same ID\n* mine\n"))
+    (let ((record (techo-sync-record id)) (node (techo-e2e-node id)))
+      (techo-e2e-check "identity: one create, answered 412; nothing more sent"
+        (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412)))
+        (techo-e2e-since mark))
+      (techo-e2e-check "identity: the Note is in review, the node not ours; the other device's \
+node untouched"
+        (and (eq (plist-get record :state) 'review)
+             (eq (plist-get (techo-sync-review-of record) :kind) 'identity)
+             (equal (alist-get 'title node) theirs) (eql (alist-get 'revision node) 1))
+        record node)
+      (techo-e2e-check "identity: the person is told once"
+        (= 1 (techo-e2e-told start "id.org" " is in review: id.org's ID is already used on \
+the server"))))
+    (setq mark (techo-e2e-mark))
+    (techo-sync-resolve file)
+    (techo-e2e-wait)
+    (techo-e2e-check "identity: a resolve sends nothing"
+      (null (techo-e2e-since mark))
+      (techo-e2e-since mark))
+    ;; The way out: forget gives the file a new ID, nothing else changed;
+    ;; enrolled and saved again, it is made under that ID.
+    (let ((before (techo-e2e-bytes file)))
+      (techo-sync-forget file)
+      (let* ((bytes (techo-e2e-bytes file))
+             (new (plist-get (plist-get (techo-note-project bytes) :value) :id)))
+        (techo-e2e-check "identity: forget gives the file a new ID, nothing else in it changed"
+          (and new (not (equal new id)) (null (techo-sync-record id))
+               (equal bytes (string-replace id new before)))
+          bytes)
+        (setq mark (techo-e2e-mark))
+        (with-current-buffer (find-file-noselect file)
+          (techo-sync-enrol)
+          (set-buffer-modified-p t)
+          (save-buffer)
+          (kill-buffer))
+        (techo-e2e-wait)
+        (let ((node (techo-e2e-node new)))
+          (techo-e2e-check "identity: enrolled again, it is made under its new ID, with its text"
+            (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 201)))
+                 (equal (alist-get 'body node) "* mine\n")
+                 (eq (plist-get (techo-sync-record new) :machine) 'upload)
+                 (equal (alist-get 'title (techo-e2e-node id)) theirs))
+            (techo-e2e-since mark) node))))
+    (techo-sync-forget file)))
+
 ;;;; The restore mark: a real techo restore
 
 (defun techo-e2e-append (name line)
@@ -2909,6 +3053,8 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-held-at-the-proxy)
     (techo-e2e-archived)
     (techo-e2e-retry-and-cancel)
+    (techo-e2e-read-back)
+    (techo-e2e-identity)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)

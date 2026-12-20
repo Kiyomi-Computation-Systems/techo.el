@@ -1270,6 +1270,23 @@ def dependants(c, n):
     return out
 
 
+def parent_trashed(c, p):
+    """O2 (the owner's decision, 2026-12-19): a folder P in the server's trash as the client knows it, its
+    projected state trashed: its base trashed with no untrash of ours queued, or a trash of ours queued. A
+    create or a move into it is refused at the command; one queued before P was trashed still waits (E)."""
+    return projected(c, p).state == "trashed"
+
+
+def make_refused(c, kind, parent):
+    """A node of KIND made under PARENT is refused at the command: PARENT is none of ours, cannot hold KIND,
+    has a purge queued, or is in the server's trash as the client knows it (O2). The top level refuses
+    nothing."""
+    if parent is None:
+        return False
+    pr = rec(c, parent)
+    return pr is None or kind not in HOLDS[pr.kind] or holds_purge(pr) or parent_trashed(c, parent)
+
+
 def precheck(c, n, op, arg=None):
     """A step invalid in the projected state is refused at the command, not queued (C). The reason, or
     None."""
@@ -1286,8 +1303,10 @@ def precheck(c, n, op, arg=None):
             if rec(c, arg) is None or holds_purge(rec(c, arg)):
                 return "no parent"
             q = projected(c, arg)
-            if n not in HOLDS[q.kind] and r.kind not in HOLDS[q.kind]:
+            if r.kind not in HOLDS[q.kind]:
                 return "kind"
+            if parent_trashed(c, arg):
+                return "parent trashed"
             x, seen = arg, set()
             while x is not None and x not in seen:
                 if x == n:
@@ -1324,16 +1343,18 @@ def user(c, ev):
     what = ev[0]
     if what == "make":
         _, n, kind, parent, b, status = ev
-        if parent is not None:
-            pr = rec(c, parent)
-            if pr is None or kind not in HOLDS[pr.kind] or holds_purge(pr):
-                return c
+        if make_refused(c, kind, parent):
+            return c
         c = setrec(c, n, Rec(kind, save=b, status0=status, mark=c.synced))   # no base: the sync's mark, kept
         return queue_step(c, n, Step("create", parent))
     if what == "save":
         _, n, b = ev
         r = rec(c, n)
-        if r is None or r.ph in ("dead", "purged", "watch", "stopped") or r.cancelled:
+        if r is not None and r.ph == "watch":
+            # A watched create was cancelled by the person: its edit is kept in the file and never sent, so
+            # the watch keeps its one job, a trash if a copy of the create landed.
+            return c
+        if r is None or r.ph in ("dead", "purged", "stopped") or r.cancelled:
             return None
         c = setrec(c, n, r._replace(save=b))
         for t in sorted(b[1]):                     # related lives in a property: born at the save (G)
@@ -1418,14 +1439,22 @@ def cancel(c, n):
 def cancel_review(c, n):
     """F, a create in review. Never sent: dropped. `identity`, not settled: the node is not ours, dropped.
     `unresolved`, not settled: a copy of ours may have made it, so a watch keeps the frozen and given-up IDs.
-    Anything else is ours: the review ends as it would, by the queue's re-check if settled, and the trash
-    follows. Its dependants are orphaned in every case."""
+    `orphaned`, the create sent before: F's row for a create refused or holding given-up IDs with nothing
+    frozen, as a refused one: holding given-up IDs, a watch keeps them, for a copy may have landed before its
+    parent was lost (and been moved out since); holding none, every copy it sent is settled as never landing,
+    and it is dropped. Anything else is ours: the review ends as it would, by the queue's re-check if
+    settled, and the trash follows. Its dependants are orphaned in every case."""
     r = rec(c, n)
     deps = dependants_on(c, n)
     if r.k == 0 and r.frozen is None and not r.given:
         c = c._replace(recs=put(c.recs, n, None))
     elif r.why == "identity" and not r.settled:
         c = c._replace(recs=put(c.recs, n, None))
+    elif r.why == "orphaned" and r.frozen is None:
+        if r.given:
+            c = setrec(c, n, r._replace(ph="watch", queue=(), cancelled=True, save=None))
+        else:
+            c = c._replace(recs=put(c.recs, n, None))
     elif r.why == "unresolved" and not r.settled:
         given = r.given + ((r.frozen,) if r.frozen is not None else ())
         c = setrec(c, n, r._replace(ph="watch", given=given, frozen=None, queue=(), cancelled=True, save=None))
@@ -2389,13 +2418,14 @@ LATE_MOVE = Config(
     peer=(("trash", "P"), ("untrash", "P"), ("edit", "N"), ("trash", "N")), peers=3, losses=1, resends=True)
 
 # Waiting and holding on the client's own bases, with no peer: a move waiting on a Project still to be made,
-# with a save and a trash behind it; a Task made in a folder the user trashed, with a command behind it; a
-# folder's purge whose children's target the user trashed; then untrash.
+# with a save and a trash behind it; a Task made in a folder the user then trashes, with a command behind it
+# (a create into a folder already in the trash is refused at the command, O2); a folder's purge whose
+# children's target the user trashed; then untrash.
 WAITS = Config(
     "waits: steps waiting on a parent not yet made or trashed by the user, steps behind them, and untrash",
     seeds=(seed({"N": note(), "G": folder(), "F": folder(parent="G"), "C": note(parent="F")}),),
     script=(("make", "P", "project", None, body("p0"), None), ("move", "N", "P"), ("save", "N", body("n1")),
-            ("trash", "N"), ("trash", "G"), ("make", "T", "task", "G", body("t0"), "TODO"), ("done", "T"),
+            ("trash", "N"), ("make", "T", "task", "G", body("t0"), "TODO"), ("trash", "G"), ("done", "T"),
             ("folder-purge", "F"), ("untrash", "G")),
     losses=1)
 
@@ -2408,12 +2438,13 @@ DEPENDED = Config(
             ("folder-purge", "F")),
     losses=1)
 
-# The parent purged elsewhere: C made in P and N moved into P while P is in our trash; a peer purges P;
+# The parent purged elsewhere: C made in P and N moved into P, then P put in our trash, so each waits on it
+# (a create or a move into a folder already in the trash is refused at the command, O2); a peer purges P;
 # our untrash finds it gone, and each waiter is orphaned; the user cancels both.
 ORPHANS = Config(
     "orphans: steps waiting on a parent a peer purges, orphaned, then cancelled",
     seeds=(seed({"P": folder(), "N": note()}),),
-    script=(("trash", "P"), ("make", "C", "note", "P", body("c0"), None), ("move", "N", "P"), ("untrash", "P"),
+    script=(("make", "C", "note", "P", body("c0"), None), ("move", "N", "P"), ("trash", "P"), ("untrash", "P"),
             ("cancel", "C"), ("cancel", "N")),
     peer=(("purge", "P"),), peers=1, losses=1)
 
@@ -2466,6 +2497,30 @@ CANCEL = Config(
     seeds=(seed({"Q": folder()}),),
     script=(("make", "X", "note", "Q", body("x0"), None), ("cancel", "X")),
     peer=(("trash", "Q"), ("untrash", "Q")), peers=2, losses=1, crashes=1, resends=True)
+
+
+# M3b1: a save and a cancel in every state a node meets, so the queue table has a row for each. N is moved
+# into P, saved, retried, saved, cancelled and moved into Q; a peer trashes P (the move refused), untrashes
+# it (the refused copy lands late) and edits N (a 412, read and looked up). A cancel while N is read or looked
+# up after a 412 is refused before the table (the shell's words), so the script waits there.
+EVERYWHERE = Config(
+    "everywhere: a save and a cancel in every state a moved node meets",
+    seeds=(seed({"N": note(), "P": folder(), "Q": folder()}),),
+    script=(("move", "N", "P"), ("save", "N", body("n1")), ("retry", "N"), ("save", "N", body("n2")),
+            ("cancel", "N"), ("move", "N", "Q")),
+    peer=(("trash", "P"), ("untrash", "P"), ("edit", "N")), peers=3, losses=1, crashes=1, resends=True)
+
+# M3b1: an orphaned create that sent before. C, a Project, is made in P, and D, a Note, in C; C is refused while
+# a peer has P in the trash, and retried; the peer purges P and our save of P learns it (404): C, waiting on P, is
+# orphaned holding its given-up ID. Cancelled, it is watched (F), and D, waiting on it, orphaned; then a command
+# on C is refused and a save of it is kept. Last, E is made in P and N moved into it, P lost: each orphaned at once.
+ORPHAN_SENT = Config(
+    "orphan that sent: a create refused, retried, orphaned by a peer's purge, cancelled, then commanded and saved",
+    seeds=(seed({"P": folder(), "N": note()}),),
+    script=(("make", "C", "project", "P", body("c0"), None), ("make", "D", "note", "C", body("d0"), None),
+            ("save", "P", body("p1")), ("retry", "C"), ("cancel", "C"), ("archive", "C"), ("save", "C", body("c1")),
+            ("make", "E", "note", "P", body("e0"), None), ("move", "N", "P")),
+    peer=(("trash", "P"), ("purge", "P")), peers=2, losses=1)
 
 
 def review_seeds():
@@ -2577,7 +2632,8 @@ def against(cfg, *quirks):
 
 EXPLORATIONS = (TREE, LATE_MOVE, WAITS, DEPENDED, ORPHANS, LOOP, TASKS, FOLDER, LINKS, BULK, CANCEL, REVIEWS,
                 against(LOOP, "loop-first"), against(WAITS, "no-trashed-children"),
-                against(LINKS, "link-state-first"), RESTORED, RESTORED_LOOK, STRIPPED, RESTORED_CREATE) + RESTORED_KINDS
+                against(LINKS, "link-state-first"), RESTORED, RESTORED_LOOK, STRIPPED, RESTORED_CREATE) + RESTORED_KINDS \
+    + (EVERYWHERE, ORPHAN_SENT)
 
 
 def counts(counter):

@@ -498,6 +498,10 @@ kind.
   8. `C-u M-x techo-sync-enrol` asks the kind.
   9. The queue table's missing rows are M3b1's, with M3a's
      decision 8.
+- **M3b1, done 2026-12-19:** the rows; a landed write read back; a
+  create's `412`; decision 2 in the model and the core. The
+  round trip of a given-up write found by lookup needs a parent to
+  refuse a create: M3b3's.
 
 ### M3c. Tasks and promotion
 

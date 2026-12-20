@@ -693,10 +693,10 @@ restores the server three times ([one-note.md](one-note.md#verification)).
   merge on a head in a hold (a node not as it was), the shell puts
   the Note in review `restored`; a save in that review is kept
   outside the table, which has no row for it.
-- **The shell's own stops** (`techo-sync--shell-stops`):
-  `create-merge`, a create's head once its write is known landed,
-  and `head-not-past`, a head not past a given-up request's
-  revision. Nothing reaches either.
+- **The shell's own stop** (`techo-sync--shell-stops`):
+  `head-not-past`, a head not past a given-up request's
+  revision. Nothing reaches it. `create-merge` went in M3b1: a
+  create found landed is decided.
 - **A restore learnt in `looking` outside a hold** is taken as in
   `checking` (`techo-sync--table-state`): the table has no row.
 - **Backoffs.** The sync's read goes again after the create's backoff,
