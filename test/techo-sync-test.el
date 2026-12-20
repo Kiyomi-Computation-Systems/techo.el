@@ -23073,7 +23073,8 @@ makes no record; enrolling it again offers no Task file."
         (should (equal (list asked (techo-sync-field :task-files)) '(nil nil)))
         (with-current-buffer (find-file-noselect "n.org")
           (unwind-protect
-              (should (string-search "enrolled already, as a Note's file"
+              ;; No apostrophe in what is matched: `text-quoting-style' curves it.
+              (should (string-search "enrolled already, as a Note"
                                      (cadr (should-error (techo-sync-enrol "tasks")
                                                          :type 'user-error))))
             (kill-buffer)))
