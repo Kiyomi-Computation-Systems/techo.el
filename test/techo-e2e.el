@@ -44,7 +44,15 @@
 ;; device's change, on separate lines, merge, and the merge lands; the
 ;; race's save and a.org's, on the same lines, go to review, which the
 ;; person resolves after making the file hold both; a.org, moved by
-;; the other device, is then a hand-off, which stops it (M3b).
+;; the other device while an edit here is unsent, takes the move after
+;; its 412: the edit lands on the moved node, and the file's
+;; TECHO_PARENT follows (M3b3b).  A 413 the proxy gives with no echo
+;; then stops it, its write kept, for the restore phases.
+;;
+;; Parents from the server (slice M3b3b): mn.org, moved by the other
+;; device under mp.org, a Project held here, takes the move by the
+;; feed, its TECHO_PARENT naming the Project by its title; an edit then
+;; syncs as before.
 ;;
 ;; Notes meet the queue through a seam (slice M3a4): ar.org, archived
 ;; by the other device, takes its 412's head, and the merge lands in
@@ -1723,10 +1731,14 @@ The head is read: the other device replaced the lines the save
 changed, so the Note is in review, nothing written or sent.  The
 person makes the file hold both and saves, then resolves: one PUT, on
 top of the server's version.  Then the other device moves the Note into
-a Project it makes, and an edit meets a 412 again: its head is under
-another parent, a hand-off, which stops the Note till a Note file shows
-its parent (M3b), nothing written.  An archive is taken since slice
-M3a4 (`techo-e2e-archived'); the later phases want a.org stopped."
+a Project it makes, not synced here, while an edit here is unsaved;
+saved, it meets a 412 again: its head is under another parent, which
+is taken (M3b3b).  The edit is merged and lands on the moved node, a
+replace with no parent, and the file's TECHO_PARENT names the Project
+by its ID.  An archive is taken since slice M3a4
+\(`techo-e2e-archived').  The later phases want a.org stopped with a
+write out: the proxy answers its next PUT 413, with no echo, which
+stops it, its request kept."
   (let ((mark nil) (theirs nil))
     (techo-e2e-edit id "Theirs" "their body\n")
     (setq theirs (techo-e2e-node id))
@@ -1768,9 +1780,10 @@ M3a4 (`techo-e2e-archived'); the later phases want a.org stopped."
                (eq (plist-get record :state) 'idle) (null (plist-get record :review))
                (not (techo-sync-pending-p record)))
           (techo-e2e-since mark) record node))
-      ;; Moved by the other device while an edit is made: a hand-off.
+      ;; Moved by the other device while an edit here is unsaved: taken.
       (let ((now (alist-get 'revision (techo-e2e-node id)))
-            (project (techo-sync-uuid (truncate (* 1000 (float-time))))))
+            (project (techo-sync-uuid (truncate (* 1000 (float-time)))))
+            (sent (length techo-e2e-sent)))
         (techo-e2e-check "412: the other device makes a Project"
           (eql (plist-get (techo-e2e-other "PUT" (concat "/v1/nodes/" project)
                                            '((kind . "project") (title . "Elsewhere")
@@ -1778,25 +1791,57 @@ M3a4 (`techo-e2e-archived'); the later phases want a.org stopped."
                                            '(("If-None-Match" . "*")))
                           :status)
                201))
-        (techo-e2e-check "412: the other device moves the Note into it"
+        (goto-char (point-max))
+        (insert "* after the move\n")
+        (techo-e2e-check "412: the other device moves the Note into it while an edit is unsaved"
           (eql (plist-get (techo-e2e-other "POST" (concat "/v1/nodes/" id "/move")
                                            `((parent . ,project))
                                            (list (cons "If-Match" (format "\"%d\"" now))))
                           :status)
-               200)))
+               200))
+        (setq mark (techo-e2e-mark))
+        (save-buffer)
+        (techo-e2e-wait)
+        (let* ((record (techo-sync-record id)) (node (techo-e2e-node id))
+               (bytes (techo-e2e-bytes (buffer-file-name)))
+               (puts (seq-filter (lambda (s) (equal (nth 1 s) "PUT"))
+                                 (reverse (seq-take techo-e2e-sent
+                                                    (- (length techo-e2e-sent) sent))))))
+          (techo-e2e-check "412 on a moved Note: the head is read, the move taken, the edit sent \
+once on it"
+            (and (equal (techo-e2e-since mark)
+                        '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+                          ("PUT" "/v1/nodes/ID" 200)))
+                 (= 2 (length puts))
+                 (eq (plist-get record :state) 'idle) (null (plist-get record :stopped))
+                 (not (techo-sync-pending-p record)))
+            (techo-e2e-since mark) puts record)
+          (techo-e2e-check "412 on a moved Note: the edit lands on the moved node, which stays moved"
+            (and (equal (alist-get 'parent node) project)
+                 (string-suffix-p "* after the move\n" (alist-get 'body node))
+                 (equal (plist-get (plist-get record :base) :parent) project)
+                 (eql (plist-get (plist-get record :base) :revision) (alist-get 'revision node)))
+            node record)
+          (techo-e2e-check "412 on a moved Note: the file's TECHO_PARENT names the Project, its own \
+text kept"
+            (and (string-search (concat "\n:TECHO_PARENT: [[id:" project "]]\n") bytes)
+                 (string-suffix-p "* after the move\n" bytes)
+                 (equal (buffer-substring-no-properties (point-min) (point-max)) bytes))
+            bytes)))
+      ;; Stopped with its write kept, for the restore phases: the proxy
+      ;; answers 413 with no echo, which is never sent again.
+      (techo-e2e-control "fail" '((method . "PUT") (prefix . "/v1/nodes/") (status . 413)))
       (goto-char (point-max))
-      (insert "* after the move\n")
+      (insert "* refused by the proxy\n")
       (setq mark (techo-e2e-mark))
       (save-buffer)
       (techo-e2e-wait)
       (let ((record (techo-sync-record id)))
-        (techo-e2e-check "412 on a moved Note: the head is read; a hand-off, which stops"
-          (and (equal (techo-e2e-since mark)
-                      '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)))
-               (eq (plist-get record :state) 'handoff)
-               (string-match-p "moved to another parent on the server while its edit was out"
-                               (or (plist-get record :stopped) ""))
-               (string-suffix-p "* after the move\n" (techo-e2e-bytes (buffer-file-name))))
+        (techo-e2e-check "413 with no echo: one PUT, then a.org stops, its write kept"
+          (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 413)))
+               (plist-get record :attempt)
+               (string-match-p "too large (413), with no request-ID echo"
+                               (or (plist-get record :stopped) "")))
           (techo-e2e-since mark) record))
       (kill-buffer))))
 
@@ -2595,6 +2640,83 @@ revision 1 is read, then the head"
     (techo-sync-forget cfile)
     (techo-sync-forget pfile)))
 
+;;;; Parents from the server (slice M3b3b)
+
+(defun techo-e2e-moved-elsewhere ()
+  "A Note filed under a Project on the other device takes the move here.
+mp.org, a Project, and mn.org, a Note at the top level, both made here.
+The other device moves mn.org under mp.org; the next poll's page shows
+it, and the feed writes the file's TECHO_PARENT, naming the Project by
+its title, with no read and nothing sent: the Note rests on the moved
+node.  Then an edit here goes, a replace with no parent, and the server
+keeps the Note under the Project.  Then the files are forgotten."
+  (let* ((stamp (truncate (* 1000 (float-time))))
+         (pid (techo-sync-uuid stamp)) (nid (techo-sync-uuid (1+ stamp)))
+         (pfile (techo-e2e-write "mp.org" (techo-e2e-folder-text pid "project" "Moved into")))
+         (nfile (techo-e2e-write "mn.org" (concat ":PROPERTIES:\n:ID: " nid
+                                                  "\n:TECHO_KIND: note\n"
+                                                  ":TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                                                  (techo-e2e-plain-text "Filed elsewhere"))))
+         (mark nil) (put nil)
+         (keep (lambda (request &rest _)
+                 (when (and (equal (plist-get request :method) "PUT")
+                            (string-suffix-p nid (plist-get request :url)))
+                   (setq put (json-parse-string (decode-coding-string (plist-get request :body)
+                                                                      'utf-8)
+                                                :object-type 'alist))))))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (techo-e2e-enrol pfile)
+    (techo-e2e-enrol nfile)
+    (techo-e2e-wait)
+    (techo-e2e-check "moved elsewhere: the Project and the Note are made here, the Note at the top \
+level"
+      (and (eq (plist-get (techo-sync-record pid) :machine) 'upload)
+           (eq (plist-get (techo-sync-record nid) :machine) 'upload)
+           (eq (alist-get 'parent (techo-e2e-node nid)) :null))
+      (techo-sync-record nid))
+    (techo-e2e-check "moved elsewhere: the other device moves the Note under the Project"
+      (eql (plist-get (techo-e2e-other "POST" (concat "/v1/nodes/" nid "/move") `((parent . ,pid))
+                                       (list (cons "If-Match"
+                                                   (format "\"%d\"" (alist-get 'revision
+                                                                               (techo-e2e-node nid))))))
+                      :status)
+           200))
+    (setq mark (techo-e2e-mark))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (let ((record (techo-sync-record nid)) (bytes (techo-e2e-bytes nfile)))
+      (techo-e2e-check "moved elsewhere: the feed writes TECHO_PARENT, naming the Project by its \
+title; nothing read for the Note, nothing sent"
+        (and (string-search (concat "\n:TECHO_PARENT: [[id:" pid "][Moved into " techo-e2e-scripts
+                                    "]]\n")
+                            bytes)
+             (string-suffix-p (techo-e2e-plain-text "Filed elsewhere") bytes)
+             (cl-every (lambda (r) (equal (car r) "GET")) (techo-e2e-since mark))
+             (not (member '("GET" "/v1/nodes/ID" 200) (techo-e2e-since mark)))
+             (equal (plist-get (plist-get record :base) :parent) pid)
+             (equal (plist-get record :agreed-hash)
+                    (secure-hash 'sha256 (encode-coding-string bytes 'utf-8-unix)))
+             (null (plist-get record :behind)))
+        (techo-e2e-since mark) record bytes))
+    (advice-add 'techo-sync--send :before keep)
+    (unwind-protect
+        (progn
+          (setq mark (techo-e2e-mark))
+          (techo-e2e-append "mn.org" "* edited here")
+          (let ((node (techo-e2e-node nid)) (record (techo-sync-record nid)))
+            (techo-e2e-check "moved elsewhere: an edit here still syncs: one PUT, with no parent; \
+the server keeps the Note under the Project"
+              (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+                   put (null (assq 'parent put))
+                   (string-suffix-p "* edited here\n" (alist-get 'body node))
+                   (equal (alist-get 'parent node) pid)
+                   (null (plist-get record :stopped)) (not (techo-sync-pending-p record)))
+              (techo-e2e-since mark) put node record)))
+      (advice-remove 'techo-sync--send keep))
+    (techo-sync-forget nfile)
+    (techo-sync-forget pfile)))
+
 ;;;; The restore mark: a real techo restore
 
 (defun techo-e2e-append (name line)
@@ -3039,7 +3161,7 @@ file holds it, nothing is sent"
                                   (techo-store-ids techo-sync--store))
                           (lambda (a b) (string< (car a) (car b))))))
         (techo-e2e-check "polled restore: every Note is confirmed, taken, gone or stopped"
-          ;; a.org (handed off) stopped with a write out, same.org dead (its
+          ;; a.org (a 413 with no echo) stopped with a write out, same.org dead (its
           ;; node gone at the third restore, which ended its review); r3.org resolved
           ;; by taking the server's version; after.org, keep.org (resolved
           ;; at the first restore), late.org and twice.org gone, read
@@ -3378,6 +3500,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-identity)
     (techo-e2e-folders)
     (techo-e2e-parents)
+    (techo-e2e-moved-elsewhere)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)

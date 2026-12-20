@@ -47,6 +47,10 @@ Note round trip against a disposable server (`make check-e2e`).
   is kept.
 - `M-x techo-sync-enrol` now sends a file with no unsaved edits at
   once.
+- A Note moved to another Project or Journal on another device
+  gets its `TECHO_PARENT` line written here. An edit not yet sent
+  when it moved is merged and sent, where it used to stop.
+- A parent ID may be written in upper case.
 - Project and Journal files sync as Notes do, at the top level.
   `C-u M-x techo-sync-enrol` asks which kind a new file is.
   Changing a synced file's `TECHO_KIND` stops it; put the kind

@@ -90,8 +90,9 @@ QUEUE = (           # C
     m("precheck-no-loop",
       '                if x == n:\n                    return "loop"',
       '                if False:\n                    return "loop"'),
+    # M3b3b: re-pointed; M3b1 dropped the always-true term, leaving the kind test alone.
     m("precheck-kind-ignored",
-      'if n not in HOLDS[q.kind] and r.kind not in HOLDS[q.kind]:',
+      'if r.kind not in HOLDS[q.kind]:',
       'if False:'),
     m("precheck-after-purge",
       '    if holds_purge(r):\n        return "a purge is queued"',

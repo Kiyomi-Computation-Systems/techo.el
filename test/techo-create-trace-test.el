@@ -169,7 +169,9 @@ DIFFERENCE is (effects WANT GOT); VALUE a symbol, `base' or `outcome'."
 D, the owner's decision 4, slice M3a4), for a create of ours found landed as \
 for an upload's 412 (slice M3b1): a head in another state under the same \
 parent is decided as any other (`techo-sync--create-decide'), where the create \
-model hands it off.  Only another parent hands off."
+model hands it off.  Another parent hands off only when the create intends \
+another parent than the one it landed under (slice M3b3b); no trace moves a \
+node made under the parent intended."
             ,(lambda (step difference)
                (let* ((before (plist-get step :before))
                       (head (plist-get (plist-get step :answer) :data))

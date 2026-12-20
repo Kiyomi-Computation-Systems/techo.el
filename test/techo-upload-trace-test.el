@@ -214,15 +214,17 @@ after a landing, which this slice never reads back, has no row and stops."
                                            (techo-upload-trace-test-stops-p
                                             difference "has no row")))))))
     (rebase (facts state) "none: by design"
-            "The queue's rebase replaces 0c's hand-off for the state (operations.md \
-D, the owner's decision 4, slice M3a4): after a final 412 a head in another state \
-under the same parent is decided as any other, its state taken \
-\(`techo-sync-decide', `techo-queue-rebase'), where the upload model hands it off.  \
-A head under another parent still hands off, till a Note file shows its parent \
-\(M3b)."
+            "The queue's rebase replaces 0c's hand-off for the state and the parent \
+\(operations.md D: the owner's decision 4, slice M3a4, for the state; slice M3b3b for \
+the parent): after a final 412 a head in another state, or under another parent \
+while the save names none of its own (the model's Note never moves), is decided as \
+any other, its state and its parent taken (`techo-sync-decide', \
+`techo-sync--rebased-parent', `techo-queue-rebase'), where the upload model hands it \
+off."
             ,(lambda (step difference)
                (let* ((head-p (techo-upload-trace-test-event-p step "head"))
                       (record (techo-upload-trace-test-record (plist-get step :before)))
+                      (base (plist-get record :base))
                       (context (and head-p (techo-upload-trace-test-context step)))
                       (head (techo-sync--answer-node
                              'head (techo-sync--json (plist-get context :answer))))
@@ -231,9 +233,10 @@ A head under another parent still hands off, till a Note file shows its parent \
                  (and head-p
                       (techo-upload-trace-test-fact-p step "life-changed")
                       (equal (plist-get step :next) "handoff")
-                      (equal (plist-get head :parent) (plist-get (plist-get record :base) :parent))
-                      (not (equal (plist-get head :state)
-                                  (plist-get (plist-get record :base) :state)))
+                      (or (not (equal (plist-get head :state) (plist-get base :state)))
+                          (and (not (equal (plist-get head :parent) (plist-get base :parent)))
+                               (equal (plist-get (plist-get record :save) :parent)
+                                      (plist-get base :parent))))
                       (memq fact '(merge-kept merge-changes merge-conflict))
                       (pcase (car difference)
                         ('facts (techo-upload-trace-test-facts-but-p
