@@ -502,6 +502,8 @@ kind.
   create's `412`; decision 2 in the model and the core. The
   round trip of a given-up write found by lookup needs a parent to
   refuse a create: M3b3's.
+- **M3b2, done 2026-12-19:** Project and Journal files, top level;
+  decision 8 (enrol asks the kind).
 
 ### M3c. Tasks and promotion
 

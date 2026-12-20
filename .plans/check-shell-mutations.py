@@ -44,8 +44,8 @@ MUTANTS = (
      '(unless (or t (eq tags :keep) (equal tags (plist-get now :tags)))'),
     (NOTE, 'note-new-title-last', "(cons (cons 'title line) elements)", "(append elements (list (cons 'title line)))"),
     (NOTE, 'note-body-clock-unchecked', "(when (assq 'local checked)", '(when nil'),
-    (NOTE, 'note-enrol-no-content-type', r':TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"',
-     r':TECHO_KIND: note\n:END:\n"'),
+    # M3b2: re-pointed; the drawer's kind is enrolment's argument now.
+    (NOTE, 'note-enrol-no-content-type', r'"\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"', r'"\n:END:\n"'),
     (NOTE, 'note-crlf-accepted', "(list :refused 'file-encoding :detail 'crlf))", '(list :text text))'),
     (NOTE, 'note-coding-cookie-ignored', "(list :refused 'file-encoding :detail 'coding-cookie)",
      '(list :text (plist-get decoded :text))'),
@@ -78,8 +78,6 @@ MUTANTS = (
     # M1d4: survivors of the third blind set, kept with their blind names.
     (NOTE, 'note-sync-failure-ignored', '(unless (eq status 0)', '(unless (integerp status)'),
     (NOTE, 'note-inject-roundtrip-unchecked', '(not (or (eq field :keep)', '(not (or t (eq field :keep)'),
-    (NOTE, 'note-project-kind-accepted', '((not (equal kind "note")) (techo-note--refuse \'outside-slice',
-     '((not (member kind \'("note" "project"))) (techo-note--refuse \'outside-slice'),
     (NOTE, 'note-head-counted-after-it-is-reversed', '      (list :head (reverse head) :drawer drawer',
      '      (list :head (nreverse head) :drawer drawer'),
     (NOTE, 'note-enrol-comments-reversed', "(concat (apply #'concat (nreverse head))",
@@ -2904,6 +2902,16 @@ MUTANTS = (
     (SYNC, 'new-id-written-over-a-changed-file',
      "          ((not (equal (plist-get read :hash) (plist-get record :hash)))",
      "          (nil"),
+    # M3b2: a Project or a Journal is a file of its own kind, with no props; a Task is a heading.
+    # (`note-project-kind-accepted', which held a Project outside the slice, is retired with that rule.)
+    (SYNC, 'folder-kind-sent-as-note', "      (append `((kind . ,(plist-get value :kind))) content\n",
+     "      (append '((kind . \"note\")) content\n"),
+    (SYNC, 'folder-props-sent', '  (equal (plist-get value :kind) "note"))', '  t)'),
+    (NOTE, 'note-task-file-accepted', """'("task" "contact")) (techo-note--refuse 'kind-misplaced""",
+     """'("contact")) (techo-note--refuse 'kind-misplaced"""),
+    # M3b2, round 2: a save of local text alone becomes the agreement only on the bytes agreed before it.
+    (SYNC, 'local-save-agreed-over-unagreed-bytes',
+     '       (equal (plist-get record :hash) (plist-get record :agreed-hash))\n', ''),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

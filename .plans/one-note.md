@@ -180,7 +180,7 @@ cursor. `techo-sync-behind FILE` gives the words.
 | Two buffers hold the file, or its buffer is read-only, is not text (`find-file-literally`), goes by another name, or holds other text than the file | close it, then poll |
 | The buffer will not take the change (an `org-edit-special` session, read-only text, a change hook that fails) | nothing is written; the next poll tries again |
 | A command is under way in Emacs when the write comes due, and the file is open | the next poll tries again |
-| The file changed on disk since its last agreement | 0i's detection and the merge are M5b's and M2b's |
+| The file changed on disk since its last agreement | held; a save of an edit merges (M2b). A save of local text alone is no change (M3b2) |
 | The file of an enrolled Note is gone, or cannot be read | restore it, make it readable, or forget it |
 | A local edit not yet agreed, or a request not settled | 0c's Decide is M2b's |
 | The Note is stopped, or its ID is in two files | |
@@ -616,6 +616,32 @@ effects it handles (a spec checks the tables).
   before deleting its process: url.el sent the request again by
   itself, and Emacs then asked whether to kill a running process.
   Only the round trip shows it.
+
+## Projects and Journals as files (M3b2)
+
+- **A file whose drawer says `project` or `journal`** syncs on the
+  Note's machines, at the top level: `TECHO_PARENT` is still
+  refused. Its create sends its kind and no `props`; its replace
+  sends no `props`. Task and Contact files stay refused.
+- **`TECHO_AT` in a folder file is local text:** never read,
+  checked or sent, and kept by every write.
+- **`C-u M-x techo-sync-enrol` asks the kind** of a file with no
+  drawer; a drawer already there is taken as it is. Enrolment
+  reads and edits the whole file, whatever the narrowing.
+- **A kind edited** once the file has a record stops the Note
+  (`identity-changed`): the save is not taken, nothing is sent.
+  Put the kind back, then `techo-sync-resume`. In a review,
+  resolve refuses either way until the kind is back.
+- **A save of local text alone moves the agreement.** When the
+  saved value is the latest save's, the file before it was the
+  agreed bytes, and the Note is at rest (nothing pending, no
+  intent, stop, review or merge), the new bytes are the agreed
+  ones: the server's next change is written, the local lines
+  kept. It was held for good before. Otherwise the hold stands,
+  and its words say to save an edit, which merges.
+- **The seam still says `note`** for every record
+  (`techo-queue-note-view`); M3b3's kind pre-check must take the
+  kind from the record.
 
 ## Pre-checks
 

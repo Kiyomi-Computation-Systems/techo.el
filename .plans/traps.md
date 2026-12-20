@@ -1471,3 +1471,18 @@ rule that avoids it.
   Reproduced 2026-12-19.
 - **Rule:** a runner removes each scratch copy once its mutant
   is judged.
+
+## An enrolment in a narrowed buffer put a second drawer mid-file
+
+- **Expected:** a command that reads a visited buffer reads the
+  file's whole text.
+- **Happened:** `buffer-substring` and `goto-char (point-min)`
+  worked inside the narrowing. Enrolment saw no drawer, put one
+  before the narrowed heading, and the next save sent it as body
+  text.
+- **See it again:** in `techo-sync-enrol`, drop the
+  `save-restriction` and `widen` and run
+  `techo-sync-test-enrolment-in-a-narrowed-buffer-takes-the-whole-file`.
+  Reproduced 2026-12-19, against M3b1's code.
+- **Rule:** a command that reads or edits a visited buffer's
+  whole text widens first.

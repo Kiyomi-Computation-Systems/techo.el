@@ -189,6 +189,16 @@
 ;; that never left, and `techo-sync-forget' warns before forgetting a
 ;; create that may have landed unseen.
 ;;
+;; Projects and Journals as files, at the top level (slice M3b2).  A
+;; file whose drawer says `project' or `journal' syncs as a Note's does,
+;; on the same create and upload machines, the feed, the local trash
+;; and the missing list: its create sends its kind
+;; (`techo-sync-request-object') and no props, for a folder has none;
+;; its TECHO_AT is a property of the file's own, never read nor sent.
+;; `C-u M-x techo-sync-enrol' asks the kind of a file with no drawer.  A
+;; save whose kind is not its node's is refused, `identity-changed'
+;; (`techo-sync--kind-edited').
+;;
 ;; The store (slice M1a, `techo-store.el', `.plans/store.md') keeps the
 ;; records, the server's fields and the sync record in SQLite.  Each
 ;; event is one transaction (`techo-sync--event'): everything it
@@ -788,10 +798,14 @@ with `format' and logs through \"%s\"."
             :snapshot (get 'snapshot) :updated (get 'updated)))))
 
 (defun techo-sync--node-value (node)
-  "Return NODE as a Note value to write into its file.
-Props the contract does not own for a Note stay the store's."
-  (let ((at (alist-get 'at (plist-get node :props))))
-    (list :id (plist-get node :id) :kind "note" :title (plist-get node :title)
+  "Return NODE as a value to write into its file.
+A Note's, a Project's or a Journal's: of NODE's own kind, which never
+changes (slice M3b2).  Props the contract does not own stay the
+store's: a Note owns `at', which is its TECHO_AT; a Project and a
+Journal own none."
+  (let ((at (and (equal (plist-get node :kind) "note")
+                 (alist-get 'at (plist-get node :props)))))
+    (list :id (plist-get node :id) :kind (plist-get node :kind) :title (plist-get node :title)
           :body (plist-get node :body) :content-type (plist-get node :content-type)
           :tags (plist-get node :tags)
           :props (and at (list (cons 'at at))))))
@@ -886,25 +900,39 @@ keeping a file whose server version is not Org sends it as Org."
   (let ((type (plist-get value :content-type)))
     (if (eq type :keep) "text/org" type)))
 
+(defun techo-sync--sends-props-p (value)
+  "Return non-nil when a write of VALUE sends props: a Note's, never a folder's.
+A Project and a Journal have none (the guide, \"Props, by kind\"), and
+their TECHO_AT is a property of the file's own, never read: their
+writes leave `props' out, so a replace keeps whatever the node holds
+\(slice M3b2).  Pure."
+  (equal (plist-get value :kind) "note"))
+
 (defun techo-sync-request-object (record value)
-  "Return the JSON object a write of the Note VALUE for RECORD sends.
+  "Return the JSON object a write of VALUE for RECORD sends.
+VALUE is a file's projection: a Note's, a Project's or a Journal's.
 Built once: `techo-sync-create-request' and `techo-sync-put-request'
 send it, and `techo-sync-precheck' measures it, so the size checked
 is the size sent (slice M3a1).  A create, RECORD's machine not
-`upload': the kind, title, body, content type, props (`{}' for none)
-and the tags unless the file has none.  A replace on RECORD's
-`:base': the title, body, content type, the tags unless the file has
-none, and the props `techo-sync--note-props' gives, left out when
-VALUE's TECHO_AT is the base's.  The content type is VALUE's
+`upload': VALUE's kind (slice M3b2), the title, body, content type, a
+Note's props (`{}' for none) and the tags unless the file has none.
+A replace on RECORD's `:base': the title, body, content type, the tags
+unless the file has none, and a Note's props as
+`techo-sync--note-props' gives them, left out when VALUE's TECHO_AT is
+the base's.  A Project or a Journal sends no props
+\(`techo-sync--sends-props-p').  The content type is VALUE's
 \(`techo-sync--request-content-type').  Pure."
   (let ((content `((title . ,(plist-get value :title)) (body . ,(plist-get value :body))
                    (content_type . ,(techo-sync--request-content-type value))))
         (tags (unless (eq (plist-get value :tags) :keep)
-                `((tags . ,(plist-get value :tags))))))
+                `((tags . ,(plist-get value :tags)))))
+        (props-p (techo-sync--sends-props-p value)))
     (if (eq (plist-get record :machine) 'upload)
-        (let ((props (techo-sync--note-props (plist-get (plist-get record :base) :props) value)))
+        (let ((props (and props-p (techo-sync--note-props (plist-get (plist-get record :base) :props)
+                                                          value))))
           (append content tags (and props `((props . ,props)))))
-      (append '((kind . "note")) content `((props . ,(techo-sync--props-object value))) tags))))
+      (append `((kind . ,(plist-get value :kind))) content
+              (and props-p `((props . ,(techo-sync--props-object value)))) tags))))
 
 (defun techo-sync-create-request (record mark)
   "Return the create of RECORD's frozen save, with its request ID.
@@ -3973,29 +4001,58 @@ unchanged.  A stopped Note takes it too, and sends once resumed."
   "Return non-nil when the file of TRUENAME is enrolled."
   (member truename (techo-sync-field :enrolled)))
 
+(defconst techo-sync-file-kinds '("note" "project" "journal")
+  "The kinds a file of its own may hold: a Task and a Contact are headings.")
+
+(defun techo-sync--drawerless-p ()
+  "Return non-nil when the current buffer's whole text has no Techo drawer yet.
+Widened: a buffer narrowed to a later heading still opens with the
+drawer its file has."
+  (save-restriction
+    (widen)
+    (eq (plist-get (techo-note-project (buffer-substring-no-properties (point-min) (point-max)))
+                   :refused)
+        'not-managed)))
+
+(defun techo-sync--read-kind ()
+  "Ask the kind to enrol the current buffer's file as; return it.
+One of `techo-sync-file-kinds', a Note by default."
+  (completing-read (format "Enrol %s as (note, project or journal): "
+                           (file-name-nondirectory (buffer-file-name)))
+                   techo-sync-file-kinds nil t nil nil "note"))
+
 ;;;###autoload
-(defun techo-sync-enrol ()
+(defun techo-sync-enrol (&optional kind)
   "Make the current buffer's file a Note to sync; its next save sends it.
 A file with no Techo drawer gets one, with a new version 7 ID, after
-its comment lines.  A file this slice cannot sync is refused, and the
-buffer is left as it was.  So it is when no store opens: then return
-why (`techo-sync--command')."
-  (interactive)
-  (techo-sync--command #'techo-sync--enrol))
+its comment lines, saying KIND: \"note\", the default, \"project\" or
+\"journal\".  With a prefix argument, the kind is asked for such a
+file (slice M3b2, the owner's decision O8).  A file whose drawer is
+there already keeps it, its kind as it says, and nothing is asked.  A
+file this slice cannot sync is refused, and the buffer is left as it
+was: a Task or a Contact is a heading, never a file.  So it is when no
+store opens: then return why (`techo-sync--command').  The whole file
+is judged and enrolled, whatever part of it the buffer is narrowed to,
+and the narrowing stays as it was."
+  (interactive (list (and current-prefix-arg (buffer-file-name) (techo-sync--drawerless-p)
+                          (techo-sync--read-kind))))
+  (techo-sync--command (lambda () (save-restriction (widen) (techo-sync--enrol kind)))))
 
-(defun techo-sync--enrol ()
-  "Enrol the current buffer's file; see `techo-sync-enrol'.
-The store is asked first, in an event: when none opens, or the lock is
-lost, the buffer is left as it was.  A Note's local trash is refused
-\(`techo-sync--trash-claimer', slice M2d2): a save there would send to a
-trashed node."
+(defun techo-sync--enrol (&optional kind)
+  "Enrol the current buffer's file, a drawer for KIND going in if it has none.
+See `techo-sync-enrol', which widens the buffer first: the text read
+and the drawer put in are the whole file's.  The store is asked first,
+in an event: when none opens, or the lock is lost, the buffer is left
+as it was.  A Note's local trash is refused
+\(`techo-sync--trash-claimer', slice M2d2): a save there would send to
+a trashed node."
   (let* ((file (or (buffer-file-name)
                    (user-error "Techo: this buffer visits no file")))
          (trash (techo-sync--trash-claimer (file-truename file)))
          (text (buffer-substring-no-properties (point-min) (point-max)))
          (new (if (eq (plist-get (techo-note-project text) :refused) 'not-managed)
                   (techo-note-enrol-text
-                   text (techo-sync-uuid (truncate (* 1000 (float-time)))))
+                   text (techo-sync-uuid (truncate (* 1000 (float-time)))) kind)
                 text))
          (projected (if (stringp new) (techo-note-project new) new)))
     (when trash
@@ -4022,8 +4079,9 @@ is not enrolled, so nothing is ever sent from it"
           (goto-char (1+ at))
           (insert (substring new at (+ at (- (length new) (length text))))))))
     (add-hook 'after-save-hook #'techo-sync--after-save)
-    (techo-sync--log 'user "%s is enrolled: save it to send it"
-                     (file-name-nondirectory file))))
+    (techo-sync--log 'user "%s is enrolled as a %s: save it to send it"
+                     (file-name-nondirectory file)
+                     (plist-get (plist-get projected :value) :kind))))
 
 (defun techo-sync--after-save ()
   "Take the save of the current buffer when its file is enrolled.
@@ -4117,15 +4175,46 @@ check holds."
 One event, with what it sends (`techo-sync--saved-1')."
   (techo-sync--event (lambda () (techo-sync--saved-1 file))))
 
+(defun techo-sync--kind-of (record)
+  "Return the kind of RECORD's node: the server's, else its latest save's; or nil.
+Every save taken is of one kind (`techo-sync--kind-edited'), the one
+its create sends.  Pure."
+  (or (plist-get (plist-get record :base) :kind)
+      (plist-get (plist-get record :save) :kind)))
+
+(defun techo-sync--kind-clash (record value)
+  "Return why VALUE, RECORD's file projected, is not of its node's kind; or nil.
+`identity-changed' (body-contract.md, \"Identity\"): a node's kind is
+set when it is made and never changes (the guide, \"Nodes\").  The
+words name both kinds, for the person to put the file's back.  Pure."
+  (let ((kind (techo-sync--kind-of record)))
+    (and kind value (not (equal kind (plist-get value :kind)))
+         (format "its TECHO_KIND says %s, but its node is a %s, and a node's kind never \
+changes (identity-changed)" (plist-get value :kind) kind))))
+
+(defun techo-sync--kind-edited (record value)
+  "Return why the save VALUE of RECORD's file is refused for its kind; or nil.
+Its kind is not its node's (`techo-sync--kind-clash'): it is refused as
+a save whose ID changed is, the Note stopped, the save not taken and
+nothing sent (slice M3b2).  The way on: the kind put back, then a
+resume.  A kind changed before the first save is the person's to
+choose.  Pure."
+  (let ((clash (techo-sync--kind-clash record value)))
+    (and clash
+         (format "%s: nothing was sent; put the kind back to %s, then M-x techo-sync-resume"
+                 clash (techo-sync--kind-of record)))))
+
 (defun techo-sync--saved-1 (file)
-  "Take a save of FILE, an enrolled Note: capture it, or feed what changed."
+  "Take a save of FILE, an enrolled Note: capture it, or feed what changed.
+A save whose kind is not its node's is refused (`techo-sync--kind-edited')."
   (let* ((truename (file-truename file))
          (read (techo-note-read file))
          (projected (and (not (plist-get read :refused))
                          (techo-note-project (plist-get read :text))))
          (value (plist-get projected :value))
          (known (techo-sync--record-of-file file))
-         (same-id (and value (techo-sync-record (plist-get value :id)))))
+         (same-id (and value (techo-sync-record (plist-get value :id))))
+         (edited (techo-sync--kind-edited (or known same-id) value)))
     (cond ((null value)
            (techo-sync--log 'stop "%s was not sent: %s %s"
                             (file-name-nondirectory file)
@@ -4147,6 +4236,8 @@ One event, with what it sends (`techo-sync--saved-1')."
 synced until one is removed or given a new ID"
                             (techo-sync--name same-id)
                             (file-name-nondirectory file)))
+          ;; Its kind edited: refused, as an ID edited is (slice M3b2).
+          (edited (techo-sync--stop (plist-get (or known same-id) :id) edited))
           ((and same-id (not (equal (plist-get same-id :file) truename)))
            ;; The Note's file moved: its old name no longer holds the ID.
            (let ((moved (plist-put same-id :file truename)))
@@ -4190,6 +4281,26 @@ nothing, never an older save under VALUE's bytes."
           (setq stepped (and (not (plist-get taken :stop)) (plist-get taken :record))))))
     (or stepped (techo-sync--review-save record value))))
 
+(defun techo-sync--local-save-p (record value)
+  "Return non-nil when the save VALUE is an edit of local text alone.
+Text the server never sees.  RECORD is its Note's before the save.
+Then the file's new bytes are what agrees with the server, and its
+next change is written into them, the local text kept (slice M3b2,
+round 2): a property the contract does not own, a folder's TECHO_AT,
+a comment line.  Only when
+all of these hold: VALUE is RECORD's latest save, content type and all,
+so the save is no event; the bytes before it were the ones agreed
+\(`:hash' is `:agreed-hash'); and the Note is at rest, with no local
+edit (`techo-sync-pending-p'), write intent, stop, review or merge
+kept.  Else the file is not what was agreed, and a change of the
+server's is held for it as before (`techo-sync--file-problem').  Pure."
+  (and (equal value (plist-get record :save))
+       (plist-get record :agreed-hash)
+       (equal (plist-get record :hash) (plist-get record :agreed-hash))
+       (not (techo-sync-pending-p record))
+       (not (or (plist-get record :intent) (plist-get record :stopped)
+                (plist-get record :review) (plist-get record :merge)))))
+
 (defun techo-sync--save-events (record value hash)
   "Feed RECORD's machine what the save VALUE, its bytes hashing to HASH, changed.
 All of one save's events are taken together, or none of them.  A save
@@ -4205,10 +4316,14 @@ save to a Note in the server's trash is taken and kept, and not sent
 \(`techo-sync-held', slice M3a4), the person told; one made once the
 Note is on the server again, or may be, sends its edit
 \(`techo-sync--released'), unless the Note is stopped or in a held
-request's review."
+request's review.  A save of text the server never sees, alone, at
+rest, makes its bytes the agreed ones (`techo-sync--local-save-p'), so
+the server's next change is written into them."
   (let* ((id (plist-get record :id)) (old (plist-get record :save))
          (merged (plist-get (plist-get record :merge) :merged))
+         (local (techo-sync--local-save-p record value))
          (record (plist-put (copy-sequence record) :hash hash))
+         (record (if local (plist-put record :agreed-hash hash) record))
          (record (if (and merged (not (equal value merged)))
                      (plist-put record :merge nil)
                    record))
@@ -5747,7 +5862,7 @@ settled."
          (format "the Note is in review: %s" (plist-get (plist-get record :review) :words)))
         ((techo-sync-local-edit-p record)
          (format "a newer version came while the Note is `%s' with a local edit \
-or a request not settled; merging is not in this slice"
+or a request not settled: it is merged into the file once the edit goes to the server"
                  (plist-get record :state)))))
 
 (defun techo-sync--read-hold (record)
@@ -6308,7 +6423,8 @@ older mark: its Note is to settle, and sends nothing till its read
 does); a request of it is out or owed; keeping
 the file, a buffer has unsaved edits, for the saved text is what
 goes; the file cannot be read, is
-not valid text, or is no Note this slice syncs; taking the server's
+not valid text, or is no Note this slice syncs; its TECHO_KIND is not
+its node's kind (`techo-sync--kind-clash', slice M3b2); taking the server's
 version, it is not Org (`techo-sync--foreign-p'), which no Org file
 holds; keeping the file, it is past a limit of the server's
 \(`techo-sync-precheck'), so it would never be sent (slice M3a1); the
@@ -6364,6 +6480,13 @@ sends the saved file" name))
           ((plist-get projected :refused)
            (format "%s is not a Note this slice can sync (%s): fix it, then resolve" name
                    (techo-sync--refusal-words projected)))
+          ;; Its kind edited: neither way out is right till it is put back,
+          ;; and forgetting it would make a second node (slice M3b2).
+          ((techo-sync--kind-clash record (plist-get projected :value))
+           (format "%s cannot be resolved: %s; put the kind back to %s and save, then resolve"
+                   name
+                   (techo-sync--kind-clash record (plist-get projected :value))
+                   (techo-sync--kind-of record)))
           ((and theirs (techo-sync--foreign-p node))
            (format "the server's version of %s is %s, not Org, which Techo does not write into \
 an Org file: keep the file instead, with M-x techo-sync-resolve, which sends it as text/org"
@@ -7265,11 +7388,13 @@ Note to stop syncing it" (file-name-nondirectory file) (techo-sync--name record)
            (format "%s, where the text of %s is kept, changed on disk since it was \
 trashed: put back what it held and poll again, or forget the Note with M-x \
 techo-sync-forget in its buffer" (file-name-nondirectory file) (techo-sync--name record)))
+          ;; Not what was last agreed: a save of its own merges it (M3b2).
           ((and (not took)
                 (not (equal (plist-get (techo-note-read file) :hash)
                             (plist-get record :agreed-hash))))
-           (format "%s changed on disk since its last agreement with the \
-server; merging is not in this slice" (file-name-nondirectory file))))))
+           (format "%s changed on disk since its last agreement with the server, so the \
+server's version is not written into it: save an edit of it, which is sent, and the \
+server's version is then merged into the file" (file-name-nondirectory file))))))
 
 (defun techo-sync--blocked-words (file reason)
   "Return what the person is told when REASON blocks the worker's write of FILE.
@@ -7540,8 +7665,8 @@ left to the next poll.  The caller goes on with the feed."
                          (plist-get techo-sync--feed :generation)))))
       (techo-sync--fall-behind
        id (plist-get node :revision)
-       (format "%s was saved while the server's version was read; merging is \
-not in this slice" (file-name-nondirectory file))))
+       (format "%s was saved while the server's version was read: that version is \
+merged into the file once the save goes to the server" (file-name-nondirectory file))))
      (hold (techo-sync--fall-behind id (plist-get node :revision) hold))
      (problem (techo-sync--fall-behind id (plist-get node :revision) problem))
      ((not (techo-sync-state-takeable-p base node))
@@ -9358,15 +9483,15 @@ restore it" name))
   "Return the text of a restored file for node ID, from NODE.
 NODE is the server's version.  The text is (:text TEXT), or a refusal
 \(`techo-note-inject').  A drawer as enrolment makes one
-\(`techo-note-enrol-text'), with NODE's title, tags, TECHO_AT and body
-written into it.  No tags: no tags line, as enrolment writes none.
-What only the deleted file held, never sent, is not in it: comment
-lines above its drawer, properties the contract does not own, the
-spelling of its lines.  Pure."
+\(`techo-note-enrol-text'), of NODE's kind (slice M3b2), with NODE's
+title, tags, TECHO_AT and body written into it.  No tags: no tags
+line, as enrolment writes none.  What only the deleted file held,
+never sent, is not in it: comment lines above its drawer, properties
+the contract does not own, the spelling of its lines.  Pure."
   (let ((value (techo-sync--node-value node)))
     (when (equal (plist-get value :tags) [])
       (setq value (plist-put value :tags :keep)))
-    (techo-note-inject (techo-note-enrol-text "" id) value)))
+    (techo-note-inject (techo-note-enrol-text "" id (plist-get node :kind)) value)))
 
 (defun techo-sync--unwritable-words (refusal)
   "Return why a version cannot go into a file, by REFUSAL, `techo-note-inject''s.

@@ -111,8 +111,9 @@ close-out under **Close-outs**, newest first.
 - **Then M3b,** in five slices, the owner's decisions in
   [milestones.md](milestones.md#m3b-folders-parents-and-moves).
   M3b1 (2026-12-19) gave the queue table the rows it lacked and
-  reads a landed write back. **M3b2 is next:** Projects and
-  Journals as files, top level only.
+  reads a landed write back. M3b2 (2026-12-19): Projects and
+  Journals as files, top level only. **M3b3 is next:** parents at
+  create, and enrolment.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -244,6 +245,34 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3b2: Projects and Journals as files (2026-12-19)
+
+- **Delivers:** `project` and `journal` files on the Note's
+  machines, top level; `C-u M-x techo-sync-enrol` asks the kind
+  ([one-note.md](one-note.md#projects-and-journals-as-files-m3b2)).
+  No model, table or trace changed: kind is data.
+- **The review found no way for the kind or props code to lose
+  text.** It reproduced an older fault: enrolling in a narrowed
+  buffer put a second drawer mid-file, and the next save sent it
+  as body text. Fixed.
+- **An older limit, fixed:** a save of local text alone (a
+  property of the person's; now a folder's `TECHO_AT`) left the
+  agreed bytes stale, and the server's next change was held for
+  good. Such a save now moves the agreement, when the Note is at
+  rest. A settle after a restore, and an owed move to the local
+  trash, take such a file as agreed too.
+- **Words:** a held change says what to do; a kind edited names
+  the resume; resolve no longer advises a forget there.
+- **From M3b1:** two machine-suite mutants had lost their sites;
+  both point again, and are killed. The gate does not run that
+  suite.
+- **Under the gate:** build 33 minutes; review 10; fixes 20; the
+  gate `make check-slice` 579 s, the round trip 86 s, the three
+  kill trips on url.el 1125 s.
+- **Evidence:** the gate, each part passing; 1,014 ERT tests;
+  four new shell mutants, each killed by name; 41 older ones
+  near the change run by name.
 
 ### M3 slice M3b1: the missing rows, and a landed write read back (2026-12-19)
 

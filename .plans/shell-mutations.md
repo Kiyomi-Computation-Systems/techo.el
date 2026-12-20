@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1234 mutants: 1232 killed, 2 survived.
+1237 mutants: 1235 killed, 2 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1226 met only the tests the previous record names for them, and one of
+1228 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 8 met the whole suite and stopped
+only those that failed. The other 9 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 779 tests.
+Baseline: `shell-ert` 795 tests.
 
 ## Survivors
 
@@ -59,7 +59,6 @@ Baseline: `shell-ert` 779 tests.
 | `note-buffers-by-the-recorded-number` | `techo-note.el` | killed | shell-ert: `note-test-finds-a-buffer-by-the-file-its-name-holds-now`, `sync-test-the-buffer-of-a-moved-file-is-not-edited` (its recorded tests, run alone) |
 | `note-sync-failure-ignored` | `techo-note.el` | killed | shell-ert: `note-test-a-sync-program-that-exits-non-zero-has-failed` (its recorded tests, run alone) |
 | `note-inject-roundtrip-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-inject-refuses-what-org-would-misread` (its recorded tests, run alone) |
-| `note-project-kind-accepted` | `techo-note.el` | killed | shell-ert: `note-test-agrees-with-the-prototype`, `note-test-names-each-slice-limit` (its recorded tests, run alone) |
 | `note-head-counted-after-it-is-reversed` | `techo-note.el` | killed | shell-ert: `note-test-a-comment-head-of-two-lines-is-not-the-body` (its recorded tests, run alone) |
 | `note-enrol-comments-reversed` | `techo-note.el` | killed | shell-ert: `note-test-enrols-a-plain-file` (its recorded tests, run alone) |
 | `http-header-case-kept` | `techo-http.el` | killed | shell-ert: `http-test-reads-an-answer`, `http-test-reads-headers-as-url-el-leaves-them`, `http-test-reads-the-restore-mark` (its recorded tests, run alone) |
@@ -87,7 +86,7 @@ Baseline: `shell-ert` 779 tests.
 | `sync-the-mark-due-on-is-old` | `techo-sync.el` | killed | shell-ert: `sync-test-a-probe-answered-while-a-sync-is-due-changes-nothing`, `sync-test-the-sync-on-keys-no-named-trace-reaches` (its recorded tests, run alone) |
 | `resume-keeps-a-waiting-creates-count` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lookup-unanswered-with-no-row-stops-saying-so`, `sync-test-a-resume-gives-a-waiting-create-a-new-budget`, `sync-test-the-head-reads-budget-spent-says-to-resume` (its recorded tests, run alone) |
 | `sync-attempt-without-hash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-gone-note-is-not-undone-nor-taken`, `sync-test-a-note-the-restore-changed-with-no-edit-is-taken`, `sync-test-a-note-to-take-whose-write-is-held-is-read-again` (its recorded tests, run alone) |
-| `sync-base-from-any-answer` | `techo-sync.el` | killed | shell-ert: `sync-test-values-only-for-our-own-or-given-up-answers` |
+| `sync-base-from-any-answer` | `techo-sync.el` | killed | shell-ert: `sync-test-values-only-for-our-own-or-given-up-answers` (its recorded tests, run alone) |
 | `holds-ignores-title` | `techo-sync.el` | killed | shell-ert: `create-trace-test-other-facts`, `create-trace-test-states`, `sync-test-a-refusal-waits-for-a-save-that-differs` (its recorded tests, run alone) |
 | `sync-pending-against-the-base` | `techo-sync.el` | killed | shell-ert: `feed-trace-test-actions`, `sync-test-a-401-leaves-the-poll-to-local-work`, `sync-test-a-410-showing-a-new-mark-starts-again-once` (its recorded tests, run alone) |
 | `sync-v7-says-4` | `techo-sync.el` | killed | shell-ert: `sync-test-an-enrolment-whose-lock-is-lost-leaves-the-buffer`, `sync-test-enrol-refuses-a-local-trash-file`, `sync-test-enrolling-a-read-only-buffer-changes-nothing` (its recorded tests, run alone) |
@@ -786,7 +785,7 @@ Baseline: `shell-ert` 779 tests.
 | `lookup-text-unread` | `techo-sync.el` | killed | shell-ert: `sync-test-after-the-lookups-the-head-is-decided` (its recorded tests, run alone) |
 | `lookup-unanswered-words-of-the-table` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lookup-unanswered-with-no-row-stops-saying-so` (its recorded tests, run alone) |
 | `lookup-stall-words-generic` | `techo-sync.el` | killed | shell-ert: `sync-test-a-lookup-s-last-fault-of-any-kind-says-not-looked-up`, `sync-test-a-lookup-stall-names-no-echo-of-the-put`, `sync-test-a-lookup-unanswered-is-asked-again-within-the-budget` (its recorded tests, run alone) |
-| `given-up-landing-said-as-own` | `techo-sync.el` | killed | shell-ert: `sync-test-a-copy-at-another-revision-is-not-the-base` |
+| `given-up-landing-said-as-own` | `techo-sync.el` | killed | shell-ert: `sync-test-a-copy-at-another-revision-is-not-the-base` (its recorded tests, run alone) |
 | `looking-restore-not-taken-as-checking` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-learnt-while-looking-holds-the-request` (its recorded tests, run alone) |
 | `held-review-save-stops` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-in-a-hold-s-review-is-kept-for-the-resolve` (its recorded tests, run alone) |
 | `held-review-save-keeps-any-ack` | `techo-sync.el` | killed | shell-ert: `sync-test-a-save-in-a-hold-s-review-keeps-an-acknowledgment-it-holds` (its recorded tests, run alone) |
@@ -1153,7 +1152,7 @@ Baseline: `shell-ert` 779 tests.
 | `save-judged-on-no-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-replace-at-the-limit-goes`, `sync-test-a-save-held-at-its-freeze-is-said-once` (its recorded tests, run alone) |
 | `freeze-judged-on-no-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-hold-is-judged-again-at-the-hand-off`, `sync-test-a-hold-is-judged-again-when-the-base-moves`, `sync-test-a-replace-at-the-limit-goes` (its recorded tests, run alone) |
 | `note-props-removal-changes-the-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-notes-props-to-send` (its recorded tests, run alone) |
-| `attempt-frozen-on-an-answers-request-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-step-it-cannot-finish-changes-nothing`, `sync-test-no-answer-freezes-a-save`, `upload-trace-test-step-records` and 1 more |
+| `attempt-frozen-on-an-answers-request-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-step-it-cannot-finish-changes-nothing`, `sync-test-no-answer-freezes-a-save`, `upload-trace-test-step-records` (its recorded tests, run alone) |
 | `outcome-of-a-request-not-its-own` | `techo-sync.el` | killed | shell-ert: `upload-trace-test-states` (its recorded tests, run alone) |
 | `merge-held-said-as-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-past-a-limit-is-held`, `sync-test-a-merge-past-a-limit-says-it-is-not-sent` (its recorded tests, run alone) |
 | `merge-not-judged-as-it-is-written` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-past-a-limit-is-held`, `sync-test-a-merge-past-a-limit-says-it-is-not-sent` (its recorded tests, run alone) |
@@ -1272,3 +1271,7 @@ Baseline: `shell-ert` 779 tests.
 | `identity-without-lookups` | `techo-sync.el` | killed | shell-ert: `create-trace-test-answer-facts`, `create-trace-test-states`, `sync-test-a-copy-at-another-revision-is-not-the-base` (its recorded tests, run alone) |
 | `lookups-before-the-412` | `techo-sync.el` | killed | shell-ert: `sync-test-a-copy-at-another-revision-is-not-the-base`, `sync-test-a-create-found-landed-in-conflict-is-the-upload-s-review`, `sync-test-a-create-found-landed-merges-a-head-past-revision-1` (its recorded tests, run alone) |
 | `new-id-written-over-a-changed-file` | `techo-sync.el` | killed | shell-ert: `sync-test-forget-gives-no-new-id-it-cannot-write` (its recorded tests, run alone) |
+| `folder-kind-sent-as-note` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-create-carries-its-kind-and-no-props`, `sync-test-enrol-with-a-prefix-asks-the-kind`, `sync-test-enrolment-in-a-narrowed-buffer-takes-the-whole-file` |
+| `folder-props-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-create-carries-its-kind-and-no-props` |
+| `note-task-file-accepted` | `techo-note.el` | killed | shell-ert: `note-test-agrees-with-the-prototype`, `note-test-contract-refusals`, `sync-test-a-task-file-is-still-refused` |
+| `local-save-agreed-over-unagreed-bytes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-local-save-moves-no-agreement-unless-at-rest` |
