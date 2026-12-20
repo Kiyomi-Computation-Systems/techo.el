@@ -780,8 +780,8 @@ read."
                                                (parent . "p") (revision . 4)
                                                (snapshot . 3)))
                     clean)
-                   '(behind . "the Note was moved to another parent on the server (move), \
-which a Note file cannot show yet")))
+                   '(behind . "the Note was moved to another parent on the server (move), and \
+taking a move made there is not built yet")))
     (should (equal (techo-sync-item-action
                     (funcall item "update" 4 3 '((id . "a") (state . "frozen")
                                                  (parent . :null) (revision . 4)
@@ -5606,8 +5606,9 @@ Another state is taken: see
                              techo-sync-test-wire)
                        (list 'handoff mine nil)))
         (should (techo-sync-test-said "the Note was moved to another parent on the server while \
-its edit was out; a Note file cannot show its parent yet, so its edit is not merged: nothing \
-was written, and nothing more is sent\\'" (plist-get record :stopped))))
+its edit was out, and taking a move made there is not built yet, so its edit is not merged: \
+nothing was written, and nothing more is sent\\.  The file keeps your text; M-x \
+techo-sync-forget stops syncing it\\'" (plist-get record :stopped))))
       ;; A resume says so again, with no answer to name.
       (techo-sync-resume "n.org")
       (should (techo-sync-test-said "\\`the Note was moved to another parent"
@@ -15016,7 +15017,7 @@ write into an Org file"))
 restore it"
                      nil
                      "n.org was not restored: the Note was moved to another parent on the server, \
-which a Note file cannot show yet")))))
+and taking a move made there is not built yet")))))
 
 (ert-deftest techo-sync-test-restore-text-is-enrolments-drawer-and-the-servers-version ()
   "A restored file is enrolment's drawer and the server's version.
@@ -15404,7 +15405,7 @@ One read archived is written, and rests the Note on it (slice M3a4)."
                                                           '((parent . "019ae000-0000-7000-8000-0000000000ff")))))
       (should (equal (list (file-exists-p "n.org") (techo-sync-test-record)) (list nil record)))
       (techo-sync-test-told-once "\\`n\\.org was not restored: the Note was moved to another parent \
-on the server, which a Note file cannot show yet\\'")))
+on the server, and taking a move made there is not built yet\\'")))
   (techo-sync-test-session
     (techo-sync-test-made-by-hand)
     (delete-file "n.org")
@@ -18402,7 +18403,8 @@ It judges and edits all of it, with the prefix and without.  A file
 whose drawer is there already: nothing is asked, and nothing goes in.
 One with none: its drawer goes at the top of the file, never into the
 narrowed part, and the save sends the file's own body, with no drawer
-in it.  Either way the buffer is narrowed as it was."
+in it.  Either way the buffer is narrowed as it was.  The file whose
+drawer is there goes at once, its whole body (the owner's decision O1)."
   (dolist (kind '(nil "journal"))
     (techo-sync-test-session
       (let ((asked nil) (after-save-hook nil)
@@ -18412,6 +18414,11 @@ in it.  Either way the buffer is narrowed as it was."
                                (buffer-substring-no-properties (point-min) (point-max))
                                (save-restriction (widen) (buffer-string)))
                          (list kind 0 nil "* two\ny\n" drawer))))
+        (should (equal (alist-get 'body (techo-sync-test-body
+                                         (techo-sync-test-reply
+                                          (techo-sync-test-echoed
+                                           201 (techo-sync-test-node techo-sync-test-id 1)))))
+                       "* one\nx\n* two\ny\n"))
         (techo-sync-test-enrolling-in "p.org" "#+title: Plain\n* one\nx\n* two\ny\n" kind "* two"
           (should (equal (list kind (length asked)
                                (buffer-substring-no-properties (point-min) (point-max)))
@@ -18591,6 +18598,675 @@ note and save, then resolve\\'"))
                    "n.org changed on disk since its last agreement with the server, so the \
 server's version is not written into it: save an edit of it, which is sent, and the server's \
 version is then merged into the file"))))
+
+;;;; Parents at create (M3b3)
+
+(defconst techo-sync-test-parent "019ae000-0000-7000-8000-0000000000a5"
+  "The node ID of p.org, a Project, in the specs of a parent.")
+
+(defconst techo-sync-test-other-parent "019ae000-0000-7000-8000-0000000000b6"
+  "The node ID of q.org, another Project, in the specs of a parent.")
+
+(defun techo-sync-test-project-text (&optional kind id title)
+  "Return a folder file's text: a KIND file, a Project by default, of node ID.
+ID is `techo-sync-test-parent' by default; TITLE, \"Winter edition\"."
+  (concat ":PROPERTIES:\n:ID: " (or id techo-sync-test-parent) "\n:TECHO_KIND: "
+          (or kind "project") "\n:TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: "
+          (or title "Winter edition") "\n* plans\n"))
+
+(defun techo-sync-test-project-node (revision &optional id kind fields)
+  "Return folder node ID, p.org's by default, at REVISION, as the server has it.
+Of KIND, a Project by default; FIELDS, an alist, change it."
+  (techo-sync-test-node (or id techo-sync-test-parent) revision
+                        (append `((kind . ,(or kind "project")) (title . "Winter edition")
+                                  (body . "* plans\n"))
+                                fields)))
+
+(defun techo-sync-test-project-refused ()
+  "Save p.org, a new Project with an empty tag; the server refuses its create 400.
+An empty tag is the server's to refuse (the guide, \"Tags\"), so the
+create is sent; a top-level create is never refused `invalid_parent'."
+  (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/org\n"
+                                        ":TECHO_CONTENT_TYPE: text/org\n:TECHO_TAGS: [\"\"]\n"
+                                        (techo-sync-test-project-text))
+                        "p.org")
+  (techo-sync-test-reply (techo-sync-test-echoed 400 '((code . "invalid_request")))))
+
+(defun techo-sync-test-project-saved (&optional file id kind)
+  "Save FILE, p.org by default, a new folder ID of KIND; return its create."
+  (techo-sync-test-save (techo-sync-test-project-text kind id) (or file "p.org"))
+  (car (car (last techo-sync-test-wire))))
+
+(defun techo-sync-test-project-created (&optional file id kind)
+  "Save FILE, p.org by default, a new folder ID of KIND; answer its create."
+  (techo-sync-test-project-saved file id kind)
+  (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-project-node 1 id kind))))
+
+(defun techo-sync-test-child-text (parent &optional body)
+  "Return n.org's text, a Note under PARENT, titled Winter edition; BODY its own."
+  (string-replace ":TECHO_CONTENT_TYPE: text/org\n"
+                  (concat ":TECHO_CONTENT_TYPE: text/org\n"
+                          (if parent (concat ":TECHO_PARENT: [[id:" parent "][Winter edition]]\n")
+                            ""))
+                  (techo-sync-test-text nil body)))
+
+(defun techo-sync-test-child-node (revision &optional parent fields)
+  "Return n.org's node at REVISION under PARENT, p.org by default, FIELDS in."
+  (techo-sync-test-node techo-sync-test-id revision
+                        (cons (cons 'parent (or parent techo-sync-test-parent)) fields)))
+
+(defun techo-sync-test-puts-sent ()
+  "Return the node of each PUT the fake took, as its path's ID, oldest first."
+  (mapcar (lambda (r) (string-remove-prefix "http://techo.test/v1/nodes/" (plist-get r :url)))
+          (seq-filter (lambda (r) (equal (plist-get r :method) "PUT")) techo-sync-test-sent)))
+
+(defun techo-sync-test-hold-rule ()
+  "Return the rule n.org's latest save is held for, or nil."
+  (plist-get (techo-sync-precheck-hold (techo-sync-test-record)) :rule))
+
+(ert-deftest techo-sync-test-b1-a-note-filed-into-a-new-project-is-created-after-it ()
+  "B1: a Note filed into a new Project is created after it.
+The model's `test_b1_a_note_filed_into_a_new_project_is_created_after_it'.
+A Project and a Note filed into it, both made while a sync is due, so
+neither goes till the sync's read.  Then the Project's create goes
+first, though the Note comes first in the store's order; the Note
+waits, naming the Project.  Once the Project's 201 is in, the Note's
+create goes, once, with `parent', and both rest made, the Note under
+the Project."
+  (techo-sync-test-session
+    (techo-store-put-sync techo-sync--store (copy-sequence techo-store-fresh-sync))
+    (techo-sync-test-save (techo-sync-test-project-text) "p.org")
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (techo-sync-test-read-mark techo-sync-test-m0)
+    (should (equal (list (techo-sync-test-puts-sent) (techo-sync-held (techo-sync-test-record))
+                         (techo-sync--waits-on (techo-sync-test-record)))
+                   (list (list techo-sync-test-parent) 'waiting techo-sync-test-parent)))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-project-node 1)))
+    (let ((create (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-child-node 1)))))
+      (should (equal (list (plist-get create :url) (alist-get 'parent (techo-sync-test-body create)))
+                     (list (techo-sync-test-node-url) techo-sync-test-parent))))
+    (should (equal (list (techo-sync-test-puts-sent) techo-sync-test-wire
+                         (plist-get (techo-sync-test-record) :machine)
+                         (plist-get (plist-get (techo-sync-test-record) :base) :parent)
+                         (plist-get (techo-sync-record techo-sync-test-parent) :machine))
+                   (list (list techo-sync-test-parent techo-sync-test-id) nil 'upload
+                         techo-sync-test-parent 'upload)))))
+
+(ert-deftest techo-sync-test-b1-the-child-never-waits-while-its-parent-can-be-created ()
+  "B1: the child never waits while its parent can be created.
+The model's `test_b1_the_child_never_waits_while_its_parent_can_be_created'.
+The Project's create gets no answer: it goes again, the same ID, while
+the Note waits; answered, the Note goes, and both are made."
+  (techo-sync-test-session
+    (let ((first (techo-sync-test-project-saved)))
+      (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+      (techo-sync-test-reply '(:error timeout))
+      (should (equal (list (techo-sync-test-rid (techo-sync-test-request)) (techo-sync-test-puts-sent)
+                           (techo-sync-held (techo-sync-test-record)))
+                     (list (techo-sync-test-rid first) (list techo-sync-test-parent techo-sync-test-parent)
+                           'waiting))))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-project-node 1)))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-child-node 1)))
+    (should (equal (list (plist-get (techo-sync-test-record) :machine)
+                         (plist-get (plist-get (techo-sync-test-record) :base) :parent) techo-sync-test-wire)
+                   (list 'upload techo-sync-test-parent nil)))))
+
+(ert-deftest techo-sync-test-a-child-is-never-sent-before-its-parent-s-201 ()
+  "A Note's create waits while its parent's create is refused, the wire free.
+The refused Project rests, sending nothing; the Note sends nothing
+either, and waits, naming it.  The Project saved without its refused
+tag, answered, lets the Note go."
+  (techo-sync-test-session
+    (techo-sync-test-project-refused)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (techo-sync-push)
+    (should (equal (list techo-sync-test-wire (techo-sync-test-puts-sent)
+                         (techo-sync-held (techo-sync-test-record)))
+                   (list nil (list techo-sync-test-parent) 'waiting)))
+    (techo-sync-test-save (techo-sync-test-project-text) "p.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-project-node 1)))
+    (should (equal (alist-get 'parent (techo-sync-test-body (techo-sync-test-request)))
+                   techo-sync-test-parent))))
+
+(ert-deftest techo-sync-test-a-create-s-parent-is-judged-at-the-command ()
+  "A save naming a parent its create cannot go under is held, nothing sent.
+Operations.md C: the parent is not held here (O4), cannot hold the
+kind (a Journal holds Notes only, a Note nothing), or is in the
+server's trash as this client knows it (O2).  The hold names its
+rule; a later save naming a parent that may take it goes."
+  ;; Not held here: no record of p.org.
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (should (equal (list (techo-sync-test-hold-rule) techo-sync-test-sent)
+                   '(parent-not-held nil)))
+    (techo-sync-test-project-created)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent "* bread\n"))
+    (should (equal (list (techo-sync-test-hold-rule)
+                         (alist-get 'parent (techo-sync-test-body (techo-sync-test-request))))
+                   (list nil techo-sync-test-parent))))
+  ;; A Project into a Journal; a Note into a Note.
+  (techo-sync-test-session
+    (techo-sync-test-project-created "j.org" techo-sync-test-parent "journal")
+    (techo-sync-test-project-created "o.org" techo-sync-test-other-parent "note")
+    (techo-sync-test-save (concat ":PROPERTIES:\n:ID: 019ae000-0000-7000-8000-0000000000c7\n"
+                                  ":TECHO_KIND: project\n:TECHO_PARENT: [[id:" techo-sync-test-parent
+                                  "]]\n:END:\n#+title: Inner\n")
+                          "i.org")
+    (should (equal (plist-get (techo-sync-precheck-hold
+                               (techo-sync-record "019ae000-0000-7000-8000-0000000000c7"))
+                              :rule)
+                   'parent-kind))
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-other-parent))
+    (should (equal (list (techo-sync-test-hold-rule) techo-sync-test-wire (length techo-sync-test-sent))
+                   '(parent-kind nil 2)))
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (should (equal (list (techo-sync-test-hold-rule)
+                         (alist-get 'parent (techo-sync-test-body (techo-sync-test-request))))
+                   (list nil techo-sync-test-parent)))))
+
+(ert-deftest techo-sync-test-a-parent-in-the-server-s-trash-refuses-and-nothing-goes-by-itself ()
+  "A create into a Project the feed showed in the server's trash is held (O2).
+Nothing goes when the feed shows it out of the trash again: the hold
+stands till the person's next save, which goes."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (let ((node '((kind . "project") (title . "Winter edition"))))
+      (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-parent 2 "trash"
+                                                    (append '((state . "trashed") (snapshot . 1)) node)))
+      (should (equal (plist-get (plist-get (techo-sync-record techo-sync-test-parent) :base) :state)
+                     "trashed"))
+      (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+      (should (equal (list (techo-sync-test-hold-rule) techo-sync-test-wire) '(parent-trashed nil)))
+      (techo-sync-test-polled (techo-sync-test-item 2 techo-sync-test-parent 3 "untrash"
+                                                    (append '((state . "active") (snapshot . 1)) node)))
+      (should (equal (list (techo-sync-test-hold-rule) techo-sync-test-wire) '(parent-trashed nil))))
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent "* bread\n"))
+    (should (equal (alist-get 'parent (techo-sync-test-body (techo-sync-test-request)))
+                   techo-sync-test-parent))))
+
+(defun techo-sync-test-folder-chain (n)
+  "Return a function giving the views of N+1 Projects, each under the last.
+The first at the top level; each ID made from its place.  Also the ID
+of the last, which has N folders above it: (VIEW-OF . LAST)."
+  (let ((views (make-hash-table :test #'equal)) (above nil) (id nil))
+    (dotimes (i (1+ n))
+      (setq id (format "019ae000-0000-7000-8000-%012x" (+ #x1000 i)))
+      (puthash id (techo-queue-note-view
+                   (list :id id :machine 'upload :state 'idle
+                         :base (list :id id :kind "project" :revision 1 :state "active"
+                                     :parent above :title "F" :body "" :tags []))
+                   nil)
+               views)
+      (setq above id))
+    (cons (lambda (key) (gethash key views)) id)))
+
+(ert-deftest techo-sync-test-a-create-queued-before-its-parent-was-trashed-waits ()
+  "A create retried while the feed shows its parent in the trash waits (E).
+Queued before the client knew of the trash, it is not refused at the
+command: it waits, naming the parent and its trash, and goes once the
+feed shows the parent out of it, once."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (let ((node '((kind . "project") (title . "Winter edition"))))
+      (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-parent 2 "trash"
+                                                    (append '((state . "trashed") (snapshot . 1)) node)))
+      (techo-sync-retry "n.org")
+      (should (equal (list (techo-sync-held (techo-sync-test-record)) (techo-sync-test-hold-rule)
+                           techo-sync-test-wire)
+                     '(waiting nil nil)))
+      (should (string-search "its parent, is in the server's trash"
+                             (techo-sync--wait-words (techo-sync-test-record))))
+      (techo-sync-test-polled (techo-sync-test-item 2 techo-sync-test-parent 3 "untrash"
+                                                    (append '((state . "active") (snapshot . 1)) node))))
+    (techo-sync-push)
+    (should (equal (list (alist-get 'parent (techo-sync-test-body (techo-sync-test-request)))
+                         (length techo-sync-test-wire))
+                   (list techo-sync-test-parent 1)))))
+
+(ert-deftest techo-sync-test-a-parent-too-deep-is-refused-on-the-folders-known ()
+  "A parent with more than 63 folders above it, among those held here, refuses.
+The guide: \"a parent may have at most 63 folders above it\".  With 63
+it takes the child; with 64 it is `parent-too-deep'.  A folder not
+held here ends the count: the server judges above it."
+  (pcase-let ((`(,view-of . ,last) (techo-sync-test-folder-chain 63)))
+    (should (equal (list (techo-sync--folders-above last view-of)
+                         (techo-sync-parent-refusal "note" last view-of))
+                   '(63 nil))))
+  (pcase-let ((`(,view-of . ,last) (techo-sync-test-folder-chain 64)))
+    (should (equal (list (techo-sync--folders-above last view-of)
+                         (techo-sync-parent-refusal "note" last view-of))
+                   '(64 parent-too-deep)))
+    (should (equal (techo-sync-parent-refusal
+                    "note" last (lambda (id) (and (not (equal id "019ae000-0000-7000-8000-000000001000"))
+                                                  (funcall view-of id))))
+                   nil))))
+
+(defun techo-sync-test-orphaned ()
+  "Make n.org wait on p.org's create, refused; forget p.org: n.org is orphaned.
+p.org is no longer held here: the orphan's reason `parent-not-held'."
+  (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
+  (techo-sync-test-project-refused)
+  (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+  (should (eq (techo-sync-held (techo-sync-test-record)) 'waiting))
+  (techo-sync-forget "p.org")
+  (should-not (techo-sync-record techo-sync-test-parent))
+  (techo-sync-push))
+
+(defun techo-sync-test-orphaned-by-a-purge ()
+  "Make n.org's create under p.org wait on p.org, purged on the server.
+p.org made; n.org's create refused `invalid_parent', p.org deleted
+there; the feed shows the purge; a retry queues n.org's create again:
+the orphan's reason `parent-gone'."
+  (techo-sync-test-project-created)
+  (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+  (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+  (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-parent 3 "purge" :null))
+  (should (plist-get (techo-sync-record techo-sync-test-parent) :purged))
+  (techo-sync-retry "n.org"))
+
+(ert-deftest techo-sync-test-a-create-whose-parent-is-lost-is-orphaned ()
+  "A create waiting on a parent that is lost is orphaned: nothing goes (E, O7).
+Nothing is stored for it: the create rests queued with its save, and
+its parent is no longer held here, purged or gone.  Its words name
+both ways out.  A save naming a parent that is not lost ends it, and
+the create goes, once, under that parent."
+  (techo-sync-test-session
+    (techo-sync-test-orphaned)
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (techo-sync-held record) (plist-get record :state) techo-sync-test-wire
+                           (length (techo-sync-test-puts-sent)))
+                     '(orphaned queued nil 2)))
+      (should (string-search "techo-sync-cancel" (techo-sync-behind "n.org"))))
+    (techo-sync-test-save (string-replace techo-sync-test-parent techo-sync-test-other-parent
+                                          (techo-sync-test-child-text techo-sync-test-parent)))
+    (let ((create (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-child-node
+                                                                      1 techo-sync-test-other-parent)))))
+      (should (equal (alist-get 'parent (techo-sync-test-body create)) techo-sync-test-other-parent)))
+    (should (equal (list (techo-sync-test-puts-sent) techo-sync-test-wire)
+                   (list (list techo-sync-test-other-parent techo-sync-test-parent techo-sync-test-id)
+                         nil))))
+  (techo-sync-test-session
+    (techo-sync-test-orphaned-by-a-purge)
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get (techo-sync--node-view techo-sync-test-parent) :state)
+                           (techo-sync-held record) (plist-get record :state) techo-sync-test-wire
+                           (techo-sync--lost-why techo-sync-test-parent))
+                     '(purged orphaned queued nil parent-gone))))))
+
+(ert-deftest techo-sync-test-an-orphan-says-why-its-parent-is-lost ()
+  "An orphan's parent is gone from the server, or no longer held here: two reasons.
+Forgotten here, p.org may still be on the server: `parent-not-held'.
+Purged there: `parent-gone'.  Each says what is true of it."
+  (techo-sync-test-session
+    (techo-sync-test-orphaned)
+    (should (equal (list (techo-sync--lost-why techo-sync-test-parent)
+                         (and (string-search "is no longer synced here"
+                                             (techo-sync--wait-words (techo-sync-test-record)))
+                              t))
+                   '(parent-not-held t))))
+  (techo-sync-test-session
+    (techo-sync-test-orphaned-by-a-purge)
+    (should (equal (list (techo-sync--lost-why techo-sync-test-parent)
+                         (and (string-search "is gone from the server"
+                                             (techo-sync--wait-words (techo-sync-test-record)))
+                              t))
+                   '(parent-gone t)))))
+
+(ert-deftest techo-sync-test-an-orphaned-create-cancelled-is-forgotten ()
+  "Cancel takes an orphaned create back: it never left, so it is forgotten.
+M3a4's rule for a create that never left; nothing is sent, the file
+kept.  And a create another's waits on cannot be cancelled."
+  (techo-sync-test-session
+    (techo-sync-test-project-refused)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (techo-sync-cancel "p.org")
+    (should (equal (list (and (techo-sync-record techo-sync-test-parent) t)
+                         (techo-sync-test-told "cannot be cancelled: the create of n\\.org waits"))
+                   '(t 1))))
+  (techo-sync-test-session
+    (techo-sync-test-orphaned)
+    (let ((bytes (techo-sync-test-bytes "n.org")) (sent (length techo-sync-test-sent)))
+      (techo-sync-cancel "n.org")
+      (should (equal (list (techo-sync-test-record) (techo-sync-test-bytes "n.org")
+                           (length techo-sync-test-sent))
+                     (list nil bytes sent))))))
+
+(ert-deftest techo-sync-test-a-parent-changed-before-the-create-goes-is-folded-in ()
+  "O7: a save naming another parent before any create is sent is folded in.
+Waiting on p.org, whose create was refused, n.org never sent one: a
+save naming q.org, made already, sends one create, under q.org."
+  (techo-sync-test-session
+    (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
+    (techo-sync-test-project-refused)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (should (equal (list (techo-sync-held (techo-sync-test-record))
+                         (plist-get (techo-sync-test-record) :ids))
+                   '(waiting nil)))
+    (techo-sync-test-save (string-replace techo-sync-test-parent techo-sync-test-other-parent
+                                          (techo-sync-test-child-text techo-sync-test-parent)))
+    (should (equal (list (alist-get 'parent (techo-sync-test-body (techo-sync-test-request)))
+                         (length techo-sync-test-wire))
+                   (list techo-sync-test-other-parent 1)))))
+
+(ert-deftest techo-sync-test-a-parent-change-while-a-create-may-land-is-not-taken ()
+  "A create refused, its ID given up, may still land under the parent it sent.
+Till Techo knows whether it did, a save naming another parent is not
+taken, saying why; nothing is sent, and the latest save keeps the
+parent sent.  A save under that parent is taken, and goes."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (should (eq (plist-get (techo-sync-test-record) :state) 'refused))
+    (techo-sync-test-save (string-replace techo-sync-test-parent techo-sync-test-other-parent
+                                          (techo-sync-test-child-text techo-sync-test-parent
+                                                                      "* two\n")))
+    (should (equal (list (plist-get (plist-get (techo-sync-test-record) :save) :parent)
+                         (plist-get (techo-sync-test-record) :state) techo-sync-test-wire
+                         (techo-sync-test-told "was not sent: .*may have landed there"))
+                   (list techo-sync-test-parent 'refused nil 1)))
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent "* two\n"))
+    (should (equal (alist-get 'parent (techo-sync-test-body (techo-sync-test-request)))
+                   techo-sync-test-parent))))
+
+(ert-deftest techo-sync-test-a-parent-changed-once-the-create-left-is-not-taken ()
+  "A save naming another parent once the create was frozen or made is not taken.
+That is a move, not built yet: nothing is sent, the latest save stays
+the one taken, and the person is told."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (let ((save (plist-get (techo-sync-test-record) :save)))
+      (techo-sync-test-save (techo-sync-test-child-text nil))
+      (should (equal (list (plist-get (techo-sync-test-record) :save) (length techo-sync-test-wire))
+                     (list save 1)))
+      (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-child-node 1)))
+      (techo-sync-test-save (techo-sync-test-child-text nil "* bread\n"))
+      (should (equal (list (plist-get (plist-get (techo-sync-test-record) :save) :body)
+                           techo-sync-test-wire (techo-sync-test-told "was not sent: its TECHO_PARENT"))
+                     (list "* apples\n" nil 2))))))
+
+(ert-deftest techo-sync-test-enrolment-sends-a-file-with-its-drawer-at-once ()
+  "O1: a file with its drawer, enrolled with no unsaved edits, goes at once.
+Its create is queued from the file on disk, before any save: a Project,
+then a Note filed in it, which waits on it.  A buffer with unsaved
+edits sends nothing till its save."
+  (techo-sync-test-session
+    (let ((after-save-hook nil) (asked nil))
+      (techo-sync-test-enrolling "p.org" (techo-sync-test-project-text) nil
+        (should (equal (techo-sync-test-puts-sent) (list techo-sync-test-parent))))
+      (techo-sync-test-enrolling "n.org" (techo-sync-test-child-text techo-sync-test-parent) nil
+        (should (equal (list (techo-sync-held (techo-sync-test-record)) (techo-sync-test-puts-sent))
+                       (list 'waiting (list techo-sync-test-parent)))))
+      (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-project-node 1)))
+      (should (equal (techo-sync-test-puts-sent) (list techo-sync-test-parent techo-sync-test-id)))))
+  (techo-sync-test-session
+    (let ((after-save-hook nil))
+      (with-temp-file "n.org" (insert (techo-sync-test-text)))
+      (let ((buffer (find-file-noselect "n.org")))
+        (unwind-protect
+            (with-current-buffer buffer
+              (goto-char (point-max))
+              (insert "* pears\n")
+              (techo-sync-enrol)
+              (should (equal (list (techo-sync-test-record) techo-sync-test-sent) '(nil nil)))
+              (add-hook 'after-save-hook #'techo-sync--after-save nil t)
+              (save-buffer)
+              (should (equal (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                             "* apples\n* pears\n")))
+          (kill-buffer buffer))))))
+
+(ert-deftest techo-sync-test-a-create-found-landed-under-its-parent-is-decided ()
+  "A create found landed under the parent it sent is decided, not handed off.
+Deferred from M3b1: its create refused, its ID given up; saved, the
+next create meets a 412; the lookup finds the first landed, revision 1
+is read back, under the parent that create sent (`:maker-parent'), and
+the head, under that parent too, is decided: the latest save goes."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent "* one\n"))
+    (let ((first (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent")))))
+          (one (techo-sync-test-child-node 1 nil '((body . "* one\n")))))
+      (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent "* two\n"))
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-looked-up (techo-sync-test-rid first)
+                                 (techo-sync-test-found (techo-sync-test-rid first) 1 one))
+      (techo-sync-test-reply (techo-sync-test-copy 1 '((body . "* one\n"))))
+      (should (equal (plist-get (plist-get (techo-sync-test-record) :base) :parent)
+                     techo-sync-test-parent))
+      (techo-sync-test-head-read 1 `((body . "* one\n") (parent . ,techo-sync-test-parent)))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :machine) (plist-get record :stopped)
+                             (techo-sync-test-put-of (techo-sync-test-request)))
+                       (list 'upload nil (list "\"1\"" techo-sync-test-m0 "* two\n"))))))))
+
+(ert-deftest techo-sync-test-a-parent-line-is-kept-by-the-feed ()
+  "The feed's write keeps a child's TECHO_PARENT line, its own description and all.
+The line's description is the person's, not the parent's title: the
+write puts the server's body in and leaves the line as it was."
+  (techo-sync-test-session
+    (let ((line (concat ":TECHO_PARENT: [[id:" techo-sync-test-parent "][my own words]]\n")))
+      (techo-sync-test-project-created)
+      (techo-sync-test-save (string-replace "][Winter edition]]" "][my own words]]"
+                                            (techo-sync-test-child-text techo-sync-test-parent)))
+      (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-child-node 1)))
+      (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2 nil
+                                                    `((parent . ,techo-sync-test-parent))))
+      (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-child-node
+                                                          2 nil '((body . "* bread\n")))))
+      (let ((bytes (techo-sync-test-bytes "n.org")))
+        (should (equal (list (and (string-search line bytes) t) (string-suffix-p "* bread\n" bytes))
+                       '(t t)))))))
+
+(ert-deftest techo-sync-test-a-restored-file-names-its-parent-by-its-title ()
+  "A child's file deleted here, restored, names its parent by the title held here.
+Through `techo-restore-local-copy': the server's version, read, goes
+into a fresh file whose TECHO_PARENT line is `[[id:P][TITLE]]', TITLE
+the Project's as this client holds it."
+  (techo-sync-test-session
+    ;; Beside another file of the person's: an empty directory is taken
+    ;; as one not mounted (M2d2).
+    (write-region "#+title: Mine\n" nil "other.org" nil 'silent)
+    (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))
+    (techo-sync-test-project-created)
+    (techo-sync-test-save (string-replace "][Winter edition]]" "][my own words]]"
+                                          (techo-sync-test-child-text techo-sync-test-parent)))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-child-node 1)))
+    (delete-file "n.org")
+    (unwind-protect
+        (should (equal (nth 3 (assoc techo-sync-test-id (techo-missing))) 'deleted))
+      (kill-buffer techo-missing-buffer))
+    (should (techo-restore-local-copy "n.org"))
+    (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-child-node 2)))
+    (should (string-search (concat "\n:TECHO_PARENT: [[id:" techo-sync-test-parent
+                                   "][Winter edition]]\n")
+                           (techo-sync-test-bytes "n.org")))))
+
+(defun techo-sync-test-merging-then-saved (text)
+  "Put n.org in `merging', its merge's write failing once; then save TEXT.
+A 412's head changed another line than the edit; the merge waits to be
+written.  Return the file's bytes after the save."
+  (techo-sync-test-created-with techo-sync-test-fruit)
+  (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
+  (cl-letf (((symbol-function 'techo-note-write)
+             (lambda (&rest _) (signal 'techo-note-write-failed '(stand-in)))))
+    (techo-sync-test-head-read 2 '((body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"))))
+  (should (eq (plist-get (techo-sync-test-record) :state) 'merging))
+  (techo-sync-test-save text)
+  (techo-sync-test-bytes "n.org"))
+
+(defun techo-sync-test-merge-held-on (bytes)
+  "Poll, and take the other device's revision 3 by the feed; check nothing is sent.
+n.org's merge waits, the file still BYTES, no PUT sent past the 412's;
+return why the merge waits."
+  (let ((puts (length (techo-sync-test-puts-sent))))
+  (techo-sync-poll)
+  (while techo-sync-test-wire
+    (techo-sync-test-reply
+     (lambda (request)
+       (if (string-search "/v1/changes" (plist-get request :url))
+           (techo-sync-test-items (techo-sync-test-item 1 techo-sync-test-id 3))
+         (techo-sync-test-answer 200 (techo-sync-test-node
+                                      techo-sync-test-id 3
+                                      '((title . "Shopping 2")
+                                        (body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n"))))))))
+  (should (equal (list (plist-get (techo-sync-test-record) :state) (techo-sync-test-bytes "n.org")
+                       (length (techo-sync-test-puts-sent)))
+                 (list 'merging bytes puts)))
+  (plist-get (techo-sync-test-record) :apply-held)))
+
+(ert-deftest techo-sync-test-a-merge-never-takes-a-save-whose-parent-moved ()
+  "A merge waiting to be written never takes a file whose parent moved (R1).
+The person filed n.org under q.org and added a line while its merge
+waited: that save was not taken, and they were told nothing was sent.
+The merge, made again from the file, waits too, for the same reason:
+nothing is sent, the file keeps their line, and so it does when the
+server's next revision comes by the feed.  The line put back and
+saved, the merge goes."
+  (techo-sync-test-session
+    (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
+    (let ((bytes (techo-sync-test-merging-then-saved
+                  (techo-sync-test-child-text techo-sync-test-other-parent
+                                              "* APPLES\n* pears\n* plums\n* figs\n* limes\n* NEW\n"))))
+      (should (= 1 (techo-sync-test-told "was not sent: its TECHO_PARENT")))
+      (should (string-search "TECHO_PARENT" (techo-sync-test-merge-held-on bytes))))
+    (techo-sync-test-save (techo-sync-test-text nil "* APPLES\n* pears\n* plums\n* figs\n* limes\n* NEW\n"))
+    (techo-sync-poll)
+    (let ((put (seq-find (lambda (e) (equal (plist-get (car e) :method) "PUT")) techo-sync-test-wire)))
+      (should (equal (alist-get 'body (techo-sync-test-body (car put)))
+                     "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n* NEW\n")))))
+
+(ert-deftest techo-sync-test-a-merge-never-takes-a-save-whose-kind-changed ()
+  "A merge waiting to be written never takes a file whose kind was edited (M3b2).
+The save stopped the Note, `identity-changed'; resumed with the kind
+still edited, the merge made again from the file waits, nothing sent."
+  (techo-sync-test-session
+    (let ((bytes (techo-sync-test-merging-then-saved
+                  (string-replace ":TECHO_KIND: note" ":TECHO_KIND: project"
+                                  (techo-sync-test-text nil "* APPLES\n* pears\n* plums\n* figs\n\
+* limes\n* NEW\n")))))
+      (should (string-search "(identity-changed)" (plist-get (techo-sync-test-record) :stopped)))
+      (techo-sync-resume "n.org")
+      (should (string-search "TECHO_KIND says project" (techo-sync-test-merge-held-on bytes))))))
+
+(ert-deftest techo-sync-test-a-file-agrees-as-it-is-only-of-its-node-s-kind-and-parent ()
+  "A file is the agreement as it is only when its kind and parent are its node's.
+A file under another parent, or of another kind, with the node's
+content, agrees by the node written into it, not by its own bytes: a
+write of the server's later is held for it, never put over it."
+  (let* ((node (techo-sync--node (techo-sync--json (techo-sync-test-answer
+                                                    200 (techo-sync-test-node techo-sync-test-id 2)))))
+         (plain (techo-sync-test-text))
+         (moved (techo-sync-test-child-text techo-sync-test-other-parent))
+         (kind (string-replace ":TECHO_KIND: note" ":TECHO_KIND: project" plain)))
+    (should (equal (cdr (techo-sync--agreed-on node plain nil)) (techo-sync--text-hash plain)))
+    (should-not (equal (cdr (techo-sync--agreed-on node moved nil)) (techo-sync--text-hash moved)))
+    (should-not (plist-get (car (techo-sync--agreed-on node moved nil)) :parent))
+    (should-not (equal (cdr (techo-sync--agreed-on node kind nil)) (techo-sync--text-hash kind)))))
+
+(defun techo-sync-test-folder-under (id parent &optional body)
+  "Return a Project file's text for node ID under PARENT, an ID; BODY its own."
+  (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: project\n:TECHO_PARENT: [[id:" parent
+          "]]\n:TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: F\n" (or body "* plans\n")))
+
+(ert-deftest techo-sync-test-a-parent-loop-is-refused-at-the-command ()
+  "A folder filed under itself, or two new folders under each other, is held.
+`parent-loop': its create would wait on itself for good.  Nothing is
+sent; the line taken out and saved, it goes.  Cancelled, it is
+forgotten: nothing waits on it."
+  (let ((a techo-sync-test-parent) (b techo-sync-test-other-parent))
+    (cl-flet ((rule (id) (plist-get (techo-sync-precheck-hold (techo-sync-record id)) :rule)))
+      (techo-sync-test-session
+        (techo-sync-test-save (techo-sync-test-folder-under a a) "p.org")
+        (should (equal (list (rule a) techo-sync-test-sent) '(parent-loop nil)))
+        (techo-sync-test-save (techo-sync-test-project-text) "p.org")
+        (should (equal (techo-sync-test-puts-sent) (list a))))
+      (techo-sync-test-session
+        (techo-sync-test-save (techo-sync-test-folder-under a a) "p.org")
+        (techo-sync-cancel "p.org")
+        (should-not (techo-sync-record a)))
+      (techo-sync-test-session
+        (techo-sync-test-save (techo-sync-test-folder-under a b) "a.org")
+        (techo-sync-test-save (techo-sync-test-folder-under b a) "b.org")
+        (techo-sync-test-save (techo-sync-test-folder-under a b "* again\n") "a.org")
+        (should (equal (list (rule a) (rule b) techo-sync-test-sent) '(parent-loop parent-loop nil)))
+        (techo-sync-cancel "a.org")
+        (should-not (techo-sync-record a))
+        (techo-sync-test-save (techo-sync-test-project-text nil b) "b.org")
+        (should (equal (techo-sync-test-puts-sent) (list b))))
+      ;; A record an earlier build left waiting on itself, with no hold:
+      ;; nothing waits on it but itself, so cancel forgets it.
+      (techo-sync-test-session
+        (write-region (techo-sync-test-folder-under a a) nil "p.org" nil 'silent)
+        (techo-store-put-record techo-sync--store a
+                                (list :id a :file (file-truename "p.org") :machine 'create
+                                      :state 'queued :sends 0
+                                      :save (plist-get (techo-note-project
+                                                        (techo-sync-test-folder-under a a))
+                                                       :value)))
+        (should (eq (techo-sync-held (techo-sync-record a)) 'waiting))
+        (techo-sync-cancel "p.org")
+        (should-not (techo-sync-record a))))))
+
+(ert-deftest techo-sync-test-the-words-of-a-parent-refused-or-waited-on ()
+  "The words of each parent refused at the command, of a wait and of an orphan."
+  (cl-flet ((words (rule &rest held)
+              (techo-sync--held-words '(:file "/n.org") (append (list :rule rule :name "Winter edition")
+                                                                 held))))
+    (should (equal (words 'parent-loop)
+                   "n.org is saved here but not sent: its parent, Winter edition, is itself or a \
+folder inside it.  No save of it is sent till one names a parent it can go in, or none"))
+    (should (equal (words 'parent-not-held)
+                   "n.org is saved here but not sent: its parent, Winter edition, is not a Project \
+or Journal synced here.  No save of it is sent till one names a parent it can go in, or none"))
+    (should (equal (words 'parent-kind :holder "journal" :kind "project")
+                   "n.org is saved here but not sent: its parent, Winter edition, is a journal, \
+which cannot hold a project.  No save of it is sent till one names a parent it can go in, or none"))
+    (should (equal (words 'parent-trashed)
+                   "n.org is saved here but not sent: Winter edition is in the server's trash: \
+untrash it, or file this elsewhere.  No save of it is sent till one names a parent it can go in, \
+or none"))
+    (should (equal (words 'parent-too-deep :size 64 :limit 63)
+                   "n.org is saved here but not sent: its parent, Winter edition, has 64 folders \
+above it, more than the server's 63.  No save of it is sent till one names a parent it can go in, \
+or none")))
+  (techo-sync-test-session
+    (techo-sync-test-project-saved)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (should (equal (techo-sync--wait-words (techo-sync-test-record))
+                   "n.org is waiting: Winter edition, its parent, is not on the server yet; its \
+create goes once Winter edition's create is answered")))
+  (techo-sync-test-session
+    (techo-sync-test-orphaned)
+    (should (equal (techo-sync--wait-words (techo-sync-test-record))
+                   (concat "n.org cannot be created: its parent, " techo-sync-test-parent ", is no \
+longer synced here, and nothing was sent.  Save it naming a Project or Journal synced here, or \
+none, and it goes; enrol the parent again; or M-x techo-sync-cancel stops syncing it"))))
+  (techo-sync-test-session
+    (techo-sync-test-orphaned-by-a-purge)
+    (should (equal (techo-sync--wait-words (techo-sync-test-record))
+                   "n.org cannot be created: its parent, Winter edition, is gone from the server, \
+and nothing was sent.  Save it naming a Project or Journal that is not gone, or none, and it goes; \
+or M-x techo-sync-cancel stops syncing it")))
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-save (techo-sync-test-project-text nil techo-sync-test-other-parent "Spring")
+                          "q.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-project-node
+                                                        1 techo-sync-test-other-parent)))
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (should (equal (techo-sync--parent-moved
+                    (techo-sync-test-record)
+                    (plist-get (techo-note-project (techo-sync-test-child-text
+                                                    techo-sync-test-other-parent))
+                               :value))
+                   "its TECHO_PARENT names Spring, but a create of it was sent to be made under \
+Winter edition, and may have landed there: its parent cannot change till Techo knows whether \
+it did, so nothing was sent; put the line back, then save"))))
 
 (provide 'techo-sync-test)
 

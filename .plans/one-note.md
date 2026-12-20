@@ -639,9 +639,44 @@ effects it handles (a spec checks the tables).
   ones: the server's next change is written, the local lines
   kept. It was held for good before. Otherwise the hold stands,
   and its words say to save an edit, which merges.
-- **The seam still says `note`** for every record
-  (`techo-queue-note-view`); M3b3's kind pre-check must take the
-  kind from the record.
+
+## Parents at create (M3b3a)
+
+- **`TECHO_PARENT` on a new node:** a link with or without a
+  title, or a bare ID. The create carries `parent`; a replace
+  never does. A write names the parent as `[[id:X][TITLE]]` when
+  it is held here, and keeps a line that names the same parent,
+  byte for byte.
+- **A child waits for its parent's create.** The seam gives the
+  record's kind, the create's parent, and the parent's record;
+  the child is never due until the parent has a base. The wait
+  names the parent. A create queued before its parent was
+  trashed waits too, and goes at the untrash.
+- **Refused at the save, before anything is queued,** in this
+  order: a parent that is the node or leads back to it
+  (`parent-loop`); one not synced here (`parent-not-held`); one
+  that cannot hold the kind (`parent-kind`); one in the server's
+  trash (`parent-trashed`); more than 63 known folders above
+  (`parent-too-deep`). The save is held: kept, not sent, judged
+  again at each save, released by nothing else.
+- **A parent changed before the create is sent** is folded into
+  the create. Changed after, it is a move (M3b4): the save is not
+  taken. So is a change while a create given up under another
+  parent may still land.
+- **No write takes a moved parent or an edited kind.** The merge
+  after a `412` waits; a file agrees with the server "as it is"
+  only when its kind and parent are its node's.
+- **An orphan is worked out, not stored.** A create whose parent
+  has no record here (`parent-not-held`), or is purged or gone
+  (`parent-gone`), is held and never due. A save naming a parent
+  that is not lost ends it; so does cancel. The person learns of
+  it at the child's next save or in `techo-sync-behind`, not when
+  the parent is lost.
+- **Enrolment sends at once** when the buffer has no unsaved
+  edits and the file has no record (the owner's decision 1).
+- **Cancel is refused** for a create another create waits on.
+- **An upper-case ID in `TECHO_PARENT` is refused,** as before;
+  the guide takes either case. For the owner.
 
 ## Pre-checks
 

@@ -700,7 +700,8 @@ MUTANTS = (
      ":tags :status\n                                   :content-type)"),
     ('m3a4-note-node-without-its-title', ':text (list (plist-get node :title) (plist-get node :body)) :mentions nil',
      ':text (plist-get node :body) :mentions nil'),
-    ('m3a4-note-view-no-create-step', "                       ((eq op 'create) (list (techo-queue-note-step 'create)))\n",
+    # M3b3: re-pointed; the create names its parent.
+    ('m3a4-note-view-no-create-step', "                       ((eq op 'create) (list (techo-queue-note-step 'create parent)))\n",
      "                       ((eq op 'create) nil)\n"),
     ('m3a4-note-view-slot-always-queued', "                       (pending (list (techo-queue-note-step 'replace))))",
      "                       (t (list (techo-queue-note-step 'replace))))"),

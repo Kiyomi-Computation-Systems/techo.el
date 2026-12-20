@@ -45,9 +45,8 @@
 ;; writes the event); a refusal, its value.  The model's "none" (no node yet) is
 ;; the shell's `none'; its "404" (the node is gone) is `none' after a
 ;; read's 404 and `gone' after a lookup that found the ID landed on a
-;; node since purged: no fact tells them apart where either can be.  A parent, which the shell's
-;; Note value never holds, is kept where the model has one, so the rules
-;; that read it are replayed too.
+;; node since purged: no fact tells them apart where either can be.  A
+;; parent, which a file's value holds since slice M3b3, is the model's.
 ;;
 ;; Where the shell may differ from the models, an entry of
 ;; `techo-create-trace-test-exceptions' says so, why, and which slice
@@ -142,14 +141,6 @@ left behind, another mark."
   (seq-some (lambda (fact) (techo-create-trace-test-fact-p step fact))
             '("syncing" "mark-old" "mark-new")))
 
-(defun techo-create-trace-test-parent-only-p (a b)
-  "Return non-nil when the model's payloads A and B differ in their parent alone."
-  (cl-flet ((bare (payload) (let ((copy (copy-sequence payload)))
-                              (cl-remf copy :parent)
-                              copy)))
-    (and a b (not (equal (plist-get a :parent) (plist-get b :parent)))
-         (equal (bare a) (bare b)))))
-
 (defun techo-create-trace-test-facts-but-p (difference removed &optional added)
   "Return non-nil when DIFFERENCE's facts are the model's less REMOVED, with ADDED.
 DIFFERENCE is (facts WANT GOT); REMOVED and ADDED are lists of names."
@@ -197,25 +188,6 @@ model hands it off.  Only another parent hands off."
                                             ("meta-changed"))))
                         ('state (not (techo-create-trace-test-ends-in-p
                                       difference "handoff"))))))))
-    (maker-parent (:maker-parent taken:maker-parent) "M3b"
-                  "A parent is outside the slice (TECHO_PARENT is refused): the \
-shell writes no maker's parent (`write-maker-parent')."
-                  ,(lambda (step difference)
-                     (and (seq-contains-p (plist-get step :effects) "write-maker-parent")
-                          (nth 1 difference) (null (nth 2 difference)))))
-    (parent-save (facts state) "M3b"
-                 "A save that changes only the parent holds the refused save in \
-the shell, whose `techo-sync--holds' compares no parent: no `refused-differs', \
-and no row for the save (TECHO_PARENT is outside the slice)."
-                 ,(lambda (step difference)
-                    (and (techo-create-trace-test-event-p step "save")
-                         (techo-create-trace-test-parent-only-p
-                          (plist-get (plist-get step :before) :refused)
-                          (plist-get (plist-get step :after) :local))
-                         (pcase (car difference)
-                           ('facts (techo-create-trace-test-facts-but-p
-                                    difference '("refused-differs")))
-                           ('state (techo-create-trace-test-stops-p difference "has no row"))))))
     (review-result (:result taken:result) "M4c"
                    "A finding of M1d3b: the shell's result is the event that set \
 it (`set-result'), never a review's reason, so a review not ours reads as \
@@ -290,9 +262,8 @@ DEFAULT is the model's value when VALUES leaves FIELD out."
 (defun techo-create-trace-test-save (payload)
   "Return the shell's Note value for PAYLOAD, a model's payload; nil for none.
 The model's tags left out of a save (None) are the shell's `:keep'.  A
-parent the shell's Note value never holds (TECHO_PARENT is outside the
-slice); where the model has one it is `:parent', so the shell's rules
-that read one are held too."
+parent, where the model has one, is `:parent', last, as a file's
+projection has it (slice M3b3)."
   (when payload
     (cl-flet ((get (field default)
                 (techo-create-trace-test-get payload field default)))
@@ -374,8 +345,10 @@ one."
 (defun techo-create-trace-test-given-up (given-up)
   "Return the shell's given-up IDs for the model's GIVEN-UP.
 Each model entry is (ID PARENT LANDED); LANDED is null or 1.  The
-shell keeps no parent."
-  (mapcar (lambda (g) (list :rid (aref g 0) :if-match nil :landed (aref g 2)))
+shell keeps the parent a given-up create sent, as the model does
+\(slice M3b3)."
+  (mapcar (lambda (g) (list :rid (aref g 0) :if-match nil :landed (aref g 2)
+                            :parent (aref g 1)))
           given-up))
 
 (defun techo-create-trace-test-record (values &optional event)

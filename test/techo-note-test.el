@@ -98,15 +98,17 @@
    (concat (techo-note-test-drawer) "Prose first.\n#+title: Late\n")
    (concat
     (techo-note-test-drawer
-     ":TECHO_PARENT: [[id:019ae000-0000-7000-8000-000000000005]]") "x\n")
-   (concat
-    (techo-note-test-drawer
      ":TECHO_ID: 019ae000-0000-7000-8000-000000000006") "x\n")
    (concat
     (techo-note-test-drawer
      ":TECHO_RELATED: [\"019ae000-0000-7000-8000-000000000007\"]") "x\n")
    (concat (techo-note-test-drawer ":TECHO_CONTENT_TYPE: text/markdown")
-           "#+begin_src markdown\n# Hi\n#+end_src\n"))
+           "#+begin_src markdown\n# Hi\n#+end_src\n")
+   ;; A parent, since slice M3b3.
+   (concat
+    (techo-note-test-drawer
+     ":TECHO_PARENT: [[id:019ae000-0000-7000-8000-000000000005]]") "x\n")
+   (concat (techo-note-test-drawer ":TECHO_PARENT: not-an-id") "x\n"))
   "Note texts the port and the prototype both read.")
 
 (defun techo-note-test-folder (kind &rest lines)
@@ -127,9 +129,12 @@ FIELDS is a plist.  No props: a Project and a Journal have none."
     value))
 
 (defun techo-note-test-pick (value)
-  "Return the shared fields of VALUE, as a plist."
-  (cl-loop for key in techo-note-test-fields append
-           (list key (plist-get value key))))
+  "Return the shared fields of VALUE, as a plist.
+Its parent last, when it has one, as the port's value has it (slice
+M3b3)."
+  (append (cl-loop for key in techo-note-test-fields append
+                   (list key (plist-get value key)))
+          (and (plist-get value :parent) (list :parent (plist-get value :parent)))))
 
 (ert-deftest techo-note-test-projects-a-note ()
   "A Note in normal form projects to its value, as the prototype reads it."
@@ -161,8 +166,8 @@ FIELDS is a plist.  No props: a Project and a Journal have none."
   "A text the slice cannot write back is refused, naming what it holds."
   (should (equal (mapcar (lambda (text)
                            (plist-get (techo-note-project text) :detail))
-                         (last techo-note-test-texts 6))
-                 '(local-text title-not-first "TECHO_PARENT" "TECHO_ID"
+                         (seq-subseq techo-note-test-texts 13 18))
+                 '(local-text title-not-first "TECHO_ID"
                               "TECHO_RELATED"
                               "TECHO_CONTENT_TYPE"))))
 
@@ -288,8 +293,8 @@ one line: with two, the drawer's last line was read as body and sent."
   "A Project file and a Journal file project to their kind, with no props.
 As the prototype reads them.  The server's value goes in, and the text
 projects back to it: the kind line kept, the title, the tags and the
-body changed, the line order as written.  A parent is still refused
-in a folder, as in a Note: the top level only (slice M3b2)."
+body changed, the line order as written.  A folder's parent is read
+as a Note's is (slice M3b3)."
   (dolist (kind '("project" "journal"))
     (let* ((text (techo-note-test-folder kind ":TECHO_TAGS: [\"winter\"]"
                                          ":TECHO_CONTENT_TYPE: text/org"))
@@ -313,7 +318,91 @@ in a folder, as in a Note: the top level only (slice M3b2)."
       (should (equal (techo-note-project
                       (techo-note-test-folder
                        kind ":TECHO_PARENT: [[id:019ae000-0000-7000-8000-000000000005]]"))
-                     '(:refused outside-slice :detail "TECHO_PARENT"))))))
+                     (list :value (techo-note-test-folder-value
+                                   kind :parent "019ae000-0000-7000-8000-000000000005")))))))
+
+;;;; A parent (slice M3b3)
+
+(defconst techo-note-test-parent "019ae000-0000-7000-8000-000000000005"
+  "A parent's node ID in these specs.")
+
+(defun techo-note-test-parented (line)
+  "Return a Note file whose drawer has LINE, a TECHO_PARENT line, or none."
+  (concat (if line (techo-note-test-drawer line) (techo-note-test-drawer))
+          "#+title: Plain\nWords.\n"))
+
+(defun techo-note-test-parented-value (&optional parent)
+  "Return what `techo-note-test-parented' projects to, under PARENT if any."
+  (append (list :id "019ae000-0000-7000-8000-000000000002" :kind "note" :title "Plain"
+                :body "Words.\n" :content-type :keep :tags :keep :props nil)
+          (and parent (list :parent parent))))
+
+(ert-deftest techo-note-test-a-parent-is-read ()
+  "Read TECHO_PARENT as a node ID: a link, titled or not, or a bare one.
+The ID alone is the value's `:parent', last; the description is
+display only.  None, or an empty line, is the top level, and the value
+has no `:parent' at all, as before the slice.  The prototype reads the
+same ID."
+  (dolist (line (list (concat ":TECHO_PARENT: [[id:" techo-note-test-parent "][Winter edition]]")
+                      (concat ":TECHO_PARENT: [[id:" techo-note-test-parent "]]")
+                      (concat ":TECHO_PARENT: " techo-note-test-parent)))
+    (should (equal (list line (techo-note-project (techo-note-test-parented line)))
+                   (list line (list :value (techo-note-test-parented-value
+                                            techo-note-test-parent)))))
+    (should (equal (list line (plist-get (plist-get (techo-body-project
+                                                     (techo-note-test-parented line))
+                                                    :value)
+                                         :parent))
+                   (list line techo-note-test-parent))))
+  (dolist (line '(nil ":TECHO_PARENT:"))
+    (should (equal (list line (techo-note-project (techo-note-test-parented line)))
+                   (list line (list :value (techo-note-test-parented-value))))))
+  (should (equal (techo-note-project (techo-note-test-parented
+                                      ":TECHO_PARENT: [[id:019AE000-0000-7000-8000-000000000005]]"))
+                 '(:refused parent-invalid
+                            :detail "[[id:019AE000-0000-7000-8000-000000000005]]"))))
+
+(ert-deftest techo-note-test-a-parent-is-written-with-its-title ()
+  "A parent goes in as `[[id:X][TITLE]]', TITLE the one given; else `[[id:X]]'.
+A new line goes last in the drawer.  A title Org's link cannot hold,
+with a `]', or none, writes the bare link.  The text projects back to
+the value."
+  (let ((value (techo-note-test-parented-value techo-note-test-parent))
+        (text (techo-note-test-parented nil)))
+    (dolist (case `(("Winter edition" ,(concat "[[id:" techo-note-test-parent "][Winter edition]]"))
+                    (nil ,(concat "[[id:" techo-note-test-parent "]]"))
+                    ("" ,(concat "[[id:" techo-note-test-parent "]]"))
+                    ("Odd ] title" ,(concat "[[id:" techo-note-test-parent "]]"))))
+      (let ((new (techo-note-inject text value (car case))))
+        (should (equal (list (car case) new)
+                       (list (car case)
+                             (list :text (techo-note-test-parented
+                                          (concat ":TECHO_PARENT: " (cadr case))))))))
+      (should (equal (techo-note-project (plist-get (techo-note-inject text value (car case)) :text))
+                     (list :value value))))))
+
+(ert-deftest techo-note-test-a-parent-line-is-kept-while-the-parent-is-the-same ()
+  "The line naming the same parent keeps its bytes, whatever its description.
+Another parent replaces the line where it is, with the title given; no
+parent takes the line out.  Only the parent changes: the rest of the
+file keeps its bytes."
+  (let* ((old (concat ":TECHO_PARENT: [[id:" techo-note-test-parent "][Old title]]"))
+         (text (techo-note-test-parented old))
+         (other "019ae000-0000-7000-8000-0000000000f0"))
+    (should (equal (techo-note-inject text (techo-note-test-parented-value techo-note-test-parent)
+                                      "New title")
+                   (list :text text)))
+    (should (equal (techo-note-inject (techo-note-test-parented
+                                       (concat ":TECHO_PARENT: " techo-note-test-parent))
+                                      (techo-note-test-parented-value techo-note-test-parent)
+                                      "New title")
+                   (list :text (techo-note-test-parented
+                                (concat ":TECHO_PARENT: " techo-note-test-parent)))))
+    (should (equal (techo-note-inject text (techo-note-test-parented-value other) "Spring")
+                   (list :text (techo-note-test-parented
+                                (concat ":TECHO_PARENT: [[id:" other "][Spring]]")))))
+    (should (equal (techo-note-inject text (techo-note-test-parented-value))
+                   (list :text (techo-note-test-parented nil))))))
 
 (ert-deftest techo-note-test-a-folder-s-techo-at-is-local ()
   "TECHO_AT in a Project's or a Journal's drawer is a local property.

@@ -2439,6 +2439,162 @@ its local trash, whole"
     (techo-sync-forget pr-file)
     (techo-sync-forget jr-file)))
 
+;;;; Parents at create (slice M3b3)
+
+(defun techo-e2e-write (name text)
+  "Write TEXT to the new file NAME in the test's directory; return its path."
+  (let ((file (techo-e2e-file name)))
+    (make-directory (file-name-directory file) t)
+    (let ((coding-system-for-write 'utf-8-unix)) (write-region text nil file nil 'silent))
+    file))
+
+(defun techo-e2e-enrol (file)
+  "Visit FILE, enrol it and close it; with its drawer, it is sent at once (O1)."
+  (with-current-buffer (find-file-noselect file)
+    (techo-sync-enrol)
+    (kill-buffer)))
+
+(defun techo-e2e-child-text (id parent title)
+  "Return a Note file's text for node ID with TITLE, under the folder PARENT."
+  (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: note\n:TECHO_PARENT: [[id:" parent
+          "][Winter edition]]\n:TECHO_CONTENT_TYPE: text/org\n:END:\n" (techo-e2e-plain-text title)))
+
+(defun techo-e2e-parents ()
+  "B1, the done-when; a kind refused at the command; a create found landed (M3b3).
+1. pp.org, a Project, and pc.org, a Note filed in it, both made here,
+each with its drawer, enrolled: each goes at once (O1).  The proxy
+holds the Project's create; the Note waits, naming it, and nothing of
+the Note reaches the proxy.  Released, the Project's create lands,
+then the Note's, once, carrying `parent'; the other device lists the
+Note under the Project.  2. A Project filed into a Journal is refused
+at the command: held, nothing of it reaches the proxy.  3. A create
+found landed: pf.org's create under pp.org is held at the proxy; the
+other device trashes pp.org; the client's own timeout sends the create
+again, and the server refuses it, `invalid_parent'.  Untrashed, the
+held copy is released and lands.  A retry meets a 412: the lookup
+finds the first copy, revision 1 is read under the parent it was sent
+with, then the head, and the Note rests made under pp.org, nothing
+more sent.  Then the files are forgotten."
+  (let* ((start (float-time)) (stamp (truncate (* 1000 (float-time))))
+         (pid (techo-sync-uuid stamp)) (cid (techo-sync-uuid (1+ stamp)))
+         (jid (techo-sync-uuid (+ 2 stamp))) (xid (techo-sync-uuid (+ 3 stamp)))
+         (fid (techo-sync-uuid (+ 4 stamp)))
+         (pfile (techo-e2e-write "pp.org" (techo-e2e-folder-text pid "project" "Winter edition")))
+         (cfile (techo-e2e-write "pc.org" (techo-e2e-child-text cid pid "Filed")))
+         (bodies nil) (mark nil) (wire nil)
+         (keep (lambda (request &rest _)
+                 (when (equal (plist-get request :method) "PUT")
+                   (push (cons (plist-get request :url)
+                               (json-parse-string (decode-coding-string (plist-get request :body)
+                                                                        'utf-8)
+                                                  :object-type 'alist))
+                         bodies)))))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (advice-add 'techo-sync--send :before keep)
+    (unwind-protect
+        (progn
+          ;; 1. B1: the Project's create held at the proxy; the Note waits on it.
+          (setq mark (techo-e2e-mark) wire (techo-e2e-wire))
+          (techo-e2e-control "hold" `((method . "PUT") (prefix . ,(concat "/v1/nodes/" pid))))
+          (techo-e2e-enrol pfile)
+          (techo-e2e-enrol cfile)
+          (techo-e2e-check "parents: the Note waits on the Project, naming it"
+            (and (eq (techo-sync-held (techo-sync-record cid)) 'waiting)
+                 (equal (techo-sync--waits-on (techo-sync-record cid)) pid)
+                 (= 1 (techo-e2e-told start "pc.org" " is waiting: Winter edition .*, its parent, \
+is not on the server yet")))
+            (techo-sync-record cid))
+          (techo-e2e-check "parents: nothing of the Note reaches the proxy while the Project's create \
+is held"
+            (cl-notany (lambda (e) (string-search cid (aref e 1)))
+                       (alist-get 'entries (techo-e2e-control "wire" `((since . ,wire)))))
+            (techo-e2e-control "wire" `((since . ,wire))))
+          (techo-e2e-control "release")
+          (techo-e2e-wait)
+          (let ((node (techo-e2e-node cid))
+                (listed (alist-get 'items (techo-http-json
+                                           (techo-e2e-other "GET" (concat "/v1/nodes?parent=" pid)))))
+                (puts (reverse bodies)))
+            (techo-e2e-check "parents: the Project's create lands, then the Note's, once"
+              (and (equal (techo-e2e-node-paths mark) '(("PUT" "/v1/nodes/ID" 201)
+                                                         ("PUT" "/v1/nodes/ID" 201)))
+                   (equal (mapcar (lambda (b) (car (last (split-string (car b) "/")))) puts)
+                          (list pid cid)))
+              (techo-e2e-node-paths mark) puts)
+            (techo-e2e-check "parents: the Note's create carries the Project as its parent; the \
+Project's none"
+              (and (equal (alist-get 'parent (cdr (nth 1 puts))) pid)
+                   (null (assq 'parent (cdr (nth 0 puts)))))
+              puts)
+            (techo-e2e-check "parents: the other device lists the Note under the Project"
+              (and (equal (alist-get 'parent node) pid)
+                   (seq-find (lambda (item) (equal (alist-get 'id item) cid)) listed)
+                   (equal (plist-get (plist-get (techo-sync-record cid) :base) :parent) pid))
+              node listed (techo-sync-record cid)))
+          ;; 2. A Project filed into a Journal: refused at the command.
+          (let ((jfile (techo-e2e-write "jj.org" (techo-e2e-folder-text jid "journal" "Diary")))
+                (xfile (techo-e2e-write "jx.org"
+                                        (concat ":PROPERTIES:\n:ID: " xid "\n:TECHO_KIND: project\n"
+                                                ":TECHO_PARENT: [[id:" jid "]]\n"
+                                                ":TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                                                (techo-e2e-plain-text "Inner")))))
+            (techo-e2e-enrol jfile)
+            (techo-e2e-wait)
+            (setq wire (techo-e2e-wire))
+            (techo-e2e-enrol xfile)
+            (techo-e2e-wait)
+            (techo-e2e-check "parents: a Project into a Journal is held at the command, nothing sent"
+              (and (eq (plist-get (techo-sync-precheck-hold (techo-sync-record xid)) :rule) 'parent-kind)
+                   (cl-notany (lambda (e) (string-search xid (aref e 1)))
+                              (alist-get 'entries (techo-e2e-control "wire" `((since . ,wire)))))
+                   (= 1 (techo-e2e-told start "jx.org" " is saved here but not sent: its parent, \
+Diary .*, is a journal, which cannot hold a project")))
+              (techo-sync-record xid))
+            (techo-sync-forget xfile)
+            (techo-sync-forget jfile))
+          ;; 3. A create found landed under its parent.
+          (let ((ffile (techo-e2e-write "pf.org" (techo-e2e-child-text fid pid "Landed")))
+                (sent (length techo-e2e-sent)))
+            (techo-e2e-control "hold" `((method . "PUT") (prefix . ,(concat "/v1/nodes/" fid))))
+            (setq mark (techo-e2e-mark))
+            (techo-e2e-enrol ffile)
+            (techo-e2e-check "found landed: the other device trashes pp.org while the create is held"
+              (eql (techo-e2e-put-away pid "trash") 200))
+            (techo-e2e-until "found landed: the create sent again is refused" 120
+                             (lambda () (eq (plist-get (techo-sync-record fid) :state) 'refused)))
+            (techo-e2e-check "found landed: the other device untrashes pp.org"
+              (eql (techo-e2e-put-away pid "untrash") 200))
+            (techo-e2e-control "release")
+            (techo-e2e-until "found landed: the held copy lands" 60
+                             (lambda () (eql (plist-get (techo-e2e-other "GET" (concat "/v1/nodes/" fid))
+                                                        :status)
+                                             200)))
+            (setq mark (techo-e2e-mark))
+            (techo-sync-retry ffile)
+            (techo-e2e-wait)
+            (let ((record (techo-sync-record fid)) (node (techo-e2e-node fid))
+                  (puts (seq-filter (lambda (s) (equal (nth 1 s) "PUT"))
+                                    (reverse (seq-take techo-e2e-sent (- (length techo-e2e-sent) sent))))))
+              (techo-e2e-check "found landed: the retry meets a 412; the lookup finds the first copy; \
+revision 1 is read, then the head"
+                (and (equal (techo-e2e-node-paths mark)
+                            (list '("PUT" "/v1/nodes/ID" 412) '("GET" "/v1/nodes/ID/revisions/1" 200)
+                                  '("GET" "/v1/nodes/ID" 200)))
+                     (member "/v1/requests/ID" (mapcar #'cadr (techo-e2e-since mark))))
+                (techo-e2e-since mark))
+              (techo-e2e-check "found landed: the Note rests made under pp.org, revision 1, nothing to send"
+                (and (eq (plist-get record :machine) 'upload) (eq (plist-get record :state) 'idle)
+                     (null (plist-get record :stopped)) (not (techo-sync-pending-p record))
+                     (equal (plist-get (plist-get record :base) :parent) pid)
+                     (equal (alist-get 'parent node) pid) (eql (alist-get 'revision node) 1)
+                     (= 3 (length puts)))
+                record node puts))
+            (techo-sync-forget ffile)))
+      (advice-remove 'techo-sync--send keep))
+    (techo-sync-forget cfile)
+    (techo-sync-forget pfile)))
+
 ;;;; The restore mark: a real techo restore
 
 (defun techo-e2e-append (name line)
@@ -3221,6 +3377,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-read-back)
     (techo-e2e-identity)
     (techo-e2e-folders)
+    (techo-e2e-parents)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)

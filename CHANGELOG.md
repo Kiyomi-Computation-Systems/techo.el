@@ -39,6 +39,14 @@ Note round trip against a disposable server (`make check-e2e`).
   not sent. When the Note is on the server again you are told, and
   the edit goes at your next save of it or `M-x techo-sync-resume`.
   If it is still in the trash then, it is held again, saying so.
+- A new Note or folder can be filed under a Project or Journal
+  with a `TECHO_PARENT` line. It is created after its parent, and
+  says what it is waiting for. A parent that is not synced here,
+  cannot hold it, is in the trash, is nested too deep or leads
+  back to the file itself is refused when you save, and the edit
+  is kept.
+- `M-x techo-sync-enrol` now sends a file with no unsaved edits at
+  once.
 - Project and Journal files sync as Notes do, at the top level.
   `C-u M-x techo-sync-enrol` asks which kind a new file is.
   Changing a synced file's `TECHO_KIND` stops it; put the kind
