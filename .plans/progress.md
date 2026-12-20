@@ -119,8 +119,8 @@ close-out under **Close-outs**, newest first.
   moving. M3b5 (2026-12-20): trashed folders shown. **M3b's exit
   passed on 2026-12-20.** M3c, Tasks and promotion: planned and
   decided on 2026-12-20, eleven slices. M3c1 (2026-12-20):
-  local-only text kept in place. **M3c2 is next:** a Task
-  heading in Org, pure.
+  local-only text kept in place. M3c2 (2026-12-20): a Task
+  heading in Org, pure. **M3c3 is next:** the node seam.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -252,6 +252,29 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c2: a Task heading in Org (2026-12-20)
+
+- **Delivers:** pure functions that list a file's Task headings,
+  read one, write one and splice it back
+  ([one-note.md](one-note.md#a-task-heading-in-org-m3c2)). The
+  shell does not call them yet. No model, table or trace changed.
+- **The review found no way for inject and splice to lose a
+  byte.** It reproduced four faults beside them: a new Task's
+  body could change the file's keywords, so another Task read as
+  another title and status; a heading enrolled over an Org ID
+  that is not v7 was left managed and stuck; a CR sent as title
+  text; a When of no form signalled.
+- **C2 narrowed** (told to the owner): the file's own drawer
+  settings are read, as Org inherits them.
+- **For M3c4:** project only the Tasks whose bytes changed; send
+  `closed` only for a finished Task; check a heading with
+  enrolment's refusals before writing.
+- **The gate:** `make check-slice` 839 s; the round trip 152 s
+  (559 checks); the two shorter kill trips 444 s.
+- **Under the gate:** build 52 minutes; review 17; fixes 22.
+- **Evidence:** 1,210 ERT tests; fifteen new shell mutants, each
+  killed by name.
 
 ### M3 slice M3c1: local-only text kept in place (2026-12-20)
 

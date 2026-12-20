@@ -29,7 +29,13 @@
 ;;   Local-only text, a LOGBOOK, a clock, a logged note, and C2's
 ;;   other log drawer and clocktable, is in no value since slice
 ;;   M3c1, and stays in place through every write by its anchors
-;;   (`techo-note--rebody').
+;;   (`techo-note--rebody').  Since slice M3c2 a Task is a heading in
+;;   a Task file, its node the heading's subtree: the file's managed
+;;   headings (`techo-note-file-nodes'), read by the file's own TODO
+;;   keywords and drawer settings (`techo-note-file-context'), each
+;;   projected and written
+;;   on its own (`techo-note-heading-project', `techo-note-heading-inject')
+;;   and put back with every byte outside it kept (`techo-note-splice').
 ;; - The local boundary, `.plans/local-boundary.el' (design
 ;;   `.plans/local-boundary.md'): the file's bytes read raw and decoded
 ;;   as strict UTF-8 (`techo-note-read'), and the worker's write
@@ -94,6 +100,31 @@
   "\\`[ \t]*\\(?:CLOSED\\|DEADLINE\\|SCHEDULED\\):"
   "A planning line, as Org's parser finds one: in any case.")
 
+(defconst techo-note--context-line-re
+  "^[ \t]*#\\+\\(?:TODO\\|SEQ_TODO\\|TYP_TODO\\|PROPERTY\\):"
+  "A keyword line that may set how a file's every node reads, in any case.
+Its TODO keywords, or a property every entry inherits.")
+
+(defconst techo-note--timestamp-re
+  (concat "\\`<\\([0-9]\\{4\\}\\)-\\([0-9]\\{2\\}\\)-\\([0-9]\\{2\\}\\)"
+          "\\(?: +[^]+0-9>\r\n -]+\\)?"
+          "\\(?: +\\([0-9]\\{1,2\\}\\):\\([0-9]\\{2\\}\\)\\(-[0-9]\\{1,2\\}:[0-9]\\{2\\}\\)?\\)?"
+          "\\(\\(?: +[.+-]+[0-9]+[hdwmy]\\(?:/[0-9]+[hdwmy]\\)?\\)*\\)>\\'")
+  "An active timestamp the contract reads: date, day, time, end, cookies.
+From `techo-body--timestamp-re'.")
+
+(defconst techo-note--day-names ["Sun" "Mon" "Tue" "Wed" "Thu" "Fri" "Sat"]
+  "Day names written into a new timestamp.  Org reads any.")
+
+(defcustom techo-wontdo-keywords '("CANCELLED")
+  "The done keywords that show a Task as won't-do, Techo's WONTDO.
+Any other done keyword shows DONE, and any other keyword, or none,
+TODO (body-contract.md, \"Task status\").  The first of them that is a
+done keyword of a Task's file is written for a Task marked won't-do on
+another device."
+  :type '(repeat string)
+  :group 'techo)
+
 (defconst techo-note--note-headings
   '("CLOSING NOTE %t" "State %-12s from %-12S %t" "Note taken on %t"
     "Rescheduled from %S on %t" "Not scheduled, was %S on %t"
@@ -147,22 +178,29 @@ From `techo-body-v7-p'."
   (string-trim title "[ \t]+" "[ \t]+"))
 
 (defun techo-note-normal (value)
-  "Return the VALUE of a file node as the projection gives it back.
+  "Return the VALUE of a node as the projection gives it back.
 The title loses spaces and tabs at its ends and the body ends in a
 newline.  From `techo-body-normal': a Note owns only the prop `at', a
-Project and a Journal none (slice M3b2)."
-  (let ((copy (copy-sequence value)))
+Project and a Journal none (slice M3b2).  A Task owns `status',
+`deadline' and `scheduled', in that order (slice M3c2); with no
+`status' it is TODO, as the guide's \"A Task\" makes one, for Techo
+keeps no member that only repeats a default (\"Props, by kind\")."
+  (let ((copy (copy-sequence value)) (props (plist-get value :props)))
     (plist-put copy :title (techo-note--normal-title (plist-get value :title)))
     (plist-put copy :body (techo-note--normal-body (plist-get value :body)))
     (when (plist-member value :props)
-      (plist-put copy :props (and (not (member (plist-get value :kind) '("project" "journal")))
-                                  (assq 'at (plist-get value :props))
-                                  (list (assq 'at (plist-get value :props))))))
+      (plist-put copy :props
+                 (pcase (plist-get value :kind)
+                   ((or "project" "journal") nil)
+                   ("task" (cons (cons 'status (or (alist-get 'status props) "TODO"))
+                                 (cl-loop for key in '(deadline scheduled)
+                                          when (alist-get key props) collect (assq key props))))
+                   (_ (and (assq 'at props) (list (assq 'at props)))))))
     copy))
 
-(defun techo-note--when-p (when)
-  "Return non-nil when WHEN is a When: a date, a local time or a moment.
-From `techo-body-when-form'."
+(defun techo-note--when-form (when)
+  "Return the form of the When WHEN: `date', `local' or `moment'.
+Nil when WHEN is none of the three.  From `techo-body-when-form'."
   (and
    (stringp when)
    (techo-note--match
@@ -180,7 +218,12 @@ From `techo-body-when-form'."
               (and (<= (string-to-number hour) 23)
                    (<= (string-to-number minute) 59)
                    (or (null second)
-                       (<= (string-to-number second) 59))))))))
+                       (<= (string-to-number second) 59))))
+          (cond ((null hour) 'date) ((null second) 'local) (t 'moment))))))
+
+(defun techo-note--when-p (when)
+  "Return non-nil when WHEN is a When: a date, a local time or a moment."
+  (and (techo-note--when-form when) t))
 
 ;;;; The drawer
 
@@ -264,9 +307,23 @@ kept as it is; a new property goes last.  From `techo-body--drawer-set'."
 
 ;;;; What Org reads
 
-(defun techo-note--local-drawers (drawer)
+(defun techo-note--drawer-names (log clock)
+  "Return the drawers a LOG_INTO_DRAWER LOG and a CLOCK_INTO_DRAWER CLOCK name.
+Each is a property's value, or nil.  As Org's functions
+`org-log-into-drawer' and `org-clock-into-drawer' read them: \"t\" is
+LOGBOOK, or the log drawer, and \"nil\" none, so neither names a drawer
+of its own; a clock's digits are a count, no name.  Any other value,
+not blank, is a drawer's name.  Unchanged in case."
+  (let ((named (lambda (name) (and (stringp name) (string-match-p "[^ \t]" name) name))))
+    (delq nil (list (and (not (member log '("t" "nil"))) (funcall named log))
+                    (and (not (member clock '("t" "nil")))
+                         (not (string-match-p "\\`[0-9]+\\'" (or clock "")))
+                         (funcall named clock))))))
+
+(defun techo-note--local-drawers (drawer &optional context)
   "Return the names, in upper case, of the drawers Org logs or clocks into.
-In a Note whose own property drawer is DRAWER.  LOGBOOK; the drawer
+In a node whose own property drawer is DRAWER, in a file whose context
+is CONTEXT (`techo-note-file-context').  LOGBOOK; the drawer
 `org-log-into-drawer' names, when it names one, and the one DRAWER's
 LOG_INTO_DRAWER property names, \"t\" being LOGBOOK and \"nil\" none,
 as Org's function `org-log-into-drawer' reads it (C2, slice M3c1); the
@@ -274,25 +331,23 @@ drawer `org-clock-into-drawer' names, when a string, and the one
 DRAWER's CLOCK_INTO_DRAWER names, \"t\" and \"nil\" being none of its
 own and digits a count, as Org's function `org-clock-into-drawer'
 reads it (M3c1's review).  Org clocks into the log drawer, or LOGBOOK,
-for any other value.  The settings' default values, never a buffer's
-own: what the projection reads is the same in every buffer.  No
-property is inherited, nor read from below the Note's drawer: only the
-node's own text names them.  Org finds a drawer by its name in any
-case."
+for any other value.  Then the drawers the file's own settings name,
+CONTEXT's `:drawers': its #+PROPERTY: lines and its file-level
+property drawer, which Org's every entry inherits (slice M3c2).  The
+settings' default values, never a buffer's own: what the projection
+reads is the same in every buffer.  A property on a heading above the
+node is not read: only the node's own text and its file's name them.
+Org finds a drawer by its name in any case."
   (let ((log (default-value 'org-log-into-drawer))
         (clock (default-value 'org-clock-into-drawer))
-        (own-log (techo-note--drawer-get drawer "LOG_INTO_DRAWER"))
-        (own-clock (techo-note--drawer-get drawer "CLOCK_INTO_DRAWER"))
         (named (lambda (name) (and (stringp name) (string-match-p "[^ \t]" name) name))))
     (delete-dups
      (mapcar #'upcase
-             (delq nil (list "LOGBOOK"
-                             (funcall named log)
-                             (and (not (member own-log '("t" "nil"))) (funcall named own-log))
-                             (funcall named clock)
-                             (and (not (member own-clock '("t" "nil")))
-                                  (not (string-match-p "\\`[0-9]+\\'" (or own-clock "")))
-                                  (funcall named own-clock))))))))
+             (delq nil (append (list "LOGBOOK" (funcall named log) (funcall named clock))
+                               (techo-note--drawer-names
+                                (techo-note--drawer-get drawer "LOG_INTO_DRAWER")
+                                (techo-note--drawer-get drawer "CLOCK_INTO_DRAWER"))
+                               (plist-get context :drawers)))))))
 
 (defun techo-note--spaced-re (text)
   "Return a regexp for TEXT, any run of spaces in it matching any run of them."
@@ -341,15 +396,17 @@ is none."
                      "\\|")
           "\\)"))
 
-(defun techo-note--org-read (text drawers)
-  "Return a vector: what Org takes each line of TEXT, a Note file, for.
+(defun techo-note--org-read (text drawers &optional own)
+  "Return a vector: what Org takes each line of TEXT, a node's, for.
 A line is nil, `local' or `title' (a title keyword).  Local text is a
 clock, a drawer Org logs or clocks into, one of DRAWERS, upper case
 \(`techo-note--local-drawers'), a clocktable dynamic block, or a logged
 note at a heading's log position (`techo-note--note-re').  Refuse a
-managed heading inside the Note.  From `techo-body--org-read', for a
-file and no Contact block; C2's log drawers, clocktable and note
-headings are slice M3c1's."
+managed heading inside the node.  OWN non-nil: TEXT is a heading's
+subtree, its first line the node's own heading, whose drawer is the
+node's (slice M3c2).  From `techo-body--org-read', with no Contact
+block; C2's log drawers, clocktable and note headings are slice
+M3c1's."
   (with-temp-buffer
     (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
     (insert text)
@@ -393,7 +450,8 @@ headings are slice M3c1's."
                                    'section)
                                (org-element-contents section)))
                 (open t))
-             (dolist (child children)
+             (dolist (child (and (not (and own (eql (org-element-property :begin headline) 1)))
+                                 children))
                (when (eq (org-element-type child)
                          'property-drawer)
                  (org-element-map child 'node-property
@@ -433,26 +491,34 @@ headings are slice M3c1's."
                    (_ (setq open nil)))))))))
       roles)))
 
-(defun techo-note--classify (text skip drawer)
+(defun techo-note--classify (text skip drawer &optional level context)
   "Sort the lines of TEXT after its first SKIP lines into elements.
 Each is (TYPE . LINE), TYPE being `body', `local' or `title' as Org
-reads the whole TEXT, DRAWER the Note's own property drawer, which
-may name its log and clock drawers (`techo-note--local-drawers').  From
-`techo-body--classify', for a file."
-  (let ((roles (techo-note--org-read text (techo-note--local-drawers drawer)))
+reads the whole TEXT, DRAWER the node's own property drawer, which
+may name its log and clock drawers, and CONTEXT its file's, whose
+settings may too (`techo-note--local-drawers').  LEVEL is the stars of
+the node's own heading when TEXT is its subtree (slice M3c2), nil for
+a file: a heading with no more stars is `not-a-subtree'.  A heading as
+deep as an inline task is `heading-too-deep'.  From
+`techo-body--classify'."
+  (let ((roles (techo-note--org-read text (techo-note--local-drawers drawer context) level))
         (index skip) out)
     (dolist (line (nthcdr skip (techo-note--lines text)))
-      (when (and (techo-note--match techo-note--heading-start-re
-                                    (techo-note--bare line))
-                 (>= (1- (match-end 0)) techo-note--inline-level))
-        (techo-note--refuse 'heading-too-deep (techo-note--bare line)))
+      (let ((stars (techo-note--heading-level line)))
+        (cond ((null stars))
+              ((<= stars (or level 0))
+               (techo-note--refuse 'not-a-subtree (techo-note--bare line)))
+              ((>= stars techo-note--inline-level)
+               (techo-note--refuse 'heading-too-deep (techo-note--bare line)))))
       (push (cons (or (aref roles index) 'body) line) out)
       (setq index (1+ index)))
     (nreverse out)))
 
 (defun techo-note--parse (text)
   "Parse TEXT, a Note file: its comment head, drawer and elements.
-From `techo-body--parse-file' and `techo-body--kind'."
+Its own #+PROPERTY: lines name local drawers too, as Org reads them
+\(`techo-note-file-context', slice M3c2); `:context' holds them.  From
+`techo-body--parse-file' and `techo-body--kind'."
   (let ((lines (techo-note--lines text)) head)
     (while (and lines
                 (techo-note--match techo-note--comment-re
@@ -476,8 +542,10 @@ From `techo-body--parse-file' and `techo-body--kind'."
                      '("task" "contact")) (techo-note--refuse 'kind-misplaced
                      kind)))
       ;; `reverse', not `nreverse': the head is counted just below.
-      (list :head (reverse head) :drawer drawer
-            :elements (techo-note--classify text (+ (length head) end 1) drawer)))))
+      (let ((context (techo-note-file-context text)))
+        (list :head (reverse head) :drawer drawer :context context
+              :elements (techo-note--classify text (+ (length head) end 1) drawer nil
+                                              context))))))
 
 (defun techo-note--render (doc)
   "Return the Note DOC as text."
@@ -581,23 +649,12 @@ in no value, and no limit since slice M3c1: it stays in the file
     (unless (or (member type '("text/org" :keep))
                 (techo-note--source-block-p lines))
       (techo-note--refuse 'foreign-body-malformed))
-    (let ((parent (funcall get "TECHO_PARENT")))
-      (unless (or (null parent) (equal parent "") (techo-note--parent-id parent))
-        (techo-note--refuse 'parent-invalid parent)))
-    (let ((tags (techo-note--tags (funcall get "TECHO_TAGS")))
-          (parent (funcall get "TECHO_PARENT")))
-      (dolist (key '("TECHO_RELATED" "TECHO_BLOCKS"))
-        (let ((links (funcall get key)))
-          (unless (or (null links) (equal links "") (techo-note--links-p links))
-            (techo-note--refuse 'links-invalid links))))
+    (let* ((fields (techo-note--fields get))
+           (tags (car fields)) (parent (cdr fields)))
       (unless (or (null at) (equal at "") (techo-note--when-p at))
         (techo-note--refuse 'when-invalid at))
       ;; The slice's own limits, after every contract rule.
-      (dolist (key '("TECHO_ID" "TECHO_RELATED" "TECHO_BLOCKS"))
-        (unless (member (funcall get key) '(nil "" "[]"))
-          (techo-note--refuse 'outside-slice key)))
-      (unless (member type '("text/org" :keep))
-        (techo-note--refuse 'outside-slice "TECHO_CONTENT_TYPE"))
+      (techo-note--limits get type)
       (when (and titles (not (eq (car (car elements)) 'title)))
         (techo-note--refuse 'outside-slice 'title-not-first))
       (append
@@ -616,10 +673,44 @@ in no value, and no limit since slice M3c1: it stays in the file
              :content-type type
              :tags tags
              :props (and at (not (equal at "")) (list (cons 'at at))))
-       ;; A parent last, and only when there is one: a value at the top
-       ;; level is as it was before slice M3b3.
-       (and parent (not (equal parent ""))
-            (list :parent (techo-note--parent-id parent)))))))
+       (techo-note--parent-field parent)))))
+
+(defun techo-note--fields (get)
+  "Return (TAGS . PARENT) from a node's drawer, read by GET, or refuse.
+GET returns a property's value by its key.  A TECHO_PARENT naming no
+node ID is `parent-invalid', a TECHO_TAGS that is no list of tags
+`tags-invalid', and a TECHO_RELATED or TECHO_BLOCKS that is no list
+of node IDs `links-invalid', in that order.  TAGS is as
+`techo-note--tags' reads it; PARENT is TECHO_PARENT as written, nil
+when absent.  A file node's and a heading's alike (slice M3c2)."
+  (let ((parent (funcall get "TECHO_PARENT")))
+    (unless (or (null parent) (equal parent "") (techo-note--parent-id parent))
+      (techo-note--refuse 'parent-invalid parent))
+    (let ((tags (techo-note--tags (funcall get "TECHO_TAGS"))))
+      (dolist (key '("TECHO_RELATED" "TECHO_BLOCKS"))
+        (let ((links (funcall get key)))
+          (unless (or (null links) (equal links "") (techo-note--links-p links))
+            (techo-note--refuse 'links-invalid links))))
+      (cons tags parent))))
+
+(defun techo-note--limits (get type)
+  "Refuse what the slice cannot write back in a node's drawer, read by GET.
+An enrolled Org ID (TECHO_ID), links (TECHO_RELATED, TECHO_BLOCKS) and
+a content TYPE that is not Org are `outside-slice', named in the
+detail.  Checked after every contract rule.  A file node's and a
+heading's alike (slice M3c2)."
+  (dolist (key '("TECHO_ID" "TECHO_RELATED" "TECHO_BLOCKS"))
+    (unless (member (funcall get key) '(nil "" "[]"))
+      (techo-note--refuse 'outside-slice key)))
+  (unless (member type '("text/org" :keep))
+    (techo-note--refuse 'outside-slice "TECHO_CONTENT_TYPE")))
+
+(defun techo-note--parent-field (parent)
+  "Return (:parent ID) for PARENT, a TECHO_PARENT value, or nil for none.
+A parent goes last in a value, and only when there is one: a value at
+the top level is as it was before slice M3b3."
+  (and parent (not (equal parent ""))
+       (list :parent (techo-note--parent-id parent))))
 
 (defun techo-note-project (text)
   "Read TEXT, a file node's, into a value: a Note's, a Project's or a Journal's.
@@ -675,51 +766,97 @@ From `techo-body--apply', for a Note whose title, if any, comes first."
                                         (cdr elements)))
                          (cons (cons 'title line) elements)))))
     ;; The properties the contract owns, in the prototype's order.
-    (let ((tags (plist-get value :tags)))
-      (unless (or (eq tags :keep) (equal tags (plist-get now :tags)))
-        (setq drawer (techo-note--drawer-set drawer "TECHO_TAGS"
-                                             (decode-coding-string
-                                              (json-serialize tags) 'utf-8)))))
-    (let ((parent (plist-get value :parent)))
-      (unless (equal parent (plist-get now :parent))
-        (setq drawer (techo-note--drawer-set drawer "TECHO_PARENT"
-                                             (and parent
-                                                  (techo-note--parent-line parent parent-title))))))
-    (unless (equal (plist-get value :props) (plist-get now :props))
-      (setq drawer
-            (techo-note--drawer-set drawer "TECHO_AT"
-                                    (alist-get 'at (plist-get value :props)))))
-    (let ((type (plist-get value :content-type)))
-      (unless (or (eq type :keep) (equal type (plist-get now :content-type)))
-        (setq drawer
-              (techo-note--drawer-set drawer "TECHO_CONTENT_TYPE" type))))
-    ;; The body.  Local-only text stays where it is, each run after the
-    ;; image of the line it followed (`techo-note--rebody'); with none,
-    ;; the body is every line but the title.
-    (let ((lines (techo-note--lines (plist-get value :body)))
-          (title (assq 'title elements)))
-      (unless (equal lines (techo-note--body-lines elements))
-        (let* ((meta (concat (apply #'concat (plist-get doc :head))
-                             (techo-note--drawer-render drawer)))
-               (checked (techo-note--classify (concat meta
-                                                      (apply #'concat lines))
-                                              (length
-                                               (techo-note--lines meta))
-                                              drawer)))
-          (when (assq 'local checked)
-            (techo-note--refuse 'body-local-syntax (cdr (assq 'local checked))))
-          (when (assq 'title checked)
-            (techo-note--refuse 'body-has-title (cdr (assq 'title checked)))))
-        (if (assq 'local elements)
-            (let ((rebodied (techo-note--rebody elements lines)))
-              (setq elements (car rebodied) expected (cdr rebodied)))
-          (setq elements (append (and title (list title))
-                                 (mapcar (lambda (line) (cons 'body line))
-                                         lines))
-                expected nil))))
+    (setq drawer (techo-note--apply-drawer drawer now value parent-title))
+    ;; The body.
+    (let ((rebodied (techo-note--apply-body
+                     elements (techo-note--lines (plist-get value :body))
+                     (concat (apply #'concat (plist-get doc :head))
+                             (techo-note--drawer-render drawer))
+                     drawer nil (plist-get doc :context))))
+      (when rebodied
+        (setq elements (car rebodied) expected (cdr rebodied))))
     (thread-first doc (plist-put :drawer drawer)
                   (plist-put :elements elements)
                   (plist-put :expected expected))))
+
+(defun techo-note--apply-drawer (drawer now value &optional parent-title)
+  "Return DRAWER with the properties the contract owns made VALUE's.
+NOW is the value DRAWER's node holds.  TECHO_TAGS, TECHO_PARENT, a
+Note's TECHO_AT and TECHO_CONTENT_TYPE, in the prototype's order; a
+line whose value is VALUE's already is kept as it is.  A parent other
+than NOW's is written as a link with PARENT-TITLE as its description
+\(`techo-note--parent-line').  A file node's and a heading's alike
+\(slice M3c2): a heading's TECHO_AT is local text."
+  (let ((tags (plist-get value :tags)))
+    (unless (or (eq tags :keep) (equal tags (plist-get now :tags)))
+      (setq drawer (techo-note--drawer-set drawer "TECHO_TAGS"
+                                           (decode-coding-string
+                                            (json-serialize tags) 'utf-8)))))
+  (let ((parent (plist-get value :parent)))
+    (unless (equal parent (plist-get now :parent))
+      (setq drawer (techo-note--drawer-set drawer "TECHO_PARENT"
+                                           (and parent
+                                                (techo-note--parent-line parent parent-title))))))
+  (when (equal (plist-get value :kind) "note")
+    (unless (equal (plist-get value :props) (plist-get now :props))
+      (setq drawer
+            (techo-note--drawer-set drawer "TECHO_AT"
+                                    (alist-get 'at (plist-get value :props))))))
+  (let ((type (plist-get value :content-type)))
+    (unless (or (eq type :keep) (equal type (plist-get now :content-type)))
+      (setq drawer
+            (techo-note--drawer-set drawer "TECHO_CONTENT_TYPE" type))))
+  drawer)
+
+(defun techo-note--apply-body (elements lines meta drawer &optional level context)
+  "Return (ELEMENTS . EXPECTED): ELEMENTS with their body lines made LINES.
+Nil when LINES are the body lines ELEMENTS hold already.  META is the
+node's text above ELEMENTS as it will be written, DRAWER its property
+drawer, LEVEL its heading's stars, nil for a file, and CONTEXT its
+file's (`techo-note-file-context'): LINES are read under them as Org
+would read them there.  A body Org would read as
+local-only text is refused, `body-local-syntax', and one holding a
+title keyword `body-has-title'.  Local-only text stays where it is,
+each run after the image of the line it followed (`techo-note--rebody'),
+EXPECTED each run as that says; with none, the body is every line but
+the title, and EXPECTED nil.  A file node's and a heading's alike
+\(slice M3c2)."
+  (unless (equal lines (techo-note--body-lines elements))
+    (let ((checked (techo-note--classify (concat meta (apply #'concat lines))
+                                         (length (techo-note--lines meta))
+                                         drawer level context)))
+      (when (assq 'local checked)
+        (techo-note--refuse 'body-local-syntax (cdr (assq 'local checked))))
+      (when (assq 'title checked)
+        (techo-note--refuse 'body-has-title (cdr (assq 'title checked)))))
+    (if (assq 'local elements)
+        (techo-note--rebody elements lines)
+      (cons (append (and (assq 'title elements) (list (assq 'title elements)))
+                    (mapcar (lambda (line) (cons 'body line)) lines))
+            nil))))
+
+(defun techo-note--read-back (want changed back)
+  "Refuse a write whose text does not read back as WANT, or move local text.
+CHANGED is the document written, its `:expected' the runs of local
+text it should hold (`techo-note--rebody'), or `:same'.  BACK is what
+the written text reads as: (:value VALUE :runs RUNS), or a refusal.
+Any refusal, or a field of WANT that VALUE does not hold, but one WANT
+leaves as `:keep', is `unrepresentable'; RUNS other than the expected
+ones are `local-anchor-lost'.  A file node's and a heading's alike
+\(slice M3c2)."
+  (cond ((plist-get back :refused)
+         (techo-note--refuse 'unrepresentable (plist-get back :refused)))
+        ((cl-loop for (key field) on want by #'cddr
+                  thereis
+                  (not (or (eq field :keep)
+                           (equal field
+                                  (plist-get (plist-get back :value)
+                                             key)))))
+         (techo-note--refuse 'unrepresentable :changed))
+        ;; Each run where it was, under the images of its headings.
+        ((not (or (eq (plist-get changed :expected) :same)
+                  (equal (plist-get back :runs) (plist-get changed :expected))))
+         (techo-note--refuse 'local-anchor-lost))))
 
 (defun techo-note-inject (text value &optional parent-title)
   "Write the Note VALUE into TEXT, the Note file's current text.
@@ -753,20 +890,8 @@ run of local text there joins the line put after it.  From
                    (let ((doc (techo-note--parse new)))
                      (list :value (techo-note--value doc)
                            :runs (techo-note--runs (plist-get doc :elements)))))))
-      (cond ((plist-get back :refused)
-             (techo-note--refuse 'unrepresentable (plist-get back :refused)))
-            ((cl-loop for (key field) on want by #'cddr
-                      thereis
-                      (not (or (eq field :keep)
-                               (equal field
-                                      (plist-get (plist-get back :value)
-                                                 key)))))
-             (techo-note--refuse 'unrepresentable :changed))
-            ;; Each run where it was, under the images of its headings.
-            ((not (or (eq (plist-get changed :expected) :same)
-                      (equal (plist-get back :runs) (plist-get changed :expected))))
-             (techo-note--refuse 'local-anchor-lost))
-            (t (list :text (techo-note--normal-body new)))))))
+      (techo-note--read-back want changed back)
+      (list :text (techo-note--normal-body new)))))
 
 (defun techo-note-enrol-text (text id &optional kind)
   "Return TEXT, a plain Org file, with a drawer for ID, of KIND.
@@ -1059,6 +1184,918 @@ text against.  From `techo-body--rebody'."
         (setq out (append (aref gaps j) out))
         (when (< j (length lines)) (push (cons 'body (aref lines j)) out)))
       (cons (nreverse out) (nreverse expected)))))
+
+;;;; A Task: a heading in a Task file (slice M3c2)
+
+;; A Task is a heading in a Task file, and its node the heading's
+;; subtree (body-contract.md, "A node in Org").  Its heading line is
+;; read by the file's own TODO keywords, its planning line gives its
+;; dates, and its body is the rest of the subtree with every heading
+;; made relative.  Local-only text is read and kept as a Note's is
+;; (slice M3c1), the heading's own drawer naming its log and clock
+;; drawers.  Pure, as the file node's functions are: Org's parser runs
+;; in a temporary buffer with no mode hook.
+
+(defconst techo-note--heading-kinds '("task" "contact")
+  "The kinds a managed heading holds; any other is a file's.")
+
+(defun techo-note--keyword-sets (values wontdo)
+  "Return the TODO keywords of a file whose keyword lines say VALUES.
+VALUES lists (KEY . VALUE) in the file's order, KEY \"TODO\",
+\"SEQ_TODO\" or \"TYP_TODO\".  As `org-set-regexps-and-options' reads
+them: the TYP_TODO lines first, then the others, each line a sequence
+of words; a \"|\" goes before the sequence's done keywords, and with
+none its last word is done; a fast-access key in parentheses is no
+part of a keyword.  With no line, the default value of
+`org-todo-keywords'.  `org-todo-setup-filter-hook' is not run.
+Return (:todo NOT-DONE :done DONE :wontdo WONTDO), each in Org's order
+with a keyword named twice once, DONE only those that are keywords of
+the file."
+  (let* ((of (lambda (key) (cl-loop for (k . v) in values when (equal k key) collect v)))
+         (sequences
+          (or (append (mapcar (lambda (value) (cons 'type (split-string value)))
+                              (funcall of "TYP_TODO"))
+                      (mapcar (lambda (value) (cons 'sequence (split-string value)))
+                              (append (funcall of "TODO") (funcall of "SEQ_TODO"))))
+              (let ((default (default-value 'org-todo-keywords)))
+                (if (not (stringp (car default)))
+                    default
+                  (list (cons (default-value 'org-todo-interpretation) default))))))
+         (all nil) (done nil))
+    (dolist (sequence sequences)
+      (let* ((words (cdr sequence)) (bar (member "|" words))
+             (names (mapcar (lambda (word)
+                              (string-match "^\\(.*?\\)\\(?:(\\([^!@/]\\)?.*?)\\)?$" word)
+                              (match-string 1 word))
+                            (remove "|" words))))
+        (setq all (append all names)
+              done (append done (if bar (org-remove-keyword-keys (cdr bar)) (last names))))))
+    (unless done (setq done (last all)))
+    (list :todo (seq-uniq (cl-remove-if (lambda (keyword) (member keyword done)) all))
+          :done (seq-uniq (cl-remove-if-not (lambda (keyword) (member keyword all)) done))
+          :wontdo wontdo)))
+
+(defun techo-note--context-lines (text)
+  "Return the keyword lines of TEXT that set how its nodes read, in order.
+A list of (KEY . VALUE): KEY \"TODO\", \"SEQ_TODO\", \"TYP_TODO\" or
+\"PROPERTY\", wherever Org reads such a keyword, not inside a block;
+VALUE as Org's parser gives it.  Org's parser looks only at a line that
+may be one (`techo-note--context-line-re'), in a temporary buffer whose
+mode hooks do not run: a text with none costs one regexp search."
+  (let ((lines nil))
+    (when (let ((case-fold-search t)) (string-match-p techo-note--context-line-re text))
+      (with-temp-buffer
+        (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+        (insert text)
+        (goto-char (point-min))
+        (let ((case-fold-search t) (org-element-use-cache nil))
+          (while (re-search-forward techo-note--context-line-re nil t)
+            (let ((element (org-element-at-point)))
+              (when (eq (org-element-type element) 'keyword)
+                (push (cons (org-element-property :key element)
+                            (org-element-property :value element))
+                      lines)))))))
+    (nreverse lines)))
+
+(defun techo-note--file-properties (lines)
+  "Return the properties a file's #+PROPERTY: LINES give it, an alist.
+LINES are as `techo-note--context-lines' gives them.  As
+`org-set-regexps-and-options' reads them: a key, blanks, then its
+value; a key named again takes the later value, and KEY+ adds to it
+after a space (`org--update-property-plist').  Keys in any case."
+  (let ((properties nil))
+    (pcase-dolist (`(,key . ,value) lines)
+      (when (and (equal key "PROPERTY") (string-match "\\(\\S-+\\)[ \t]+\\(.*\\)" value))
+        (let* ((name (match-string 1 value)) (new (match-string 2 value))
+               (adding (string-suffix-p "+" name))
+               (name (if adding (substring name 0 -1) name))
+               (old (assoc-string name properties t)))
+          (setq properties
+                (cons (cons name (if (and adding old) (concat (cdr old) " " new) new))
+                      (remq old properties))))))
+    properties))
+
+(defun techo-note--file-drawer-properties (text)
+  "Return the properties of TEXT's file-level property drawer, an alist.
+The drawer Org reads at the start of a file, after comment lines only,
+as a Note's (`techo-note--parse'); nil when there is none, or Org would
+not read it as one.  Keys in upper case."
+  (let ((lines (techo-note--lines text)))
+    (while (and lines (techo-note--match techo-note--comment-re (techo-note--bare (car lines))))
+      (setq lines (cdr lines)))
+    (when (and lines (techo-note--match techo-note--properties-re (techo-note--bare (car lines)) t))
+      (let ((drawer (catch 'techo-note-refused
+                      (let ((end (techo-note--drawer-end lines)))
+                        (and end (techo-note--drawer-parse (seq-take lines (1+ end))))))))
+        (and (not (plist-get drawer :refused))
+             (mapcar (lambda (entry) (cons (plist-get entry :key) (plist-get entry :value)))
+                     (plist-get drawer :entries)))))))
+
+(defun techo-note-file-context (text &optional wontdo)
+  "Return how the nodes of TEXT, an Org file, are read: its context.
+\(:todo NOT-DONE :done DONE :wontdo WONTDO :drawers DRAWERS).
+
+The TODO keywords are the file's own, from its #+TODO:, #+SEQ_TODO:
+and #+TYP_TODO: lines wherever Org reads such a keyword, not inside a
+block, else the default value of `org-todo-keywords'
+\(`techo-note--keyword-sets').  WONTDO is the done keywords that show a
+Task as won't-do, by default the default value of
+`techo-wontdo-keywords'.
+
+DRAWERS names, in upper case, the drawers the file's own settings
+have Org log or clock into, local text in its every node: the
+LOG_INTO_DRAWER and CLOCK_INTO_DRAWER its #+PROPERTY: lines give
+\(`techo-note--file-properties') and its file-level property drawer
+holds, which every entry inherits, read as `techo-note--drawer-names'
+reads them (slice M3c2).  A heading's own property is not the file's.
+
+A #+SETUPFILE: is not followed, nor are file-local variables or
+`org-global-properties' read.  Org's parser looks only at a line that
+may set any of this (`techo-note--context-lines').  Pure."
+  (let* ((lines (techo-note--context-lines text))
+         (properties (techo-note--file-properties lines))
+         (drawer (techo-note--file-drawer-properties text))
+         (get (lambda (alist key) (cdr (assoc-string key alist t)))))
+    (append (techo-note--keyword-sets (cl-remove "PROPERTY" lines :key #'car :test #'equal)
+                                      (or wontdo (default-value 'techo-wontdo-keywords)))
+            (list :drawers
+                  (seq-uniq
+                   (mapcar #'upcase
+                           (append (techo-note--drawer-names
+                                    (funcall get properties "LOG_INTO_DRAWER")
+                                    (funcall get properties "CLOCK_INTO_DRAWER"))
+                                   (techo-note--drawer-names
+                                    (funcall get drawer "LOG_INTO_DRAWER")
+                                    (funcall get drawer "CLOCK_INTO_DRAWER")))))))))
+
+;;;; The heading line, the planning line and dates
+
+(defun techo-note--heading-regexp (context)
+  "Return Org's complex heading regexp for the keywords of CONTEXT, a file's.
+`org-complex-heading-regexp' with the file's TODO keywords, for one
+line: stars, keyword, priority cookie, title, native tags.  From
+`techo-body--heading-regexp'."
+  (concat "\\`\\(\\*+\\)\\(?: +\\("
+          (regexp-opt (append (plist-get context :todo) (plist-get context :done)))
+          "\\)\\)?\\(?: +\\(\\[#.\\]\\)\\)?\\(?: +\\(.*?\\)\\)??"
+          "\\(?:[ \t]+\\(:[[:alnum:]_@#%:]+:\\)\\)?[ \t]*\\'"))
+
+(defun techo-note--title-end (bare)
+  "Return where the title of the heading line BARE, just matched, ends.
+The end of the regexp's title, before any carriage return that ends
+it: the line's CR is no title text, as Org's parser reads it and as
+the contract reads a title keyword."
+  (let ((end (match-end 4)))
+    (while (and (> end (match-beginning 4)) (eq (aref bare (1- end)) ?\r))
+      (setq end (1- end)))
+    end))
+
+(defun techo-note--heading (line context)
+  "Read the heading LINE, by the keywords of CONTEXT, a file's, into a plist.
+\(:line LINE :level STARS :keyword KEYWORD :priority COOKIE :title
+TITLE :tags TAGS), each part as written, nil when absent but the
+title, \"\" then.  Keywords in their case only, as Org reads them.  A
+carriage return ending the line is no part of the title; native tags
+before it are title text, as Org's parser reads them (slice M3c2's
+review).  From `techo-body--heading'."
+  (let ((bare (techo-note--bare line)))
+    (techo-note--match (techo-note--heading-regexp context) bare)
+    (list :line line :level (length (match-string 1 bare))
+          :keyword (match-string 2 bare) :priority (match-string 3 bare)
+          :title (if (match-beginning 4)
+                     (substring bare (match-beginning 4) (techo-note--title-end bare))
+                   "")
+          :tags (match-string 5 bare))))
+
+(defun techo-note--heading-set (head field new context)
+  "Return the heading HEAD with FIELD, `keyword' or `title', made NEW.
+Only that part of the line changes: a keyword goes after the stars, a
+title after the keyword and priority cookie, before native tags and
+any carriage return ending the line, which stay.  CONTEXT is the
+file's.  From `techo-body--heading-set'."
+  (let* ((line (plist-get head :line)) (bare (techo-note--bare line))
+         (group (if (eq field 'keyword) 2 4)))
+    (techo-note--match (techo-note--heading-regexp context) bare)
+    (let ((edited
+           (cond ((match-beginning group)
+                  (concat (substring bare 0 (match-beginning group)) new
+                          (substring bare (if (eq field 'title)
+                                              (techo-note--title-end bare)
+                                            (match-end group)))))
+                 ((equal new "") bare)
+                 (t (let ((at (or (and (eq field 'title) (or (match-end 3) (match-end 2)))
+                                  (match-end 1))))
+                      ;; A title goes before the tags; with none, the
+                      ;; line's trailing blanks go.
+                      (concat (substring bare 0 at) " " new
+                              (if (or (eq field 'keyword) (match-beginning 5))
+                                  (substring bare at)
+                                "")))))))
+      (techo-note--heading (concat edited (substring line (length bare))) context))))
+
+(defun techo-note--planning-parse (line)
+  "Read the planning LINE as (:indent :items :trail :eol), or refuse.
+Each item is (SEPARATOR KEY SPACE TIMESTAMP), as written.  A key in
+lower or mixed case, which Org's parser reads as none, a key given
+twice, and anything else on the line are `planning-unreadable'.  From
+`techo-body--planning-parse'."
+  (let* ((bare (techo-note--bare line))
+         (indent (progn (string-match "\\`[ \t]*" bare) (match-string 0 bare)))
+         (pos (length indent)) (items nil) (trail nil)
+         (case-fold-search t))
+    (while (not trail)
+      (if (and (string-match (concat "\\([ \t]*\\)\\(CLOSED\\|DEADLINE\\|SCHEDULED\\):"
+                                     "\\([ \t]*\\)\\(<[^>\n]*>\\|\\[[^]\n]*\\]\\)")
+                             bare pos)
+               (= (match-beginning 0) pos))
+          (let ((key (match-string 2 bare)))
+            (when (or (not (equal key (upcase key))) (assoc key (mapcar #'cdr items)))
+              (techo-note--refuse 'planning-unreadable bare))
+            (push (list (match-string 1 bare) key (match-string 3 bare) (match-string 4 bare))
+                  items)
+            (setq pos (match-end 0)))
+        (if (string-match "\\`[ \t]*\\'" (substring bare pos))
+            (setq trail (substring bare pos))
+          (techo-note--refuse 'planning-unreadable bare))))
+    (list :indent indent :items (nreverse items) :trail trail
+          :eol (substring line (length bare)))))
+
+(defun techo-note--planning-render (planning)
+  "Return the planning line PLANNING as text.
+From `techo-body--planning-render'."
+  (concat (plist-get planning :indent)
+          (mapconcat (lambda (item)
+                       (concat (nth 0 item) (nth 1 item) ":" (nth 2 item) (nth 3 item)))
+                     (plist-get planning :items) "")
+          (plist-get planning :trail) (plist-get planning :eol)))
+
+(defun techo-note--planning-item (planning key)
+  "Return PLANNING's item for KEY, or nil."
+  (cl-find key (plist-get planning :items) :key #'cadr :test #'equal))
+
+(defun techo-note--timestamp-parse (timestamp)
+  "Read the active TIMESTAMP as (WHEN END COOKIES), or nil.
+WHEN is a date or local time When; END is a time range's end, and
+COOKIES its repeater and warning, each kept as Org wrote them.  An
+impossible date or an hour past 23 is nil.  From
+`techo-body--timestamp-parse'."
+  (when (techo-note--match techo-note--timestamp-re timestamp)
+    (let ((year (string-to-number (match-string 1 timestamp)))
+          (month (string-to-number (match-string 2 timestamp)))
+          (day (string-to-number (match-string 3 timestamp)))
+          (hour (match-string 4 timestamp)) (minute (match-string 5 timestamp))
+          (end (or (match-string 6 timestamp) "")) (cookies (match-string 7 timestamp)))
+      (when (and (<= 1 month 12) (<= 1 day (date-days-in-month year month))
+                 (or (null hour)
+                     (and (<= (string-to-number hour) 23) (<= (string-to-number minute) 59))))
+        (list (if hour
+                  (format "%04d-%02d-%02dT%02d:%s" year month day (string-to-number hour) minute)
+                (format "%04d-%02d-%02d" year month day))
+              end cookies)))))
+
+(defun techo-note--timestamp-render (when end cookies)
+  "Return the active timestamp for the date or local WHEN.
+END follows the time when WHEN has one; COOKIES follow both.  The day
+name is English, as Org writes it.  From `techo-body--timestamp-render'."
+  (let ((year (string-to-number (substring when 0 4)))
+        (month (string-to-number (substring when 5 7)))
+        (day (string-to-number (substring when 8 10))))
+    (concat "<" (substring when 0 10) " "
+            (aref techo-note--day-names
+                  (decoded-time-weekday
+                   (decode-time (encode-time (list 0 0 12 day month year nil nil t)) t)))
+            (if (> (length when) 10) (concat " " (substring when 11 16) end) "")
+            cookies ">")))
+
+(defun techo-note--offset (seconds)
+  "Return SECONDS east of UTC as an offset like +0100."
+  (format "%s%02d%02d" (if (< seconds 0) "-" "+")
+          (/ (abs seconds) 3600) (/ (% (abs seconds) 3600) 60)))
+
+(defun techo-note--moment-local (moment zone)
+  "Return (LOCAL . OFFSET): the moment When MOMENT shown in ZONE.
+LOCAL is a local time When, to the minute; OFFSET is like +0100.  ZONE
+is as `decode-time' takes it: nil this device's zone, t UTC, an offset
+in seconds or a time zone rule.  From `techo-body--moment-local'."
+  (let* ((time (encode-time (list (string-to-number (substring moment 17 19))
+                                  (string-to-number (substring moment 14 16))
+                                  (string-to-number (substring moment 11 13))
+                                  (string-to-number (substring moment 8 10))
+                                  (string-to-number (substring moment 5 7))
+                                  (string-to-number (substring moment 0 4))
+                                  nil nil t)))
+         (local (decode-time time zone)))
+    (cons (format "%04d-%02d-%02dT%02d:%02d" (decoded-time-year local)
+                  (decoded-time-month local) (decoded-time-day local)
+                  (decoded-time-hour local) (decoded-time-minute local))
+          (techo-note--offset (decoded-time-zone local)))))
+
+(defun techo-note--moment-property (value)
+  "Read a moment property VALUE, \"MOMENT OFFSET\", as (MOMENT . SECONDS).
+Anything else is `when-invalid'.  From `techo-body--moment-property'."
+  (let ((parts (and value
+                    (techo-note--match
+                     "\\`\\(\\S-+\\) \\([+-]\\)\\([0-9]\\{2\\}\\)\\([0-5][0-9]\\)\\'" value)
+                    (mapcar (lambda (n) (match-string n value)) '(1 2 3 4)))))
+    (if (and parts (eq (techo-note--when-form (car parts)) 'moment))
+        (cons (car parts)
+              (* (if (equal (nth 1 parts) "-") -1 1)
+                 (+ (* 3600 (string-to-number (nth 2 parts)))
+                    (* 60 (string-to-number (nth 3 parts))))))
+      (techo-note--refuse 'when-invalid value))))
+
+;;;; Reading a Task
+
+(defun techo-note--relative (line level)
+  "Return LINE with LEVEL stars taken off when it is a heading."
+  (if (techo-note--heading-level line) (substring line level) line))
+
+(defun techo-note--absolute (line level)
+  "Return LINE with LEVEL stars put on when it is a heading."
+  (if (techo-note--heading-level line) (concat (make-string level ?*) line) line))
+
+(defun techo-note--parse-heading (text context)
+  "Parse TEXT, a managed heading's subtree, by its file's CONTEXT.
+Return (:heading HEAD :planning PLANNING :drawer DRAWER :kind KIND
+:level STARS :context CONTEXT :elements ELEMENTS), or refuse.  The
+heading line (`techo-note--heading'), then a planning line, then the
+property drawer a managed heading must have, then the elements as
+`techo-note--classify' sorts them, relative to the heading's stars,
+the local drawers being those the heading's own drawer and the
+file's CONTEXT name.
+Org's odd levels change nothing: stars are counted, not levels (C2).
+A heading as deep as an inline task is `heading-too-deep'.  A Note, a
+Project or a Journal is a file, never a heading (`kind-misplaced').  A
+Contact is outside the slice.  From `techo-body--parse-heading'."
+  (let* ((lines (techo-note--lines text))
+         (head (techo-note--heading (car lines) context))
+         (level (plist-get head :level))
+         (rest (cdr lines)) (planning nil))
+    (when (>= level techo-note--inline-level)
+      (techo-note--refuse 'heading-too-deep (techo-note--bare (car lines))))
+    (when (and rest (techo-note--match techo-note--planning-re (techo-note--bare (car rest)) t))
+      (setq planning (techo-note--planning-parse (car rest)) rest (cdr rest)))
+    (unless (and rest (techo-note--match techo-note--properties-re
+                                         (techo-note--bare (car rest)) t))
+      (techo-note--refuse 'not-managed))
+    (let* ((end (or (techo-note--drawer-end rest) (techo-note--refuse 'drawer-invalid)))
+           (drawer (techo-note--drawer-parse (seq-take rest (1+ end))))
+           (kind (techo-note--drawer-get drawer "TECHO_KIND")))
+      (cond ((null kind) (techo-note--refuse 'not-managed))
+            ((not (member kind '("note" "project" "journal" "task" "contact")))
+             (techo-note--refuse 'kind-unknown kind))
+            ((not (member kind techo-note--heading-kinds))
+             (techo-note--refuse 'kind-misplaced kind)))
+      (when (and planning (not (equal kind "task")))
+        (techo-note--refuse 'planning-not-task))
+      (when (equal kind "contact")
+        (techo-note--refuse 'outside-slice "contact"))
+      (list :heading head :planning planning :drawer drawer :kind kind :level level
+            :context context
+            :elements (techo-note--classify text (+ 2 end (if planning 1 0)) drawer level
+                                            context)))))
+
+(defun techo-note--heading-meta (doc)
+  "Return the text of the heading DOC above its elements.
+Its heading line, its planning line, and its property drawer."
+  (concat (plist-get (plist-get doc :heading) :line)
+          (if (plist-get doc :planning)
+              (techo-note--planning-render (plist-get doc :planning))
+            "")
+          (techo-note--drawer-render (plist-get doc :drawer))))
+
+(defun techo-note--status (keyword context)
+  "Return the Task status of the heading KEYWORD, by a file's CONTEXT.
+A done keyword of CONTEXT's in its WONTDO set is WONTDO, another done
+keyword DONE, and any other keyword, or none, TODO (decision 5)."
+  (cond ((not (member keyword (plist-get context :done))) "TODO")
+        ((member keyword (plist-get context :wontdo)) "WONTDO")
+        (t "DONE")))
+
+(defun techo-note--when-at (doc key)
+  "Return the When the heading DOC's planning line gives KEY, or nil.
+KEY is \"DEADLINE\" or \"SCHEDULED\".  A timestamp the contract cannot
+read is `planning-unreadable'.  While the TECHO_KEY property's moment
+shows as that timestamp at its offset, the When is the moment (F3).
+From `techo-body--when-at'."
+  (let* ((item (techo-note--planning-item (plist-get doc :planning) key))
+         (parsed (and item (or (techo-note--timestamp-parse (nth 3 item))
+                               (techo-note--refuse 'planning-unreadable (nth 3 item)))))
+         (moment (techo-note--drawer-get (plist-get doc :drawer) (concat "TECHO_" key))))
+    (when parsed
+      (or (and moment
+               (let ((stored (techo-note--moment-property moment)))
+                 (and (equal (car (techo-note--moment-local (car stored) (cdr stored)))
+                             (car parsed))
+                      (car stored))))
+          (car parsed)))))
+
+(defun techo-note--heading-value (doc)
+  "Return the value of the Task in the heading DOC, or refuse.
+As a file node's (`techo-note--value'), in the prototype's order: the
+ID, a title keyword in the subtree (`body-has-title', where it would
+be the file's title), the drawer's fields; then the slice's limits.
+Its title is the heading's, without keyword, priority cookie or
+native tags, which are local text (F1); its body the rest of the
+subtree with every heading made relative.  Its props are `status'
+from the keyword, then `deadline' and `scheduled' from the planning
+line, each when it has one.  `CLOSED:' is local text (decision 6).
+From `techo-body--value', for a heading."
+  (let* ((drawer (plist-get doc :drawer))
+         (elements (plist-get doc :elements))
+         (get (lambda (key) (techo-note--drawer-get drawer key)))
+         (head (plist-get doc :heading))
+         (org-id (or (funcall get "ID") (techo-note--refuse 'no-id)))
+         (id (or (funcall get "TECHO_ID") org-id))
+         (lines (mapcar (lambda (line) (techo-note--relative line (plist-get doc :level)))
+                        (techo-note--body-lines elements)))
+         (type (techo-note--content-type (funcall get "TECHO_CONTENT_TYPE"))))
+    (unless (techo-note-v7-p id) (techo-note--refuse 'id-not-v7 id))
+    (when (assq 'title elements)
+      (techo-note--refuse 'body-has-title (cdr (assq 'title elements))))
+    (unless (or (member type '("text/org" :keep))
+                (techo-note--source-block-p lines))
+      (techo-note--refuse 'foreign-body-malformed))
+    (let* ((fields (techo-note--fields get))
+           (deadline (techo-note--when-at doc "DEADLINE"))
+           (scheduled (techo-note--when-at doc "SCHEDULED")))
+      (techo-note--limits get type)
+      (append
+       (list :id id :kind (plist-get doc :kind)
+             :title (techo-note--normal-title (plist-get head :title))
+             :body (techo-note--normal-body (apply #'concat lines))
+             :content-type type
+             :tags (car fields)
+             :props (append (list (cons 'status (techo-note--status
+                                                 (plist-get head :keyword)
+                                                 (plist-get doc :context))))
+                            (and deadline (list (cons 'deadline deadline)))
+                            (and scheduled (list (cons 'scheduled scheduled)))))
+       (techo-note--parent-field (cdr fields))))))
+
+(defun techo-note--subtree-level (text start end)
+  "Return the stars of the heading at START when START to END is its subtree.
+In TEXT: START begins a heading line, every other heading before END
+has more stars, and END is TEXT's end or begins a heading with no
+more.  Nil otherwise."
+  (let ((line (lambda (at) (substring text at (or (string-search "\n" text at) (length text))))))
+    (when-let* ((level (and (<= 0 start) (< start end) (<= end (length text))
+                            (or (= start 0) (eq (aref text (1- start)) ?\n))
+                            (techo-note--heading-level (funcall line start)))))
+      (and (let ((pos start) (inside t))
+             (while (and inside (setq pos (string-search "\n*" text pos)) (< (1+ pos) end))
+               (let ((stars (techo-note--heading-level (funcall line (1+ pos)))))
+                 (when (and stars (<= stars level)) (setq inside nil)))
+               (setq pos (1+ pos)))
+             inside)
+           (or (= end (length text))
+               (and (eq (aref text (1- end)) ?\n)
+                    (let ((stars (techo-note--heading-level (funcall line end))))
+                      (and stars (<= stars level)))))
+           level))))
+
+(defun techo-note-heading-project (text start end &optional context)
+  "Read the Task heading from START to END of TEXT, a Task file's, into a value.
+Return (:value VALUE), or (:refused RULE :detail DETAIL).  START and
+END are the heading's subtree, as `techo-note-file-nodes' gives them;
+any other bounds are `not-a-subtree'.  CONTEXT is the file's
+\(`techo-note-file-context'), read from TEXT when nil.  VALUE is a
+plist of :id :kind :title :body :content-type :tags :props, as a file
+node's, and :parent last when TECHO_PARENT names one.  :kind is
+\"task\"; :props is ((status . STATUS)), then (deadline . WHEN) and
+\(scheduled . WHEN) when the planning line has them.  Nothing local is
+in it: the keyword, the priority cookie, native tags, `CLOSED:', a
+timestamp's repeater, warning and range end, other properties, and
+local-only text.  From `techo-body-project', for a heading."
+  (catch 'techo-note-refused
+    (unless (techo-note--subtree-level text start end)
+      (techo-note--refuse 'not-a-subtree))
+    (let ((context (or context (techo-note-file-context text))))
+      (list :value (techo-note--heading-value
+                    (techo-note--parse-heading (substring text start end) context))))))
+
+;;;; Writing a value into a Task
+
+(defun techo-note--first-keyword (status context)
+  "Return the first keyword of a file's CONTEXT showing STATUS, or refuse.
+The first not-done keyword for TODO, the first done keyword not in the
+WONTDO set for DONE, the first of the WONTDO set that is a done
+keyword for WONTDO; with none, `no-todo-keyword', `no-done-keyword' or
+`no-wontdo-keyword'.  A status that is none of the three is
+`unrepresentable'.  From `techo-body--first-keyword'."
+  (let ((done (plist-get context :done)) (wontdo (plist-get context :wontdo)))
+    (pcase status
+      ("TODO" (or (car (plist-get context :todo)) (techo-note--refuse 'no-todo-keyword)))
+      ("DONE" (or (cl-find-if-not (lambda (keyword) (member keyword wontdo)) done)
+                  (techo-note--refuse 'no-done-keyword)))
+      ("WONTDO" (or (cl-find-if (lambda (keyword) (member keyword done)) wontdo)
+                    (techo-note--refuse 'no-wontdo-keyword)))
+      (_ (techo-note--refuse 'unrepresentable :status)))))
+
+(defun techo-note--keyword-for (status keyword context)
+  "Return the keyword for STATUS: KEYWORD itself when showing STATUS already.
+So NEXT stays for TODO, and a heading with no keyword stays without
+one.  Otherwise the first that shows it (`techo-note--first-keyword').
+CONTEXT is the file's.  From `techo-body--keyword-for'."
+  (if (equal (techo-note--status keyword context) status)
+      keyword
+    (techo-note--first-keyword status context)))
+
+(defun techo-note--set-when (doc key when zone)
+  "Return the heading DOC with its planning line's KEY showing the When WHEN.
+WHEN nil removes that timestamp, and the line when none is left.  A
+timestamp whose When is WHEN already is kept as written; another is
+replaced, keeping its repeater and warning, and its range end while it
+has a time; a new one goes at the end of the line, or on a new line
+right after the heading.  A moment is shown as the local time in ZONE
+\(`techo-note--moment-local') and kept whole in the TECHO_KEY property;
+a stale one goes.  `CLOSED:' is never touched.  From
+`techo-body--set-when'."
+  (let ((now (techo-note--when-at doc key))
+        (property (concat "TECHO_" key)))
+    (cond
+     ((and (equal now when)
+           (or (eq (techo-note--when-form when) 'moment)
+               (null (techo-note--drawer-get (plist-get doc :drawer) property))))
+      doc)
+     ;; The planning line shows WHEN already; its moment property is stale.
+     ((equal now when)
+      (plist-put doc :drawer (techo-note--drawer-set (plist-get doc :drawer) property nil)))
+     (t
+      (let* ((planning (or (plist-get doc :planning)
+                           (list :indent "" :items nil :trail "" :eol "\n")))
+             (item (techo-note--planning-item planning key))
+             (old (and item (techo-note--timestamp-parse (nth 3 item))))
+             (moment (and when (eq (techo-note--when-form when) 'moment)
+                          (techo-note--moment-local when zone)))
+             (stamp (and when (techo-note--timestamp-render
+                               (if moment (car moment) when)
+                               (or (nth 1 old) "") (or (nth 2 old) ""))))
+             (items (plist-get planning :items)))
+        (setq items (cond ((null when) (remq item items))
+                          (item (mapcar (lambda (i)
+                                          (if (eq i item) (list (nth 0 i) (nth 1 i) (nth 2 i) stamp) i))
+                                        items))
+                          (t (append items (list (list (if items " " "") key " " stamp))))))
+        (when (and items (not (equal (caar items) "")))
+          (setq items (cons (cons "" (cdar items)) (cdr items))))
+        (thread-first doc
+                      (plist-put :planning (and items (plist-put (copy-sequence planning)
+                                                                 :items items)))
+                      (plist-put :drawer (techo-note--drawer-set
+                                          (plist-get doc :drawer) property
+                                          (and moment (concat when " " (cdr moment)))))))))))
+
+(defun techo-note--heading-apply (doc value zone &optional parent-title)
+  "Return the heading DOC changed to hold the Task VALUE.
+Only what VALUE changes: the title's span of the heading line, the
+keyword only when it does not show VALUE's status already, the
+planning line's timestamps one by one and their moments shown in
+ZONE, the properties the contract owns (`techo-note--apply-drawer',
+PARENT-TITLE a new parent's description), and the body with its
+headings made absolute (`techo-note--apply-body').  A `deadline' or
+`scheduled' that is no When is `when-invalid'.  An incoming status
+never adds, changes or removes `CLOSED:' (decision 6).  Its `:expected'
+is as `techo-note--apply''s.  From `techo-body--apply', for a Task."
+  (let* ((context (plist-get doc :context))
+         (now (techo-note--heading-value doc))
+         (props (plist-get value :props))
+         (level (plist-get doc :level))
+         (expected :same))
+    (unless (and (equal (plist-get now :id) (plist-get value :id))
+                 (equal (plist-get now :kind) (plist-get value :kind)))
+      (techo-note--refuse 'identity-mismatch))
+    ;; The guide's three forms only: no timestamp shows another.
+    (dolist (key '(deadline scheduled))
+      (let ((when (alist-get key props)))
+        (unless (or (null when) (techo-note--when-form when))
+          (techo-note--refuse 'when-invalid when))))
+    (unless (equal (plist-get now :title) (plist-get value :title))
+      (setq doc (plist-put doc :heading (techo-note--heading-set
+                                         (plist-get doc :heading) 'title
+                                         (plist-get value :title) context))))
+    (let* ((head (plist-get doc :heading))
+           (keyword (techo-note--keyword-for (alist-get 'status props)
+                                             (plist-get head :keyword) context)))
+      (unless (equal keyword (plist-get head :keyword))
+        (setq doc (plist-put doc :heading (techo-note--heading-set head 'keyword keyword context)))))
+    (setq doc (techo-note--set-when doc "DEADLINE" (alist-get 'deadline props) zone))
+    (setq doc (techo-note--set-when doc "SCHEDULED" (alist-get 'scheduled props) zone))
+    (setq doc (plist-put doc :drawer (techo-note--apply-drawer (plist-get doc :drawer)
+                                                               now value parent-title)))
+    (let ((rebodied (techo-note--apply-body
+                     (plist-get doc :elements)
+                     (mapcar (lambda (line) (techo-note--absolute line level))
+                             (techo-note--lines (plist-get value :body)))
+                     (techo-note--heading-meta doc) (plist-get doc :drawer) level context)))
+      (when rebodied
+        (setq doc (plist-put doc :elements (car rebodied)) expected (cdr rebodied))))
+    (plist-put doc :expected expected)))
+
+(defun techo-note--context-kept (text start end subtree)
+  "Refuse SUBTREE, to replace START to END of TEXT, for a change of context.
+A #+TODO:, #+SEQ_TODO:, #+TYP_TODO: or #+PROPERTY: line in a body is
+the whole file's (`techo-note-file-context'): one that came in, went
+or changed could change what every other heading's keyword reads as,
+and so its status, or which of its drawers are local text.  With
+SUBTREE in place, the file's TODO keywords must be as they are now, or
+the write is `unrepresentable', the detail `:keywords', and so must
+the drawers its settings name, or the detail is `:drawers'."
+  (when (let ((case-fold-search t))
+          (or (string-match-p techo-note--context-line-re subtree)
+              (string-match-p techo-note--context-line-re (substring text start end))))
+    (let ((was (techo-note-file-context text))
+          (now (techo-note-file-context
+                (concat (substring text 0 start) subtree (substring text end)))))
+      (unless (and (equal (plist-get was :todo) (plist-get now :todo))
+                   (equal (plist-get was :done) (plist-get now :done)))
+        (techo-note--refuse 'unrepresentable :keywords))
+      (unless (equal (plist-get was :drawers) (plist-get now :drawers))
+        (techo-note--refuse 'unrepresentable :drawers)))))
+
+(defun techo-note-heading-inject (text start end value &optional parent-title zone context)
+  "Write the Task VALUE into the heading from START to END of TEXT, a Task file.
+Return (:text SUBTREE :hash HASH), SUBTREE the heading's new subtree,
+ending in a newline, and HASH the SHA-256 of the bytes it replaces
+\(`techo-note-node-hash'), for `techo-note-splice' to put SUBTREE in
+only over them; or (:refused RULE :detail DETAIL).  START and END are
+as `techo-note-heading-project' takes them, and CONTEXT the file's,
+read from TEXT when nil.  Only what VALUE changes is written
+\(`techo-note--heading-apply'): the keyword only when the present one
+does not show VALUE's status, which `no-todo-keyword',
+`no-done-keyword' or `no-wontdo-keyword' refuse when no keyword shows
+it; the planning timestamps one by one, with their repeaters,
+warnings and range ends kept, and a moment shown in ZONE, this
+device's when nil, beside its TECHO_DEADLINE or TECHO_SCHEDULED, a
+When of no form `when-invalid'; the title's span, the priority cookie,
+native tags and a carriage return ending the line kept; a new parent
+as `[[id:X][PARENT-TITLE]]'; the body with its headings put under the
+heading, never beside it, and its local-only text kept in place by its
+anchors, as a Note's (`techo-note-inject').  `CLOSED:' is never added,
+changed or removed.  SUBTREE projects back to VALUE, normalised, or it
+is refused, `unrepresentable'; so is one that changes the file's
+context (`techo-note--context-kept').  From `techo-body-inject', for a
+heading."
+  (catch 'techo-note-refused
+    (cond ((string-search "\n" (plist-get value :title))
+           (techo-note--refuse 'unrepresentable :title))
+          ((or (string-search "\0" (plist-get value :title))
+               (string-search "\0" (plist-get value :body)))
+           (techo-note--refuse 'unrepresentable :nul)))
+    (unless (techo-note--subtree-level text start end)
+      (techo-note--refuse 'not-a-subtree))
+    (let* ((context (or context (techo-note-file-context text)))
+           (want (techo-note-normal value))
+           (changed (techo-note--heading-apply
+                     (techo-note--parse-heading
+                      (techo-note--normal-body (substring text start end)) context)
+                     want zone parent-title))
+           (new (techo-note--normal-body (concat (techo-note--heading-meta changed)
+                                                 (mapconcat #'cdr (plist-get changed :elements) ""))))
+           (back (catch 'techo-note-refused
+                   (let ((doc (techo-note--parse-heading new context)))
+                     (list :value (techo-note--heading-value doc)
+                           :runs (techo-note--runs (plist-get doc :elements)))))))
+      (techo-note--read-back want changed back)
+      (techo-note--context-kept text start end new)
+      (list :text new :hash (techo-note-node-hash text start end)))))
+
+(defun techo-note--context-line-p (line)
+  "Return non-nil for LINE, (KEY . VALUE), a setting of how its file's nodes read.
+A TODO keyword line, or a #+PROPERTY: line for LOG_INTO_DRAWER or
+CLOCK_INTO_DRAWER, in any case, with a + or none."
+  (or (not (equal (car line) "PROPERTY"))
+      (let ((case-fold-search t))
+        (string-match-p "\\`\\(?:LOG\\|CLOCK\\)_INTO_DRAWER\\+?\\(?:[ \t]\\|\\'\\)" (cdr line)))))
+
+(defun techo-note-heading-new (value level context &optional parent-title zone)
+  "Return the text of a new Task heading at LEVEL stars holding VALUE.
+\(:text SUBTREE), or (:refused RULE :detail DETAIL).  Its keyword is
+the first keyword of CONTEXT, a file's, that shows VALUE's status, so
+a TODO Task shows as `* TODO'; its drawer holds its ID and kind, then
+what `techo-note-heading-inject' writes, PARENT-TITLE and ZONE as that
+takes them.  The heading goes into a file it is not in yet, so a body
+holding a line that would set how the file's other nodes read, as Org
+reads one (`techo-note--context-lines'), is refused, `unrepresentable':
+a TODO keyword line, the detail `:keywords', or a #+PROPERTY: line for
+LOG_INTO_DRAWER or CLOCK_INTO_DRAWER, the detail `:drawers'.  From
+`techo-body--fresh'."
+  (catch 'techo-note-refused
+    (let* ((fresh (concat (make-string level ?*) " "
+                          (techo-note--first-keyword
+                           (or (alist-get 'status (plist-get value :props)) "TODO") context)
+                          " \n:PROPERTIES:\n:ID: " (plist-get value :id)
+                          "\n:TECHO_KIND: " (plist-get value :kind) "\n:END:\n"))
+           (new (techo-note-heading-inject fresh 0 (length fresh) value parent-title zone
+                                           context))
+           (line (and (plist-get new :text)
+                      (seq-find #'techo-note--context-line-p
+                                (techo-note--context-lines (plist-get new :text))))))
+      (when line
+        (techo-note--refuse 'unrepresentable
+                            (if (equal (car line) "PROPERTY") :drawers :keywords)))
+      (if (plist-get new :text) (list :text (plist-get new :text)) new))))
+
+;;;; A Task file's headings
+
+(defun techo-note--managed (lines)
+  "Return (KIND . ID) of the heading LINES start with, when it is managed.
+Managed is a property drawer, as Org reads one, that holds
+TECHO_KIND: right after the heading, or after its planning line, a
+`:PROPERTIES:' line, property lines, then `:END:', in any case.  ID is
+TECHO_ID, else ID, as written, or nil when it has neither.  Nil for
+any other heading.  From `techo-body--heading-id'."
+  (let ((rest (cdr lines)) (keys nil) (closed nil))
+    (when (and rest (techo-note--match techo-note--planning-re (techo-note--bare (car rest)) t))
+      (setq rest (cdr rest)))
+    (when (and rest (techo-note--match techo-note--properties-re (techo-note--bare (car rest)) t))
+      (setq rest (cdr rest))
+      (while (and rest (not closed))
+        (let ((bare (techo-note--bare (car rest))))
+          (cond ((techo-note--match techo-note--end-re bare t) (setq closed 'end))
+                ((techo-note--match techo-note--property-re bare)
+                 (push (cons (upcase (match-string 2 bare)) (or (match-string 4 bare) "")) keys))
+                (t (setq closed 'broken))))
+        (setq rest (cdr rest)))
+      (setq keys (nreverse keys))
+      (and (eq closed 'end) (assoc "TECHO_KIND" keys)
+           (cons (cdr (assoc "TECHO_KIND" keys))
+                 (cdr (or (assoc "TECHO_ID" keys) (assoc "ID" keys))))))))
+
+(defun techo-note-file-nodes (text)
+  "List the managed headings of TEXT, a Task file's, in order.
+Each is (:id ID :kind KIND :level STARS :start START :end END :twice
+TWICE).  A heading is managed when its own property drawer, as Org
+reads it, has TECHO_KIND (`techo-note--managed'); ID is TECHO_ID, else
+ID, nil when it has neither, which its projection refuses.  KIND is as
+written.  STARS counts the heading's stars, whatever Org's odd levels.
+START and END are character offsets in TEXT of the heading's subtree:
+from the start of its heading line up to the start of the next heading
+with as many stars or fewer, or TEXT's end.  So the subtree takes the
+blank lines and text before that heading, as Org's does, two adjacent
+Tasks share no character and leave none between them, and the text
+before the first heading and under unmanaged headings that hold no
+Task is no node's.  A managed heading inside another is listed with
+it: the outer one's projection refuses it, `nested-managed' (F5).
+TWICE is non-nil when another heading in TEXT has the same ID, a
+yanked copy: both are listed, and neither is chosen.  Pure."
+  (let ((pos 0) (rest (techo-note--lines text)) (heads nil) (ids (make-hash-table :test #'equal)))
+    (while rest
+      (let ((level (techo-note--heading-level (car rest))))
+        (when level (push (list level pos rest) heads)))
+      (setq pos (+ pos (length (car rest))) rest (cdr rest)))
+    (setq heads (nreverse heads))
+    (let ((nodes (cl-loop for tail on heads
+                          for (level start lines) = (car tail)
+                          for managed = (techo-note--managed lines)
+                          when managed
+                          collect (list :id (cdr managed) :kind (car managed) :level level
+                                        :start start
+                                        :end (or (cl-loop for (other at) in (cdr tail)
+                                                          when (<= other level) return at)
+                                                 (length text))))))
+      (dolist (node nodes)
+        (when (plist-get node :id)
+          (puthash (plist-get node :id) (1+ (gethash (plist-get node :id) ids 0)) ids)))
+      (mapcar (lambda (node)
+                (append node (list :twice (> (gethash (plist-get node :id) ids 0) 1))))
+              nodes))))
+
+(defun techo-note-splice (text start end subtree &optional expected)
+  "Return TEXT with the subtree from START to END made SUBTREE.
+\(:text NEW :start START :end NEW-END), NEW-END where SUBTREE ends in
+NEW, or (:refused RULE :detail nil).  Every character outside the
+subtree is kept: NEW is TEXT's first START characters, SUBTREE, then
+TEXT from END on.  START to END must be a heading's whole subtree in
+TEXT, and START to NEW-END one in NEW at the same stars, so the heading
+after it, a sibling's, is untouched and no line of SUBTREE escapes it:
+else `not-a-subtree'.  EXPECTED, when given, is what the subtree held
+when SUBTREE was made from it: its bytes, as `techo-note-node-bytes'
+gives them, or their SHA-256, as `techo-note-node-hash' and
+`techo-note-heading-inject' give it.  A subtree that holds anything
+else now changed since, and would lose that change: it is refused,
+`changed-underneath'.  The node's own bytes are then
+`techo-note-node-bytes' of NEW, START and NEW-END."
+  (catch 'techo-note-refused
+    (let ((level (or (techo-note--subtree-level text start end)
+                     (techo-note--refuse 'not-a-subtree)))
+          (new (concat (substring text 0 start) subtree (substring text end)))
+          (new-end (+ start (length subtree))))
+      (unless (or (null expected)
+                  (equal expected (if (string-match-p "\\`[0-9a-f]\\{64\\}\\'" expected)
+                                      (techo-note-node-hash text start end)
+                                    (techo-note-node-bytes text start end))))
+        (techo-note--refuse 'changed-underneath))
+      (unless (eql (techo-note--subtree-level new start new-end) level)
+        (techo-note--refuse 'not-a-subtree))
+      (list :text new :start start :end new-end))))
+
+(defun techo-note-node-bytes (text start end)
+  "Return the bytes of the node from START to END of TEXT: UTF-8, Unix lines.
+As the file holds them, for a hash of the node alone."
+  (encode-coding-string (substring text start end) 'utf-8-unix t))
+
+(defun techo-note-node-hash (text start end)
+  "Return the SHA-256 of the node from START to END of TEXT, in hex.
+Of its bytes, as `techo-note-node-bytes' gives them."
+  (secure-hash 'sha256 (techo-note-node-bytes text start end)))
+
+(defun techo-note-heading-enrol-text (text start id &optional kind)
+  "Enrol the heading at START of TEXT: (:text NEW :id NODE-ID), or a refusal.
+NEW is TEXT with a drawer for the heading, of KIND, \"task\" the
+default; NODE-ID the heading's ID in it: the v7 `ID' it holds already,
+or else ID, the caller's (`techo-sync-uuid').  The drawer goes right
+after the heading line, or after its planning line: `:PROPERTIES:',
+`:ID:', `:TECHO_KIND:' KIND, `:TECHO_TAGS:' `[]' and
+`:TECHO_CONTENT_TYPE:' `text/org', `:END:'.  A heading with a
+property drawer already gets each key it lacks at that drawer's end,
+in its indentation; its own tags, content type and every other line
+are kept.  Nothing else in TEXT changes, but a newline put after the
+heading's last line when TEXT ends there.  Nothing is written, and the
+rule refusing it is returned, for what could never sync: START at no
+heading, `not-a-subtree'; a heading managed already, `outside-slice',
+the detail `managed'; a drawer Org does not read as one,
+`drawer-invalid'; a heading inside a managed one, or holding one,
+`nested-managed' (F5); and any rule the heading, so enrolled, would
+project by (`techo-note-heading-project'): among them an Org ID that is
+no v7 UUID, `id-not-v7', whose enrolment is M4b's (A1).  After
+`techo-note-enrol-text'."
+  (catch 'techo-note-refused
+    (let ((lines (and (<= 0 start) (< start (length text))
+                      (or (= start 0) (eq (aref text (1- start)) ?\n))
+                      (techo-note--lines (substring text start)))))
+      (unless (and lines (techo-note--heading-level (car lines)))
+        (techo-note--refuse 'not-a-subtree))
+      (let ((meta (list (techo-note--normal-body (car lines)))) (rest (cdr lines))
+            (old nil))
+        (when (and rest (techo-note--match techo-note--planning-re (techo-note--bare (car rest)) t))
+          (push (techo-note--normal-body (car rest)) meta)
+          (setq rest (cdr rest)))
+        (when (and rest (techo-note--match techo-note--properties-re
+                                           (techo-note--bare (car rest)) t))
+          (let ((end (techo-note--drawer-end rest)))
+            (unless (and end (cl-every (lambda (line)
+                                         (techo-note--match techo-note--property-re
+                                                            (techo-note--bare line)))
+                                       (seq-subseq rest 1 end)))
+              (techo-note--refuse 'drawer-invalid))
+            (setq old (mapcar #'techo-note--normal-body (seq-take rest (1+ end)))
+                  rest (nthcdr (1+ end) rest))))
+        (let* ((drawer (if old (techo-note--drawer-parse old)
+                         (list :begin ":PROPERTIES:\n" :entries nil :end ":END:\n")))
+               (own (techo-note--drawer-get drawer "ID")))
+          (when (techo-note--drawer-get drawer "TECHO_KIND")
+            (techo-note--refuse 'outside-slice 'managed))
+          (dolist (property (list (cons "ID" id) (cons "TECHO_KIND" (or kind "task"))
+                                  (cons "TECHO_TAGS" "[]") (cons "TECHO_CONTENT_TYPE" "text/org")))
+            (unless (techo-note--drawer-get drawer (car property))
+              (setq drawer (techo-note--drawer-set drawer (car property) (cdr property)))))
+          (let* ((new (concat (substring text 0 start) (apply #'concat (reverse meta))
+                              (techo-note--drawer-render drawer) (apply #'concat rest)))
+                 (nodes (techo-note-file-nodes new))
+                 (node (seq-find (lambda (node) (= (plist-get node :start) start)) nodes))
+                 (read (techo-note-heading-project new start (plist-get node :end))))
+            ;; Another managed heading around it, or in it: one of the two
+            ;; could never sync.
+            (when (seq-some (lambda (other)
+                              (and (not (eq other node))
+                                   (or (< (plist-get other :start) start (plist-get other :end))
+                                       (< start (plist-get other :start) (plist-get node :end)))))
+                            nodes)
+              (techo-note--refuse 'nested-managed))
+            (when (plist-get read :refused)
+              (techo-note--refuse (plist-get read :refused) (plist-get read :detail)))
+            (list :text new :id (or own id))))))))
+
+(defun techo-note-heading-closed (text start end zone)
+  "Return the `closed' of the Task from START to END of TEXT, in milliseconds.
+From its heading's `CLOSED:' timestamp, read as a time in ZONE, as
+`encode-time' takes it: nil this device's zone, t UTC, an offset in
+seconds or a time zone rule.  Milliseconds since 1970 in UTC, the form
+the guide's \"A Task\" gives `closed'.  Nil with no `CLOSED:' line, one
+the contract cannot read, or one before 1970, and for bounds that are
+no heading's subtree.  The heading's status is not looked at: a TODO
+heading with a `CLOSED:' line left from before gets its time too, and
+the shell sends it only with a Task made already finished (A5); with
+none, Techo takes the time the Task is made.  Pure."
+  (let* ((lines (and (techo-note--subtree-level text start end)
+                     (techo-note--lines (substring text start end))))
+         (planning (and (cadr lines)
+                        (techo-note--match techo-note--planning-re (techo-note--bare (cadr lines)) t)
+                        (catch 'techo-note-refused (techo-note--planning-parse (cadr lines)))))
+         (stamp (and (not (plist-get planning :refused))
+                     (nth 3 (techo-note--planning-item planning "CLOSED"))))
+         (when (and stamp (string-match "\\`[[<]\\(.*\\)[]>]\\'" stamp)
+                    (car (techo-note--timestamp-parse (concat "<" (match-string 1 stamp) ">"))))))
+    (when when
+      (let* ((year (string-to-number (substring when 0 4)))
+             (month (string-to-number (substring when 5 7)))
+             (day (string-to-number (substring when 8 10)))
+             (hour (if (> (length when) 10) (string-to-number (substring when 11 13)) 0))
+             (minute (if (> (length when) 10) (string-to-number (substring when 14 16)) 0))
+             (seconds (time-convert (encode-time (list 0 minute hour day month year nil -1 zone))
+                                    'integer)))
+        (and (>= seconds 0) (* 1000 seconds))))))
 
 ;;;; The file's bytes
 

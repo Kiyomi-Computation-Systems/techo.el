@@ -846,9 +846,11 @@ effects it handles (a spec checks the tables).
   `CLOCK_INTO_DRAWER` names; a logged note at a heading's log
   position, under Org's note headings or the person's own; a
   `clocktable` dynamic block (the owner's C1 and C2, 2026-12-20).
-  The settings are read by their default values; an inherited
-  property is not read. `org-clock` is loaded first, so a
-  customised value is set before it is read.
+  The settings are read by their default values. The file's own
+  `#+PROPERTY:` lines and file-level drawer are read for the two
+  drawer properties, as Org inherits them (M3c2); a property on
+  a heading above the node is not. `org-clock` is loaded first,
+  so a customised value is set before it is read.
 - **Never sent, never in a value.** A save of local text alone
   sends nothing and moves the agreement, also past a kept undo
   record and while a write is out (the answer agrees the latest
@@ -884,6 +886,63 @@ effects it handles (a spec checks the tables).
   next save sends the drawer or removes it from the server;
   nothing is lost here. A clock can land inside a property
   drawer the server adds around its anchor line.
+
+## A Task heading in Org (M3c2)
+
+Pure code in `techo-note.el`; the shell does not call it yet.
+
+- **A file's context** (`techo-note-file-context`): its TODO
+  keywords from its `#+TODO:`, `#+SEQ_TODO:` and `#+TYP_TODO:`
+  lines, else the default of `org-todo-keywords`; the won't-do
+  set (`techo-wontdo-keywords`, default `CANCELLED`); the drawers
+  its settings name. Org's mode hooks do not run. Not read: a
+  `#+SETUPFILE:`, a file-local variable. A keyword only those
+  define is read as title text, status `TODO`.
+- **A file's nodes** (`techo-note-file-nodes`): each heading whose
+  drawer has `TECHO_KIND`, with its ID, level and bounds in
+  characters. A subtree runs to the next heading with as many
+  stars or fewer, blank lines included, as Org's does: two Tasks
+  share no character and leave none between them. An ID twice is
+  marked on both.
+- **Project** (`techo-note-heading-project`): title without the
+  keyword, priority or native tags; body with relative levels;
+  `status` from the keyword; `deadline` and `scheduled` from the
+  planning line, a moment from its property. Local text is in no
+  value. A CR ending the heading line is not title text.
+- **Inject** (`techo-note-heading-inject`) changes only what the
+  value changed: the keyword when the present one does not show
+  the status; each timestamp, its repeater, warning and range end
+  kept; the title, cookie and tags kept; the body by M3c1's
+  anchors. `CLOSED:` is never touched. It returns the hash of the
+  bytes it read.
+- **Splice** (`techo-note-splice`) puts the subtree back; every
+  byte outside it is kept. It refuses bounds that are not one
+  whole subtree, a new subtree that leaves its level, and, given
+  the hash, a subtree changed since the inject
+  (`changed-underneath`).
+- **A body that would change how other nodes read is refused**
+  (`unrepresentable`, `:keywords` or `:drawers`): a keyword line
+  or a drawer setting coming, going or changing. In a new Task's
+  body any such line is refused.
+- **Enrolment** (`techo-note-heading-enrol-text`) adds the drawer
+  after the planning line and returns the ID used: the heading's
+  own v7 `ID` when it has one. Refused, nothing written: an Org
+  ID that is not v7 (M4b's), a heading already managed, one
+  inside a managed heading or holding one, and any heading whose
+  projection would be refused.
+- **`closed`** (`techo-note-heading-closed`): the `CLOSED:` time in
+  the zone given, in milliseconds; none before 1970 or when
+  unreadable. The shell sends it only for a finished Task.
+- **Production differs from the prototype:** a missing `status`
+  is `TODO`; the Task's own heading past 14 stars is
+  `heading-too-deep`; a managed heading with no ID is listed.
+- **Known limits:** `* TODO [#A]Task`, no blank after the cookie,
+  sends the cookie as title text, as Org's heading regexp reads
+  it. Native tags before a CR are title text, as Org reads them.
+- **Cost,** byte-compiled, 500 Tasks: the nodes 5.5 ms, the
+  context 1.2 ms, every projection 292 ms, nearly all of it Org's
+  parse. A save must project only the Tasks whose bytes changed
+  (M3c4).
 
 ## Pre-checks
 

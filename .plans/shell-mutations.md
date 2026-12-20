@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1298 mutants: 1294 killed, 4 survived.
+1313 mutants: 1309 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1285 met only the tests the previous record names for them, and one of
+1291 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 13 met the whole suite and stopped
+only those that failed. The other 22 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 951 tests.
+Baseline: `shell-ert` 989 tests.
 
 ## Survivors
 
@@ -63,12 +63,27 @@ Baseline: `shell-ert` 951 tests.
 | `note-inject-roundtrip-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-inject-refuses-what-org-would-misread` (its recorded tests, run alone) |
 | `note-head-counted-after-it-is-reversed` | `techo-note.el` | killed | shell-ert: `note-test-a-comment-head-of-two-lines-is-not-the-body` (its recorded tests, run alone) |
 | `note-enrol-comments-reversed` | `techo-note.el` | killed | shell-ert: `note-test-enrols-a-plain-file` (its recorded tests, run alone) |
-| `local-run-dropped` | `techo-note.el` | killed | shell-ert: `note-test-a-clock-drawer-set-before-org-clock-is-local`, `note-test-a-clocktable-is-local`, `note-test-a-remote-body-keeps-local-text-in-place` and 15 more |
-| `local-run-duplicated` | `techo-note.el` | killed | shell-ert: `note-test-a-clock-drawer-set-before-org-clock-is-local`, `note-test-a-clocktable-is-local`, `note-test-a-remote-body-keeps-local-text-in-place` and 14 more |
-| `local-run-before-its-anchor` | `techo-note.el` | killed | shell-ert: `note-test-a-remote-body-keeps-local-text-in-place`, `note-test-local-anchor-lost`, `note-test-local-text-last-with-no-final-newline` and 1 more |
-| `local-anchors-early-match-only` | `techo-note.el` | killed | shell-ert: `note-test-local-text-never-changes-heading` |
-| `local-heading-chain-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-fuzz-agrees-with-org`, `note-test-local-text-never-changes-heading` |
-| `agreement-moved-over-an-unsent-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-clock-and-an-edit-while-a-put-is-out-stay-unsent` |
+| `local-run-dropped` | `techo-note.el` | killed | shell-ert: `note-test-a-clock-drawer-set-before-org-clock-is-local`, `note-test-a-clocktable-is-local`, `note-test-a-remote-body-keeps-local-text-in-place` (its recorded tests, run alone) |
+| `local-run-duplicated` | `techo-note.el` | killed | shell-ert: `note-test-a-clock-drawer-set-before-org-clock-is-local`, `note-test-a-clocktable-is-local`, `note-test-a-remote-body-keeps-local-text-in-place` (its recorded tests, run alone) |
+| `local-run-before-its-anchor` | `techo-note.el` | killed | shell-ert: `note-test-a-remote-body-keeps-local-text-in-place`, `note-test-local-anchor-lost`, `note-test-local-text-last-with-no-final-newline` (its recorded tests, run alone) |
+| `local-anchors-early-match-only` | `techo-note.el` | killed | shell-ert: `note-test-local-text-never-changes-heading` (its recorded tests, run alone) |
+| `local-heading-chain-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-fuzz-agrees-with-org`, `note-test-local-text-never-changes-heading` (its recorded tests, run alone) |
+| `heading-splice-touches-a-sibling` | `techo-note.el` | killed | shell-ert: `note-test-a-body-that-would-change-the-file-s-drawers`, `note-test-a-body-that-would-change-the-file-s-keywords`, `note-test-a-splice-over-a-changed-subtree-is-refused` and 5 more |
+| `heading-splice-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-bounds-that-are-no-subtree-are-refused` |
+| `heading-bounds-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-bounds-that-are-no-subtree-are-refused` |
+| `heading-keyword-showing-the-status-rewritten` | `techo-note.el` | killed | shell-ert: `note-test-new-task-shows-its-status`, `note-test-status-keeps-a-keyword-that-shows-it` |
+| `heading-repeater-dropped` | `techo-note.el` | killed | shell-ert: `note-test-planning-line-written-in-place` |
+| `heading-status-rewrites-closed` | `techo-note.el` | killed | shell-ert: `note-test-status-change-leaves-closed-alone` |
+| `heading-levels-off-by-one` | `techo-note.el` | killed | shell-ert: `note-test-a-new-task-cannot-change-the-file-s-context`, `note-test-a-task-makes-the-round-trip`, `note-test-bounds-that-are-no-subtree-are-refused` and 6 more |
+| `heading-moment-property-dropped` | `techo-note.el` | killed | shell-ert: `note-test-a-task-makes-the-round-trip`, `note-test-moments-are-kept-whole`, `note-test-moments-at-other-offsets` |
+| `heading-keywords-change-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-a-body-that-would-change-the-file-s-keywords`, `note-test-the-splice-law` |
+| `heading-closed-read-in-utc` | `techo-note.el` | killed | shell-ert: `note-test-closed-from-the-closed-line` |
+| `heading-new-context-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-a-new-task-cannot-change-the-file-s-context` |
+| `heading-drawers-change-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-a-body-that-would-change-the-file-s-drawers` |
+| `local-file-drawers-unread` | `techo-note.el` | killed | shell-ert: `note-test-a-body-that-would-change-the-file-s-drawers`, `note-test-a-file-s-drawer-settings-name-local-drawers` |
+| `heading-splice-expected-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-a-splice-over-a-changed-subtree-is-refused` |
+| `heading-title-cr-dropped` | `techo-note.el` | killed | shell-ert: `note-test-a-carriage-return-is-no-title-text` |
+| `agreement-moved-over-an-unsent-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-clock-and-an-edit-while-a-put-is-out-stay-unsent` (its recorded tests, run alone) |
 | `http-header-case-kept` | `techo-http.el` | killed | shell-ert: `http-test-reads-an-answer`, `http-test-reads-headers-as-url-el-leaves-them`, `http-test-reads-the-restore-mark` (its recorded tests, run alone) |
 | `http-crlf-only-headers` | `techo-http.el` | killed | shell-ert: `http-test-reads-headers-as-url-el-leaves-them`, `http-test-url-carries-the-mark-both-ways`, `http-test-url-sends-text-that-is-not-ascii` (its recorded tests, run alone) |
 | `http-invalid-json-is-nil` | `techo-http.el` | killed | shell-ert: `http-test-refuses-what-is-no-answer` (its recorded tests, run alone) |

@@ -811,10 +811,14 @@ warning.
   nodes in M3c1: a `clocktable` dynamic block is local text; the
   drawer `org-log-into-drawer` or `org-clock-into-drawer` names,
   and a node's own `LOG_INTO_DRAWER` or `CLOCK_INTO_DRAWER`, are
-  local like `LOGBOOK`, an inherited one not read; notes under the
-  person's `org-log-note-headings` are local. For M3c2:
+  local like `LOGBOOK`; notes under the person's
+  `org-log-note-headings` are local. Built in M3c2:
   `org-odd-levels-only` counts stars, not levels; Org's inline
-  tasks stay refused.
+  tasks stay refused; the file's own `#+PROPERTY:` lines and
+  file-level drawer name local drawers for every node in it, as
+  the file's `#+TODO:` lines name its keywords, and a property
+  on a heading above the node is not read (the review, M3c2:
+  in a Task file that line is how the setting is usually made).
 - **The tag prototype** `org-tags.el` reads an empty `TECHO_TAGS` value as
   invalid; this contract reads it as `[]`. The prototype is left as it
   is (accepted); production follows the contract.
