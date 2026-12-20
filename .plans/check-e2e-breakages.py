@@ -37,8 +37,8 @@ BREAKAGES = (
     # M3a1: re-pointed into the one request builder, a create's and a replace's.
     (SYNC, 'cursor-not-advanced', '(if (> (length items) 0)', '(if nil'),
     (SYNC, 'remote-edit-to-the-wrong-file',
-     '                     (car buffers) file text (plist-get read :attributes)',
-     '                     (car buffers) (concat file ".remote") text nil'),
+     '                     record file (car buffers) text read',
+     '                     record (concat file ".remote") (car buffers) text nil'),
     (SYNC, '412-taken-as-success', "'restored\n                      'precondition-failed))",
      "'restored\n                      'applied))"),
     # M3b5: re-pointed to the replace's headers; M3b4a's move carries the same line.
