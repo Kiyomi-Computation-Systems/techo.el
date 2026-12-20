@@ -17957,14 +17957,26 @@ Rows 5c and 6 of M3b1: the queue model takes neither."
                    (list state base why)))))
 
 (ert-deftest techo-sync-test-refusal-words ()
-  "The words of the commands refused at once in M3b1, whole: one test holds them."
+  "The words of the commands refused at once in M3b1, whole: one test holds them.
+And, since slice M3b5, of a create or a move refused for its parent:
+in the trash, which folder, that only it counts, and what to do; the
+server's `invalid_parent' that the records cannot explain; and gone
+from the server."
   (should (equal (techo-sync-refusal-words 'reading "n.org")
                  "n.org cannot be cancelled: it is being read after a 412; cancel once it rests"))
   (should (equal (techo-sync-refusal-words 'watched "n.org")
                  "n.org cannot be cancelled: it is already cancelled, and watched until Techo \
 says whether its create landed"))
   (should (equal (techo-sync-refusal-words 'parent-trashed "Winter edition")
-                 "Winter edition is in the server's trash: untrash it, or file this elsewhere")))
+                 "its parent, Winter edition, is in the server's trash: untrash it, or file this \
+elsewhere.  Only the folder it is filed in counts, not those above it"))
+  (should (equal (techo-sync-refusal-words 'parent-refused "Winter edition")
+                 "its parent, Winter edition, was refused by the server: another device may have \
+put it in the server's trash, deleted it or moved it too deep.  Only the folder it is filed in \
+counts, not those above it: poll to see, then untrash it, or file this elsewhere"))
+  (should (equal (techo-sync-refusal-words 'parent-gone "Winter edition")
+                 "its parent, Winter edition, is gone from the server: file this elsewhere, in a \
+Project or Journal synced here, or at the top level")))
 
 (ert-deftest techo-sync-test-forget-warns-of-a-create-that-may-have-landed ()
   "Forget warns, and keeps the Note, when its create may have landed unseen.
@@ -19308,10 +19320,11 @@ or Journal synced here.  No save of it is sent till one names a parent it can go
     (should (equal (words 'parent-kind :holder "journal" :kind "project")
                    "n.org is saved here but not sent: its parent, Winter edition, is a journal, \
 which cannot hold a project.  No save of it is sent till one names a parent it can go in, or none"))
+    ;; Its reason's words are `techo-sync-test-refusal-words''s (slice M3b5).
     (should (equal (words 'parent-trashed)
-                   "n.org is saved here but not sent: Winter edition is in the server's trash: \
-untrash it, or file this elsewhere.  No save of it is sent till one names a parent it can go in, \
-or none"))
+                   (concat "n.org is saved here but not sent: "
+                           (techo-sync-refusal-words 'parent-trashed "Winter edition")
+                           ".  No save of it is sent till one names a parent it can go in, or none")))
     (should (equal (words 'parent-too-deep :size 64 :limit 63)
                    "n.org is saved here but not sent: its parent, Winter edition, has 64 folders \
 above it, more than the server's 63.  No save of it is sent till one names a parent it can go in, \
@@ -21848,6 +21861,380 @@ then drops the move; nothing goes."
       (should (equal (list (length techo-sync-test-sent) techo-sync-test-wire
                            (techo-sync-test-move-state) (techo-sync--move-wanted (techo-sync-test-record)))
                      (list sent nil 'idle nil))))))
+
+;;;; A folder in the server's trash above a node (slice M3b5)
+
+(defun techo-sync-test-held-node (id parent &optional state title &rest changes)
+  "Return a record held here: node ID at rest under PARENT, nil the top level.
+Its base in STATE, active by default; a Project titled TITLE when given,
+else a Note.  Its file is /n/ID.org.  CHANGES, a plist, change it."
+  (let ((record (list :id id :file (concat "/n/" id ".org") :machine 'upload :state 'idle
+                      :base (list :id id :kind (if title "project" "note") :revision 2
+                                  :state (or state "active") :parent parent
+                                  :title (or title "Shopping") :body "* plans\n" :tags []))))
+    (cl-loop for (key value) on changes by #'cddr
+             do (setq record (plist-put record key value)))
+    record))
+
+(defun techo-sync-test-filed-in-p ()
+  "Make p.org, a Project, and n.org, a Note filed under it, both on the server."
+  (techo-sync-test-project-created)
+  (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+  (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-child-node 1))))
+
+(defun techo-sync-test-p-item (seq revision state op)
+  "Return the feed item SEQ, by OP: p.org's node at REVISION, in STATE.
+As the list shows it: its body unchanged since revision 1."
+  (techo-sync-test-item seq techo-sync-test-parent revision op
+                        `((kind . "project") (title . "Winter edition") (state . ,state)
+                          (snapshot . 1))))
+
+(ert-deftest techo-sync-test-the-words-of-a-folder-in-the-trash ()
+  "The words of a node under a folder in the trash, whole: one test holds them.
+Its row in the missing list, the line told when it becomes so, and the
+line told when its folder is out of the trash again (slice M3b5)."
+  (let ((p (techo-sync-test-held-node "p" nil "trashed" "Winter edition"))
+        (c (techo-sync-test-held-node "c" "p")))
+    (should (equal (techo-sync--trashed-with-words "Winter edition")
+                   "in the trash with Winter edition, a folder above it: it is not trashed itself \
+and still syncs here, and untrashing Winter edition brings it back"))
+    (should (equal (techo-sync-trashed-above-news nil '(("c" . "p")) (list p c))
+                   '("c.org is in the trash with Winter edition, a folder above it: it is not \
+trashed itself and still syncs here, and untrashing Winter edition brings it back")))
+    (should (equal (techo-sync-trashed-above-news
+                    '(("c" . "p")) nil
+                    (list (techo-sync-test-held-node "p" nil "active" "Winter edition") c))
+                   '("c.org is out of the trash with Winter edition: Winter edition is on the \
+server again")))))
+
+(ert-deftest techo-sync-test-the-walk-up-finds-the-nearest-folder-in-the-trash ()
+  "The walk follows each node's parent on the server, up the folders held here.
+The nearest folder in the server's trash is found, past an active one
+under it.  The walk ends at the top level, at a folder not held here,
+purged or gone, and in a loop among the records.  A folder shown out
+of the trash, its edit held, is not in it, nor one whose file is not
+back from its local trash yet; a node not yet created is in no folder.
+It reads only the records it is given."
+  (let* ((records (list (techo-sync-test-held-node "p" nil "trashed" "Winter edition")
+                        (techo-sync-test-held-node "q" "p" nil "Spring")
+                        (techo-sync-test-held-node "r" "q" "trashed" "Summer")
+                        (techo-sync-test-held-node "x" "y" nil "X")
+                        (techo-sync-test-held-node "y" "x" nil "Y")
+                        (techo-sync-test-held-node "u" nil "trashed" "Out" :untrashed '(:revision 3))
+                        (techo-sync-test-held-node "v" nil nil "Back" :trash '(:from "/n/v.org"))
+                        (techo-sync-test-held-node "g" "p" nil "Gone" :gone "404")
+                        (techo-sync-test-held-node "h" "p" nil "Purged" :purged t)))
+         (asked nil)
+         (record-of (let ((of (techo-sync--records-index records)))
+                      (lambda (id) (push id asked) (funcall of id)))))
+    (cl-flet ((above (parent &rest changes)
+                (plist-get (techo-sync-trashed-above
+                            (apply #'techo-sync-test-held-node "n" parent nil nil changes)
+                            record-of)
+                           :id)))
+      (should (equal (list (above "p") (above "q") (above "r") (above nil) (above "elsewhere")
+                           (above "x") (above "u") (above "v") (above "g") (above "h")
+                           (above "p" :base nil))
+                     '("p" "p" "r" nil nil nil nil nil nil nil nil)))
+      ;; The loop: x, then y, then x again is not looked at.
+      (setq asked nil)
+      (above "x")
+      (should (equal (nreverse asked) '("x" "y"))))))
+
+(ert-deftest techo-sync-test-missing-entries-folder-trashed ()
+  "A Note under a folder in the server's trash is listed, naming the nearest.
+Not trashed itself, its file where it was: `folder-trashed', two levels
+down too.  The folder in the trash shows its own row, `trashed'; so does
+a Note in the trash itself under it, never its folder's; one deleted
+here is `deleted'.  One under no folder in the trash is not listed."
+  (let* ((records (list (techo-sync-test-held-node "p" nil "trashed" "Winter edition")
+                        (techo-sync-test-held-node "q" "p" nil "Spring")
+                        (techo-sync-test-held-node "c" "q")
+                        (techo-sync-test-held-node "t" "q" "trashed")
+                        (techo-sync-test-held-node "d" "q")
+                        (techo-sync-test-held-node "a" nil)))
+         (facts (mapcar (lambda (record)
+                          (list (plist-get record :id) :dir 'there :where "/n/"
+                                :there (not (equal (plist-get record :id) "d"))))
+                        records)))
+    (should (equal (mapcar (lambda (entry)
+                             (list (car entry) (nth 3 entry)
+                                   (and (string-search "with Winter edition" (nth 4 entry)) t)))
+                           (techo-sync-missing-entries records facts))
+                   '(("p" trashed nil) ("q" folder-trashed t) ("c" folder-trashed t)
+                     ("t" trashed nil) ("d" deleted nil))))))
+
+(ert-deftest techo-sync-test-a-note-under-a-folder-in-the-trash-is-listed-and-stays-active ()
+  "A Note under a Project the other device trashed is listed, told once, and syncs.
+Not trashed itself (the guide, \"Trashing a folder does not trash what
+is in it\"): its file stays where it is, nothing holds it, and a save
+of it is sent.  The list names the Project, read from the records:
+nothing is sent to list it.  The next poll tells nothing again.  The
+Project untrashed, the row goes, and that is told once."
+  (techo-sync-test-session
+    (unwind-protect
+        (progn
+          (techo-sync-test-filed-in-p)
+          (techo-sync-test-polled (techo-sync-test-p-item 1 2 "trashed" "trash"))
+          (let ((sent (length techo-sync-test-sent))
+                (entry (assoc techo-sync-test-id (techo-missing))))
+            (should (equal (list (nth 3 entry) (and (string-search "with Winter edition" (nth 4 entry)) t)
+                                 (length techo-sync-test-sent) techo-sync-test-wire)
+                           (list 'folder-trashed t sent nil))))
+          (techo-sync-test-told-once "\\`n\\.org is in the trash with Winter edition")
+          ;; A move to the local trash owed would run at this poll's start.
+          (techo-sync-poll)
+          (techo-sync-test-reply (techo-sync-test-empty-page 1))
+          (should (equal (list (file-exists-p "n.org") (file-exists-p "n.org_trash")
+                               (plist-get (plist-get (techo-sync-test-record) :base) :state)
+                               ;; Nothing to send, not held.
+                               (techo-sync-held (techo-sync-test-record)))
+                         '(t nil "active" done)))
+          (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent "* bread\n"))
+          (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                         (list "\"1\"" techo-sync-test-m0 "* bread\n")))
+          (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-child-node
+                                                              2 nil '((body . "* bread\n")))))
+          (should-not (techo-sync-pending-p (techo-sync-test-record)))
+          ;; The edit's own item: the next page tells nothing again.
+          (techo-sync-test-polled (techo-sync-test-item 2 techo-sync-test-id 2 nil
+                                                        `((parent . ,techo-sync-test-parent))))
+          (techo-sync-test-told-once "\\`n\\.org is in the trash with Winter edition")
+          (techo-sync-test-polled (techo-sync-test-p-item 3 3 "active" "untrash"))
+          (should-not (assoc techo-sync-test-id (techo-missing)))
+          (techo-sync-test-told-once "\\`n\\.org is out of the trash with Winter edition"))
+      (when (get-buffer techo-missing-buffer) (kill-buffer techo-missing-buffer)))))
+
+(ert-deftest techo-sync-test-a-note-in-the-trash-itself-is-not-told-as-in-its-folder-s ()
+  "A Note trashed itself, under a Project in the trash, is told its own trash only.
+Its row is `trashed', and no line says it is in the trash with the
+Project."
+  (techo-sync-test-session
+    (unwind-protect
+        (progn
+          (techo-sync-test-filed-in-p)
+          (techo-sync-test-polled (techo-sync-test-p-item 1 2 "trashed" "trash")
+                                  (techo-sync-test-trash-item 2 2 "trash"
+                                                              `((parent . ,techo-sync-test-parent))))
+          (should (equal (nth 3 (assoc techo-sync-test-id (techo-missing))) 'trashed))
+          (should (= 0 (techo-sync-test-told "in the trash with"))))
+      (when (get-buffer techo-missing-buffer) (kill-buffer techo-missing-buffer)))))
+
+(ert-deftest techo-sync-test-in-the-trash-with-a-folder-is-not-told-again-after-a-restart ()
+  "What was told of a Note under a folder in the trash is kept across a restart.
+In the store: the first page after the restart tells nothing again."
+  (techo-sync-test-scoped
+    (let ((techo-sync-test-script (techo-sync-test-login-script techo-sync-test-k1
+                                                                techo-sync-test-key)))
+      (should (eq (techo-sync-login "ada@example.com" "pass word") 'signed-in)))
+    (techo-sync-test-read-mark techo-sync-test-m0)
+    (techo-sync-test-filed-in-p)
+    (techo-sync-test-polled (techo-sync-test-p-item 10 2 "trashed" "trash"))
+    (techo-sync-test-told-once "\\`n\\.org is in the trash with Winter edition")
+    (should (equal (techo-sync-test-reopened) nil))
+    (techo-sync-test-key-again)
+    ;; A page with an item, which the sweep follows: another device's
+    ;; Note, not held here.
+    (techo-sync-test-polled (techo-sync-test-item 11 "019ae000-0000-7000-8000-0000000000ff" 1
+                                                  "create"))
+    (should (= 0 (techo-sync-test-told "in the trash with")))
+    (should (equal (techo-sync-field :trashed-above)
+                   (list (cons techo-sync-test-id techo-sync-test-parent))))))
+
+(ert-deftest techo-sync-test-an-error-judging-folders-in-the-trash-keeps-no-cursor-back ()
+  "An error working out the folders in the trash never holds the feed's page.
+The page's items applied, its cursor and seq are kept and the feed is
+not stopped; the error is logged, and nothing of the folders is told
+or kept."
+  (techo-sync-test-session
+    (techo-sync-test-filed-in-p)
+    (cl-letf (((symbol-function 'techo-sync-trashed-above-pairs)
+               (lambda (_) (error "Something unexpected"))))
+      (techo-sync-test-polled (techo-sync-test-p-item 1 2 "trashed" "trash")))
+    (should (equal (list (techo-sync-field :cursor) (techo-sync-field :seq) (techo-sync-feed-stop)
+                         (plist-get (plist-get (techo-sync-record techo-sync-test-parent) :base)
+                                    :state)
+                         (techo-sync-field :trashed-above) (techo-sync-test-told "in the trash with")
+                         (and (techo-sync-test-logged "were not judged: Something unexpected") t))
+                   '("c1" 1 nil "trashed" nil 0 t)))))
+
+(defun techo-sync-test-create-resent-after (answer &rest items)
+  "Lose n.org's create under p.org, poll a page for each of ITEMS, resend it.
+Then answer it ANSWER.  The create's answer lost, it waits its backoff,
+`techo-sync-backoff' the caller's, during which the polls go; the wait
+is then ended by hand, as in
+`techo-sync-test-a-create-resent-waits-longer-each-time'."
+  (techo-sync-test-project-created)
+  (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+  (techo-sync-test-reply '(:error timeout))
+  (dolist (item items) (techo-sync-test-polled item))
+  (techo-store-put-record techo-sync--store techo-sync-test-id
+                          (plist-put (techo-sync-test-record) :retry-at (float-time)))
+  (techo-sync-push)
+  (should (equal (alist-get 'parent (techo-sync-test-body (techo-sync-test-request)))
+                 techo-sync-test-parent))
+  (techo-sync-test-reply answer))
+
+(ert-deftest techo-sync-test-a-create-refused-under-a-deleted-folder-says-it-is-gone ()
+  "A create the server refuses under a folder deleted there says it is gone.
+Its answer lost, the polls show p.org trashed, then purged: its record
+is `:purged', its base still trashed.  Sent again, the create meets a
+409.  The words say p.org is gone and to file elsewhere, never to
+untrash it: lost is judged first, as the save's pre-check judges it.  A
+proxy's 409 with no code is told by its status alone."
+  (pcase-dolist (`(,json ,status) '((((code . "invalid_parent")) "409 invalid_parent")
+                                    (((detail . "no")) "409")))
+    (unwind-protect
+        (techo-sync-test-session
+          (let ((techo-sync-backoff 30))
+            (techo-sync-test-create-resent-after
+             (techo-sync-test-echoed 409 json)
+             (techo-sync-test-p-item 1 2 "trashed" "trash")
+             (techo-sync-test-item 2 techo-sync-test-parent 3 "purge" :null))
+            (should (equal (list (plist-get (techo-sync-record techo-sync-test-parent) :purged)
+                                 (plist-get (techo-sync-test-record) :state))
+                           '(t refused)))
+            (techo-sync-test-told-once
+             (concat "\\`n\\.org: the server refused the save (" status "): "
+                     (regexp-quote (techo-sync-refusal-words 'parent-gone "Winter edition"))))
+            (should (= 0 (techo-sync-test-told "untrash it")))))
+      (cancel-function-timers #'techo-sync--pump-timer))))
+
+(defun techo-sync-test-p-held-for-the-trash ()
+  "Make p.org and n.org under it; hold an edit of p.org for the server's trash.
+p.org edited and saved, its PUT meets a 412: another device trashed it.
+The head read shows p.org at revision 2, trashed, its body unchanged.
+The edit is held, nothing sent (slice M3a4)."
+  (techo-sync-test-filed-in-p)
+  (techo-sync-test-save (concat (techo-sync-test-project-text) "* more\n") "p.org")
+  (should (equal (plist-get (techo-sync-test-reply
+                             (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+                            :method)
+                 "PUT"))
+  (should (equal (plist-get (techo-sync-test-reply
+                             (techo-sync-test-marked
+                              techo-sync-test-m0
+                              (techo-sync-test-answer 200 (techo-sync-test-project-node
+                                                           2 nil nil '((state . "trashed"))))))
+                            :method)
+                 "GET"))
+  (let ((p (techo-sync-record techo-sync-test-parent)))
+    (should (equal (list (plist-get (plist-get p :base) :state) (techo-sync-held p)
+                         techo-sync-test-wire)
+                   '("trashed" held nil)))))
+
+(ert-deftest techo-sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes ()
+  "A folder the feed shows out of the trash is out of it for every judgement.
+p.org holds an edit for the server's trash; the feed shows it trashed,
+then untrashed: its record keeps its trashed base and `:untrashed'
+\(slice M3a4).  n.org is told it is out of the trash with p.org; o.org,
+a new Note filed into p.org, is not held as in the trash, and its
+create goes, naming p.org.  Should the server still refuse it, a 409
+`invalid_parent', it is refused and kept, its file as it was, and the
+words do not say p.org is in the trash."
+  (techo-sync-test-session
+    (techo-sync-test-p-held-for-the-trash)
+    (techo-sync-test-polled (techo-sync-test-p-item 1 2 "trashed" "trash"))
+    (techo-sync-test-told-once "\\`n\\.org is in the trash with Winter edition")
+    (techo-sync-test-polled (techo-sync-test-p-item 2 3 "active" "untrash"))
+    (should (equal (plist-get (techo-sync-record techo-sync-test-parent) :untrashed)
+                   '(:revision 3)))
+    (techo-sync-test-told-once "\\`n\\.org is out of the trash with Winter edition")
+    (let ((text (string-replace techo-sync-test-id techo-sync-test-other-id
+                                (techo-sync-test-child-text techo-sync-test-parent))))
+      (techo-sync-test-save text "o.org")
+      (let ((create (techo-sync-test-request)))
+        (should (equal (list (techo-sync-precheck-hold (techo-sync-record techo-sync-test-other-id))
+                             (plist-get create :url)
+                             (alist-get 'parent (techo-sync-test-body create)))
+                       (list nil (techo-sync-test-other-url) techo-sync-test-parent))))
+      (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+      (let ((record (techo-sync-record techo-sync-test-other-id)))
+        (should (equal (list (plist-get record :state)
+                             (plist-get (plist-get record :save) :parent)
+                             (techo-sync-test-bytes "o.org") techo-sync-test-wire)
+                       (list 'refused techo-sync-test-parent text nil))))
+      (techo-sync-test-told-once
+       (concat "\\`o\\.org: the server refused the save (409 invalid_parent): "
+               (regexp-quote (techo-sync-refusal-words 'parent-refused "Winter edition"))))
+      (should (= 0 (techo-sync-test-told "\\`o\\.org.*is in the server's trash"))))))
+
+(defun techo-sync-test-409-by (json)
+  "Return a function answering a request 409 with JSON, nil for none, and its echo."
+  (lambda (request)
+    (techo-sync-test-answer 409 json (techo-sync-test-header request "Techo-Request-Id"))))
+
+(defun techo-sync-test-outcome (record)
+  "Return what of RECORD a 409's code may not change: all but its words and code.
+Its refusal code, its file's name (each session's directory), its send
+token (`:live') and its request ID, random, are left out."
+  (let ((rid (plist-get record :rid)) (record (copy-tree record)))
+    (dolist (key '(:refusal-code :file :live))
+      (setq record (plist-put record key nil)))
+    (cl-labels ((same (tree) (cond ((equal tree rid) 'rid)
+                                   ((consp tree) (cons (same (car tree)) (same (cdr tree))))
+                                   (t tree))))
+      (same record))))
+
+(ert-deftest techo-sync-test-a-409-s-code-changes-no-step ()
+  "A create's or a move's 409 takes the same step whatever its code.
+`invalid_parent', `wrong_state' and none: the record, but for the code
+it keeps for its words, the wire and what holds it are the same, only
+the words differ (operations.md B: a 409 is Refused, its code not read
+for what is done)."
+  (let ((creates nil) (moves nil))
+    (dolist (json '(((code . "invalid_parent")) ((code . "wrong_state")) ((detail . "no"))))
+      (techo-sync-test-session
+        (techo-sync-test-project-created)
+        (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+        (techo-sync-test-reply (techo-sync-test-409-by json))
+        (push (list (techo-sync-test-outcome (techo-sync-test-record)) (length techo-sync-test-wire)
+                    (techo-sync-held (techo-sync-test-record)))
+              creates))
+      (techo-sync-test-session
+        (techo-sync-test-moved-note)
+        (techo-sync-test-reply (techo-sync-test-409-by json))
+        (let ((record (techo-sync-test-record)))
+          (push (list (plist-get (plist-get record :move) :state)
+                      (plist-get (plist-get record :move) :queue)
+                      (plist-get record :base) (plist-get record :stopped)
+                      (length techo-sync-test-wire))
+                moves))))
+    (should (equal (list (length (delete-dups (copy-sequence creates)))
+                         (length (delete-dups (copy-sequence moves)))
+                         (plist-get (car (car creates)) :state) (car (car moves)))
+                   '(1 1 refused refused)))))
+
+(ert-deftest techo-sync-test-a-refusal-for-a-parent-in-the-trash-says-which ()
+  "A create or a move refused for its parent says which, and what to do.
+At the save, the hold (`parent-trashed'); the server's 409 to a create
+sent again once the records show its parent in the trash (its answer
+lost, it waited its backoff while a poll showed the trash), the same;
+a 409 `invalid_parent' the records cannot explain, to a create or a
+move, `parent-refused': another device may have trashed it."
+  (unwind-protect
+      (techo-sync-test-session
+        (let ((techo-sync-backoff 30))
+          (techo-sync-test-create-resent-after
+           (techo-sync-test-echoed 409 '((code . "invalid_parent")))
+           (techo-sync-test-p-item 1 2 "trashed" "trash"))
+          (techo-sync-test-told-once
+           (concat "\\`n\\.org: the server refused the save (409 invalid_parent): "
+                   (regexp-quote (techo-sync-refusal-words 'parent-trashed "Winter edition"))))))
+    (cancel-function-timers #'techo-sync--pump-timer))
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (techo-sync-test-told-once
+     (concat "\\`n\\.org: the server refused the save (409 invalid_parent): "
+             (regexp-quote (techo-sync-refusal-words 'parent-refused "Winter edition")))))
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (techo-sync-test-told-once
+     (concat "\\`n\\.org was not moved under Winter edition: the server refused it (409 \
+invalid_parent): " (regexp-quote (techo-sync-refusal-words 'parent-refused "Winter edition"))))))
 
 (provide 'techo-sync-test)
 

@@ -514,6 +514,8 @@ kind.
   move's `412` read at once, the review of the parent, a
   given-up move found landed. A move behind a given-up upload
   ID keeps its wait.
+- **M3b5, done 2026-12-20:** trashed folders shown (decision 3),
+  the refusal words, and M3b's exit.
 
 ### M3c. Tasks and promotion
 
