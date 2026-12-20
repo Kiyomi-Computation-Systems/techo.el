@@ -537,6 +537,8 @@ kind.
   exit. A Task trashed elsewhere stays in place until M3e.
 - **M3c1, done 2026-12-20:** local-only text kept in place, for
   file nodes.
+- **M3c2, done 2026-12-20:** a Task heading read, written and
+  spliced, pure.
 
 ### M3d. Contacts, bodies that are not Org, links
 

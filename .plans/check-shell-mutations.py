@@ -96,6 +96,51 @@ MUTANTS = (
      '(aref early i)'),
     (NOTE, 'local-heading-chain-unchecked',
      '(equal (plist-get back :runs) (plist-get changed :expected))', 't'),
+    # M3c2: a Task, a heading in a Task file, written into its own subtree alone.
+    (NOTE, 'heading-splice-touches-a-sibling',
+     '(new (concat (substring text 0 start) subtree (substring text end)))',
+     '(new (concat (substring text 0 start) subtree\n'
+     '                         (substring text (if (< end (length text)) (1+ end) end))))'),
+    (NOTE, 'heading-splice-unchecked',
+     "      (unless (eql (techo-note--subtree-level new start new-end) level)\n"
+     "        (techo-note--refuse 'not-a-subtree))\n",
+     ''),
+    (NOTE, 'heading-bounds-unchecked',
+     "      (techo-note--refuse 'not-a-subtree))\n"
+     "    (let* ((context (or context (techo-note-file-context text)))\n",
+     "      nil)\n"
+     "    (let* ((context (or context (techo-note-file-context text)))\n"),
+    (NOTE, 'heading-keyword-showing-the-status-rewritten',
+     '(if (equal (techo-note--status keyword context) status)', '(if nil'),
+    (NOTE, 'heading-repeater-dropped', '(or (nth 2 old) "")', '""'),
+    (NOTE, 'heading-status-rewrites-closed',
+     "(setq doc (plist-put doc :heading (techo-note--heading-set head 'keyword keyword context)))",
+     "(setq doc (plist-put (plist-put doc :heading (techo-note--heading-set head 'keyword keyword context))\n"
+     "                             :planning\n"
+     "                             (let* ((planning (plist-get doc :planning))\n"
+     "                                    (items (cl-remove \"CLOSED\" (plist-get planning :items)\n"
+     "                                                      :key #'cadr :test #'equal)))\n"
+     "                               (and planning items (plist-put (copy-sequence planning) :items items)))))"),
+    (NOTE, 'heading-levels-off-by-one', '(concat (make-string level ?*) line)',
+     '(concat (make-string (1- level) ?*) line)'),
+    (NOTE, 'heading-moment-property-dropped', '(and moment (concat when " " (cdr moment)))', 'nil'),
+    (NOTE, 'heading-keywords-change-unchecked', "(techo-note--refuse 'unrepresentable :keywords)", 'nil'),
+    (NOTE, 'heading-closed-read-in-utc',
+     '(encode-time (list 0 minute hour day month year nil -1 zone))',
+     '(encode-time (list 0 minute hour day month year nil -1 t))'),
+    # M3c2's review: a new Task's body setting its file's context, the file's own drawer
+    # settings, a write over a subtree changed since it was read, a CR ending a heading.
+    (NOTE, 'heading-new-context-unchecked',
+     "      (when line\n        (techo-note--refuse 'unrepresentable\n",
+     "      (when nil\n        (techo-note--refuse 'unrepresentable\n"),
+    (NOTE, 'heading-drawers-change-unchecked', "(techo-note--refuse 'unrepresentable :drawers)", 'nil'),
+    (NOTE, 'local-file-drawers-unread', '(plist-get context :drawers)))))))', 'nil))))))'),
+    (NOTE, 'heading-splice-expected-unchecked', "(techo-note--refuse 'changed-underneath)", 'nil'),
+    (NOTE, 'heading-title-cr-dropped',
+     "(substring bare (if (eq field 'title)\n"
+     "                                              (techo-note--title-end bare)\n"
+     "                                            (match-end group)))",
+     '(substring bare (match-end group))'),
     # M3c1's review: a write's answer agrees the latest save's bytes only when that save
     # projects to exactly what was sent; one holding a prose edit besides stays unagreed.
     (SYNC, 'agreement-moved-over-an-unsent-edit',

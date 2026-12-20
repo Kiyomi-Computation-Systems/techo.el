@@ -723,10 +723,12 @@ body whatever its size."
   "Return TEXT, a Note's, with NOTE logged under HEADING by Org itself.
 Org's own `org-store-log-note', as `org-add-note' ends, for PURPOSE,
 `note' by default, from the state PREVIOUS to STATE; Org's settings
-as they are bound."
+as they are bound, and TEXT's own options, as a buffer visiting it
+reads them."
   (with-temp-buffer
     (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
     (insert text)
+    (org-set-regexps-and-options)
     (goto-char (point-min))
     (re-search-forward (concat "^" (regexp-quote heading) "$"))
     (beginning-of-line)
@@ -836,10 +838,12 @@ position, or under Org's headings alone, the person's is prose."
 
 (defun techo-note-test-org-clocks (text heading)
   "Return TEXT, a Note's, after Org itself clocks in and out under HEADING.
-Org's settings as they are bound."
+Org's settings as they are bound, and TEXT's own options, as a buffer
+visiting it reads them."
   (with-temp-buffer
     (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
     (insert text)
+    (org-set-regexps-and-options)
     (goto-char (point-min))
     (re-search-forward (concat "^" (regexp-quote heading) "$"))
     (beginning-of-line)
@@ -1093,6 +1097,1223 @@ same way, and its local text is the same runs under the same headings."
     (should (equal bad nil))
     ;; Not a fuzz of refusals: most bodies are written.
     (should (> written 30))))
+
+;;;; A Task: a heading in a Task file (slice M3c2)
+
+(defconst techo-note-test-keywords-line "#+TODO: TODO NEXT | DONE CANCELLED\n"
+  "A Task file's keyword line, CANCELLED a done keyword as F9 asks.")
+
+(defconst techo-note-test-config
+  '(:todo ("TODO" "NEXT") :done ("DONE" "CANCELLED") :wontdo ("CANCELLED"))
+  "The prototype's configuration for `techo-note-test-keywords-line'.")
+
+(defun techo-note-test-id (digits)
+  "Return the fixture node ID ending in the hex DIGITS."
+  (concat "019ae000-0000-7000-8000-" (string-pad digits 12 ?0 t)))
+
+(defconst techo-note-test-task
+  (concat "** DONE [#A] Buy milk :errand:\n"
+          "DEADLINE: <2026-12-04 Fri +1w> SCHEDULED: <2026-12-01 Tue 09:00>"
+          " CLOSED: [2026-11-30 Mon 10:00]\n"
+          ":PROPERTIES:\n:ID: " (techo-note-test-id "4") "\n:TECHO_KIND: task\n"
+          ":TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/org\n:CLIENT: Maya\n:END:\n"
+          ":LOGBOOK:\n- State \"DONE\"       from \"TODO\"       [2026-11-30 Mon 10:00]\n"
+          "CLOCK: [2026-11-29 Sun 09:00]--[2026-11-29 Sun 09:30] =>  0:30\n:END:\n"
+          "- Note taken on [2026-11-30 Mon 08:00] \\\\\n  outside the drawer\n"
+          "Body prose.\n*** Shop list\n- [ ] milk\n")
+  "The prototype's level-2 Task, `techo-bc-task', but its TECHO_BLOCKS.
+Links are outside the slice.")
+
+(defconst techo-note-test-task-value
+  (list :id (techo-note-test-id "4") :kind "task" :title "Buy milk"
+        :body "Body prose.\n* Shop list\n- [ ] milk\n" :content-type "text/org" :tags []
+        :props '((status . "DONE") (deadline . "2026-12-04") (scheduled . "2026-12-01T09:00")))
+  "What `techo-note-test-task' projects to.")
+
+(defun techo-note-test-task-at (level body &optional extra heading)
+  "Return a Task's subtree at LEVEL stars holding BODY.
+EXTRA goes last in its drawer.  HEADING follows the stars, \"TODO Task\"
+by default."
+  (concat (make-string level ?*) " " (or heading "TODO Task") "\n:PROPERTIES:\n:ID: "
+          (techo-note-test-id "c") "\n:TECHO_KIND: task\n:TECHO_TAGS: []\n"
+          ":TECHO_CONTENT_TYPE: text/org\n" (or extra "") ":END:\n" body))
+
+(defun techo-note-test-planned (planning &optional body)
+  "Return a Task at level 1 whose planning line is PLANNING, holding BODY."
+  (concat "* TODO T\n" planning (substring (techo-note-test-task-at 1 (or body "")) 12)))
+
+(defun techo-note-test-tasks (&rest parts)
+  "Return a Task file: `techo-note-test-keywords-line', then PARTS."
+  (apply #'concat techo-note-test-keywords-line parts))
+
+(defun techo-note-test-node (text &optional n)
+  "Return the Nth managed heading of TEXT, the first by default."
+  (nth (or n 0) (techo-note-file-nodes text)))
+
+(defun techo-note-test-projected (text &optional n)
+  "Return what TEXT's Nth Task projects to: its value, or the rule refusing it."
+  (let* ((node (techo-note-test-node text n))
+         (result (techo-note-heading-project text (plist-get node :start) (plist-get node :end))))
+    (or (plist-get result :refused) (plist-get result :value))))
+
+(defun techo-note-test-injected (text value &optional n zone)
+  "Return TEXT with VALUE written into its Nth Task, or the rule refusing it.
+A moment shown in ZONE; the new subtree put in by `techo-note-splice'."
+  (let* ((node (techo-note-test-node text n))
+         (start (plist-get node :start)) (end (plist-get node :end))
+         (result (techo-note-heading-inject text start end value nil zone)))
+    (if (plist-get result :refused)
+        (plist-get result :refused)
+      (let ((spliced (techo-note-splice text start end (plist-get result :text))))
+        (or (plist-get spliced :refused) (plist-get spliced :text))))))
+
+(defun techo-note-test-change (value &rest fields)
+  "Return a copy of VALUE with FIELDS, a plist, put in it."
+  (let ((copy (copy-sequence value)))
+    (while fields
+      (setq copy (plist-put copy (pop fields) (pop fields))))
+    copy))
+
+(defun techo-note-test-edited (text &rest fields)
+  "Return TEXT, a Task file, with FIELDS, a plist, put in its first Task.
+Into the value the Task projects to; or the rule refusing the write."
+  (techo-note-test-injected text (apply #'techo-note-test-change
+                                        (techo-note-test-projected text) fields)))
+
+(defun techo-note-test-rule (result)
+  "Return the rule RESULT, a refusal's, or `none' for a text or a value."
+  (if (and result (symbolp result)) result 'none))
+
+(defun techo-note-test-task-local (text &optional n)
+  "Return the local-only text of TEXT's Nth Task as the port gives it.
+A list of (RUN . HEADINGS), HEADINGS the relative heading lines above
+RUN in the body, outermost first, without their newlines, as the
+prototype's residue gives them."
+  (let* ((node (techo-note-test-node text n))
+         (doc (techo-note--parse-heading
+               (substring text (plist-get node :start) (plist-get node :end))
+               (techo-note-file-context text)))
+         (lines (vconcat (mapcar (lambda (line) (techo-note--relative line (plist-get doc :level)))
+                                 (techo-note--body-lines (plist-get doc :elements))))))
+    (mapcar (lambda (run)
+              (cons (car run) (mapcar (lambda (i) (techo-note--bare (aref lines i))) (cdr run))))
+            (techo-note--runs (plist-get doc :elements)))))
+
+(ert-deftest techo-note-test-task-projects-exactly ()
+  "A level-2 Task with planning, a priority, native tags and local text.
+Its title is the heading's without keyword, cookie or native tags, its
+body the rest of the subtree with its heading made relative, its props
+the keyword's status and the planning line's dates.  Its local text is
+one run at its own log position.  As the prototype reads it; its own
+value written back changes nothing (law 2)."
+  (let* ((text (techo-note-test-tasks "* Errands\n" techo-note-test-task "* Later\nLater prose.\n"))
+         (node (techo-note-test-node text))
+         (prototype (techo-body-project techo-note-test-task techo-note-test-config)))
+    (should (equal (list (plist-get node :id) (plist-get node :kind) (plist-get node :level)
+                         (substring text (plist-get node :start) (plist-get node :end)))
+                   (list (techo-note-test-id "4") "task" 2 techo-note-test-task)))
+    (should (equal (techo-note-test-projected text) techo-note-test-task-value))
+    (should (equal (techo-note-test-pick (plist-get prototype :value)) techo-note-test-task-value))
+    (should (equal (techo-note-test-task-local text)
+                   (list (list (concat ":LOGBOOK:\n- State \"DONE\"       from \"TODO\"       "
+                                       "[2026-11-30 Mon 10:00]\nCLOCK: [2026-11-29 Sun 09:00]--"
+                                       "[2026-11-29 Sun 09:30] =>  0:30\n:END:\n"
+                                       "- Note taken on [2026-11-30 Mon 08:00] \\\\\n"
+                                       "  outside the drawer\n")))))
+    (should (equal (techo-note-test-task-local text)
+                   (plist-get (plist-get prototype :residue) :local)))
+    (should (equal (techo-note-test-injected text techo-note-test-task-value) text))))
+
+(ert-deftest techo-note-test-heading-levels-are-relative ()
+  "A Task's body holds its headings relative to its own, at any level (D1)."
+  (should (equal (mapcar (lambda (level)
+                           (plist-get (techo-note-test-projected
+                                       (techo-note-test-tasks
+                                        (techo-note-test-task-at
+                                         level (concat "Prose.\n" (make-string (+ level 1) ?*) " Sub\n"
+                                                       (make-string (+ level 2) ?*) " Deeper\n"
+                                                       "*not a heading\n"))))
+                                      :body))
+                         '(1 2 3))
+                 (make-list 3 "Prose.\n* Sub\n** Deeper\n*not a heading\n"))))
+
+(ert-deftest techo-note-test-incoming-headings-are-demoted-not-siblings ()
+  "D1: a body's top-level heading goes under the Task, never beside it.
+Written into the first of two Tasks, the second's text is untouched,
+and Org reads the same tree.  Put in as it came, the section would be
+the Task's sibling, as Org itself shows."
+  (let* ((first (techo-note-test-task-at 1 "Old prose.\n"))
+         (second (concat "* TODO Second\n:PROPERTIES:\n:ID: " (techo-note-test-id "f")
+                         "\n:TECHO_KIND: task\n:TECHO_TAGS: []\n:END:\nSecond prose.\n"))
+         (file (techo-note-test-tasks first second))
+         (incoming "Remote prose.\n* Section from another client\n** Its child\nMore.\n")
+         (demoted (techo-note-test-task-at 1 (concat "Remote prose.\n** Section from another client\n"
+                                                     "*** Its child\nMore.\n")))
+         (written (techo-note-test-edited file :body incoming)))
+    (should (equal written (techo-note-test-tasks demoted second)))
+    (should (equal (mapcar (lambda (node) (substring written (plist-get node :start) (plist-get node :end)))
+                           (techo-note-file-nodes written))
+                   (list demoted second)))
+    (with-temp-buffer
+      (insert written)
+      (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+      (should (equal (org-map-entries (lambda () (cons (org-current-level) (org-get-heading t t t t))))
+                     '((1 . "Task") (2 . "Section from another client") (3 . "Its child")
+                       (1 . "Second")))))
+    (with-temp-buffer
+      (insert (techo-note-test-tasks first incoming second))
+      (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+      (should (equal (org-map-entries #'org-current-level) '(1 1 2 1))))))
+
+(ert-deftest techo-note-test-heading-too-deep ()
+  "A heading as deep as an inline task, 15 stars, is refused (C2).
+In an incoming body put under the Task, in the Task's own text, and as
+the Task's own heading, each counted at its absolute level."
+  (let ((file (techo-note-test-tasks (techo-note-test-task-at 2 ""))))
+    (should (equal (mapcar (lambda (stars)
+                             (techo-note-test-rule
+                              (techo-note-test-edited file :body (concat (make-string stars ?*) " Deep\n"))))
+                           '(12 13))
+                   '(none heading-too-deep)))
+    (should (equal (mapcar (lambda (stars)
+                             (techo-note-test-rule
+                              (techo-note-test-projected
+                               (techo-note-test-tasks
+                                (techo-note-test-task-at 2 (concat (make-string stars ?*) " Deep\n"))))))
+                           '(14 15))
+                   '(none heading-too-deep)))
+    (should (equal (techo-note-test-projected (techo-note-test-tasks (techo-note-test-task-at 15 "")))
+                   'heading-too-deep))))
+
+(ert-deftest techo-note-test-keywords-map-to-status ()
+  "Decision 5: the keyword's status, by the file's own keywords.
+A done keyword in the WONTDO set is WONTDO, any other done keyword
+DONE, and any other keyword, or none, TODO.  A word that is no keyword
+of the file is title text.  By default only CANCELLED is won't-do."
+  (let ((status (lambda (heading &optional wontdo)
+                  (let* ((text (concat "#+TODO: TODO NEXT WAITING | DONE CANCELLED DROPPED\n"
+                                       (techo-note-test-task-at 1 "" nil heading)))
+                         (node (techo-note-test-node text))
+                         (value (plist-get (techo-note-heading-project
+                                            text (plist-get node :start) (plist-get node :end)
+                                            (techo-note-file-context text wontdo))
+                                           :value)))
+                    (list (alist-get 'status (plist-get value :props)) (plist-get value :title))))))
+    (should (equal (mapcar (lambda (heading) (funcall status heading '("CANCELLED" "DROPPED")))
+                           '("TODO Task" "NEXT Task" "WAITING Task" "DONE Task" "CANCELLED Task"
+                             "DROPPED Task" "OTHER Task" "Task"))
+                   '(("TODO" "Task") ("TODO" "Task") ("TODO" "Task") ("DONE" "Task")
+                     ("WONTDO" "Task") ("WONTDO" "Task") ("TODO" "OTHER Task") ("TODO" "Task"))))
+    (should (equal (mapcar (lambda (heading) (car (funcall status heading)))
+                           '("CANCELLED Task" "DROPPED Task"))
+                   '("WONTDO" "DONE")))))
+
+(ert-deftest techo-note-test-status-keeps-a-keyword-that-shows-it ()
+  "An incoming status is shown by the keyword: one that shows it stays.
+NEXT stays for TODO.  Otherwise the first keyword that shows it goes
+in: DONE, CANCELLED, TODO.  With no keyword to show it, the write is
+refused by the status's rule, and nothing is written."
+  (let ((next (techo-note-test-tasks (techo-note-test-task-at 1 "" nil "NEXT Task")))
+        (heading (lambda (text) (if (stringp text) (nth 1 (techo-note--lines text)) text)))
+        (to (lambda (text status) (techo-note-test-edited text :props `((status . ,status))))))
+    (should (equal (mapcar (lambda (status) (funcall heading (funcall to next status)))
+                           '("TODO" "DONE" "WONTDO"))
+                   '("* NEXT Task\n" "* DONE Task\n" "* CANCELLED Task\n")))
+    (should (equal (funcall heading (funcall to (techo-note-test-tasks
+                                                 (techo-note-test-task-at 1 "" nil "CANCELLED Task"))
+                                             "TODO"))
+                   "* TODO Task\n"))
+    (let ((only-next (concat "#+TODO: NEXT | DONE\n" (techo-note-test-task-at 1 "" nil "NEXT Task"))))
+      (should (equal (mapcar (lambda (status) (techo-note-test-rule (funcall to only-next status)))
+                             '("WONTDO" "DONE"))
+                     '(no-wontdo-keyword none))))
+    (should (equal (techo-note-test-rule
+                    (funcall to (concat "#+TODO: NEXT | CANCELLED\n"
+                                        (techo-note-test-task-at 1 "" nil "NEXT Task"))
+                             "DONE"))
+                   'no-done-keyword))
+    (should (equal (techo-note-test-rule
+                    (funcall to (concat "#+TODO: | DONE\n" (techo-note-test-task-at 1 "" nil "DONE Task"))
+                             "TODO"))
+                   'no-todo-keyword))))
+
+(ert-deftest techo-note-test-planning-line-to-props ()
+  "The planning line gives `deadline' and `scheduled' as Whens.
+A range end, a repeater and a warning are local text, and so is
+`CLOSED:'; the day name is not read, nor the line's indentation."
+  (should (equal (mapcar (lambda (planning)
+                           (cdr (plist-get (techo-note-test-projected
+                                            (techo-note-test-tasks (techo-note-test-planned planning)))
+                                           :props)))
+                         '("DEADLINE: <2026-12-01 Tue>\n"
+                           "DEADLINE: <2026-12-01 Tue 9:05>\n"
+                           "SCHEDULED: <2026-12-01 Tue 15:00-16:30 .+1d -2d> DEADLINE: <2026-12-03 Thu ++1w>\n"
+                           "CLOSED: [2026-12-01 Tue 10:00]\n"
+                           "   DEADLINE: <2026-12-01 Xyz>   \n"))
+                 '(((deadline . "2026-12-01"))
+                   ((deadline . "2026-12-01T09:05"))
+                   ((deadline . "2026-12-03") (scheduled . "2026-12-01T15:00"))
+                   nil
+                   ((deadline . "2026-12-01"))))))
+
+(ert-deftest techo-note-test-planning-unreadable ()
+  "A planning line the contract cannot read is refused, `planning-unreadable'.
+An inactive timestamp, an impossible date, an hour past 23, junk on
+the line, a key given twice, a date range.  A planning line on a
+Contact is `planning-not-task'."
+  (should (equal (mapcar (lambda (planning)
+                           (techo-note-test-projected (techo-note-test-tasks (techo-note-test-planned planning))))
+                         '("DEADLINE: [2026-12-01 Tue]\n" "DEADLINE: <2026-02-30 Mon>\n"
+                           "DEADLINE: <2026-12-01 Tue 24:00>\n" "DEADLINE: <2026-12-01 Tue> junk\n"
+                           "DEADLINE: <2026-12-01 Tue> DEADLINE: <2026-12-02 Wed>\n"
+                           "DEADLINE: <2026-12-01 Tue>--<2026-12-02 Wed>\n"))
+                 (make-list 6 'planning-unreadable)))
+  (should (equal (techo-note-test-projected
+                  (techo-note-test-tasks "* C\nSCHEDULED: <2026-12-01 Tue>\n:PROPERTIES:\n:ID: "
+                                         (techo-note-test-id "1") "\n:TECHO_KIND: contact\n:END:\n"))
+                 'planning-not-task)))
+
+(ert-deftest techo-note-test-planning-line-written-in-place ()
+  "A write replaces only the timestamp whose When changed.
+Its repeater and warning stay, and its range end while it has a time;
+a timestamp the value no longer has goes, a new one goes at the end of
+the line, or on a line of its own right after the heading, and a line
+left empty goes.  `CLOSED:' stays where it is."
+  (let* ((text (techo-note-test-tasks
+                (techo-note-test-planned
+                 "DEADLINE: <2026-12-04 Fri 10:00-11:00 +1w -1d> CLOSED: [2026-12-01 Tue 10:00]\n")))
+         (planning (lambda (props)
+                     (let ((written (techo-note-test-edited text :props props)))
+                       (if (stringp written) (nth 2 (techo-note--lines written)) written)))))
+    (should (equal (mapcar planning '(((status . "TODO") (deadline . "2026-12-05T08:30"))
+                                      ((status . "TODO") (deadline . "2026-12-05"))
+                                      ((status . "TODO"))
+                                      ((status . "TODO") (deadline . "2026-12-04T10:00")
+                                       (scheduled . "2026-12-01"))))
+                   '("DEADLINE: <2026-12-05 Sat 08:30-11:00 +1w -1d> CLOSED: [2026-12-01 Tue 10:00]\n"
+                     "DEADLINE: <2026-12-05 Sat +1w -1d> CLOSED: [2026-12-01 Tue 10:00]\n"
+                     "CLOSED: [2026-12-01 Tue 10:00]\n"
+                     "DEADLINE: <2026-12-04 Fri 10:00-11:00 +1w -1d> CLOSED: [2026-12-01 Tue 10:00] SCHEDULED: <2026-12-01 Tue>\n"))))
+  (let ((plain (techo-note-test-tasks (techo-note-test-task-at 1 "Body.\n")))
+        (scheduled (techo-note-test-tasks "* TODO Task\nSCHEDULED: <2026-12-01 Tue>\n"
+                                          (substring (techo-note-test-task-at 1 "Body.\n") 12))))
+    (should (equal (techo-note-test-edited plain :props '((status . "TODO") (scheduled . "2026-12-01")))
+                   scheduled))
+    (should (equal (techo-note-test-injected scheduled (techo-note-test-projected plain)) plain))))
+
+(ert-deftest techo-note-test-moments-are-kept-whole ()
+  "A moment shows as the local time where it is written, kept exactly beside it.
+In TECHO_DEADLINE, with the offset used (F3).  Read back it is the
+moment, written again in another zone it changes nothing; once the
+person moves the time it is a local time, and the next write takes the
+stale property away.  A property that is no moment is `when-invalid'."
+  (let* ((plain (techo-note-test-tasks (techo-note-test-task-at 1 "")))
+         (value (techo-note-test-change (techo-note-test-projected plain)
+                                        :props '((status . "TODO") (deadline . "2026-12-01T23:30:15Z"))))
+         (text (techo-note-test-injected plain value nil 3600)))
+    (should (equal text (techo-note-test-tasks
+                         "* TODO Task\nDEADLINE: <2026-12-02 Wed 00:30>\n"
+                         (string-replace ":END:\n" ":TECHO_DEADLINE: 2026-12-01T23:30:15Z +0100\n:END:\n"
+                                         (substring (techo-note-test-task-at 1 "") 12)))))
+    (should (equal (alist-get 'deadline (plist-get (techo-note-test-projected text) :props))
+                   "2026-12-01T23:30:15Z"))
+    (should (equal (techo-note-test-injected text value nil -18000) text))
+    (let ((moved (string-replace "00:30>" "09:00>" text)))
+      (should (equal (alist-get 'deadline (plist-get (techo-note-test-projected moved) :props))
+                     "2026-12-02T09:00"))
+      (should-not (string-search "TECHO_DEADLINE" (techo-note-test-injected
+                                                   moved (techo-note-test-projected moved)))))
+    (should (equal (techo-note-test-projected (string-replace "+0100" "+01" text)) 'when-invalid))))
+
+(ert-deftest techo-note-test-moments-at-other-offsets ()
+  "A moment is shown and kept in zones with minutes, and west of UTC."
+  (let* ((plain (techo-note-test-tasks (techo-note-test-task-at 1 "")))
+         (value (techo-note-test-change (techo-note-test-projected plain)
+                                        :props '((status . "TODO") (deadline . "2026-12-01T23:30:15Z")))))
+    (should (equal (mapcar (lambda (zone)
+                             (let ((text (techo-note-test-injected plain value nil zone)))
+                               (list (nth 2 (techo-note--lines text))
+                                     (seq-find (lambda (line) (string-prefix-p ":TECHO_DEADLINE:" line))
+                                               (techo-note--lines text))
+                                     (alist-get 'deadline (plist-get (techo-note-test-projected text) :props)))))
+                           '(19800 -12600 -18000))
+                   '(("DEADLINE: <2026-12-02 Wed 05:00>\n" ":TECHO_DEADLINE: 2026-12-01T23:30:15Z +0530\n"
+                      "2026-12-01T23:30:15Z")
+                     ("DEADLINE: <2026-12-01 Tue 20:00>\n" ":TECHO_DEADLINE: 2026-12-01T23:30:15Z -0330\n"
+                      "2026-12-01T23:30:15Z")
+                     ("DEADLINE: <2026-12-01 Tue 18:30>\n" ":TECHO_DEADLINE: 2026-12-01T23:30:15Z -0500\n"
+                      "2026-12-01T23:30:15Z"))))))
+
+(ert-deftest techo-note-test-nested-managed-heading-is-refused ()
+  "F5: a managed heading inside a Task is refused for the outer one.
+The inner one syncs on its own.  A Note holding one is refused too, and
+an incoming body bringing one.  A drawer with no TECHO_KIND makes no
+managed heading."
+  (let ((nested (techo-note-test-tasks
+                 (techo-note-test-task-at 1 (concat "** Child\n:PROPERTIES:\n:ID: " (techo-note-test-id "2")
+                                                    "\n:TECHO_KIND: task\n:END:\nChild prose.\n")))))
+    (should (equal (mapcar (lambda (node) (plist-get node :id)) (techo-note-file-nodes nested))
+                   (list (techo-note-test-id "c") (techo-note-test-id "2"))))
+    (should (equal (techo-note-test-projected nested) 'nested-managed))
+    (should (equal (plist-get (techo-note-test-projected nested 1) :body) "Child prose.\n"))
+    (should (equal (plist-get (techo-note-project
+                               (techo-note-test-note (concat "* Child\nDEADLINE: <2026-12-01 Tue>\n"
+                                                             ":PROPERTIES:\n:techo_kind: task\n:END:\n")))
+                              :refused)
+                   'nested-managed))
+    (should (equal (plist-get (techo-note-test-projected
+                               (techo-note-test-tasks
+                                (techo-note-test-task-at 1 "** Child\n:PROPERTIES:\n:CUSTOM_ID: c\n:END:\n")))
+                              :body)
+                   "* Child\n:PROPERTIES:\n:CUSTOM_ID: c\n:END:\n"))
+    (should (equal (techo-note-test-edited (techo-note-test-tasks (techo-note-test-task-at 1 "Prose.\n"))
+                                           :body (concat "* Child\n:PROPERTIES:\n:ID: " (techo-note-test-id "2")
+                                                         "\n:TECHO_KIND: task\n:END:\n"))
+                   'nested-managed))))
+
+(ert-deftest techo-note-test-new-task-shows-its-status ()
+  "A new Task's heading has the first keyword that shows its status.
+So a TODO Task shows as `* TODO'.  It projects back to its value.  A
+heading with no keyword, written to, keeps having none."
+  (let ((value (list :id (techo-note-test-id "e9") :kind "task" :title "Buy milk" :body ""
+                     :content-type "text/org" :tags [] :props '((status . "TODO"))))
+        (keywords (techo-note-file-context techo-note-test-keywords-line)))
+    (should (equal (mapcar (lambda (status)
+                             (car (techo-note--lines
+                                   (plist-get (techo-note-heading-new
+                                               (techo-note-test-change value :props `((status . ,status)))
+                                               1 keywords)
+                                              :text))))
+                           '("TODO" "DONE" "WONTDO"))
+                   '("* TODO Buy milk\n" "* DONE Buy milk\n" "* CANCELLED Buy milk\n")))
+    (let ((new (plist-get (techo-note-heading-new value 2 keywords) :text)))
+      (should (equal (techo-note-heading-project new 0 (length new) keywords)
+                     (list :value (techo-note-normal value)))))
+    (let ((bare (techo-note-test-tasks (concat "* Task" (substring (techo-note-test-task-at 1 "Body.\n") 11)))))
+      (should (equal (techo-note-test-edited bare :body "Edited.\n")
+                     (techo-note-test-tasks
+                      (concat "* Task" (substring (techo-note-test-task-at 1 "Edited.\n") 11))))))))
+
+(ert-deftest techo-note-test-status-change-leaves-closed-alone ()
+  "An incoming status never adds, changes or removes Org's `CLOSED:' line.
+It is local text (decision 6): the keyword alone changes."
+  (let ((text (techo-note-test-tasks "* DONE T\nCLOSED: [2026-11-30 Mon 10:00]\n"
+                                     (substring (techo-note-test-task-at 1 "") 12))))
+    (should (equal (mapcar (lambda (status)
+                             (seq-take (cdr (techo-note--lines
+                                             (techo-note-test-edited text :props `((status . ,status)))))
+                                       2))
+                           '("TODO" "WONTDO"))
+                   '(("* TODO T\n" "CLOSED: [2026-11-30 Mon 10:00]\n")
+                     ("* CANCELLED T\n" "CLOSED: [2026-11-30 Mon 10:00]\n")))))
+  (let ((open (techo-note-test-tasks (techo-note-test-task-at 1 ""))))
+    (should (equal (seq-take (cdr (techo-note--lines (techo-note-test-edited open :props '((status . "DONE")))))
+                             2)
+                   '("* DONE Task\n" ":PROPERTIES:\n")))))
+
+(ert-deftest techo-note-test-planning-key-org-does-not-read-is-refused ()
+  "Org's parser reads DEADLINE and SCHEDULED in upper case only (f16).
+A key in another case is never read, nor sent: `planning-unreadable'."
+  (should (equal (mapcar (lambda (planning)
+                           (techo-note-test-rule
+                            (techo-note-test-projected (techo-note-test-tasks (techo-note-test-planned planning)))))
+                         '("deadline: <2026-12-01 Tue>\n" "Deadline: <2026-12-01 Tue>\n"
+                           "scheduled: <2026-12-01 Tue>\n"
+                           "DEADLINE: <2026-12-01 Tue> deadline: <2026-12-02 Wed>\n"
+                           "DEADLINE: <2026-12-01 Tue> DEADLINE: <2026-12-02 Wed>\n"
+                           "closed: [2026-12-01 Tue]\n" "DEADLINE: <2026-12-01 Tue>\n"))
+                 '(planning-unreadable planning-unreadable planning-unreadable planning-unreadable
+                                       planning-unreadable planning-unreadable none)))
+  (with-temp-buffer
+    (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+    (insert "* TODO T\ndeadline: <2026-12-01 Tue>\n")
+    (should-not (org-element-map (org-element-parse-buffer) 'planning
+                  (lambda (planning) (org-element-property :deadline planning)) nil t))))
+
+(ert-deftest techo-note-test-native-tags-are-local ()
+  "T6: the tags Org's `org-set-tags' puts on a heading are local text.
+They change no value, and a new title keeps them."
+  (let* ((text (techo-note-test-tasks (techo-note-test-task-at 1 "Body.\n")))
+         (tagged (with-temp-buffer
+                   (insert text)
+                   (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+                   (goto-char (point-min))
+                   (re-search-forward "^\\* ")
+                   (org-set-tags '("home"))
+                   (buffer-string))))
+    (should (string-match-p "^\\* TODO Task[ \t]+:home:$" tagged))
+    (should (equal (techo-note-test-projected tagged) (techo-note-test-projected text)))
+    (should (string-match-p "^\\* TODO Renamed[ \t]+:home:$"
+                            (techo-note-test-edited tagged :title "Renamed")))))
+
+(ert-deftest techo-note-test-local-text-after-incoming-planning-and-drawer-in-a-task ()
+  "A run at a sub-heading's log position goes after its new metadata.
+After its new planning line and drawer, in a Task as in a Note (review
+round 2, f06): Org still reads them as the sub-heading's."
+  (let* ((old (techo-note-test-tasks (techo-note-test-task-at 1 (concat "** Sub\n" techo-note-test-logbook
+                                                                        "Sub text.\n"))))
+         (meta (concat "** Sub\nSCHEDULED: <2026-12-03 Thu>\n:PROPERTIES:\n"
+                       ":ID: 6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b\n:END:\n"))
+         (written (techo-note-test-edited old :body (concat (substring meta 1) "Sub text.\n"))))
+    (should (equal written (techo-note-test-tasks
+                            (techo-note-test-task-at 1 (concat meta techo-note-test-logbook "Sub text.\n")))))
+    (with-temp-buffer
+      (insert written)
+      (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+      (goto-char (point-min))
+      (re-search-forward "^\\*\\* Sub")
+      (should (equal (list (org-entry-get nil "SCHEDULED") (org-entry-get nil "ID"))
+                     '("<2026-12-03 Thu>" "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b"))))))
+
+(ert-deftest techo-note-test-a-task-s-own-drawers-name-its-local-drawers ()
+  "The Task's own LOG_INTO_DRAWER and CLOCK_INTO_DRAWER name local drawers (C2).
+Org itself logs a note and clocks into them; neither reaches the body,
+and a body of the server's keeps them where they are."
+  (let* ((text (techo-note-test-tasks
+                (techo-note-test-task-at 1 "Prose.\n" ":LOG_INTO_DRAWER: Journal\n:CLOCK_INTO_DRAWER: Hours\n")))
+         (logged (techo-note-test-org-clocks (techo-note-test-org-logs text "* TODO Task" "a remark")
+                                             "* TODO Task")))
+    (should (string-search ":Journal:\n- Note taken on " logged))
+    (should (string-search ":Hours:\nCLOCK: [" logged))
+    (should (equal (plist-get (techo-note-test-projected logged) :body) "Prose.\n"))
+    (should (equal (mapcar #'car (techo-note-test-task-local logged))
+                   (mapcar #'car (techo-note-test-task-local (techo-note-test-edited logged :body "Prose.\nMore.\n")))))
+    (should (string-suffix-p "Prose.\nMore.\n" (techo-note-test-edited logged :body "Prose.\nMore.\n")))))
+
+;;;; The splice, the file's keywords and the headings' bounds (slice M3c2)
+
+(ert-deftest techo-note-test-two-adjacent-tasks ()
+  "Two Tasks next to each other share no character, and leave none out.
+The first's subtree takes the blank line before the second, as Org's
+does.  A write into either keeps the other's bytes, and the text
+before them."
+  (let* ((a (techo-note-test-task-at 1 "A body.\n\n" nil "TODO A"))
+         (b (concat "* TODO B\n:PROPERTIES:\n:ID: " (techo-note-test-id "b")
+                    "\n:TECHO_KIND: task\n:END:\nB body.\n"))
+         (text (techo-note-test-tasks a b))
+         (nodes (techo-note-file-nodes text)))
+    (should (equal (mapcar (lambda (node) (list (plist-get node :start) (plist-get node :end))) nodes)
+                   (list (list (length techo-note-test-keywords-line)
+                               (+ (length techo-note-test-keywords-line) (length a)))
+                         (list (+ (length techo-note-test-keywords-line) (length a)) (length text)))))
+    (should (equal (plist-get (techo-note-test-projected text) :body) "A body.\n\n"))
+    (should (equal (techo-note-test-edited text :body "New.\n")
+                   (techo-note-test-tasks (techo-note-test-task-at 1 "New.\n" nil "TODO A") b)))
+    (should (equal (techo-note-test-injected text (techo-note-test-change (techo-note-test-projected text 1)
+                                                                          :title "B, renamed")
+                                             1)
+                   (techo-note-test-tasks a (string-replace "* TODO B\n" "* TODO B, renamed\n" b))))))
+
+(ert-deftest techo-note-test-a-task-last-in-its-file ()
+  "A Task last in its file, with a final newline and without.
+Without one, the body is read as if it had one, and the subtree written
+ends in one: the only change, and inside the subtree."
+  (let* ((with (techo-note-test-tasks "Preamble.\n" (techo-note-test-task-at 1 "Body.\n")))
+         (without (string-remove-suffix "\n" with)))
+    (should (equal (techo-note-test-injected with (techo-note-test-projected with)) with))
+    (should (equal (plist-get (techo-note-test-projected without) :body) "Body.\n"))
+    (should (equal (techo-note-test-injected without (techo-note-test-projected without)) with))
+    (should (equal (techo-note-test-edited without :body "Body.\nMore.\n")
+                   (techo-note-test-tasks "Preamble.\n" (techo-note-test-task-at 1 "Body.\nMore.\n"))))
+    (let ((node (techo-note-test-node without)))
+      (should (equal (plist-get node :end) (length without))))))
+
+(ert-deftest techo-note-test-odd-levels-count-stars ()
+  "With Org's odd levels, a Task's levels are its stars, not Org's levels (C2).
+A body's heading two stars under the Task has two stars in the body,
+and an incoming one goes as many stars under it.  Org reads the same
+subtree."
+  (let* ((text (concat "#+STARTUP: odd\n" techo-note-test-keywords-line "* Plans\n"
+                       (techo-note-test-task-at 3 "Prose.\n***** Step\nStep prose.\n")
+                       "* Later\n"))
+         (node (techo-note-test-node text)))
+    (should (equal (plist-get node :level) 3))
+    (should (equal (plist-get (techo-note-test-projected text) :body) "Prose.\n** Step\nStep prose.\n"))
+    (let ((written (techo-note-test-edited text :body "Prose.\n** Step\nStep prose.\n* New\n")))
+      (should (string-search "Step prose.\n**** New\n* Later\n" written))
+      (with-temp-buffer
+        (insert written)
+        (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+        (should org-odd-levels-only)
+        (should (equal (org-element-map (org-element-parse-buffer) 'headline
+                         (lambda (headline) (org-element-property :true-level headline)))
+                       '(1 3 5 4 1)))
+        (goto-char (point-min))
+        (re-search-forward "^\\*\\*\\* TODO Task")
+        (beginning-of-line)
+        (should (equal (list (1- (point)) (progn (org-end-of-subtree t t) (1- (point))))
+                       (let ((new (techo-note-test-node written)))
+                         (list (plist-get new :start) (plist-get new :end)))))))))
+
+(ert-deftest techo-note-test-a-file-s-keywords-are-its-own ()
+  "A file's keywords are its #+TODO:, #+SEQ_TODO: and #+TYP_TODO: lines.
+As Org reads them: in any case, the type lines first, a fast-access
+key no part of a keyword, a line with no bar its last word done, not
+a line inside a block; else the default value of `org-todo-keywords'.
+No mode hook runs."
+  (let* ((hooks 0) (org-mode-hook (list (lambda () (setq hooks (1+ hooks))))))
+    (should (equal (mapcar (lambda (text) (seq-take (techo-note-file-context text) 4))
+                           (list "* TODO a\n"
+                                 "#+todo: TODO(t) NEXT(n!) | DONE(d@/!) CANCELLED(c)\n"
+                                 "#+SEQ_TODO: NEXT WAIT | FINISHED\n#+TYP_TODO: Fred Sara | DONE\n"
+                                 "#+TODO: TODO NEXT\n"
+                                 "#+begin_src org\n#+TODO: FOO | BAR\n#+end_src\n* FOO x\n"
+                                 "#+TODO: A | B\n* H\n#+TODO: C | D\n"))
+                   '((:todo ("TODO") :done ("DONE"))
+                     (:todo ("TODO" "NEXT") :done ("DONE" "CANCELLED"))
+                     (:todo ("Fred" "Sara" "NEXT" "WAIT") :done ("DONE" "FINISHED"))
+                     (:todo ("TODO") :done ("NEXT"))
+                     (:todo ("TODO") :done ("DONE"))
+                     (:todo ("A" "C") :done ("B" "D")))))
+    (should (equal (plist-get (techo-note-file-context "* a\n") :wontdo) '("CANCELLED")))
+    (should (equal (plist-get (techo-note-file-context "* a\n" '("DROPPED")) :wontdo) '("DROPPED")))
+    (let ((org-todo-keywords '((sequence "TODO" "NEXT" "|" "DONE" "CANCELLED"))))
+      (should (equal (seq-take (techo-note-file-context "* a\n") 4)
+                     '(:todo ("TODO" "NEXT") :done ("DONE" "CANCELLED")))))
+    (should (equal hooks 0))))
+
+(ert-deftest techo-note-test-headings-agree-with-org ()
+  "Each heading of a Task file is read as Org's own parser reads it.
+Its stars, keyword, title, `DEADLINE' and `SCHEDULED', by the file's
+keywords as Org sets them, and each managed heading's subtree, from
+its heading to `org-end-of-subtree'.  The title is what
+`org-get-heading' gives without keyword, priority and tags: COMMENT
+and a statistics cookie are title text."
+  (dolist (text (list (techo-note-test-tasks
+                       "Preamble.\n* Errands\n" techo-note-test-task "*** Child of the Task\n"
+                       (techo-note-test-task-at 1 "A.\n** Unmanaged child\nx\n")
+                       "* Inbox\n:PROPERTIES:\n:ID: 1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11\n:END:\n"
+                       "* TODO Task\t:work:\n* NEXT [#B] COMMENT Title [1/2]   :a:b:\n* TODO :work:\n"
+                       "* TODOx y\n* DONE\tTab\n* CANCELLED Gone\n* WAITING Not a keyword here\n"
+                       "*not a heading\n* \n"
+                       (techo-note-test-planned
+                        "DEADLINE: <2026-12-04 Fri 10:00-11:00 +1w -1d> SCHEDULED: <2026-12-01 Tue> CLOSED: [2026-12-01 Tue 10:00]\n")
+                       "* TODO Q\n   SCHEDULED: <2026-12-01 Tue 9:05>   \n"
+                       (techo-note-test-task-at 2 "" nil "DONE [#A] Last :x:"))
+                      (concat "#+SEQ_TODO: NEXT WAIT | FINISHED\n#+TYP_TODO: Fred Sara | DONE\n"
+                              "* WAIT a\n* Fred b\n* FINISHED c\n* DONE d\n* TODO e\n"
+                              (techo-note-test-task-at 1 "" nil "Sara f"))
+                      (concat "* TODO a\n* DONE b\n* NEXT c\n" (techo-note-test-task-at 2 ""))
+                      (concat "#+todo: TODO(t) NEXT(n!) | DONE(d@/!) CANCELLED(c)\n"
+                              "* NEXT a\n* CANCELLED b\n" (techo-note-test-task-at 1 "" nil "CANCELLED c"))
+                      (concat "#+begin_src org\n#+TODO: FOO | BAR\n#+end_src\n* FOO x\n* TODO y\n")
+                      (concat "#+STARTUP: odd\n#+TODO: TODO | DONE\n* TODO Top\n*** TODO Child\n"
+                              "***** Grandchild\n" (techo-note-test-task-at 3 "***** Under\n"))
+                      (concat "#+TODO: TODO NEXT\n* NEXT x\n* TODO y\n")))
+    (let ((ours (let ((keywords (techo-note-file-context text)) (lines (techo-note--lines text)) (heads nil))
+                  (while lines
+                    (when (techo-note--heading-level (car lines))
+                      (let* ((head (techo-note--heading (car lines) keywords))
+                             (planning (and (cdr lines)
+                                            (techo-note--match techo-note--planning-re
+                                                               (techo-note--bare (cadr lines)) t)
+                                            (techo-note--planning-parse (cadr lines)))))
+                        (push (list (plist-get head :level) (plist-get head :keyword) (plist-get head :title)
+                                    (nth 3 (techo-note--planning-item planning "DEADLINE"))
+                                    (nth 3 (techo-note--planning-item planning "SCHEDULED")))
+                              heads)))
+                    (setq lines (cdr lines)))
+                  (nreverse heads)))
+          (org (with-temp-buffer
+                 (insert text)
+                 (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+                 (org-element-map (org-element-parse-buffer) 'headline
+                   (lambda (headline)
+                     (list (org-element-property :true-level headline)
+                           (org-element-property :todo-keyword headline)
+                           (save-excursion (goto-char (org-element-property :begin headline))
+                                           (org-get-heading t t t nil))
+                           (org-element-property :raw-value (org-element-property :deadline headline))
+                           (org-element-property :raw-value (org-element-property :scheduled headline)))))))
+          (bounds (with-temp-buffer
+                    (insert text)
+                    (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+                    (delq nil (org-map-entries
+                               (lambda ()
+                                 (when (org-entry-get nil "TECHO_KIND")
+                                   (list (1- (point))
+                                         (save-excursion (org-end-of-subtree t t) (1- (point)))))))))))
+      (should (equal (list text ours) (list text org)))
+      (should (equal (list text (mapcar (lambda (node) (list (plist-get node :start) (plist-get node :end)))
+                                        (techo-note-file-nodes text)))
+                     (list text bounds))))))
+
+(defconst techo-note-test-splice-lines
+  ["Prose." "" "*bold*" "- item" "#+begin_src" "#+end_src" ":NOTES:" ":END:" "  indented"
+   "#+begin_quote" "#+end_quote" ": fixed" "日本語の行" "[[id:019ae000-0000-7000-8000-000000000099]]"]
+  "Lines the splice fuzz builds text from.")
+
+(defun techo-note-test-splice-text (n)
+  "Return up to N random lines from `techo-note-test-splice-lines'."
+  (mapconcat (lambda (_) (concat (aref techo-note-test-splice-lines
+                                       (random (length techo-note-test-splice-lines)))
+                                 "\n"))
+             (number-sequence 1 (random (1+ n))) ""))
+
+(defun techo-note-test-splice-task (n level)
+  "Return a random Task subtree at LEVEL stars, its ID ending in N."
+  (concat (make-string level ?*) " " (seq-random-elt '("TODO " "NEXT " "DONE " "CANCELLED " ""))
+          (seq-random-elt '("" "[#A] ")) "Task " (number-to-string n)
+          (seq-random-elt '("" " :tag:" "   :a:b:")) "\n"
+          (seq-random-elt '("" "DEADLINE: <2026-12-04 Fri +1w>\n"
+                            "SCHEDULED: <2026-12-01 Tue 09:00> CLOSED: [2026-11-30 Mon 10:00]\n"
+                            "CLOSED: [2026-11-30 Mon 10:00]\n"
+                            ;; As Org writes them: CLOSED: first.
+                            "CLOSED: [2026-11-30 Mon 10:00] SCHEDULED: <2026-12-01 Tue 09:00>\n"
+                            "CLOSED: [2026-11-30 Mon 10:00] DEADLINE: <2026-12-04 Fri +1w>\n"))
+          ":PROPERTIES:\n:ID: " (techo-note-test-id (format "a%x" n)) "\n:TECHO_KIND: task\n"
+          ":TECHO_TAGS: []\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"
+          (if (zerop (random 3)) techo-note-test-logbook "")
+          (if (zerop (random 4)) ":Journal:\n- Note taken on [2026-12-01 Tue 10:00] \\\\\n:END:\n" "")
+          (techo-note-test-splice-text 3)
+          (if (zerop (random 2))
+              (concat (make-string (1+ level) ?*) " Sub " (number-to-string n) "\n"
+                      (if (zerop (random 2)) techo-note-test-logbook "")
+                      (techo-note-test-splice-text 2))
+            "")
+          (if (zerop (random 3)) "\n" "")))
+
+(defun techo-note-test-splice-file ()
+  "Return a random Task file: Tasks, plain headings and text between them.
+A Task goes at the level of the plain heading before it or one under
+it, else at most at the level of the Task before it; one in six goes
+inside the Task before it.  A plain heading may have a drawer.  The
+file's own lines that set how its nodes read, a TODO keyword line and
+a LOG_INTO_DRAWER, may be at its top or after its first heading's
+text, or absent."
+  (let ((parts (list (techo-note-test-splice-text 2))) (n 0) (deepest 1)
+        (settings (seq-filter #'identity
+                              (list (seq-random-elt (list techo-note-test-keywords-line
+                                                          "#+SEQ_TODO: TODO NEXT | DONE CANCELLED\n"
+                                                          "#+todo: TODO WAIT | DONE CANCELLED\n" nil))
+                                    (and (zerop (random 3)) "#+PROPERTY: LOG_INTO_DRAWER Journal\n"))))
+        (late (zerop (random 3))))
+    (unless late (setq parts (append parts settings)))
+    (dotimes (k (+ 2 (random 5)))
+      (if (and (> k 0) (zerop (random 3)))
+          (let ((level (1+ (random 2))))
+            (push (concat (make-string level ?*) " Plain heading\n"
+                          (if (zerop (random 3)) ":PROPERTIES:\n:CUSTOM_ID: plain\n:END:\n" "")
+                          (techo-note-test-splice-text 2))
+                  parts)
+            (setq deepest (+ level 1 (random 2))))
+        (let ((level (if (zerop (random 6)) (1+ deepest) (1+ (random deepest)))))
+          (setq n (1+ n) deepest level)
+          (push (techo-note-test-splice-task n level) parts)))
+      (when (and late (= k 0))
+        (setq parts (append (reverse settings) parts))))
+    (let ((text (apply #'concat (nreverse parts))))
+      (if (zerop (random 4)) (string-remove-suffix "\n" text) text))))
+
+(defun techo-note-test-splice-value (value)
+  "Return VALUE, a Task's, with some of its fields changed at random."
+  (let ((value (copy-sequence value)))
+    (when (zerop (random 2))
+      (setq value (plist-put value :title (seq-random-elt '("Renamed" "  Spaced  " "日本語の題" ""
+                                                            "DONE looks like a keyword" "With :tag:"
+                                                            "[#B] a cookie")))))
+    (when (zerop (random 2))
+      (setq value (plist-put value :body
+                             (concat (if (zerop (random 2)) (plist-get value :body) "")
+                                     (mapconcat (lambda (_)
+                                                  (concat (seq-random-elt
+                                                           (if (zerop (random 3))
+                                                               '("* New" "** Deeper" "*** Deepest" "* Sub 1")
+                                                             (append techo-note-test-splice-lines
+                                                                     '("#+TODO: A | B" "#+title: x"
+                                                                       "CLOCK: [2026-12-01 Tue 10:00]"
+                                                                       "DEADLINE: <2026-12-01 Tue>"
+                                                                       "#+PROPERTY: LOG_INTO_DRAWER Other"
+                                                                       ":Journal:\n:END:")
+                                                                     nil)))
+                                                          "\n"))
+                                                (number-sequence 1 (random 5)) "")))))
+    (when (zerop (random 2))
+      (setq value (plist-put value :props
+                             (append (list (cons 'status (seq-random-elt '("TODO" "DONE" "WONTDO"))))
+                                     (let ((deadline (seq-random-elt '(nil "2026-12-05" "2026-12-05T08:30"
+                                                                       "2026-12-05T23:30:15Z"))))
+                                       (and deadline (list (cons 'deadline deadline))))
+                                     (let ((scheduled (seq-random-elt '(nil "2026-12-02" "2026-12-02T09:00"))))
+                                       (and scheduled (list (cons 'scheduled scheduled))))))))
+    (when (zerop (random 4))
+      (setq value (plist-put value :tags (seq-random-elt '([] ["a"] ["日本" "b"])))))
+    (when (zerop (random 4))
+      ;; A value at the top level has no parent at all, as a projection gives it.
+      (setq value (if (zerop (random 2))
+                      (plist-put value :parent (techo-note-test-id "9"))
+                    (cl-loop for (key field) on value by #'cddr
+                             unless (eq key :parent) append (list key field)))))
+    value))
+
+(ert-deftest techo-note-test-the-splice-law ()
+  "A write into one Task leaves every byte outside its subtree as it was.
+On random Task files, any value written into any Task: the text before
+and after its subtree is unchanged, the file's Tasks are the same, in
+the same order, every other Task's subtree and value are as they were,
+and the written Task projects back to the value (law 1) with its
+local-only text unchanged (law 3).  Org's parser reads the written
+subtree as one."
+  (random "techo-note-splice")
+  (let ((written 0) (bad nil))
+    (dotimes (_ 150)
+      (let* ((file (techo-note-test-splice-file))
+             (nodes (techo-note-file-nodes file))
+             (keywords (techo-note-file-context file))
+             (before (mapcar (lambda (node) (techo-note-heading-project file (plist-get node :start)
+                                                                        (plist-get node :end) keywords))
+                             nodes))
+             (i (random (length nodes)))
+             (node (nth i nodes))
+             (start (plist-get node :start)) (end (plist-get node :end))
+             (value (and (plist-get (nth i before) :value)
+                         (techo-note-test-splice-value (plist-get (nth i before) :value))))
+             (result (and value (techo-note-heading-inject file start end value nil 3600 keywords))))
+        (when (plist-get result :text)
+          (setq written (1+ written)))
+        (when (and (plist-get result :text)
+                   (or (plist-get (techo-note-splice file start end (plist-get result :text)
+                                                     (plist-get result :hash))
+                                  :text)
+                       (not (push (list 'splice-refused file value) bad))))
+          (let* ((spliced (techo-note-splice file start end (plist-get result :text)
+                                             (plist-get result :hash)))
+                 (new (plist-get spliced :text))
+                 (new-end (plist-get spliced :end))
+                 (shift (- new-end end))
+                 (after (techo-note-file-nodes new)))
+            (unless (and new (equal (substring new 0 start) (substring file 0 start))
+                         (equal (substring new new-end) (substring file end)))
+              (push (list 'bytes-outside file value) bad))
+            (unless (equal (mapcar (lambda (n) (plist-get n :id)) after)
+                           (mapcar (lambda (n) (plist-get n :id)) nodes))
+              (push (list 'nodes file value) bad))
+            (cl-loop for old in nodes for now in after for j from 0 for was in before
+                     do (if (= j i)
+                            (unless (and (= (plist-get now :start) start) (= (plist-get now :end) new-end)
+                                         (equal (techo-note-heading-project new start new-end)
+                                                (list :value (techo-note-normal value)))
+                                         ;; A file's last line gets its newline.
+                                         (equal (mapcar #'car (techo-note-test-task-local new i))
+                                                (mapcar (lambda (run) (techo-note--normal-body (car run)))
+                                                        (techo-note-test-task-local file i))))
+                              (push (list 'written-node file value) bad))
+                          (let ((moved (if (> (plist-get old :start) start) shift 0))
+                                (now-read (techo-note-heading-project new (plist-get now :start)
+                                                                      (plist-get now :end))))
+                            ;; A Task holding the written one was refused before and
+                            ;; after; its detail may name the inner heading's title.
+                            (unless (and (= (plist-get now :start) (+ (plist-get old :start) moved))
+                                         (if (plist-get was :value)
+                                             (equal now-read was)
+                                           (eq (plist-get now-read :refused) (plist-get was :refused))))
+                              (push (list 'other-node j file value) bad)))))
+            (with-temp-buffer
+              (insert new)
+              (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+              (goto-char (1+ start))
+              (unless (and (org-at-heading-p)
+                           (= (save-excursion (org-end-of-subtree t t) (1- (point))) new-end))
+                (push (list 'org-subtree file value) bad)))))))
+    (should (equal bad nil))
+    ;; Not a fuzz of refusals.
+    (should (> written 50))))
+
+(ert-deftest techo-note-test-a-body-that-would-change-the-file-s-keywords ()
+  "An incoming body whose keyword line would change the file's keywords is refused.
+Every other Task's keyword would read otherwise, and its status with
+it: `unrepresentable', the detail `:keywords'.  Such a line in a block
+is no keyword, and is written."
+  (let ((text (techo-note-test-tasks (techo-note-test-task-at 1 "Prose.\n")
+                                     (techo-note-test-task-at 1 "" nil "DONE Other"))))
+    (should (equal (techo-note-heading-inject
+                    text (plist-get (techo-note-test-node text) :start) (plist-get (techo-note-test-node text) :end)
+                    (techo-note-test-change (techo-note-test-projected text) :body "#+TODO: OPEN | SHUT\n"))
+                   '(:refused unrepresentable :detail :keywords)))
+    (should (stringp (techo-note-test-edited text :body "#+begin_src org\n#+TODO: OPEN | SHUT\n#+end_src\n")))
+    (should (stringp (techo-note-test-edited text :body (concat techo-note-test-keywords-line "Prose.\n"))))))
+
+(ert-deftest techo-note-test-bounds-that-are-no-subtree-are-refused ()
+  "Bounds that are not one heading's whole subtree are `not-a-subtree'.
+Stale bounds, off by a character, cut into a sibling or stop short of
+the subtree's end: projected, written into or spliced, nothing is."
+  (let* ((text (techo-note-test-tasks (techo-note-test-task-at 1 "Prose.\n** Sub\nx\n")
+                                      (techo-note-test-task-at 1 "" nil "DONE Other")))
+         (node (techo-note-test-node text))
+         (start (plist-get node :start)) (end (plist-get node :end))
+         (value (techo-note-test-projected text))
+         (subtree (plist-get (techo-note-heading-inject text start end value) :text)))
+    (should (equal subtree (substring text start end)))
+    (dolist (bounds (list (cons (1+ start) end) (cons start (1- end)) (cons start (1+ end))
+                          (cons start (- end 2)) (cons (1- start) end)))
+      (should (equal (list bounds (plist-get (techo-note-heading-project text (car bounds) (cdr bounds)) :refused)
+                           (plist-get (techo-note-heading-inject text (car bounds) (cdr bounds) value) :refused)
+                           (plist-get (techo-note-splice text (car bounds) (cdr bounds) subtree) :refused))
+                     (list bounds 'not-a-subtree 'not-a-subtree 'not-a-subtree))))
+    ;; A subtree that would end mid-line, or take a sibling's level.
+    (should (equal (mapcar (lambda (new) (plist-get (techo-note-splice text start end new) :refused))
+                           (list (string-remove-suffix "\n" subtree) (concat subtree "* Sibling\n")
+                                 (substring subtree 1)))
+                   '(not-a-subtree not-a-subtree not-a-subtree)))))
+
+(ert-deftest techo-note-test-an-id-twice-in-a-file-is-reported ()
+  "An ID held by two headings of one file marks both, and chooses neither."
+  (let ((text (techo-note-test-tasks (techo-note-test-task-at 1 "First.\n")
+                                     (techo-note-test-task-at 1 "Yanked copy.\n")
+                                     (string-replace (techo-note-test-id "c") (techo-note-test-id "d")
+                                                     (techo-note-test-task-at 1 "" nil "TODO Other")))))
+    (should (equal (mapcar (lambda (node) (list (plist-get node :id) (plist-get node :twice)))
+                           (techo-note-file-nodes text))
+                   (list (list (techo-note-test-id "c") t) (list (techo-note-test-id "c") t)
+                         (list (techo-note-test-id "d") nil))))))
+
+(ert-deftest techo-note-test-what-a-heading-cannot-be ()
+  "The heading form's refusals, as the contract names them.
+A Note, a Project or a Journal is a file, never a heading, and a Task
+never a file (`kind-misplaced').  An Org ID that is no v7 UUID is
+`id-not-v7' (A1), one with none `no-id', listed all the same.  An
+enrolled Org ID (TECHO_ID), links and a Contact are outside the slice.
+A heading whose drawer Org does not read is no managed heading."
+  (let ((with (lambda (drawer &optional heading)
+                (techo-note-test-tasks (or heading "* TODO T") "\n:PROPERTIES:\n" drawer ":END:\nx\n"))))
+    (should (equal (mapcar (lambda (text) (techo-note-test-rule (techo-note-test-projected text)))
+                           (list (funcall with (concat ":ID: " (techo-note-test-id "1") "\n:TECHO_KIND: note\n"))
+                                 (funcall with (concat ":ID: " (techo-note-test-id "1") "\n:TECHO_KIND: memo\n"))
+                                 (funcall with ":ID: 1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11\n:TECHO_KIND: task\n")
+                                 (funcall with ":TECHO_KIND: task\n")
+                                 (funcall with (concat ":ID: 1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11\n:TECHO_ID: "
+                                                       (techo-note-test-id "1") "\n:TECHO_KIND: task\n"))
+                                 (funcall with (concat ":ID: " (techo-note-test-id "1") "\n:TECHO_KIND: task\n"
+                                                       ":TECHO_RELATED: [\"" (techo-note-test-id "2") "\"]\n"))
+                                 (funcall with (concat ":ID: " (techo-note-test-id "1") "\n:TECHO_KIND: contact\n")
+                                          "* Maya")
+                                 (funcall with (concat ":ID: " (techo-note-test-id "1") "\n:TECHO_KIND: task\n"
+                                                       ":TECHO_KIND: task\n"))
+                                 (funcall with (concat ":ID: " (techo-note-test-id "1") "\n:TECHO_KIND: task\n"
+                                                       ":TECHO_TAGS: [1]\n"))
+                                 (funcall with (concat ":ID: " (techo-note-test-id "1") "\n:TECHO_KIND: task\n"
+                                                       ":TECHO_PARENT: winter\n"))))
+                   '(kind-misplaced kind-unknown id-not-v7 no-id outside-slice outside-slice outside-slice
+                                    property-invalid tags-invalid parent-invalid)))
+    (should (equal (techo-note-test-rule (techo-note-test-projected
+                                          (techo-note-test-tasks (techo-note-test-task-at 1 "#+title: In a task\n"))))
+                   'body-has-title))
+    (should (equal (plist-get (techo-note-test-node (funcall with ":TECHO_KIND: task\n")) :id) nil))
+    (should (equal (techo-note-file-nodes (techo-note-test-tasks "* TODO T\n:PROPERTIES:\n:TECHO_KIND: task\n"
+                                                                 "prose\n:END:\n"))
+                   nil))
+    (should (equal (plist-get (techo-note-project (concat ":PROPERTIES:\n:ID: " (techo-note-test-id "1")
+                                                          "\n:TECHO_KIND: task\n:END:\n"))
+                              :refused)
+                   'kind-misplaced))))
+
+(ert-deftest techo-note-test-a-task-makes-the-round-trip ()
+  "A value written into a Task projects back to it, normalised (law 1).
+A change of each field: title, each status, each form of a When,
+tags, a parent, a body with headings; and a value of the server's
+whose props hold no status, which is TODO."
+  (let* ((text (techo-note-test-tasks "* Errands\n" techo-note-test-task))
+         (value (techo-note-test-projected text)))
+    (dolist (change (list (list :title "Buy oat milk")
+                          (list :props '((status . "TODO")))
+                          (list :props '((status . "WONTDO") (scheduled . "2026-12-02")))
+                          (list :props '((status . "DONE") (deadline . "2026-12-05T23:30:15Z")
+                                         (scheduled . "2026-12-02T07:45")))
+                          (list :props '((deadline . "2026-12-05")))
+                          (list :props '((status . "DONE") (closed . 1795515226123) (effort . 30)))
+                          (list :tags ["errands" "日本"])
+                          (list :parent (techo-note-test-id "9"))
+                          (list :body "Rewritten.\n* Shop list\n- [X] milk\n** Aisle 3\n")
+                          (list :title "  Spaced  " :body "No final newline")))
+      (let ((wanted (apply #'techo-note-test-change value change)))
+        (should (equal (list change (techo-note-test-projected (techo-note-test-injected text wanted nil 0)))
+                       (list change (techo-note-normal wanted))))))
+    (should (equal (alist-get 'status (plist-get (techo-note-normal (techo-note-test-change value :props nil))
+                                                 :props))
+                   "TODO"))))
+
+(ert-deftest techo-note-test-closed-from-the-closed-line ()
+  "A finished Task's `closed' is its `CLOSED:' time in this device's zone (A5).
+In milliseconds since 1970, UTC.  The zone is the caller's, its rule
+for that date: summer time in July, not in November.  With no
+`CLOSED:' line there is none, nor for one before 1970, nor for one
+the contract cannot read."
+  (let* ((at (lambda (planning zone)
+               (let* ((text (techo-note-test-tasks (techo-note-test-planned planning)))
+                      (node (techo-note-test-node text)))
+                 (techo-note-heading-closed text (plist-get node :start) (plist-get node :end) zone))))
+         (utc (lambda (&rest time) (* 1000 (time-convert (encode-time (append (list 0) time '(nil nil t)))
+                                                         'integer)))))
+    (should (equal (mapcar (lambda (zone) (funcall at "CLOSED: [2026-11-30 Mon 10:00]\n" zone))
+                           (list 0 t 19800 -18000 "CET-1CEST,M3.5.0,M10.5.0/3"))
+                   (list (funcall utc 0 10 30 11 2026) (funcall utc 0 10 30 11 2026)
+                         (funcall utc 30 4 30 11 2026) (funcall utc 0 15 30 11 2026)
+                         (funcall utc 0 9 30 11 2026))))
+    (should (equal (funcall at "CLOSED: [2026-07-01 Wed 10:00]\n" "CET-1CEST,M3.5.0,M10.5.0/3")
+                   (funcall utc 0 8 1 7 2026)))
+    (should (equal (funcall at "DEADLINE: <2026-12-04 Fri> CLOSED: [2026-11-30 Mon]\n" 3600)
+                   (funcall utc 0 23 29 11 2026)))
+    (should (equal (mapcar (lambda (planning) (funcall at planning 0))
+                           '("" "DEADLINE: <2026-12-04 Fri>\n" "CLOSED: [1969-12-31 Wed 23:59]\n"
+                             "closed: [2026-11-30 Mon 10:00]\n" "CLOSED: [2026-02-30 Mon 10:00]\n"))
+                   '(nil nil nil nil nil)))
+    (should (equal (funcall at "CLOSED: [1969-12-31 Wed 23:00]\n" -7200) 3600000))))
+
+(ert-deftest techo-note-test-a-heading-is-enrolled ()
+  "A heading's enrolment adds its drawer after its planning line.
+ID, TECHO_KIND, TECHO_TAGS and TECHO_CONTENT_TYPE, as a file's
+enrolment does; then it projects as a Task.  A drawer it has already
+takes the keys it lacks, last, in its indentation, its tags and every
+other line kept.  Nothing else in the file changes.  A managed heading
+is refused, so is a drawer Org does not read, and so is a START at no
+heading."
+  (let* ((id (techo-note-test-id "aa"))
+         (drawer (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: task\n:TECHO_TAGS: []\n"
+                         ":TECHO_CONTENT_TYPE: text/org\n:END:\n"))
+         (before "* Plain\nNot a Task.\n")
+         (after "* TODO Next\nIts prose.\n")
+         (enrolled (lambda (text start) (plist-get (techo-note-heading-enrol-text text start id) :text))))
+    (should (equal (techo-note-heading-enrol-text (concat before "** TODO Buy milk\nBody.\n" after)
+                                                  (length before) id)
+                   (list :text (concat before "** TODO Buy milk\n" drawer "Body.\n" after) :id id)))
+    (should (equal (funcall enrolled
+                            (concat before "* TODO Buy milk\nDEADLINE: <2026-12-01 Tue>\n:LOGBOOK:\n:END:\n" after)
+                            (length before))
+                   (concat before "* TODO Buy milk\nDEADLINE: <2026-12-01 Tue>\n" drawer ":LOGBOOK:\n:END:\n"
+                           after)))
+    (should (equal (funcall enrolled "* TODO Last" 0) (concat "* TODO Last\n" drawer)))
+    (should (equal (funcall enrolled
+                            "* TODO Send proofs\n  :PROPERTIES:\n  :CLIENT: Maya\n  :TECHO_TAGS: [\"press\"]\n  :END:\nUse stock.\n"
+                            0)
+                   (concat "* TODO Send proofs\n  :PROPERTIES:\n  :CLIENT: Maya\n  :TECHO_TAGS: [\"press\"]\n"
+                           "  :ID: " id "\n  :TECHO_KIND: task\n  :TECHO_CONTENT_TYPE: text/org\n"
+                           "  :END:\nUse stock.\n")))
+    (let* ((text (techo-note-test-tasks before "* TODO Buy milk\nBody.\n" after))
+           (new (funcall enrolled text (+ (length techo-note-test-keywords-line) (length before)))))
+      (should (equal (techo-note-test-projected new)
+                     (list :id id :kind "task" :title "Buy milk" :body "Body.\n" :content-type "text/org"
+                           :tags [] :props '((status . "TODO"))))))
+    (should (equal (mapcar (lambda (case) (plist-get (techo-note-heading-enrol-text (car case) (cdr case) id)
+                                                     :refused))
+                           (list (cons (techo-note-test-task-at 1 "") 0)
+                                 (cons "* TODO T\n:PROPERTIES:\n:CLIENT: Maya\n* Next\n" 0)
+                                 (cons "* TODO T\n:PROPERTIES:\n:CLIENT: Maya\nprose\n:END:\n" 0)
+                                 (cons "Prose.\n* TODO T\n" 0) (cons "* TODO T\n" 1) (cons "* TODO T\n" 9)))
+                   '(outside-slice drawer-invalid drawer-invalid not-a-subtree not-a-subtree
+                                   not-a-subtree)))))
+
+(ert-deftest techo-note-test-an-enrolled-org-id-is-refused ()
+  "A heading with an Org ID that is no v7 UUID is not enrolled (A1).
+`id-not-v7', and nothing is written: enrolling such an ID is M4b's.
+One with a v7 ID keeps it, and enrolment says it is the node's ID.
+Neither a heading inside a managed one nor one holding a managed one
+is enrolled: one of the two could never sync (`nested-managed').  Nor
+is one that would project refused, by the rule it would."
+  (let ((id (techo-note-test-id "aa")) (own (techo-note-test-id "bb"))
+        (managed (string-replace "* TODO Task" "** TODO Inner" (techo-note-test-task-at 1 "Inner prose.\n"))))
+    (should (equal (techo-note-heading-enrol-text
+                    "* TODO Mine\n:PROPERTIES:\n:ID: 1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11\n:END:\nBody.\n" 0 id)
+                   '(:refused id-not-v7 :detail "1d0f4a3e-1c1b-4c55-9a7e-2f0a0d6b8c11")))
+    (let ((enrolled (techo-note-heading-enrol-text
+                     (concat "* TODO Mine\n:PROPERTIES:\n:ID: " own "\n:END:\nBody.\n") 0 id)))
+      (should (equal (plist-get enrolled :id) own))
+      (should (string-search (concat ":ID: " own "\n:TECHO_KIND: task\n") (plist-get enrolled :text)))
+      (should (equal (plist-get (techo-note-heading-project (plist-get enrolled :text) 0
+                                                            (length (plist-get enrolled :text)))
+                                :value)
+                     (list :id own :kind "task" :title "Mine" :body "Body.\n" :content-type "text/org"
+                           :tags [] :props '((status . "TODO"))))))
+    (should (equal (mapcar (lambda (case) (plist-get (techo-note-heading-enrol-text (car case) (cdr case) id)
+                                                     :refused))
+                           (list (cons (concat "* TODO Outer\nOuter prose.\n" managed) 0)
+                                 (cons (concat (techo-note-test-task-at 1 "Outer prose.\n") "** TODO Inner\nx\n")
+                                       (length (techo-note-test-task-at 1 "Outer prose.\n")))
+                                 (cons "* TODO T\ndeadline: <2026-12-01 Tue>\nBody.\n" 0)
+                                 (cons (concat (make-string 15 ?*) " TODO Deep\n") 0)))
+                   '(nested-managed nested-managed planning-unreadable heading-too-deep)))))
+
+(ert-deftest techo-note-test-a-new-task-cannot-change-the-file-s-context ()
+  "A new Task's body may hold no line that sets how its file's nodes read.
+A TODO keyword line, in any case, or a #+PROPERTY: line for
+LOG_INTO_DRAWER or CLOCK_INTO_DRAWER: put into a file with other
+keywords, one would change another Task's title and status (slice
+M3c2's review).  `unrepresentable', `:keywords' or `:drawers'.  Such a
+line in a block is no keyword, and another property sets nothing.  A
+new Task that is written, appended to a real file, leaves every other
+Task there as it read."
+  (let* ((file (concat "#+TODO: OPEN | SHUT CANCELLED\n"
+                       (techo-note-test-task-at 1 "" nil "DONE Laundry")
+                       (string-replace (techo-note-test-id "c") (techo-note-test-id "d")
+                                       (techo-note-test-task-at 1 "Prose.\n" nil "SHUT Ironing"))))
+         (context (techo-note-file-context file))
+         (value (list :id (techo-note-test-id "e1") :kind "task" :title "New" :body ""
+                      :content-type "text/org" :tags [] :props '((status . "TODO"))))
+         (new (lambda (body) (techo-note-heading-new (techo-note-test-change value :body body) 1 context))))
+    (should (equal (mapcar (lambda (body) (plist-get (funcall new body) :detail))
+                           '("#+TODO: TODO | DONE\n" "Prose.\n#+seq_todo: A | B\n" "#+TYP_TODO: X Y\n"
+                             "#+PROPERTY: LOG_INTO_DRAWER Journal\n" "#+property: clock_into_drawer+ Hours\n"))
+                   '(:keywords :keywords :keywords :drawers :drawers)))
+    (should (equal (plist-get (funcall new "#+TODO: TODO | DONE\n") :refused) 'unrepresentable))
+    (dolist (body '("#+begin_src org\n#+TODO: TODO | DONE\n#+end_src\n" "#+PROPERTY: CATEGORY chores\n"
+                    "Prose.\n* Sub\nMore.\n" ""))
+      (let* ((text (plist-get (funcall new body) :text))
+             (appended (concat file text))
+             (nodes (techo-note-file-nodes appended)))
+        (should (stringp text))
+        (should (equal (list body (mapcar (lambda (node) (techo-note-heading-project
+                                                           appended (plist-get node :start) (plist-get node :end)))
+                                          (butlast nodes)))
+                       (list body (mapcar (lambda (node) (techo-note-heading-project
+                                                           file (plist-get node :start) (plist-get node :end)))
+                                          (techo-note-file-nodes file)))))
+        (should (equal (techo-note-heading-project appended (plist-get (car (last nodes)) :start) (length appended))
+                       (list :value (techo-note-normal (techo-note-test-change value :body body)))))))))
+
+(ert-deftest techo-note-test-a-carriage-return-is-no-title-text ()
+  "A carriage return ending a heading line is no part of the Task's title.
+As Org's parser reads it, and as the contract reads a title keyword:
+the decode lets a file with some CR LF lines through.  Native tags
+before it are title text, as Org's parser reads them.  A write keeps
+the CR where it is: a new title, keyword or the value as it was."
+  (let* ((text (techo-note-test-tasks (techo-note-test-task-at 1 "" nil "TODO Task\r")))
+         (tagged (techo-note-test-tasks (techo-note-test-task-at 1 "" nil "TODO Task :tag:\r")))
+         (org (lambda (text)
+                (with-temp-buffer
+                  (insert text)
+                  (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+                  (org-element-map (org-element-parse-buffer) 'headline
+                    (lambda (headline) (list (org-element-property :raw-value headline)
+                                             (org-element-property :tags headline)))
+                    nil t)))))
+    (should (equal (plist-get (techo-note-test-projected text) :title) "Task"))
+    (should (equal (funcall org text) '("Task" nil)))
+    (should (equal (plist-get (techo-note-test-projected tagged) :title) "Task :tag:"))
+    (should (equal (funcall org tagged) '("Task :tag:" nil)))
+    (should (equal (techo-note-test-injected text (techo-note-test-projected text)) text))
+    (should (equal (nth 1 (techo-note--lines (techo-note-test-edited text :title "Renamed")))
+                   "* TODO Renamed\r\n"))
+    (should (equal (nth 1 (techo-note--lines (techo-note-test-edited text :props '((status . "DONE")))))
+                   "* DONE Task\r\n"))
+    (should (equal (techo-note-test-edited text :title "Task\r") 'unrepresentable))))
+
+(ert-deftest techo-note-test-a-when-of-no-form-is-refused ()
+  "A `deadline' or `scheduled' that is none of a When's three forms is refused.
+`when-invalid', naming it, in an inject and in a new Task; never an
+error (slice M3c2's review)."
+  (let* ((text (techo-note-test-tasks (techo-note-test-task-at 1 "")))
+         (node (techo-note-test-node text))
+         (value (techo-note-test-projected text))
+         (context (techo-note-file-context text)))
+    (dolist (props '(((status . "TODO") (deadline . "2026-12")) ((status . "TODO") (scheduled . "2026-12-01T25:00"))
+                     ((status . "TODO") (deadline . 20261201)) ((status . "DONE") (scheduled . "2026-12-01 Tue"))))
+      (let ((wanted (techo-note-test-change value :props props)))
+        (should (equal (list props (techo-note-heading-inject text (plist-get node :start) (plist-get node :end)
+                                                              wanted))
+                       (list props (list :refused 'when-invalid
+                                         :detail (or (alist-get 'deadline props) (alist-get 'scheduled props))))))
+        (should (equal (plist-get (techo-note-heading-new (plist-put wanted :id (techo-note-test-id "e2")) 1 context)
+                                  :refused)
+                       'when-invalid))))))
+
+(ert-deftest techo-note-test-a-file-s-drawer-settings-name-local-drawers ()
+  "A file's own LOG_INTO_DRAWER and CLOCK_INTO_DRAWER name local drawers in it.
+On its #+PROPERTY: lines, in any case, and in its file-level property
+drawer, as Org reads them: Org logs and clocks into what they name, in
+every Task, and in a Note too.  t is LOGBOOK, nil logs as notes, a
+number counts clocks: none names a drawer of its own.  A heading's
+property above the Task is not read: that drawer is the person's
+text (slice M3c2)."
+  (let* ((task (techo-note-test-task-at 2 "Prose.\n"))
+         ;; HEAD first: Org sees no file-level drawer after a keyword line.
+         (in (lambda (head) (concat head techo-note-test-keywords-line "* Plans\n" task)))
+         (logged (lambda (head) (techo-note-test-org-logs (funcall in head) "** TODO Task" "a remark")))
+         (clocked (lambda (head) (techo-note-test-org-clocks (funcall in head) "** TODO Task"))))
+    (dolist (case (list (list (funcall logged "#+PROPERTY: LOG_INTO_DRAWER Journal\n") ":Journal:\n- Note")
+                        (list (funcall logged "#+property: log_into_drawer Journal\n") ":Journal:\n- Note")
+                        (list (funcall logged ":PROPERTIES:\n:LOG_INTO_DRAWER: Diary\n:END:\n") ":Diary:\n- Note")
+                        (list (funcall logged "#+PROPERTY: LOG_INTO_DRAWER t\n") ":LOGBOOK:\n- Note")
+                        (list (funcall logged "#+PROPERTY: LOG_INTO_DRAWER nil\n") "Task\n:PROPERTIES:")
+                        (list (funcall clocked "#+PROPERTY: CLOCK_INTO_DRAWER Hours\n") ":Hours:\nCLOCK: [")
+                        (list (funcall clocked "#+PROPERTY: CLOCK_INTO_DRAWER 2\n") ":END:\nCLOCK: [")))
+      ;; Org itself put the note or the clock where the setting says.
+      (should (string-search (nth 1 case) (car case)))
+      (let ((node (seq-find (lambda (node) (equal (plist-get node :kind) "task"))
+                            (techo-note-file-nodes (car case)))))
+        (should (equal (list (nth 1 case)
+                             (plist-get (plist-get (techo-note-heading-project
+                                                    (car case) (plist-get node :start) (plist-get node :end))
+                                                   :value)
+                                        :body))
+                       (list (nth 1 case) "Prose.\n")))))
+    (should (equal (plist-get (techo-note-file-context
+                               (concat ":PROPERTIES:\n:LOG_INTO_DRAWER: Diary\n:END:\n"
+                                       "#+PROPERTY: LOG_INTO_DRAWER Jour\n#+PROPERTY: LOG_INTO_DRAWER+ nal\n"
+                                       "#+PROPERTY: CLOCK_INTO_DRAWER Hours\n#+PROPERTY: CLOCK_INTO_DRAWER 3\n"
+                                       "#+begin_src org\n#+PROPERTY: LOG_INTO_DRAWER Quoted\n#+end_src\n"))
+                              :drawers)
+                   '("JOUR NAL" "DIARY")))
+    ;; A heading's own setting above the Task is not the file's.
+    (let ((above (techo-note-test-org-logs
+                  (concat techo-note-test-keywords-line "* Plans\n:PROPERTIES:\n:LOG_INTO_DRAWER: Above\n:END:\n" task)
+                  "** TODO Task" "a remark")))
+      (should (string-search ":Above:\n- Note" above))
+      (should (string-prefix-p ":Above:\n" (plist-get (techo-note-test-projected above) :body))))
+    ;; A Note's own #+PROPERTY: line, which slice M3c1 did not read.
+    (let ((note (techo-note-test-org-logs
+                 (techo-note-test-note "#+PROPERTY: LOG_INTO_DRAWER Journal\n* H\nProse.\n") "* H" "a remark")))
+      (should (string-search "* H\n:Journal:\n- Note" note))
+      (should (equal (techo-note-test-body note) "#+PROPERTY: LOG_INTO_DRAWER Journal\n* H\nProse.\n")))))
+
+(ert-deftest techo-note-test-a-body-that-would-change-the-file-s-drawers ()
+  "An incoming body that changes the drawers the file's settings name is refused.
+Adding, removing or changing a #+PROPERTY: line for LOG_INTO_DRAWER or
+CLOCK_INTO_DRAWER changes which drawers of every other Task are local
+text: `unrepresentable', the detail `:drawers'.  A line that names
+what the file names already, or another property, is written."
+  (let* ((file (techo-note-test-tasks (techo-note-test-task-at 1 "#+PROPERTY: LOG_INTO_DRAWER Journal\nProse.\n")
+                                      (string-replace (techo-note-test-id "c") (techo-note-test-id "d")
+                                                      (techo-note-test-task-at 1 ":Journal:\nx\n:END:\n" nil
+                                                                               "TODO Other"))))
+         (other (techo-note-test-projected file 1)))
+    (should (equal (plist-get other :body) ""))
+    (should (equal (mapcar (lambda (body) (techo-note-test-rule (techo-note-test-edited file :body body)))
+                           '("Prose.\n" "#+PROPERTY: LOG_INTO_DRAWER Notes\nProse.\n"
+                             "#+PROPERTY: LOG_INTO_DRAWER Journal\n#+PROPERTY: CLOCK_INTO_DRAWER Hours\nProse.\n"
+                             "#+PROPERTY: LOG_INTO_DRAWER Journal\nProse, edited.\n"
+                             "#+PROPERTY: LOG_INTO_DRAWER Journal\n#+PROPERTY: CATEGORY chores\nProse.\n"
+                             "#+PROPERTY: LOG_INTO_DRAWER Journal\n#+property: log_into_drawer Journal\nProse.\n"))
+                   '(unrepresentable unrepresentable unrepresentable none none none)))
+    (should (equal (techo-note-heading-inject
+                    file (plist-get (techo-note-test-node file) :start) (plist-get (techo-note-test-node file) :end)
+                    (techo-note-test-change (techo-note-test-projected file) :body "Prose.\n"))
+                   '(:refused unrepresentable :detail :drawers)))))
+
+(ert-deftest techo-note-test-a-splice-over-a-changed-subtree-is-refused ()
+  "A splice over a subtree that changed since the inject read it is refused.
+The person's edit there would be lost: `changed-underneath', by the
+inject's hash of what it read, or by those bytes.  An edit elsewhere,
+the bounds still a subtree, is kept, and the write goes in."
+  (let* ((text (techo-note-test-tasks (techo-note-test-task-at 1 "Prose.\n")
+                                      (techo-note-test-task-at 1 "Other.\n" nil "DONE Other")))
+         (node (techo-note-test-node text))
+         (start (plist-get node :start)) (end (plist-get node :end))
+         (written (techo-note-heading-inject text start end
+                                             (techo-note-test-change (techo-note-test-projected text)
+                                                                     :body "Theirs.\n")))
+         (subtree (plist-get written :text))
+         (mine (string-replace "Prose.\n" "Mine.!\n" text))
+         (elsewhere (string-replace "Other.\n" "Other, edited.\n" text)))
+    (should (equal (plist-get written :hash) (techo-note-node-hash text start end)))
+    (should (equal (plist-get (techo-note-splice text start end subtree (plist-get written :hash)) :text)
+                   (concat (substring text 0 start) subtree (substring text end))))
+    (should (equal (techo-note-splice mine start end subtree (plist-get written :hash))
+                   '(:refused changed-underneath :detail nil)))
+    (should (equal (plist-get (techo-note-splice mine start end subtree (techo-note-node-bytes text start end))
+                              :refused)
+                   'changed-underneath))
+    (should (stringp (plist-get (techo-note-splice mine start end subtree) :text)))
+    (should (equal (plist-get (techo-note-splice elsewhere start end subtree (plist-get written :hash)) :text)
+                   (concat (substring elsewhere 0 start) subtree (substring elsewhere end))))))
 
 (ert-deftest techo-note-test-decodes-strict-utf-8 ()
   "A managed file is UTF-8 with Unix line ends, no BOM and no NUL."
