@@ -1501,3 +1501,20 @@ rule that avoids it.
   Reproduced 2026-12-19 by the second review.
 - **Rule:** a command that answers for a file reads the file, not
   the record's memory of it.
+
+## A line Techo wrote was sent as the person's move
+
+- **Expected:** a parent line the client writes on the server's
+  word is never the person's wish.
+- **Happened:** the server's parent was taken in a review and
+  written into the file. The server was then restored to the
+  base. The request compared the file with that base, found a
+  parent change, and sent a move that re-made what the restore
+  had erased.
+- **See it again:** in `techo-sync--settle-facts`, drop the
+  `:taken` test and run
+  `techo-sync-test-a-taken-parent-is-not-sent-as-a-move-after-a-restore-erased-it`.
+  Reproduced 2026-12-20 by the second review.
+- **Rule:** where the client writes the server's value into a
+  file, the base it is later compared with must hold that value,
+  or the request must say the value was taken.

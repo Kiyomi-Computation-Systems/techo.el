@@ -115,7 +115,9 @@ close-out under **Close-outs**, newest first.
   Journals as files, top level only. M3b3a (2026-12-19): parents
   at create; B1 goes round trip. M3b3b (2026-12-19): parents from
   the server. M3b4a (2026-12-19): a Note's move, its plain
-  answers. **M3b4b is next:** a move's `412`.
+  answers. M3b4b (2026-12-20): a move's `412`, and both devices
+  moving. **M3b5 is next:** trashed folders shown, and M3b's
+  exit.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -247,6 +249,43 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3b4b: a move's `412` (2026-12-20)
+
+- **Delivers:** a move that meets a newer version is read and
+  sent again with no stop; both devices moving a Note gives a
+  review resolved either way
+  ([one-note.md](one-note.md#a-moves-412-read-at-once-m3b4b)).
+  Three more phases against a real server; the merge kill trip
+  crosses a move's `412` (85 kill points). No model, table or
+  trace changed.
+- **Two reviews, neither finding a way to lose text.** The first
+  reproduced a review whose two offered ways out both refused,
+  and a question asked twice. The fix loosened a guard (taking
+  the server's version over a move to make), so it was reviewed
+  too.
+- **The second review found a wrong request the fix had made:**
+  the server's parent taken, then the server restored to the
+  base, and the line Techo itself wrote was sent as the person's
+  move. Fixed: such a request is marked, and a restore during its
+  read is always a review. It also showed that "nothing reaches
+  this" was false for a guard: an undone merge opened a review
+  over a move still out. The undo is refused there now.
+- **An M3b4a fault fixed:** the stand-in request had no ID, so a
+  restore during the head read looked up an empty one.
+- **Decided by the owner (2026-12-20):** a move behind an upload
+  holding a given-up ID keeps waiting; no model change.
+- **Left:** the no-op PUT after keep and a restore to the base; a
+  create found landed under a third parent; five end-to-end
+  breakages whose sites earlier slices moved (`make
+  check-e2e-breakages` refuses until M3b5 re-points or cuts
+  them).
+- **Under the gate:** build 85 minutes; review 10; fixes 43;
+  second review 14; fixes 22; the gate: `make check-slice`
+  790 s, the round trip 150 s, the three kill trips on
+  url.el 1320 s.
+- **Evidence:** the gate, each part passing; 1,130 ERT tests;
+  sixteen new shell mutants, each killed by name.
 
 ### M3 slice M3b4a: a Note's move (2026-12-19)
 

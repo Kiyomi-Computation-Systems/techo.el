@@ -737,9 +737,7 @@ effects it handles (a spec checks the tables).
   sends it under a new ID, to the parent the file names now; a
   line put back drops the move and the held edit goes. `404`:
   dead. No answer: the same request again. A `412` or a replay
-  past the revision stops the Note; a resume reads the head, the
-  upload decides, and the move goes again or is found made
-  (M3b4b does the rest).
+  past the revision is read at once (M3b4b, below).
 - **The save is pre-checked** as a create's parent is: a loop,
   not held here, the kind, the trash, the depth.
 - **Cancel of a refused move** (decision 6) is decided first, then
@@ -748,7 +746,7 @@ effects it handles (a spec checks the tables).
   taken as the latest save; other changes on disk, or unsaved
   edits, refuse it.
 - **A given-up move that lands later** is told when the feed
-  shows it. Seen only through a `412`'s head read, it is not.
+  shows it, or a `412`'s head read does (M3b4b).
 - **A restore learnt while a move is out:** the request is given
   up, and the settle read sends the move again on the settled
   base, or takes it as made.
@@ -756,8 +754,53 @@ effects it handles (a spec checks the tables).
   says to save an edit, which settles the ID.
 - **`:behind` keeps the newest parent the feed showed,** the top
   level as nil; it is compared with the base where it is used.
-- **Taking the server's version in a review is refused** while a
-  move is to make.
+- **Taking the server's version in a review** drops a move to
+  make (M3b4b, below).
+
+## A move's `412`, read at once (M3b4b)
+
+- **A move's `412`, or a replay past its revision, is carried
+  on without a stop.** The shell hands the upload to `checking`
+  with a stand-in request that was never sent; the head is read
+  and decided. The stand-in carries a request ID of its own, so a
+  restore learnt during the read looks up a true ID.
+- **Three outcomes, each told.** The head under the base's
+  parent: the text is merged, and the move goes again on the new
+  revision under a new ID. Under the parent the save names: taken
+  as made, nothing sent; a given-up move that landed is told so.
+  Under a third parent: a review of the parent.
+- **The review `parent`** is at rest: it holds sends and the
+  feed, keeps saves, and survives a restart. Keeping the file
+  reads the head again, merges, and sends our move on it. Taking
+  the server's (`C-u`) writes the server's parent line by the
+  guarded write and drops the move; the text is merged, not
+  replaced. Unsaved edits, or a file changed on disk, refuse.
+- **The base stays the true one after either choice.** The choice
+  rides on the stand-in request as the set of parents that stand
+  for the base's: the server's and the base's own when kept, the
+  server's alone when taken. The next decision replaces it.
+- **A parent Techo wrote is never read as the person's move.** A
+  request made by taking the server's parent is marked `:taken`;
+  a restore during its read is always a review `restored`.
+- **In any review, taking the server's version drops a move to
+  make or a refused one,** and the words say so. It is refused
+  only while a move is out or stalled, which no review can be
+  opened over: `techo-sync-undo-merge` is refused then.
+- **A file with the head's content and its own move pending
+  agrees but for its parent,** with no agreed hash until the move
+  lands, is cancelled, or a write is acknowledged.
+- **Retry of a refused move reads the file on disk,** and is
+  refused when it is not the last save's bytes, or when the
+  latest save no longer asks for the move.
+- **Where the shell goes past the tables:** a move's `read`
+  handed to the upload's `checking`; a hand-off on a third parent
+  made a review; a resolve of it put back in `checking`; a retry
+  refused on disk.
+- **Known:** kept, then a restore back to exactly the base: the
+  held stand-in is sent as a PUT that changes no text, before the
+  move (the upload table's row). A create found landed under a
+  third parent still stops. A move behind an upload holding a
+  given-up ID still waits (the owner, 2026-12-20).
 
 ## Pre-checks
 

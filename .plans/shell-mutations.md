@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1270 mutants: 1267 killed, 3 survived.
+1286 mutants: 1282 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
 1262 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 8 met the whole suite and stopped
+only those that failed. The other 24 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 877 tests.
+Baseline: `shell-ert` 909 tests.
 
 ## Survivors
 
@@ -36,6 +36,7 @@ Baseline: `shell-ert` 877 tests.
 | `dead-stored-key-sent-again` | `techo-sync.el` | equivalent since M1b3b: a login reads a stored key only by the user the store names, and a key marked dead is never the one named, so the check on :dead can no longer be reached with a dead key; it stays as a backstop. |
 | `store-ids-unsorted` | `techo-store.el` | equivalent here: the order only picks which of two Notes due at once goes first, and no rule of this slice orders Notes; M1's operation queue (operations.md) does, with specs of its own. Since M1a SQLite reads the IDs through the primary key's index, in order, with or without ORDER BY. |
 | `merge-takes-a-moved-parent` | `techo-sync.el` | equivalent since M3b4a: a merge is made on an upload's record, whose file takes any parent, a move (techo-sync--move-wanted), so techo-sync--parent-moved never refuses one there; the clause stays as a backstop. |
+| `theirs-taken-over-a-move` | `techo-sync.el` | equivalent since M3b4b (review round 2): no review opens over a move out or stalled. Decide, which makes the reviews prose, title, tags, at, content-type and parent, runs only on a content request, and content waits while a move is out or stalled (techo-sync--due-event). The settle read reviews only after a restore, and techo-sync--restore-learned puts a move out or stalled at rest, in the same event, before the feed starts again; without a restore it never reviews (the mark is the base's, and a newer revision applies). An undo, which makes the review undone, is refused while a move is out or stalled (techo-sync-undo-problem, the mutant undo-opens-a-review-over-a-move-out). A move goes out only from a Note that may step, never one in review. A request in flight is refused earlier. The clause stays as a guard. |
 
 ## Killed
 
@@ -275,7 +276,7 @@ Baseline: `shell-ert` 877 tests.
 | `login-wait-loose-form` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-improper-list` | `techo-sync.el` | killed | shell-ert: `sync-test-login-waits-are-read-strictly` (its recorded tests, run alone) |
 | `login-wait-not-in-memory` | `techo-sync.el` | killed | shell-ert: `sync-test-a-wait-with-no-file-holds-for-the-session` (its recorded tests, run alone) |
-| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 66 more |
+| `login-wait-survives-reset` | `techo-sync.el` | killed | shell-ert: `sync-test-a-block-is-dropped-only-under-the-lock`, `sync-test-a-block-is-kept-only-under-the-lock`, `sync-test-a-blocked-note-is-named-at-the-open` and 67 more |
 | `login-wait-drops-other-servers` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `login-wait-shorter-wins` | `techo-sync.el` | killed | shell-ert: `sync-test-the-longest-wait-wins-and-other-servers-stay` (its recorded tests, run alone) |
 | `data-dir-public` | `techo-sync.el` | killed | shell-ert: `sync-test-a-429s-wait-is-kept-across-a-restart` (its recorded tests, run alone) |
@@ -1290,7 +1291,7 @@ Baseline: `shell-ert` 877 tests.
 | `resolve-keeps-a-file-under-another-parent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-review-on-a-moved-head-keeps-the-file-only-under-it`, `sync-test-a-third-parent-in-review-names-the-server-s` (its recorded tests, run alone) |
 | `undo-puts-the-old-parent-back` | `techo-sync.el` | killed | shell-ert: `sync-test-an-undone-merge-of-a-moved-head-keeps-its-parent` (its recorded tests, run alone) |
 | `parent-upper-case-not-folded` | `techo-note.el` | killed | shell-ert: `note-test-an-upper-case-parent-is-the-same-node`, `sync-test-an-upper-case-parent-is-its-node-and-its-line-stays` (its recorded tests, run alone) |
-| `merge-takes-another-parent-than-the-head` | `techo-sync.el` | killed | shell-ert: `sync-test-the-server-s-version-is-not-taken-over-a-move-to-make` (its recorded tests, run alone) |
+| `merge-takes-another-parent-than-the-head` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-back-is-the-parent-the-feed-showed`, `sync-test-a-parent-review-is-not-kept-under-a-parent-it-cannot-go-in`, `sync-test-a-restore-in-a-move-s-read-offers-a-way-out-that-works` and 4 more |
 | `feed-writes-over-another-parent` | `techo-sync.el` | killed | shell-ert: `sync-test-the-feed-never-writes-a-move-over-a-file-changed-on-disk` (its recorded tests, run alone) |
 | `feed-writes-over-an-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-the-feed-never-writes-a-move-over-a-file-changed-on-disk` (its recorded tests, run alone) |
 | `move-taken-as-state-alone` | `techo-sync.el` | killed | shell-ert: `sync-test-a-line-set-where-the-feed-showed-the-move-is-taken`, `sync-test-a-note-moved-under-a-folder-not-held-syncs-on`, `sync-test-state-takeable-any-state-and-a-move` (its recorded tests, run alone) |
@@ -1303,8 +1304,23 @@ Baseline: `shell-ert` 877 tests.
 | `retry-sends-the-refused-target` | `techo-sync.el` | killed | shell-ert: `sync-test-a-refused-move-retried-goes-where-the-file-says-now` (its recorded tests, run alone) |
 | `move-sent-on-a-remembered-mark` | `techo-queue.el` | killed | shell-ert: `sync-test-a-move-out-at-a-restore-goes-again-once-read`, `sync-test-a-refused-move-at-a-restore-settles-and-retries-on-the-read` (its recorded tests, run alone) |
 | `move-pre-checks-skipped` | `techo-sync.el` | killed | shell-ert: `sync-test-a-move-is-pre-checked-at-the-save`, `sync-test-a-move-is-pre-checked-for-depth` (its recorded tests, run alone) |
-| `theirs-taken-over-a-move` | `techo-sync.el` | killed | shell-ert: `sync-test-a-settle-past-a-move-to-make-is-a-review-not-taken`, `sync-test-the-server-s-version-is-not-taken-over-a-move-to-make` (its recorded tests, run alone) |
-| `cancel-disk-check-skipped` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancel-of-a-file-filed-elsewhere-on-disk-moves-it-there`, `sync-test-a-cancel-takes-a-line-put-back-on-disk` |
+| `cancel-disk-check-skipped` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancel-of-a-file-filed-elsewhere-on-disk-moves-it-there`, `sync-test-a-cancel-takes-a-line-put-back-on-disk` (its recorded tests, run alone) |
 | `cancel-writes-before-it-is-taken` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancel-not-taken-writes-nothing` (its recorded tests, run alone) |
 | `feed-writes-over-a-move-to-make` | `techo-sync.el` | killed | shell-ert: `sync-test-the-feed-never-writes-a-move-over-the-person-s-line`, `sync-test-the-feed-never-writes-over-a-move-that-waits` (its recorded tests, run alone) |
-| `behind-forgets-the-top-level` | `techo-sync.el` | killed | shell-ert: `sync-test-a-line-set-to-the-top-level-the-feed-showed-sends-no-move`, `sync-test-a-note-falls-behind-at-its-nodes-revision`, `sync-test-an-edited-buffer-through-a-hard-link-holds-its-note` and 2 more |
+| `behind-forgets-the-top-level` | `techo-sync.el` | killed | shell-ert: `sync-test-a-line-set-to-the-top-level-the-feed-showed-sends-no-move`, `sync-test-a-note-falls-behind-at-its-nodes-revision`, `sync-test-an-edited-buffer-through-a-hard-link-holds-its-note` (its recorded tests, run alone) |
+| `move-412-taken-as-applied` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base`, `sync-test-a-late-landing-while-the-file-is-held-keeps-its-line`, `sync-test-a-merge-that-is-the-head-s-text-says-no-edit-goes` and 26 more |
+| `move-412-sent-again-with-its-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base`, `sync-test-a-late-landing-while-the-file-is-held-keeps-its-line`, `sync-test-a-merge-that-is-the-head-s-text-says-no-edit-goes` and 26 more |
+| `move-read-not-read` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base`, `sync-test-a-late-landing-while-the-file-is-held-keeps-its-line`, `sync-test-a-merge-that-is-the-head-s-text-says-no-edit-goes` and 26 more |
+| `parent-resolved-unread` | `techo-sync.el` | killed | shell-ert: `sync-test-a-content-412-under-a-third-parent-is-a-review-of-the-parent`, `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base`, `sync-test-a-merge-that-is-the-head-s-text-says-no-edit-goes` and 12 more |
+| `parent-taken-without-the-write` | `techo-sync.el` | killed | shell-ert: `sync-test-a-moved-head-waits-while-the-person-s-own-parent-is-pending`, `sync-test-a-parent-review-taken-keeps-the-person-s-text`, `sync-test-a-parent-review-taken-writes-the-server-s-parent-and-drops-the-move` and 4 more |
+| `parent-written-but-kept` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-review-taken-writes-the-server-s-parent-and-drops-the-move`, `sync-test-a-parent-taken-that-is-not-held-here-is-named-by-its-id`, `sync-test-a-taken-parent-follows-the-server-when-it-moves-again` and 1 more |
+| `move-sent-while-the-parent-review-is-open` | `techo-sync.el` | killed | shell-ert: `sync-test-a-content-412-under-a-third-parent-is-a-review-of-the-parent`, `sync-test-a-hand-off-that-still-cannot-be-decided-sends-nothing`, `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base` and 19 more |
+| `parent-kept-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-review-is-not-kept-under-a-parent-it-cannot-go-in` |
+| `parent-taken-over-a-changed-file` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-review-is-not-taken-over-a-file-changed-on-disk` |
+| `retry-of-a-move-judges-the-record` | `techo-sync.el` | killed | shell-ert: `sync-test-a-cancel-whose-event-fails-after-its-write-sends-no-move` |
+| `parent-kept-asks-again-at-the-true-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base` |
+| `parent-taken-keeps-the-true-base` | `techo-sync.el` | killed | shell-ert: `sync-test-a-taken-parent-follows-the-server-when-it-moves-again` |
+| `taken-parent-found-as-it-was` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-after-a-parent-review-s-resolve-says-nothing-false`, `sync-test-a-taken-parent-is-not-sent-as-a-move-after-a-restore-erased-it` |
+| `undo-opens-a-review-over-a-move-out` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-is-not-undone-while-its-move-is-out` |
+| `move-read-request-without-an-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-during-a-move-s-head-read-looks-up-a-true-id` |
+| `agreed-on-a-move-to-make-injected` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base`, `sync-test-a-merge-that-is-the-head-s-text-says-no-edit-goes`, `sync-test-a-move-s-412-is-read-at-once-and-goes-again` and 2 more |

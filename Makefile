@@ -220,8 +220,8 @@ check-e2e: ## (host) One Note round trip, every stop and the measurements, again
 # kill point (a commit that writes, or a worker's write of a Note file), then
 # finished by a second Emacs on the same store and files. Three trips: slice
 # 0k's, the local trash's, and the merge trip's, whose end checks the order of
-# the writes in the proxy's node log. A PUT's applied answer, before the client
-# takes it, is a kill point too. KILL_TRIPS picks the trips, as --trip takes
+# the writes in the proxy's node log. A PUT's or a move's applied answer, before
+# the client takes it, is a kill point too. KILL_TRIPS picks the trips, as --trip takes
 # them: `all' unless set; a slice runs `both', the two shorter ones, with
 # TRANSPORT=url.
 KILL_TRIPS ?= all
