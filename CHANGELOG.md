@@ -39,6 +39,14 @@ Note round trip against a disposable server (`make check-e2e`).
   not sent. When the Note is on the server again you are told, and
   the edit goes at your next save of it or `M-x techo-sync-resume`.
   If it is still in the trash then, it is held again, saying so.
+- Project and Journal files sync as Notes do, at the top level.
+  `C-u M-x techo-sync-enrol` asks which kind a new file is.
+  Changing a synced file's `TECHO_KIND` stops it; put the kind
+  back and run `M-x techo-sync-resume`.
+- Enrolling a file from a narrowed buffer no longer puts a second
+  drawer in the middle of the file.
+- A save that changes only your own properties no longer blocks
+  later changes from the server.
 - A save the client gave up on that turns out to have landed is
   read back from the server and merged from, not guessed at.
 - A new Note whose ID another Note on the server already has, as

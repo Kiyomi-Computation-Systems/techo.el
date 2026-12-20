@@ -106,10 +106,25 @@
     (techo-note-test-drawer
      ":TECHO_RELATED: [\"019ae000-0000-7000-8000-000000000007\"]") "x\n")
    (concat (techo-note-test-drawer ":TECHO_CONTENT_TYPE: text/markdown")
-           "#+begin_src markdown\n# Hi\n#+end_src\n")
-   (concat ":PROPERTIES:\n:ID: 019ae000-0000-7000-8000-000000000002\n"
-           ":TECHO_KIND: project\n:END:\n#+title: A project\nx\n"))
+           "#+begin_src markdown\n# Hi\n#+end_src\n"))
   "Note texts the port and the prototype both read.")
+
+(defun techo-note-test-folder (kind &rest lines)
+  "Return a KIND file, a Project's or a Journal's, with LINES in its drawer.
+After the ID and the kind; then its title and body."
+  (concat ":PROPERTIES:\n:ID: 019ae000-0000-7000-8000-000000000003\n:TECHO_KIND: "
+          kind "\n" (mapconcat (lambda (line) (concat line "\n")) lines "")
+          ":END:\n#+title: Winter edition\n* Plans\n"))
+
+(defun techo-note-test-folder-value (kind &rest fields)
+  "Return what `techo-note-test-folder' of KIND projects to, FIELDS changed.
+FIELDS is a plist.  No props: a Project and a Journal have none."
+  (let ((value (list :id "019ae000-0000-7000-8000-000000000003" :kind kind
+                     :title "Winter edition" :body "* Plans\n" :content-type :keep
+                     :tags :keep :props nil)))
+    (cl-loop for (key field) on fields by #'cddr
+             do (setq value (plist-put value key field)))
+    value))
 
 (defun techo-note-test-pick (value)
   "Return the shared fields of VALUE, as a plist."
@@ -146,10 +161,10 @@
   "A text the slice cannot write back is refused, naming what it holds."
   (should (equal (mapcar (lambda (text)
                            (plist-get (techo-note-project text) :detail))
-                         (last techo-note-test-texts 7))
+                         (last techo-note-test-texts 6))
                  '(local-text title-not-first "TECHO_PARENT" "TECHO_ID"
                               "TECHO_RELATED"
-                              "TECHO_CONTENT_TYPE" "project"))))
+                              "TECHO_CONTENT_TYPE"))))
 
 (ert-deftest techo-note-test-contract-refusals ()
   "The contract's own rules, as the prototype names them."
@@ -266,6 +281,70 @@ one line: with two, the drawer's last line was read as body and sent."
                                :kind "note" :title "" :body "Other words.\n"
                                :content-type :keep :tags :keep :props nil))
                    (list :text (string-replace "Words." "Other words." text))))))
+
+;;;; Projects and Journals (slice M3b2)
+
+(ert-deftest techo-note-test-a-folder-file-makes-the-round-trip ()
+  "A Project file and a Journal file project to their kind, with no props.
+As the prototype reads them.  The server's value goes in, and the text
+projects back to it: the kind line kept, the title, the tags and the
+body changed, the line order as written.  A parent is still refused
+in a folder, as in a Note: the top level only (slice M3b2)."
+  (dolist (kind '("project" "journal"))
+    (let* ((text (techo-note-test-folder kind ":TECHO_TAGS: [\"winter\"]"
+                                         ":TECHO_CONTENT_TYPE: text/org"))
+           (value (techo-note-test-folder-value kind :content-type "text/org"
+                                                :tags ["winter"]))
+           (theirs (techo-note-test-folder-value kind :title "Spring edition"
+                                                 :body "* Plans\n* Dates\n"
+                                                 :content-type "text/org"
+                                                 :tags ["winter" "spring"]))
+           (want (concat ":PROPERTIES:\n:ID: 019ae000-0000-7000-8000-000000000003\n"
+                         ":TECHO_KIND: " kind "\n:TECHO_TAGS: [\"winter\",\"spring\"]\n"
+                         ":TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                         "#+title: Spring edition\n* Plans\n* Dates\n")))
+      (should (equal (list kind (techo-note-project text)) (list kind (list :value value))))
+      (should (equal (list kind (techo-note-test-pick
+                                 (plist-get (techo-body-project text) :value)))
+                     (list kind value)))
+      (should (equal (list kind (techo-note-inject text theirs)) (list kind (list :text want))))
+      (should (equal (techo-body-inject text theirs) (list :text want)))
+      (should (equal (techo-note-project want) (list :value theirs)))
+      (should (equal (techo-note-project
+                      (techo-note-test-folder
+                       kind ":TECHO_PARENT: [[id:019ae000-0000-7000-8000-000000000005]]"))
+                     '(:refused outside-slice :detail "TECHO_PARENT"))))))
+
+(ert-deftest techo-note-test-a-folder-s-techo-at-is-local ()
+  "TECHO_AT in a Project's or a Journal's drawer is a local property.
+Its value is never read: no props, and no refusal for one that is no
+When, as the prototype reads it.  A value of the server's written in
+leaves the line as it was, as any property the contract does not own."
+  (dolist (kind '("project" "journal"))
+    (dolist (at '("2026-12-01T15:00" "next winter"))
+      (let ((text (techo-note-test-folder kind (concat ":TECHO_AT: " at)))
+            (theirs (techo-note-test-folder-value kind :title "Spring edition")))
+        (should (equal (list kind at (techo-note-project text))
+                       (list kind at (list :value (techo-note-test-folder-value kind)))))
+        (should (equal (list kind at (techo-note-test-pick
+                                      (plist-get (techo-body-project text) :value)))
+                       (list kind at (techo-note-test-folder-value kind))))
+        (should (equal (techo-note-inject text theirs)
+                       (list :text (string-replace "#+title: Winter edition"
+                                                   "#+title: Spring edition" text))))))))
+
+(ert-deftest techo-note-test-enrols-a-plain-file-as-a-folder ()
+  "Enrolment writes the kind it is given: a Project's or a Journal's drawer.
+The text projects as that kind; with no kind given, a Note's."
+  (let ((id "019ae000-0000-7000-8000-0000000000aa"))
+    (dolist (kind '("project" "journal"))
+      (let ((text (techo-note-enrol-text "# a comment\n#+title: Winter\n" id kind)))
+        (should (equal text (concat "# a comment\n:PROPERTIES:\n:ID: " id "\n:TECHO_KIND: " kind
+                                    "\n:TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: Winter\n")))
+        (should (equal (plist-get (techo-note-project text) :value)
+                       (list :id id :kind kind :title "Winter" :body ""
+                             :content-type "text/org" :tags :keep :props nil)))))
+    (should (string-search "\n:TECHO_KIND: note\n" (techo-note-enrol-text "x\n" id)))))
 
 (ert-deftest techo-note-test-decodes-strict-utf-8 ()
   "A managed file is UTF-8 with Unix line ends, no BOM and no NUL."

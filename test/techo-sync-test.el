@@ -202,10 +202,12 @@ poll arm it (`techo-sync-test-poll-every')."
 
 (defun techo-sync-test-page (revision snapshot &optional seq latest fields)
   "Return a page whose one item, SEQ, has the Note at REVISION and SNAPSHOT.
-LATEST is its latest seq; FIELDS, an alist, change the item's node."
-  (let ((node (copy-tree `((id . ,techo-sync-test-id) (state . "active")
+Its node as the list shows one, its body left out, its kind and props
+in.  LATEST is its latest seq; FIELDS, an alist, change the item's node."
+  (let ((node (copy-tree `((id . ,techo-sync-test-id) (kind . "note") (state . "active")
                            (parent . :null) (title . "Shopping")
-                           (content_type . "text/org") (tags . [])
+                           (content_type . "text/org") (props . ,(make-hash-table))
+                           (tags . [])
                            (revision . ,revision) (snapshot . ,snapshot)))))
     (dolist (field fields)
       (setf (alist-get (car field) node) (cdr field)))
@@ -7732,12 +7734,16 @@ o.org's ID comes after n.org's in the store's order."
 
 (defun techo-sync-test-item (seq id revision &optional op fields)
   "Return the feed item SEQ, by OP: node ID at REVISION, its snapshot too.
-FIELDS, an alist, change its node; FIELDS :null makes the node null."
+Its node as the list shows one, its body left out: a Note's kind and
+props too (the guide, \"Changes\").  FIELDS, an alist, change its node;
+FIELDS :null makes the node null."
   `((seq . ,seq) (op . ,(or op "update")) (id . ,id) (revision . ,revision)
     (node . ,(if (eq fields :null)
                  :null
-               (let ((node (copy-tree `((id . ,id) (state . "active") (parent . :null)
+               (let ((node (copy-tree `((id . ,id) (kind . "note") (state . "active")
+                                        (parent . :null)
                                         (title . "Shopping") (content_type . "text/org")
+                                        (props . ,(make-hash-table))
                                         (tags . []) (revision . ,revision)
                                         (snapshot . ,revision)))))
                  (dolist (field fields node)
@@ -18158,6 +18164,433 @@ resume sends nothing, and says nothing goes."
     (should (equal (list (plist-get (techo-sync-test-record) :untrashed) techo-sync-test-wire
                          (techo-sync-test-told "goes to the server now"))
                    '(nil nil 0)))))
+
+;;;; Projects and Journals as files, at the top level (M3b2)
+
+(defun techo-sync-test-folder-text (kind &optional title body at)
+  "Return n.org's text as a KIND file, a Project's or a Journal's.
+TITLE and BODY are its own, \"Winter edition\" and one heading by
+default; AT, when given, is a TECHO_AT line's value: in a folder, a
+property of the file's own, never read."
+  (concat ":PROPERTIES:\n:ID: " techo-sync-test-id "\n:TECHO_KIND: " kind "\n"
+          (if at (concat ":TECHO_AT: " at "\n") "")
+          ":TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: " (or title "Winter edition") "\n"
+          (or body "* plans\n")))
+
+(defun techo-sync-test-folder-node (kind revision &optional fields)
+  "Return the KIND node at REVISION as the server sends one, its props `{}'.
+Its title and body are `techo-sync-test-folder-text''s; FIELDS, an
+alist, change it."
+  (techo-sync-test-node techo-sync-test-id revision
+                        (append `((kind . ,kind) (title . "Winter edition") (body . "* plans\n"))
+                                fields)))
+
+(defun techo-sync-test-folder-created (kind &optional at)
+  "Save n.org, a new KIND file, AT its TECHO_AT; answer its create.
+Return the create."
+  (techo-sync-test-save (techo-sync-test-folder-text kind nil nil at))
+  (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-folder-node kind 1))))
+
+(ert-deftest techo-sync-test-a-folder-s-create-carries-its-kind-and-no-props ()
+  "A Project's or a Journal's create sends its kind, and no props at all.
+Not `{}', and not its TECHO_AT, a property of the file's own: the guide
+\(\"Props, by kind\") gives a folder none.  Answered, it rests on the
+upload machine at revision 1, of its kind, with nothing to send."
+  (dolist (kind '("project" "journal"))
+    (techo-sync-test-session
+      (let ((create (techo-sync-test-folder-created kind "2026-12-01T15:00")))
+        (should (equal (list kind (techo-sync-test-body create))
+                       (list kind `((kind . ,kind) (title . "Winter edition") (body . "* plans\n")
+                                    (content_type . "text/org"))))))
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (plist-get record :machine) (plist-get record :state)
+                             (plist-get (plist-get record :base) :kind)
+                             (techo-sync-pending-p record) techo-sync-test-wire)
+                       (list 'upload 'idle kind nil nil)))))))
+
+(ert-deftest techo-sync-test-a-folder-s-replace-sends-no-props ()
+  "A Project's TECHO_AT is the file's own: a save changing it alone sends nothing.
+A save that takes the line out and changes the body sends the body and
+no props: not `{}', which would clear the node's."
+  (techo-sync-test-session
+    (techo-sync-test-folder-created "project" "2026-12-01T15:00")
+    (techo-sync-test-save (techo-sync-test-folder-text "project" nil nil "2027-01-01"))
+    (should (equal (list techo-sync-test-wire (techo-sync-pending-p (techo-sync-test-record)))
+                   '(nil nil)))
+    (techo-sync-test-save (techo-sync-test-folder-text "project" nil "* plans\n* dates\n"))
+    (should (equal (techo-sync-test-body (techo-sync-test-request))
+                   '((title . "Winter edition") (body . "* plans\n* dates\n")
+                     (content_type . "text/org"))))))
+
+(defun techo-sync-test-kind-refused (kind body)
+  "Check n.org's Note stopped for its kind edited: `identity-changed'.
+Its latest save taken is still of KIND, with BODY."
+  (let ((record (techo-sync-test-record)))
+    (should (string-search "(identity-changed)" (or (plist-get record :stopped) "")))
+    (should (equal (list (plist-get (plist-get record :save) :kind)
+                         (plist-get (plist-get record :save) :body))
+                   (list kind body)))))
+
+(ert-deftest techo-sync-test-a-kind-edited-is-refused ()
+  "A save whose TECHO_KIND is not its node's is refused: `identity-changed'.
+A node's kind is set when it is made and never changes (the guide,
+\"Nodes\").  The Note stops, as for an ID edited; the save is not
+taken, and nothing is sent: a Note made a Project, a Project made a
+Note, and a Note whose create is still out made a Journal."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-folder-text "project" "Shopping" "* apples\n* pears\n"))
+    (techo-sync-test-kind-refused "note" "* apples\n")
+    (should-not techo-sync-test-wire))
+  (techo-sync-test-session
+    (techo-sync-test-folder-created "project")
+    (techo-sync-test-save (techo-sync-test-text "Winter edition" "* plans\n* dates\n"))
+    (techo-sync-test-kind-refused "project" "* plans\n")
+    (should-not techo-sync-test-wire))
+  (techo-sync-test-session
+    (techo-sync-test-save (techo-sync-test-text))
+    (let ((create (techo-sync-test-request)))
+      (techo-sync-test-save (techo-sync-test-folder-text "journal" "Shopping" "* apples\n* pears\n"))
+      (techo-sync-test-kind-refused "note" "* apples\n")
+      (should (equal (mapcar #'car techo-sync-test-wire) (list create))))))
+
+(ert-deftest techo-sync-test-a-task-file-is-still-refused ()
+  "A file whose drawer says task or contact is no file node: `kind-misplaced'.
+A Task and a Contact are headings.  Enrolment refuses such a file, the
+buffer as it was and nothing enrolled; a save of a Note's file edited
+to say task is not taken, and nothing is sent."
+  (techo-sync-test-session
+    (dolist (kind '("task" "contact"))
+      (with-temp-file "t.org"
+        (insert ":PROPERTIES:\n:ID: " techo-sync-test-other-id "\n:TECHO_KIND: " kind
+                "\n:END:\n#+title: Milk\n"))
+      (let ((buffer (find-file-noselect "t.org")) (after-save-hook nil))
+        (unwind-protect
+            (with-current-buffer buffer
+              (should (string-search "kind-misplaced"
+                                     (cadr (should-error (techo-sync-enrol) :type 'user-error))))
+              (should (equal (list kind (buffer-modified-p) (techo-sync-field :enrolled))
+                             (list kind nil nil))))
+          (kill-buffer buffer))))
+    (techo-sync-test-created)
+    (techo-sync-test-save (string-replace ":TECHO_KIND: note" ":TECHO_KIND: task"
+                                          (techo-sync-test-text nil "* milk\n")))
+    (should (equal (list (plist-get (plist-get (techo-sync-test-record) :save) :body)
+                         techo-sync-test-wire)
+                   '("* apples\n" nil)))
+    (should (techo-sync-test-logged "kind-misplaced"))))
+
+(ert-deftest techo-sync-test-the-feed-writes-another-device-s-edit-into-a-folder ()
+  "A newer revision of a Project, at rest and closed, is read and written.
+As a Note's: its title and body are the server's now; its kind line,
+and its TECHO_AT, the file's own, stay as they were.  Nothing is sent."
+  (techo-sync-test-session
+    (techo-sync-test-folder-created "project" "2026-12-01T15:00")
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-items
+                            (techo-sync-test-item 1 techo-sync-test-id 2 nil '((kind . "project")))))
+    (techo-sync-test-reply (techo-sync-test-answer
+                            200 (techo-sync-test-folder-node "project" 2
+                                                             '((title . "Spring edition")
+                                                               (body . "* plans\n* dates\n")))))
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (concat ":PROPERTIES:\n:ID: " techo-sync-test-id "\n:TECHO_KIND: project\n"
+                           ":TECHO_AT: 2026-12-01T15:00\n:TECHO_CONTENT_TYPE: text/org\n"
+                           ":TECHO_TAGS: []\n:END:\n#+title: Spring edition\n* plans\n* dates\n")))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get (plist-get record :base) :revision)
+                           (techo-sync-pending-p record) techo-sync-test-wire)
+                     '(2 nil nil))))))
+
+(ert-deftest techo-sync-test-a-folder-trashed-there-moves-to-its-local-trash-and-back ()
+  "A Project or a Journal trashed on another device moves to its local trash.
+As a Note does (M2d1): only the page is asked; the file moves whole,
+its bytes and its inode, and `techo-missing' lists it trashed.
+Untrashed, it moves back, enrolled again.  Nothing is written or sent."
+  (dolist (kind '("project" "journal"))
+    (techo-sync-test-session
+      (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))
+      (techo-sync-test-folder-created kind)
+      (let ((bytes (techo-sync-test-bytes "n.org")) (inode (techo-sync-test-inode "n.org"))
+            (sent (length techo-sync-test-sent))
+            (node `((kind . ,kind) (title . "Winter edition"))))
+        (techo-sync-test-polled (techo-sync-test-trash-item 1 2 nil node))
+        (should (equal (list kind (file-exists-p "n.org") (techo-sync-test-bytes-or-nil "n.org_trash")
+                             (techo-sync-test-inode "n.org_trash")
+                             (nth 3 (assoc techo-sync-test-id (techo-missing))))
+                       (list kind nil bytes inode 'trashed)))
+        (kill-buffer techo-missing-buffer)
+        (techo-sync-test-polled (techo-sync-test-trash-item 2 3 "untrash"
+                                                            (cons '(state . "active") node)))
+        (should (equal (list kind (techo-sync-test-bytes-or-nil "n.org")
+                             (file-exists-p "n.org_trash") (techo-sync-test-inode "n.org")
+                             (techo-sync-field :enrolled))
+                       (list kind bytes nil inode (list (file-truename "n.org")))))
+        (should (equal (techo-sync-test-sent-since sent)
+                       (list (list "GET" (techo-sync-test-page-url "c0"))
+                             (list "GET" (techo-sync-test-page-url "c1")))))
+        ;; Back, it takes the other device's edit as any file node does.
+        (techo-sync-test-polled (techo-sync-test-item 3 techo-sync-test-id 4 nil node))
+        (techo-sync-test-reply (techo-sync-test-answer
+                                200 (techo-sync-test-folder-node kind 4 '((body . "* plans\n* bread\n")))))
+        (should (equal (list kind (techo-sync-test-bytes "n.org"))
+                       (list kind (concat ":PROPERTIES:\n:ID: " techo-sync-test-id "\n:TECHO_KIND: "
+                                          kind "\n:TECHO_CONTENT_TYPE: text/org\n:TECHO_TAGS: []\n"
+                                          ":END:\n#+title: Winter edition\n* plans\n* bread\n"))))))))
+
+(ert-deftest techo-sync-test-a-folder-deleted-here-is-restored-as-its-kind ()
+  "A Project's file deleted here is listed deleted; restored, it is a Project.
+The restored drawer says the node's kind, so the file syncs on as the
+node it is, at rest on the revision read."
+  (techo-sync-test-session
+    ;; Beside another file of the person's: an empty directory is taken
+    ;; as one not mounted (M2d2).
+    (write-region "#+title: Mine\n" nil "other.org" nil 'silent)
+    (techo-store-set-field techo-sync--store :enrolled (list (file-truename "n.org")))
+    (techo-sync-test-folder-created "project")
+    (delete-file "n.org")
+    (unwind-protect
+        (should (equal (nth 3 (assoc techo-sync-test-id (techo-missing))) 'deleted))
+      (kill-buffer techo-missing-buffer))
+    (should (techo-restore-local-copy "n.org"))
+    (techo-sync-test-reply (techo-sync-test-answer
+                            200 (techo-sync-test-folder-node "project" 2
+                                                             '((title . "Spring edition")))))
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (concat ":PROPERTIES:\n:ID: " techo-sync-test-id "\n:TECHO_KIND: project\n"
+                           ":TECHO_CONTENT_TYPE: text/org\n:END:\n#+title: Spring edition\n"
+                           "* plans\n")))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get (plist-get record :base) :revision)
+                           (techo-sync-pending-p record) (plist-get record :state)
+                           techo-sync-test-wire)
+                     '(2 nil idle nil))))))
+
+(defmacro techo-sync-test-enrolling-in (file text kind narrow &rest body)
+  "Visit FILE holding TEXT, enrol it, then run BODY in its buffer.
+KIND non-nil enrols it with a prefix argument, the kind asked answered
+KIND; nil, with none.  NARROW, when non-nil, is the text of a heading
+line: the buffer is narrowed to it and what follows first, as a person
+reading that heading has it.  Each question asked is pushed onto the
+variable `asked', the arguments it was asked with, which BODY may read."
+  (declare (indent 4) (debug t))
+  `(progn
+     (with-temp-file ,file (insert ,text))
+     (let ((buffer (find-file-noselect ,file)))
+       (unwind-protect
+           (with-current-buffer buffer
+             (when ,narrow
+               (goto-char (point-min))
+               (search-forward (concat "\n" ,narrow "\n"))
+               (narrow-to-region (- (point) (length ,narrow) 1) (point-max)))
+             (cl-letf (((symbol-function 'completing-read)
+                        (lambda (&rest args) (push args asked) ,kind)))
+               (let ((current-prefix-arg (and ,kind '(4))))
+                 (call-interactively #'techo-sync-enrol)))
+             ,@body)
+         (kill-buffer buffer)))))
+
+(defmacro techo-sync-test-enrolling (file text kind &rest body)
+  "Visit FILE holding TEXT, enrol it by KIND, then run BODY in its buffer.
+As `techo-sync-test-enrolling-in', with the buffer not narrowed."
+  (declare (indent 3) (debug t))
+  `(techo-sync-test-enrolling-in ,file ,text ,kind nil ,@body))
+
+(ert-deftest techo-sync-test-enrolment-in-a-narrowed-buffer-takes-the-whole-file ()
+  "Enrolment in a buffer narrowed to a later heading takes the whole file.
+It judges and edits all of it, with the prefix and without.  A file
+whose drawer is there already: nothing is asked, and nothing goes in.
+One with none: its drawer goes at the top of the file, never into the
+narrowed part, and the save sends the file's own body, with no drawer
+in it.  Either way the buffer is narrowed as it was."
+  (dolist (kind '(nil "journal"))
+    (techo-sync-test-session
+      (let ((asked nil) (after-save-hook nil)
+            (drawer (techo-sync-test-text nil "* one\nx\n* two\ny\n")))
+        (techo-sync-test-enrolling-in "n.org" drawer kind "* two"
+          (should (equal (list kind (length asked) (buffer-modified-p)
+                               (buffer-substring-no-properties (point-min) (point-max))
+                               (save-restriction (widen) (buffer-string)))
+                         (list kind 0 nil "* two\ny\n" drawer))))
+        (techo-sync-test-enrolling-in "p.org" "#+title: Plain\n* one\nx\n* two\ny\n" kind "* two"
+          (should (equal (list kind (length asked)
+                               (buffer-substring-no-properties (point-min) (point-max)))
+                         (list kind (if kind 1 0) "* two\ny\n")))
+          (should (string-match-p (concat "\\`:PROPERTIES:\n:ID: [0-9a-f-]\\{36\\}\n:TECHO_KIND: "
+                                          (or kind "note") "\n:TECHO_CONTENT_TYPE: text/org\n"
+                                          ":END:\n#\\+title: Plain\n\\* one\nx\n\\* two\ny\n\\'")
+                                  (save-restriction (widen) (buffer-string))))
+          (save-buffer)
+          (let ((create (techo-sync-test-body (techo-sync-test-request))))
+            (should (equal (list (alist-get 'kind create) (alist-get 'title create)
+                                 (alist-get 'body create))
+                           (list (or kind "note") "Plain" "* one\nx\n* two\ny\n")))))))))
+
+(ert-deftest techo-sync-test-enrol-with-a-prefix-asks-the-kind ()
+  "Enrolment with a prefix asks the kind of a file with no drawer (decision O8).
+The kind given goes into the drawer, and the save creates that kind.
+A file whose drawer says its kind already is enrolled as it is: nothing
+is asked, and its drawer stays.  Without the prefix nothing is asked,
+and a file with no drawer is a Note."
+  (techo-sync-test-session
+    (let ((asked nil) (after-save-hook nil))
+      (techo-sync-test-enrolling "w.org" "#+title: Winter\n* plans\n" "journal"
+        (should (= 1 (length asked)))
+        (should (string-match-p "\\`:PROPERTIES:\n:ID: [0-9a-f-]\\{36\\}\n:TECHO_KIND: journal\n"
+                                (buffer-string)))
+        (save-buffer)
+        (should (equal (alist-get 'kind (techo-sync-test-body (techo-sync-test-request)))
+                       "journal")))
+      (techo-sync-test-enrolling "n.org" (techo-sync-test-folder-text "project") "journal"
+        (should (equal (list (length asked) (buffer-modified-p) (buffer-string))
+                       (list 1 nil (techo-sync-test-folder-text "project")))))
+      (techo-sync-test-enrolling "p.org" "#+title: Plain\n" nil
+        (should (equal (list (length asked)
+                             (and (string-search "\n:TECHO_KIND: note\n" (buffer-string)) t))
+                       '(1 t)))))))
+
+;;;; A save of text the server never sees (M3b2, round 2)
+
+(defun techo-sync-test-with-custom (text &optional value)
+  "Return TEXT with a property the contract does not own, CUSTOM, of VALUE.
+After its TECHO_CONTENT_TYPE line; VALUE \"mine\" by default."
+  (string-replace ":TECHO_CONTENT_TYPE: text/org\n"
+                  (concat ":TECHO_CONTENT_TYPE: text/org\n:CUSTOM: " (or value "mine") "\n")
+                  text))
+
+(ert-deftest techo-sync-test-a-save-of-local-text-alone-moves-the-agreement ()
+  "A save that changes only text the server never sees is the agreement now.
+A Note at rest, a property the contract does not own added and saved:
+nothing is sent, and the server's next change lands in the file, the
+property kept.  So for a Project's TECHO_AT, its file's own."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-with-custom (techo-sync-test-text)))
+    (should (equal (list techo-sync-test-wire (techo-sync-pending-p (techo-sync-test-record)))
+                   '(nil nil)))
+    (techo-sync-poll)
+    (techo-sync-test-reply (techo-sync-test-page 2 2))
+    (techo-sync-test-reply (techo-sync-test-read-answer))
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (concat ":PROPERTIES:\n:ID: " techo-sync-test-id "\n:TECHO_KIND: note\n"
+                           ":TECHO_CONTENT_TYPE: text/org\n:CUSTOM: mine\n:TECHO_TAGS: []\n:END:\n"
+                           "#+title: Shopping\n* bread\n")))
+    (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                         (techo-sync-test-behind) techo-sync-test-wire)
+                   '(2 nil nil))))
+  (techo-sync-test-session
+    (techo-sync-test-folder-created "project" "2026-12-01T15:00")
+    (techo-sync-test-save (techo-sync-test-folder-text "project" nil nil "2027-01-01"))
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2 nil '((kind . "project"))))
+    (techo-sync-test-reply (techo-sync-test-answer
+                            200 (techo-sync-test-folder-node "project" 2 '((body . "* plans\n* dates\n")))))
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (concat ":PROPERTIES:\n:ID: " techo-sync-test-id "\n:TECHO_KIND: project\n"
+                           ":TECHO_AT: 2027-01-01\n:TECHO_CONTENT_TYPE: text/org\n:TECHO_TAGS: []\n"
+                           ":END:\n#+title: Winter edition\n* plans\n* dates\n")))))
+
+(defun techo-sync-test-held-on-disk (bytes agreed)
+  "Poll a change of n.org's node: check it is held, and its file stays BYTES.
+Held because the file is not what was last agreed, the hash AGREED
+still the record's; the words say how to go on, never that merging is
+not in this slice.  Nothing is read."
+  (techo-sync-test-polled (techo-sync-test-item (1+ (techo-sync-field :seq)) techo-sync-test-id 2))
+  (should (equal (list (techo-sync-test-bytes "n.org") (plist-get (techo-sync-test-record) :agreed-hash)
+                       techo-sync-test-wire)
+                 (list bytes agreed nil)))
+  (should (string-search "changed on disk since its last agreement" (techo-sync-test-behind :why)))
+  (should (string-search "save an edit" (techo-sync-test-behind :why)))
+  (should (= 0 (techo-sync-test-told "not in this slice"))))
+
+(ert-deftest techo-sync-test-a-local-save-moves-no-agreement-unless-at-rest ()
+  "A save of local text alone moves the agreement only when all of it holds.
+Its projection is the last save's, content type too; the file held the
+agreed bytes before it; and the Note is at rest.  Else the server's
+next change is held as before, the file kept: a content type line
+taken out (the projection changed), a save while stopped, and a save
+after one made while stopped (the bytes before it not the agreed ones)."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((agreed (plist-get (techo-sync-test-record) :agreed-hash)))
+      (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/org\n" "" (techo-sync-test-text)))
+      (techo-sync-test-held-on-disk (techo-sync-test-bytes "n.org") agreed)))
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((agreed (plist-get (techo-sync-test-record) :agreed-hash)))
+      (techo-sync--stop techo-sync-test-id "a stand-in")
+      (techo-sync-test-save (techo-sync-test-with-custom (techo-sync-test-text)))
+      (should (equal (plist-get (techo-sync-test-record) :agreed-hash) agreed))
+      (techo-sync-resume "n.org")
+      (should-not (plist-get (techo-sync-test-record) :stopped))
+      (techo-sync-test-save (techo-sync-test-with-custom (techo-sync-test-text) "mine too"))
+      (techo-sync-test-held-on-disk (techo-sync-test-bytes "n.org") agreed))))
+
+(defun techo-sync-test-kind-edited-in-review ()
+  "Put n.org in review, both sides changing its line; then save it as a Project.
+The save stops it, its kind edited; a resume ends the stop, the review
+staying."
+  (techo-sync-test-created)
+  (techo-sync-test-save (techo-sync-test-text nil "* MINE\n"))
+  (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+  (techo-sync-test-reply (techo-sync-test-marked
+                          techo-sync-test-m0
+                          (techo-sync-test-answer
+                           200 (techo-sync-test-node techo-sync-test-id 2 '((body . "* THEIRS\n"))))))
+  (should (plist-get (techo-sync-test-record) :review))
+  (techo-sync-test-save (techo-sync-test-folder-text "project" "Shopping" "* MINE\n"))
+  (techo-sync-resume "n.org")
+  (should (equal (list (and (plist-get (techo-sync-test-record) :review) t)
+                       (plist-get (techo-sync-test-record) :stopped))
+                 '(t nil))))
+
+(ert-deftest techo-sync-test-a-kind-edited-in-review-resolves-neither-way ()
+  "A Note in review whose file's kind is edited is resolved neither way.
+Keeping the file would leave it saying another kind than its node's,
+and the server's version cannot go into it: both are refused,
+`identity-changed', saying to put the kind back, not to forget the
+Note, which would make a second node.  Nothing is sent or written."
+  (techo-sync-test-session
+    (techo-sync-test-kind-edited-in-review)
+    (let ((bytes (techo-sync-test-bytes "n.org")) (sent (length techo-sync-test-sent)))
+      (dolist (theirs '(nil t))
+        (setq techo-sync-log nil)
+        (techo-sync-resolve "n.org" theirs)
+        (should (equal (list theirs (techo-sync-test-told "(identity-changed)")
+                             (techo-sync-test-told "enrol it again")
+                             (techo-sync-test-bytes "n.org") (length techo-sync-test-sent)
+                             (and (plist-get (techo-sync-test-record) :review) t))
+                       (list theirs 1 0 bytes sent t)))))))
+
+(ert-deftest techo-sync-test-the-words-of-the-kind-asked-and-of-a-kind-edited ()
+  "The question enrolment with a prefix asks, and the words of a kind edited.
+At the save, and at a resolve of its review.  And the words of a
+change of the server's held for a file not as last agreed."
+  (techo-sync-test-session
+    (let ((asked nil))
+      (techo-sync-test-enrolling "w.org" "#+title: Winter\n" "project")
+      (should (equal asked '(("Enrol w.org as (note, project or journal): "
+                              ("note" "project" "journal") nil t nil nil "note")))))
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-folder-text "project" "Shopping" "* apples\n"))
+    (should (equal (plist-get (techo-sync-test-record) :stopped)
+                   "its TECHO_KIND says project, but its node is a note, and a node's kind \
+never changes (identity-changed): nothing was sent; put the kind back to note, then M-x \
+techo-sync-resume")))
+  (techo-sync-test-session
+    (techo-sync-test-kind-edited-in-review)
+    (setq techo-sync-log nil)
+    (techo-sync-resolve "n.org")
+    (techo-sync-test-told-once "\\`n\\.org cannot be resolved: its TECHO_KIND says project, but \
+its node is a note, and a node's kind never changes (identity-changed); put the kind back to \
+note and save, then resolve\\'"))
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (string-replace ":TECHO_CONTENT_TYPE: text/org\n" "" (techo-sync-test-text)))
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
+    (should (equal (techo-sync-test-behind :why)
+                   "n.org changed on disk since its last agreement with the server, so the \
+server's version is not written into it: save an edit of it, which is sent, and the server's \
+version is then merged into the file"))))
 
 (provide 'techo-sync-test)
 

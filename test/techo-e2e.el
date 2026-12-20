@@ -55,6 +55,13 @@
 ;; sent again by `techo-sync-retry' with a new request ID; c.org's
 ;; create, which never left, is cancelled with nothing on the wire.
 ;;
+;; Projects and Journals as files (slice M3b2): pr.org, enrolled as a
+;; Project, and jr.org, a Journal by its drawer, are made with their
+;; kind and no props; the Journal's TECHO_AT is its file's own and never
+;; sent.  The other device edits, trashes and untrashes each: the edit
+;; lands in its file, which moves to its local trash and back
+;; (`techo-e2e-folders').
+;;
 ;; Undoing a merge (slice M2b4): m.org's merge, landed, is undone: the
 ;; file holds the person's text again, in review, and nothing is sent
 ;; till the person resolves, keeping the file, which one PUT sends.
@@ -2274,6 +2281,164 @@ the server"))))
             (techo-e2e-since mark) node))))
     (techo-sync-forget file)))
 
+;;;; Projects and Journals as files, at the top level (slice M3b2)
+
+(defun techo-e2e-folder-text (id kind title &optional at)
+  "Return a KIND file's text for node ID with TITLE: its drawer, title and body.
+AT, when given, is a TECHO_AT line's value, the file's own in a folder."
+  (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: " kind "\n"
+          (if at (concat ":TECHO_AT: " at "\n") "")
+          ":TECHO_CONTENT_TYPE: text/org\n:END:\n"
+          (techo-e2e-plain-text title)))
+
+(defun techo-e2e-folders ()
+  "A Project and a Journal made here, edited, trashed and untrashed there (M3b2).
+pr.org, a plain file, is enrolled as a Project, the kind the prefix's
+question asks; jr.org holds a Journal's drawer already, and a TECHO_AT
+line, a property of the file's own.  Each save makes its node, of its
+kind, and no create carries props: the server, which refuses an `at'
+in a Journal's, holds `{}'.  A save of the Journal's TECHO_AT alone
+sends nothing, and a line added to the Project is sent with no props.
+The other device edits each, and a poll writes the edit into its file,
+the drawer kept, the Journal's TECHO_AT as it was saved here.  It
+trashes each: a poll reads the page only, and moves each file to its
+local trash, whole; untrashed, each comes back, enrolled again.
+Nothing is sent but the creates, the Project's replace and reads.
+Then both are forgotten."
+  (let* ((pr-file (techo-e2e-file "pr.org")) (jr-file (techo-e2e-file "jr.org"))
+         (pr-id nil) (jr-id (techo-sync-uuid (truncate (* 1000 (float-time)))))
+         (title (concat "Spring " techo-e2e-scripts)) (edit "* edited by the other device\n")
+         (bodies nil) (mark nil) (wire nil)
+         (keep (lambda (request &rest _)
+                 (when (equal (plist-get request :method) "PUT")
+                   (push (json-parse-string (decode-coding-string (plist-get request :body) 'utf-8)
+                                            :object-type 'alist)
+                         bodies)))))
+    ;; Anything the earlier phases left for the feed is taken first.
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (setq wire (techo-e2e-mark))
+    (advice-add 'techo-sync--send :before keep)
+    (unwind-protect
+        (progn
+          ;; 1. Made here: a Project by the kind asked, a Journal by its drawer.
+          (make-directory (file-name-directory pr-file) t)
+          (let ((coding-system-for-write 'utf-8-unix))
+            (write-region (techo-e2e-plain-text "Winter edition") nil pr-file nil 'silent)
+            (write-region (techo-e2e-folder-text jr-id "journal" "Diary" "2026-12-01") nil jr-file
+                          nil 'silent))
+          (with-current-buffer (find-file-noselect pr-file)
+            (techo-sync-enrol "project")
+            (save-buffer)
+            (kill-buffer))
+          (with-current-buffer (find-file-noselect jr-file)
+            (techo-sync-enrol)
+            ;; Its drawer whole, enrolment changed nothing: saved all the same.
+            (set-buffer-modified-p t)
+            (save-buffer)
+            (kill-buffer))
+          (techo-e2e-wait)
+          (setq pr-id (plist-get (plist-get (techo-note-project (techo-e2e-bytes pr-file)) :value) :id))
+          (dolist (made (list (list "pr.org" pr-id "project") (list "jr.org" jr-id "journal")))
+            (let ((node (techo-e2e-node (nth 1 made))) (record (techo-sync-record (nth 1 made))))
+              (techo-e2e-check (format "folders: %s is made a %s, at the top level, its props {}"
+                                       (car made) (nth 2 made))
+                (and (equal (alist-get 'kind node) (nth 2 made)) (assq 'props node)
+                     (null (alist-get 'props node)) (eq (alist-get 'parent node) :null)
+                     (eql (alist-get 'revision node) 1)
+                     (eq (plist-get record :machine) 'upload) (eq (plist-get record :state) 'idle))
+                node record)))
+          (techo-e2e-check "folders: two creates, each of its kind, neither with props"
+            (and (equal (techo-e2e-node-paths wire) '(("PUT" "/v1/nodes/ID" 201) ("PUT" "/v1/nodes/ID" 201)))
+                 (equal (sort (mapcar (lambda (b) (alist-get 'kind b)) bodies) #'string<)
+                        '("journal" "project"))
+                 (cl-notany (lambda (b) (assq 'props b)) bodies))
+            (techo-e2e-node-paths wire) bodies)
+          ;; 2. The Journal's TECHO_AT alone, its file's own: nothing sent,
+          ;; nothing pending.  A line added to the Project: sent, no props.
+          (setq mark (techo-e2e-mark) bodies nil)
+          (with-current-buffer (find-file-noselect jr-file)
+            (techo-e2e-set-property "TECHO_AT" "2027-01-01")
+            (save-buffer)
+            (kill-buffer))
+          (techo-e2e-wait)
+          (techo-e2e-check "folders: a save of the Journal's TECHO_AT alone sends nothing"
+            (and (null (techo-e2e-since mark)) (not (techo-sync-pending-p (techo-sync-record jr-id))))
+            (techo-e2e-since mark))
+          (with-current-buffer (find-file-noselect pr-file)
+            (goto-char (point-max))
+            (insert "* dates\n")
+            (save-buffer)
+            (kill-buffer))
+          (techo-e2e-wait)
+          (techo-e2e-check "folders: a line added to the Project is sent, with no props"
+            (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+                 (= 1 (length bodies)) (null (assq 'props (car bodies)))
+                 (string-suffix-p "* dates\n" (alist-get 'body (techo-e2e-node pr-id)))
+                 (null (alist-get 'props (techo-e2e-node pr-id))))
+            (techo-e2e-since mark) bodies)
+          ;; 3. Edited on the other device: each edit lands, the drawer kept,
+          ;; the Journal's TECHO_AT as saved here.
+          (techo-e2e-edit pr-id title edit)
+          (techo-e2e-edit jr-id title edit)
+          (setq mark (techo-e2e-mark))
+          (techo-sync-poll)
+          (techo-e2e-wait)
+          (techo-e2e-check "folders: the poll reads each node once"
+            (equal (techo-e2e-node-paths mark) '(("GET" "/v1/nodes/ID" 200) ("GET" "/v1/nodes/ID" 200)))
+            (techo-e2e-node-paths mark))
+          (dolist (file (list (list pr-file pr-id "project" nil) (list jr-file jr-id "journal" "2027-01-01")))
+            (let ((bytes (techo-e2e-bytes (car file))))
+              (techo-e2e-check (format "folders: the other device's edit is in %s, its drawer kept"
+                                       (file-name-nondirectory (car file)))
+                (and (string-prefix-p (concat ":PROPERTIES:\n:ID: " (nth 1 file) "\n:TECHO_KIND: "
+                                              (nth 2 file) "\n"
+                                              (if (nth 3 file) (concat ":TECHO_AT: " (nth 3 file) "\n") ""))
+                                      bytes)
+                     (string-suffix-p (concat "#+title: " title "\n" edit) bytes)
+                     (not (techo-sync-pending-p (techo-sync-record (nth 1 file)))))
+                bytes)))
+          ;; 4. Trashed there: each file moves to its local trash, whole.
+          (let ((texts (mapcar #'techo-e2e-bytes (list pr-file jr-file))))
+            (dolist (id (list pr-id jr-id))
+              (techo-e2e-check "folders: the other device trashes it" (eql (techo-e2e-put-away id "trash") 200)))
+            (setq mark (techo-e2e-mark))
+            (techo-sync-poll)
+            (techo-e2e-wait)
+            (techo-e2e-check "folders: trashed there, the poll reads the page only; each file is in \
+its local trash, whole"
+              (and (null (techo-e2e-node-paths mark))
+                   (not (file-exists-p pr-file)) (not (file-exists-p jr-file))
+                   (equal (mapcar #'techo-e2e-bytes (list (concat pr-file "_trash") (concat jr-file "_trash")))
+                          texts)
+                   (equal (mapcar (lambda (id) (plist-get (plist-get (techo-sync-record id) :base) :state))
+                                  (list pr-id jr-id))
+                          '("trashed" "trashed"))
+                   (null (techo-sync-feed-stop)))
+              (techo-e2e-since mark))
+            ;; 5. Untrashed there: each comes back, enrolled again.
+            (dolist (id (list pr-id jr-id))
+              (techo-e2e-check "folders: the other device untrashes it" (eql (techo-e2e-put-away id "untrash") 200)))
+            (setq mark (techo-e2e-mark))
+            (techo-sync-poll)
+            (techo-e2e-wait)
+            (techo-e2e-check "folders: untrashed there, each file is back, whole, and enrolled again"
+              (and (null (techo-e2e-node-paths mark))
+                   (equal (mapcar #'techo-e2e-bytes (list pr-file jr-file)) texts)
+                   (not (file-exists-p (concat pr-file "_trash")))
+                   (not (file-exists-p (concat jr-file "_trash")))
+                   (cl-every (lambda (file) (member (file-truename file) (techo-sync-field :enrolled)))
+                             (list pr-file jr-file)))
+              (techo-e2e-since mark) (techo-sync-field :enrolled))))
+      (advice-remove 'techo-sync--send keep))
+    (techo-e2e-check "folders: nothing was sent but the creates, the Project's replace and reads"
+      (cl-every (lambda (r) (or (equal (car r) "GET")
+                                (member r '(("PUT" "/v1/nodes/ID" 201) ("PUT" "/v1/nodes/ID" 200)))))
+                (techo-e2e-since wire))
+      (techo-e2e-since wire))
+    (techo-sync-forget pr-file)
+    (techo-sync-forget jr-file)))
+
 ;;;; The restore mark: a real techo restore
 
 (defun techo-e2e-append (name line)
@@ -3055,6 +3220,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-retry-and-cancel)
     (techo-e2e-read-back)
     (techo-e2e-identity)
+    (techo-e2e-folders)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)

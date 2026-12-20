@@ -17,7 +17,8 @@
 ;; port of the parts of two prototypes it needs:
 ;;
 ;; - The Org contract, `.plans/body-contract.el' (design
-;;   `.plans/body-contract.md'), for a Note file only:
+;;   `.plans/body-contract.md'), for a file node only: a Note, and
+;;   since slice M3b2 a Project or a Journal, which have no props:
 ;;   `techo-note-project' reads a Note's text into a value and
 ;;   `techo-note-inject' writes a value into a Note's text.  A refusal
 ;;   is (:refused RULE :detail DETAIL), RULE named as the contract
@@ -119,14 +120,16 @@ From `techo-body-v7-p'."
   (string-trim title "[ \t]+" "[ \t]+"))
 
 (defun techo-note-normal (value)
-  "Return the Note VALUE as the projection gives it back.
+  "Return the VALUE of a file node as the projection gives it back.
 The title loses spaces and tabs at its ends and the body ends in a
-newline.  From `techo-body-normal'; a Note owns only the prop `at'."
+newline.  From `techo-body-normal': a Note owns only the prop `at', a
+Project and a Journal none (slice M3b2)."
   (let ((copy (copy-sequence value)))
     (plist-put copy :title (techo-note--normal-title (plist-get value :title)))
     (plist-put copy :body (techo-note--normal-body (plist-get value :body)))
     (when (plist-member value :props)
-      (plist-put copy :props (and (assq 'at (plist-get value :props))
+      (plist-put copy :props (and (not (member (plist-get value :kind) '("project" "journal")))
+                                  (assq 'at (plist-get value :props))
                                   (list (assq 'at (plist-get value :props))))))
     copy))
 
@@ -355,14 +358,14 @@ From `techo-body--parse-file' and `techo-body--kind'."
                     (techo-note--refuse 'drawer-invalid)))
            (drawer (techo-note--drawer-parse (seq-take lines (1+ end))))
            (kind (techo-note--drawer-get drawer "TECHO_KIND")))
+      ;; A Note, a Project or a Journal is a file; a Task or a Contact is
+      ;; a heading in a shared file, never a file of its own (slice M3b2).
       (cond ((null kind) (techo-note--refuse 'not-managed))
             ((not (member kind '("note" "project" "journal" "task" "contact")))
              (techo-note--refuse 'kind-unknown kind))
             ((member kind
                      '("task" "contact")) (techo-note--refuse 'kind-misplaced
-                     kind))
-            ((not (equal kind "note")) (techo-note--refuse 'outside-slice
-                                                           kind)))
+                     kind)))
       ;; `reverse', not `nreverse': the head is counted just below.
       (list :head (reverse head) :drawer drawer
             :elements (techo-note--classify text (+ (length head) end 1))))))
@@ -424,13 +427,17 @@ From `techo-body--json-ids'."
     (and (vectorp ids) (cl-every #'techo-note-v7-p ids))))
 
 (defun techo-note--value (doc)
-  "Return the Note value in DOC, or refuse.
-From `techo-body--value', for a Note, checking in its order.  Then the
+  "Return the value of the file node in DOC, or refuse.
+A Note, a Project or a Journal, of the kind its drawer says.  From
+`techo-body--value', for a file, checking in its order.  A Note's
+props are its TECHO_AT; a Project and a Journal have none, so their
+TECHO_AT is never read: a local property (slice M3b2).  Then the
 slice's own limits: no `TECHO_ID', parent, links, body that is not
 Org, local-only text, or title keyword after body text."
   (let* ((drawer (plist-get doc :drawer))
          (elements (plist-get doc :elements))
          (get (lambda (key) (techo-note--drawer-get drawer key)))
+         (kind (funcall get "TECHO_KIND"))
          (org-id (or (funcall get "ID") (techo-note--refuse 'no-id)))
          (id (or (funcall get "TECHO_ID") org-id))
          (titles (cl-loop for e in elements when (eq (car e) 'title) collect
@@ -438,7 +445,7 @@ Org, local-only text, or title keyword after body text."
          (lines (cl-loop for e in elements when (eq (car e) 'body) collect
                          (cdr e)))
          (type (techo-note--content-type (funcall get "TECHO_CONTENT_TYPE")))
-         (at (funcall get "TECHO_AT")))
+         (at (and (equal kind "note") (funcall get "TECHO_AT"))))
     (unless (techo-note-v7-p id) (techo-note--refuse 'id-not-v7 id))
     (when (cdr titles) (techo-note--refuse 'title-twice))
     (unless (or (member type '("text/org" :keep))
@@ -464,7 +471,7 @@ Org, local-only text, or title keyword after body text."
         (techo-note--refuse 'outside-slice 'local-text))
       (when (and titles (not (eq (car (car elements)) 'title)))
         (techo-note--refuse 'outside-slice 'title-not-first))
-      (list :id id :kind "note"
+      (list :id id :kind kind
             ;; Org trims a keyword's value of blanks, a CR included.
             :title (if titles
                        (progn (techo-note--match techo-note--title-re
@@ -481,11 +488,14 @@ Org, local-only text, or title keyword after body text."
             :props (and at (not (equal at "")) (list (cons 'at at)))))))
 
 (defun techo-note-project (text)
-  "Read TEXT, a Note file, into a value.
+  "Read TEXT, a file node's, into a value: a Note's, a Project's or a Journal's.
 Return (:value VALUE), or (:refused RULE :detail DETAIL).  VALUE is a
-plist of :id :kind :title :body :content-type :tags :props.  :tags is
-:keep when the file has no TECHO_TAGS, and :content-type :keep when it
-has no TECHO_CONTENT_TYPE.  From `techo-body-project'."
+plist of :id :kind :title :body :content-type :tags :props.  :kind is
+the drawer's, \"note\", \"project\" or \"journal\"; a Task or a Contact
+is a heading, never a file (`kind-misplaced').  :tags is :keep when
+the file has no TECHO_TAGS, and :content-type :keep when it has no
+TECHO_CONTENT_TYPE.  :props is a Note's TECHO_AT, and nil for a
+Project or a Journal, which have none.  From `techo-body-project'."
   (catch 'techo-note-refused
     (list :value (techo-note--value (techo-note--parse text)))))
 
@@ -576,8 +586,9 @@ newline and projects back to VALUE, normalised.  From
              (techo-note--refuse 'unrepresentable :changed))
             (t (list :text (techo-note--normal-body new)))))))
 
-(defun techo-note-enrol-text (text id)
-  "Return TEXT, a plain Org file, with a Note's drawer for ID.
+(defun techo-note-enrol-text (text id &optional kind)
+  "Return TEXT, a plain Org file, with a drawer for ID, of KIND.
+KIND is \"note\", the default, \"project\" or \"journal\" (slice M3b2).
 The drawer goes after the comment head, as `techo-body--fresh' makes
 one, with the content type the contract always writes.  Refuse a text
 that already starts with a drawer."
@@ -593,8 +604,8 @@ that already starts with a drawer."
                                     (techo-note--bare (car lines)) t))
         (techo-note--refuse 'outside-slice 'existing-drawer))
       (concat (apply #'concat (nreverse head))
-              ":PROPERTIES:\n:ID: " id
-              "\n:TECHO_KIND: note\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"
+              ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: " (or kind "note")
+              "\n:TECHO_CONTENT_TYPE: text/org\n:END:\n"
               (apply #'concat lines)))))
 
 (defun techo-note-new-id (text id)
