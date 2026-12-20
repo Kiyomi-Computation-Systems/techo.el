@@ -540,6 +540,8 @@ kind.
 - **M3c2, done 2026-12-20:** a Task heading read, written and
   spliced, pure.
 - **M3c3, done 2026-12-20:** the node seam; no behaviour changed.
+- **M3c4, done 2026-12-20:** Task files: enrol, save, create,
+  replace. Feed writes, the `412` and status are held.
 
 ### M3d. Contacts, bodies that are not Org, links
 

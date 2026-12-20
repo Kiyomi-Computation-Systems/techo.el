@@ -121,7 +121,8 @@ close-out under **Close-outs**, newest first.
   decided on 2026-12-20, eleven slices. M3c1 (2026-12-20):
   local-only text kept in place. M3c2 (2026-12-20): a Task
   heading in Org, pure. M3c3 (2026-12-20): the node seam.
-  **M3c4 is next:** Task files.
+  M3c4 (2026-12-20): Task files. **M3c5 is next:** writes into a
+  heading.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -253,6 +254,35 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c4: Task files (2026-12-20)
+
+- **Delivers:** a file whose enrolled headings are each a Task,
+  created and replaced on its own
+  ([one-note.md](one-note.md#task-files-m3c4)). One more phase
+  against a real server; nine more kill points. No model, table
+  or trace changed.
+- **Two reviews, three rounds.** The first found no lost text and
+  seven faults: a forget at a heading not yet saved un-enrolled
+  the whole file; a deleted Task was sent after "nothing is
+  sent"; an `identity` review with no way out; an edited ID sent
+  as a second node; a `#+TODO:` change renaming Tasks on the
+  server. The second, on the fixes, **found text lost:** a forget
+  in a narrowed buffer deleted eighteen characters of a Task's
+  body, and the Task was then sent. It also found the create's
+  `201` dropping the new marks. Both are [traps](traps.md) now.
+- **Decided on the way** (told to the owner): an edited ID is
+  held, not created; a change of the file's context alone is
+  held; forget outside every Task offers the Tasks no longer in
+  the file.
+- **No third review** of round 3; M3c5's review reads the same
+  code.
+- **The gate:** `make check-slice` 918 s; the round trip 152 s
+  (566 checks); the two shorter kill trips 492 s.
+- **Under the gate:** build 64 minutes; reviews 15 and 15; fixes
+  28 and 26.
+- **Evidence:** 1,252 ERT tests; eighteen new shell mutants, each
+  killed by name.
 
 ### M3 slice M3c3: the node seam (2026-12-20)
 

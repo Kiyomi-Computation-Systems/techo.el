@@ -69,7 +69,8 @@ BREAKAGES = (
      "            ((and nil (techo-sync--pending given-up)) (add 'given-up-open))"),
     # M2d2: the missing list and restore.  A deleted file never listed leaves d.org off the list; a restore
     # that writes nothing leaves it deleted, its read answered.
-    (SYNC, 'restore-writes-nothing', '                  (techo-note-create file text)\n',
+    # M3c4: re-pointed; the restore's file is made through the node seam.
+    (SYNC, 'restore-writes-nothing', '                  (techo-sync--node-create record file text)\n',
      '                  (ignore file text)\n'),
     # M3a1: local pre-checks and a Note's props.  A title past 1,000 characters sent, which the server
     # refuses; a TECHO_AT changed here never sent, so the other device never reads it.

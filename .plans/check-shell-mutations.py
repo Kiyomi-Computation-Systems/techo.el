@@ -124,7 +124,8 @@ MUTANTS = (
     (NOTE, 'heading-levels-off-by-one', '(concat (make-string level ?*) line)',
      '(concat (make-string (1- level) ?*) line)'),
     (NOTE, 'heading-moment-property-dropped', '(and moment (concat when " " (cdr moment)))', 'nil'),
-    (NOTE, 'heading-keywords-change-unchecked', "(techo-note--refuse 'unrepresentable :keywords)", 'nil'),
+    # M3c4: re-pointed; F9's keyword line refuses as a context change does.
+    (NOTE, 'heading-keywords-change-unchecked', "(equal (plist-get was :done) (plist-get now :done)))\n        (techo-note--refuse 'unrepresentable :keywords))", '(equal (plist-get was :done) (plist-get now :done)))\n        nil)'),
     (NOTE, 'heading-closed-read-in-utc',
      '(encode-time (list 0 minute hour day month year nil -1 zone))',
      '(encode-time (list 0 minute hour day month year nil -1 t))'),
@@ -287,7 +288,8 @@ MUTANTS = (
     (SYNC, 'sync-disk-hash-unchecked',
      '          ((and (not took)\n                (not (equal (plist-get (techo-sync--node-read record) :hash)',
      '          ((and nil (not took)\n                (not (equal (plist-get (techo-sync--node-read record) :hash)'),
-    (SYNC, 'sync-gone-file-unnamed', '    (cond ((not (file-exists-p file))', '    (cond ((and nil (not (file-exists-p file)))'),
+    # M3c4: re-pointed; a Task is held first.
+    (SYNC, 'sync-gone-file-unnamed', '    (cond ((techo-sync--heading-p record) (techo-sync--heading-held-words record))\n          ((not (file-exists-p file))', '    (cond ((techo-sync--heading-p record) (techo-sync--heading-held-words record))\n          ((and nil (not (file-exists-p file)))'),
     (SYNC, 'sync-feed-error-swallowed', "     (error (techo-sync--feed-stop\n             (format \"an error while applying the feed: %s\"",
      "     (error (ignore\n             (format \"an error while applying the feed: %s\""),
     # Since M1c1 the record's first write before the file's is the intent's commit, so the base moves there.
@@ -323,8 +325,8 @@ MUTANTS = (
     (SYNC, 'sync-enrol-without-hook', "    (add-hook 'after-save-hook #'techo-sync--after-save)\n    (if (or (buffer-modified-p)",
      "    (ignore 'after-save-hook)\n    (if (or (buffer-modified-p)"),
     # M3a4: re-pointed into `techo-sync--forget-2'.
-    (SYNC, 'sync-forget-keeps-the-hook', "  (unless (techo-sync-field :enrolled)\n    (remove-hook",
-     "  (unless t\n    (remove-hook"),
+    # M3c4: re-pointed; a Task's forget keeps its file enrolled.
+    (SYNC, 'sync-forget-keeps-the-hook', '    (unless (techo-sync-field :enrolled)\n      (remove-hook', '    (unless t\n      (remove-hook'),
     (SYNC, 'sync-enrol-refusal-ignored', '    (when (plist-get projected :refused)\n      (user-error "Techo: this file is not a Note',
      '    (when nil\n      (user-error "Techo: this file is not a Note'),
     (SYNC, 'sync-hook-calls-truename', '(techo-sync--take-save buffer-file-name (expand-file-name buffer-file-truename))',
@@ -1216,8 +1218,9 @@ MUTANTS = (
      '                               (plist-put :base (plist-get intent :node))\n'),
     (SYNC, 'behind-not-settled-by-a-step', '    (list (techo-sync-behind-settled record) (nreverse sends))))',
      '    (list record (nreverse sends))))'),
-    (SYNC, 'behind-not-carried-at-the-hand-off', "      ;; The step that made the base settled `:behind' already.\n      (cl-loop for key in '(:behind :gone)",
-     "      ;; The step that made the base settled `:behind' already.\n      (cl-loop for key in '(:gone)"),
+    # M3c4: re-pointed; both hand-offs carry the keys of one constant.
+    (SYNC, 'behind-not-carried-at-the-hand-off', "  '(:behind :gone :shape :context :conflict",
+     "  '(:gone :shape :context :conflict"),
     (SYNC, 'gone-not-kept', '      (techo-store-put-record techo-sync--store id (plist-put record :gone why))',
      '      (ignore id)'),
     (SYNC, 'gone-kept-without-the-lock',
@@ -1661,8 +1664,8 @@ MUTANTS = (
     (SYNC, 'resolve-request-out-unchecked',
      '          ((or (plist-get record :in-flight) (plist-get record :owed))\n',
      '          ((and nil (or (plist-get record :in-flight) (plist-get record :owed)))\n'),
-    (SYNC, 'resolve-not-in-review', '    (cond ((null review)\n           (format "%s is not in review',
-     '    (cond ((and nil (null review))\n           (format "%s is not in review'),
+    # M3c4: re-pointed; a Task is refused first.
+    (SYNC, 'resolve-not-in-review', '          ((null review)\n           (format "%s is not in review', '          ((and nil (null review))\n           (format "%s is not in review'),
     (SYNC, 'resolve-outside-an-event', '  (let ((said (techo-sync--event\n               (lambda ()',
      '  (let ((said (funcall\n               (lambda ()'),
     # M3b4b: re-pointed; a review `parent' is resolved on its own path first.
@@ -1860,8 +1863,8 @@ MUTANTS = (
     # acknowledgement drops the undo record; the review rests on the base, not the merged head; a save that
     # changes the body drops the undo record; recovery of an undo cut short; the undo's own command is no
     # command to wait for; an undone merge's review survives a confirmation and keeps an older mark.
-    (SYNC, 'undo-no-merge-unchecked', '    (cond ((null merge) (format "%s has no merge to undo" name))',
-     '    (cond ((and nil (null merge)) (format "%s has no merge to undo" name))'),
+    # M3c4: re-pointed; a Task is refused first.
+    (SYNC, 'undo-no-merge-unchecked', '          ((null merge) (format "%s has no merge to undo" name))', '          ((and nil (null merge)) (format "%s has no merge to undo" name))'),
     (SYNC, 'undo-stopped-unchecked', '          (hold (format "%s\'s merge cannot be undone now: %s" name hold))',
      '          ((and nil hold) (format "%s\'s merge cannot be undone now: %s" name hold))'),
     (SYNC, 'undo-review-unchecked', '          ((plist-get record :review)\n           (format "%s is in review: resolve it first',
@@ -2043,14 +2046,13 @@ MUTANTS = (
      '(if nil'),
     (SYNC, 'backoff-command-timer-kept', "        (techo-sync--down-arm)\n        (techo-sync--log 'step \"a command tries",
      "        (techo-sync--log 'step \"a command tries"),
-    (SYNC, 'backoff-command-not-asked-now', '(techo-sync--command (lambda () (techo-sync--ask-now) (funcall function))))',
-     '(techo-sync--command function))'),
+    # M3c4: re-pointed; a command is given its position.
+    (SYNC, 'backoff-command-not-asked-now', '(techo-sync--command (lambda () (techo-sync--ask-now) (funcall function)) position))', '(techo-sync--command function position))'),
     (SYNC, 'poll-not-asked-now', "(techo-sync--command-now #'techo-sync--poll))", "(techo-sync--command #'techo-sync--poll))"),
     (SYNC, 'push-not-asked-now', '(techo-sync--command-now (lambda () (techo-sync--open) (techo-sync--pump))))',
      '(techo-sync--command (lambda () (techo-sync--open) (techo-sync--pump))))'),
-    (SYNC, 'resume-not-asked-now',
-     '  (techo-sync--command-now\n   (lambda () (techo-sync--event (lambda () (techo-sync--resume-1 file))))))',
-     '  (techo-sync--command\n   (lambda () (techo-sync--event (lambda () (techo-sync--resume-1 file))))))'),
+    # M3c4: re-pointed; a command is given its position.
+    (SYNC, 'resume-not-asked-now', '  (techo-sync--command-now\n   (lambda () (techo-sync--event (lambda () (techo-sync--resume-1 file)))) position))', '  (techo-sync--command\n   (lambda () (techo-sync--event (lambda () (techo-sync--resume-1 file)))) position))'),
     # M2d1: re-pointed past the Note found by its old name.
     (SYNC, 'resolve-not-asked-now',
      '  (techo-sync--command-now\n   (lambda ()\n     (techo-sync--open)\n     ;; A Note in its local trash',
@@ -2279,8 +2281,8 @@ MUTANTS = (
      "(and (not (techo-sync-note-hold record)) 'trash)"),
     (SYNC, 'move-owed-never-untrash', "          ((and in (not away)) 'untrash))))",
      "          ((and nil in (not away)) 'untrash))))"),
-    (SYNC, 'move-owed-ignores-an-intent', '    (cond ((plist-get record :intent) nil)\n          ((and away (not in))',
-     '    (cond ((and nil (plist-get record :intent)) nil)\n          ((and away (not in))'),
+    # M3c4: re-pointed; a Task owes no move.
+    (SYNC, 'move-owed-ignores-an-intent', "    (cond ((plist-get record :intent) nil)\n          ;; A Task's file holds other Tasks", "    (cond ((and nil (plist-get record :intent)) nil)\n          ;; A Task's file holds other Tasks"),
     (SYNC, 'trash-name-ignores-taken', '(seq-find (lambda (name) (not (funcall taken-p name))) (techo-sync-trash-names file id))',
      '(car (techo-sync-trash-names file id))'),
     (SYNC, 'read-404-marked-purged', '    (when (and record purged) (setq record (plist-put record :purged t)))',
@@ -2357,8 +2359,8 @@ MUTANTS = (
      '         (old (file-name-nondirectory from)) (new (file-name-nondirectory to)))\n'),
     (SYNC, 'move-intent-words-as-a-write', '    (cond ((plist-get intent :move)\n           (format "the move of %s',
      '    (cond ((and nil (plist-get intent :move))\n           (format "the move of %s'),
-    (SYNC, 'name-is-the-trash-file', '(let ((file (or (plist-get (plist-get record :trash) :from) (plist-get record :file))))',
-     '(let ((file (plist-get record :file)))'),
+    # M3c4: re-pointed; a Task is named by its title too.
+    (SYNC, 'name-is-the-trash-file', '(let ((file (or (plist-get (plist-get record :trash) :from) (plist-get record :file)))\n        (title', '(let ((file (plist-get record :file))\n        (title'),
     (SYNC, 'behind-not-found-by-the-old-name',
      '(let ((record (and techo-sync--store (techo-sync--node-at file))))',
      '(let ((record (and techo-sync--store (techo-sync--record-of-file file))))'),
@@ -2450,9 +2452,15 @@ MUTANTS = (
      '  (let ((record (techo-sync--record-of-file file)) (own nil) (held nil))'),
     # M3b4b: re-pointed; the record is read once, for the review `parent' too.
     (SYNC, 'resolve-misses-a-note-in-its-trash', '     ;; A Note in its local trash, named by its old name (slice M2d1).\n     (setq file (techo-sync--note-file file))\n     (let ((record (techo-sync--node-at file)))',
-     '     (let ((record (techo-sync--record-of-file file)))'),
+     # M3c4: split; it drops the mapping to the local trash alone, the node at point kept.
+     '     (let ((record (techo-sync--node-at file)))'),
     (SYNC, 'undo-misses-a-note-in-its-trash', '     ;; A Note in its local trash, named by its old name (slice M2d1).\n     (setq file (techo-sync--note-file file))\n     (if (null (techo-sync--node-at file))\n         (techo-sync--log \'user "%s is not synced: there is no merge to undo"',
-     '     (if (null (techo-sync--record-of-file file))\n         (techo-sync--log \'user "%s is not synced: there is no merge to undo"'),
+     # M3c4: split; it drops the mapping to the local trash alone, the node at point kept.
+     '     (if (null (techo-sync--node-at file))\n         (techo-sync--log \'user "%s is not synced: there is no merge to undo"'),
+    # M3c4: the other half of the two above: the node at point misses a Note in its local trash.
+    (SYNC, 'node-at-misses-a-note-in-its-trash',
+     '      (or (car (techo-sync--records-of-file file)) (techo-sync--record-of-trashed file))',
+     '      (car (techo-sync--records-of-file file))'),
     (SYNC, 'purge-after-a-404-not-confirmed', '               (when (and record (plist-get record :gone) (not (plist-get record :purged))',
      '               (when (and nil record (plist-get record :gone) (not (plist-get record :purged))'),
     (SYNC, 'trash-name-ignores-other-records', '  (or (techo-sync--there-p name) (and (techo-sync--claimer name own) t)))',
@@ -2553,8 +2561,8 @@ MUTANTS = (
     (SYNC, 'restore-of-a-trashed-base', '          ((equal (plist-get (plist-get record :base) :state) "trashed")\n           (format "%s is in the server\'s trash: untrash',
      '          ((and nil (equal (plist-get (plist-get record :base) :state) "trashed"))\n           (format "%s is in the server\'s trash: untrash'),
     (SYNC, 'restore-sent-signed-out', '          ((not (plist-get facts :signed-in))', '          ((and nil (not (plist-get facts :signed-in)))'),
-    (SYNC, 'restore-over-a-stop', '    (cond ((plist-get record :stopped)\n           (format "it is stopped (%s); %s"',
-     '    (cond ((and nil (plist-get record :stopped))\n           (format "it is stopped (%s); %s"'),
+    # M3c4: re-pointed; a Task is held first.
+    (SYNC, 'restore-over-a-stop', '          ((plist-get record :stopped)\n           (format "it is stopped (%s); %s"', '          ((and nil (plist-get record :stopped))\n           (format "it is stopped (%s); %s"'),
     (SYNC, 'restore-over-two-files', '          ((plist-get record :conflict)\n           (format "its ID is in two files',
      '          ((and nil (plist-get record :conflict))\n           (format "its ID is in two files'),
     (SYNC, 'restore-over-a-review', '          ((plist-get record :review)\n           (format "it is in review, and resolving',
@@ -2715,7 +2723,8 @@ MUTANTS = (
     (SYNC, 'note-props-drop-unknown-on-set', '              (let ((props (copy-alist base-props)))', '              (let ((props nil))'),
     (SYNC, 'note-props-drop-unknown-on-removal', "            (assq-delete-all 'at (copy-alist base-props)))", '            nil)'),
     (SYNC, 'note-props-changes-the-base', '              (let ((props (copy-alist base-props)))', '              (let ((props base-props))'),
-    (SYNC, 'note-props-removal-omitted', '          (make-hash-table)))))\n', '          nil))))\n'),
+    # M3c4: re-pointed; a Task's props end alike.
+    (SYNC, 'note-props-removal-omitted', "            (assq-delete-all 'at (copy-alist base-props)))\n          (make-hash-table)))))\n", "            (assq-delete-all 'at (copy-alist base-props)))\n          nil))))\n"),
     (SYNC, 'at-conflict-taken', "       ((null at) '(:fact merge-conflict :reason at))\n", ''),
     (SYNC, 'at-merged-from-the-head',
      "                                      (plist-put :props (and (car at) (list (cons 'at (car at))))))",
@@ -3000,7 +3009,8 @@ MUTANTS = (
     # M3b3: re-pointed; a create's parent follows its kind.
     (SYNC, 'folder-kind-sent-as-note', "      (append `((kind . ,(plist-get value :kind)))\n",
      "      (append '((kind . \"note\"))\n"),
-    (SYNC, 'folder-props-sent', '  (equal (plist-get value :kind) "note"))', '  t)'),
+    # M3c4: re-pointed; a Task sends props too.
+    (SYNC, 'folder-props-sent', '  (member (plist-get value :kind) \'("note" "task")))', '  t)'),
     (NOTE, 'note-task-file-accepted', """'("task" "contact")) (techo-note--refuse 'kind-misplaced""",
      """'("contact")) (techo-note--refuse 'kind-misplaced"""),
     # M3b2, round 2: a save of local text alone becomes the agreement only on the bytes agreed before it.
@@ -3118,9 +3128,8 @@ MUTANTS = (
      "         (same (equal (plist-get read :hash) (plist-get record :hash)))\n",
      "         (same t)\n"),
     # Round 2: cancel decides first, writes second.
-    (SYNC, 'cancel-writes-before-it-is-taken',
-     "         (problem (cond ((plist-get taken :stop)\n",
-     "         (problem (cond (nil\n"),
+    # M3c4: re-pointed; a Task is refused first.
+    (SYNC, 'cancel-writes-before-it-is-taken', '                        ((plist-get taken :stop)\n                         (format "the queue does not take it now', '                        (nil\n                         (format "the queue does not take it now'),
     # Round 2: a move to make holds the feed's write, whatever the file's bytes.
     (SYNC, 'feed-writes-over-a-move-to-make',
      "            (not (techo-sync-pending-p record))\n            (not (techo-sync--move-pending-p record)))))",
@@ -3222,6 +3231,56 @@ MUTANTS = (
      "                       (not (techo-sync--folder-in-trash-p record)))",
      "                 ((and nil (equal (plist-get (plist-get view :base) :state) \"trashed\")\n"
      "                       (not (techo-sync--folder-in-trash-p record)))"),
+    # M3c4: Task files.  A Task's hash is its subtree's, never its file's; each record projects its own
+    # heading; a replace never sends status or closed, and sends back what it does not know; closed only
+    # for a finished Task; a Note's file is never offered as a Task file, nor taken as one; the local trash
+    # never moves a Task's file; the feed never writes into a Task; an ID twice, in one file or two, blocks
+    # both; a Task's 412 never reaches a merge.
+    (SYNC, 'task-hash-is-the-file-s',
+     '                         (append node (list :hash (techo-note-node-hash\n                                                   text (plist-get node :start)\n                                                   (plist-get node :end)))))',
+     '                         (append node (list :hash (techo-sync--text-hash text))))'),
+    (SYNC, 'task-projects-another-heading',
+     "            (found (techo-sync--heading-of record (plist-get facts :nodes))))",
+     "            (found (list :node (car (plist-get facts :nodes)))))"),
+    (SYNC, 'task-replace-sends-status-and-closed', "(memq (car member) '(status closed deadline scheduled)))",
+     "(memq (car member) '(deadline scheduled)))"),
+    (SYNC, 'task-props-rebuilt-from-known-members',
+     "(memq (car member) '(status closed deadline scheduled)))\n                                base-props)",
+     "(memq (car member) '(status closed deadline scheduled)))\n                                nil)"),
+    (SYNC, 'task-closed-sent-while-todo',
+     "         (finished (member (alist-get 'status props) '(\"DONE\" \"WONTDO\")))",
+     "         (finished t)"),
+    (SYNC, 'note-offered-as-a-task-file', '                          (not (techo-sync--enrolled-here-p))\n', ''),
+    (SYNC, 'note-enrolled-as-a-task-file',
+     "          ((techo-sync--enrolled-p truename)\n           (user-error \"Techo: %s is enrolled already, as a Note's file",
+     "          (nil\n           (user-error \"Techo: %s is enrolled already, as a Note's file"),
+    (SYNC, 'local-trash-moves-a-task-s-file', "          ((techo-sync--heading-p record) nil)\n", ''),
+    (SYNC, 'feed-writes-into-a-task',
+     '    (cond ((techo-sync--heading-p record) (techo-sync--heading-held-words record))\n          ((not',
+     '    (cond ((not'),
+    (SYNC, 'task-twice-in-a-file-sent', "     ((plist-get node :twice)\n", "     (nil\n"),
+    (SYNC, 'task-copy-in-another-file-taken',
+     "           (techo-sync--holds-id-p (plist-get record :file) id))\n      ;; Decision J9, across files",
+     "           nil)\n      ;; Decision J9, across files"),
+    (SYNC, 'task-412-decided', "  (and (techo-sync--heading-p record) (memq event '(head revision not-so-far))",
+     "  (and nil (techo-sync--heading-p record) (memq event '(head revision not-so-far))"),
+    # M3c4's review: forget in a Task file never un-enrols it while it holds Tasks; a Task gone from its
+    # file sends nothing; an ID edited in place is no new Task; a context change alone sends no Task.
+    (SYNC, 'task-file-un-enrolled-holding-tasks', '     ((or records headings)\n      (user-error',
+     '     (nil\n      (user-error'),
+    (SYNC, 'missing-task-s-step-dispatched',
+     '       (not (plist-get record :missing)) (not (plist-get record :held-context))',
+     '       (not (plist-get record :held-context))'),
+    (SYNC, 'edited-id-created-as-a-new-task',
+     '         (from (and (null record) value (techo-sync--edited-from id value gone)))',
+     '         (from nil)'),
+    (SYNC, 'context-change-alone-sent',
+     '             (techo-sync--context-changed read record now))',
+     '             (techo-sync--saved-heading truename read node record now gone))'),
+    # M3c4's second review: a buffer is edited only when it holds the text its offsets were made on.
+    (SYNC, 'buffer-edited-without-its-text-check',
+     '      (unless (and (equal (buffer-substring-no-properties (point-min) (point-max)) old)\n',
+     '      (unless (or t (equal (buffer-substring-no-properties (point-min) (point-max)) old)\n'),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

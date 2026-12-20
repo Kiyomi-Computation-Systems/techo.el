@@ -1518,3 +1518,33 @@ rule that avoids it.
 - **Rule:** where the client writes the server's value into a
   file, the base it is later compared with must hold that value,
   or the request must say the value was taken.
+
+## A buffer edit from offsets landed in a narrowed buffer, again
+
+- **Expected:** an edit worked out on a file's whole text changes
+  those bytes.
+- **Happened:** `techo-sync--change-buffer` counted from
+  `point-min` in a buffer narrowed to the Task. Forget deleted
+  eighteen characters of the body, left the heading managed,
+  and the next save sent the cut body. The same fault as the
+  enrolment trap above, in new callers.
+- **See it again:** in `techo-sync--change-buffer`, drop the
+  `widen` and run
+  `techo-sync-test-forget-at-a-heading-never-synced-when-narrowed`.
+  Reproduced 2026-12-20 by the second review.
+- **Rule:** one function edits a buffer from offsets. It widens,
+  and checks the buffer holds the text the offsets came from.
+
+## A hand-off rebuilt the record from a list and dropped a new key
+
+- **Expected:** a mark that holds a node survives the create's
+  `201`.
+- **Happened:** twice in one slice. `:shape` was lost, so a
+  Task would have been read as its whole file; then `:missing`,
+  so a deleted Task's edit was sent.
+- **See it again:** take `:missing` out of
+  `techo-sync--hand-off-keys` and run
+  `techo-sync-test-a-hand-off-carries-every-mark-that-holds-a-node`.
+  Reproduced 2026-12-20 by the second review.
+- **Rule:** a record is rebuilt from one named list, and a spec
+  derives what must be on it from the code that reads the marks.
