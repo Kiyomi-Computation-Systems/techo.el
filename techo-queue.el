@@ -2272,10 +2272,11 @@ a read and a lookup after a 412 or a restore are the queue's `read'
 and `look'; a merge waiting for its file, as a review, sends nothing.")
 
 (defun techo-queue-note-step (op &optional parent)
-  "Return a Note's step OP, `create' or `replace', at no counter.
-A create names its PARENT, nil at the top level (slice M3b3).  A Note
-keeps no queue of its own: its one step is worked out each time
-\(`techo-queue-note-view'), so it holds no counter."
+  "Return a Note's step OP, `create', `replace' or `move', at no counter.
+A create names its PARENT, nil at the top level (slice M3b3), and so
+does a move (slice M3b4a).  A Note keeps no queue of its own: its
+steps are worked out each time (`techo-queue-note-view'), so they hold
+no counter."
   (techo-queue--step op parent))
 
 (defun techo-queue-note-node (node)
@@ -2295,12 +2296,12 @@ is returned as it is.  Pure."
             :content-type (plist-get node :content-type) :props (plist-get node :props))
     node))
 
-(defun techo-queue-note-view (record pending)
+(defun techo-queue-note-view (record pending &optional moving)
   "Return RECORD, a Note's record in the shell, as a queue record.
 RECORD runs on the create or the upload machine (`:machine'); the
-queue table steps no Note (the owner's decision 2, 2026-12-18).  The
-view keeps no field of its own: its state is the machine's, mapped
-\(`techo-queue-note-states'); its base the record's
+queue table steps no Note's content (the owner's decision 2,
+2026-12-18).  The view keeps no field of its own: its state is the
+machine's, mapped (`techo-queue-note-states'); its base the record's
 \(`techo-queue-note-node'), nil till the create is answered; its one
 step a `create' while the create is not yet frozen, else the content
 slot, a `replace', while PENDING, the shell's judgement that the latest
@@ -2312,7 +2313,16 @@ context's `:records'.  The kind is the record's: its base's, else its
 latest save's (slice M3b3).  A create names the parent it was frozen
 with, else the latest save's, which a save may still change: a parent
 changed before the create is frozen is folded into it (the owner's
-decision O7).  Pure."
+decision O7).  A Note's moves (slice M3b4a, the owner's decision O5)
+run on the queue table, in a record of their own
+\(`techo-queue-note-move'): their steps follow the content slot, so a
+replace passes a move that waits; while one is out, refused or read,
+the view is in its state, and its frozen request is the view's.  The
+move the latest save asks for, MOVING, (PARENT) or nil, the shell's
+judgement (`techo-sync--move-wanted'), is a step the save's
+TECHO_PARENT names, given to the table when it is handed over; a
+refused step goes there too.
+Pure."
   (let* ((create (not (eq (plist-get record :machine) 'upload)))
          (states (alist-get (if create 'create 'upload) techo-queue-note-states))
          (state (alist-get (plist-get record :state) states))
@@ -2321,22 +2331,101 @@ decision O7).  Pure."
          (parent (and (eq op 'create)
                       (plist-get (or (plist-get record :frozen) (plist-get record :save))
                                  :parent)))
-         (attempt (plist-get record :attempt)))
+         (attempt (plist-get record :attempt))
+         (move (and (not create) (techo-queue-note-move record moving)))
+         (busy (and move (not (eq (plist-get move :state) 'idle)))))
     (list :id (plist-get record :id)
           :kind (plist-get (or base (plist-get record :save)) :kind)
           :base (techo-queue-note-node base)
           :save (techo-queue--content (techo-queue-note-node (plist-get record :save)))
-          :queue (cond ((eq state 'out) nil)
-                       ((eq op 'create) (list (techo-queue-note-step 'create parent)))
-                       (pending (list (techo-queue-note-step 'replace))))
-          :state state
-          :attempt (and (eq state 'out)
-                        (list :rid (if create (plist-get record :rid) (plist-get attempt :rid))
-                              :step (techo-queue-note-step op parent)
-                              :if-match (plist-get attempt :if-match)))
-          :sends (or (plist-get record :sends) 0) :given-up (plist-get record :given-up)
+          :queue (append (cond ((eq state 'out) nil)
+                               ((eq op 'create) (list (techo-queue-note-step 'create parent)))
+                               (pending (list (techo-queue-note-step 'replace))))
+                         (or (plist-get move :queue)
+                             (and moving (list (techo-queue-note-step 'move (car moving))))))
+          :state (if busy (plist-get move :state) state)
+          :attempt (cond (busy (plist-get move :attempt))
+                         ((eq state 'out)
+                          (list :rid (if create (plist-get record :rid) (plist-get attempt :rid))
+                                :step (techo-queue-note-step op parent)
+                                :if-match (plist-get attempt :if-match))))
+          :sends (or (plist-get (if busy move record) :sends) 0)
+          :given-up (plist-get (if busy move record) :given-up)
           :base-mark (plist-get record :base-mark) :held (plist-get record :held)
           :dependency nil)))
+
+(defun techo-queue-note-move (record &optional moving)
+  "Return the queue record of the move of RECORD, a Note's upload record; or nil.
+The owner's decision O5 (slice M3b4a): the queue table runs a Note's
+move, its content stays on the create and upload tables, and the two
+hand over only at rest.  RECORD's `:move' is the move's own record, a
+queue record of this file's shape that keeps no base, no mark and no
+target of its own (round 2): at every take it is handed RECORD's base
+and mark as they are then (`techo-queue-note-node'), and its latest
+save that base's content, for content is never the queue's, so no
+slot is ever queued on it.  At rest, `idle' or `refused', its given-up
+requests are those sent on that base's revision: one sent on another
+is settled, for no given-up ID outlives a base advance (operations.md
+B, D2).  At rest it holds no step: the move the latest save asks for
+is worked out each time, MOVING, (PARENT) or nil
+\(`techo-sync--move-wanted'), and given to the table at its dispatch.
+A refused step goes to MOVING's parent when the save asks for one.
+With nothing frozen or given up at rest, nil: handed back.  Nil when
+RECORD has none.  Pure."
+  (let ((move (plist-get record :move)))
+    (and move
+         (let* ((base (techo-queue-note-node (plist-get record :base)))
+                (state (plist-get move :state))
+                (queue (cond ((eq state 'idle) nil)
+                             (moving (mapcar (lambda (step)
+                                               (if (eq (plist-get step :op) 'move)
+                                                   (techo-queue--put step :arg (car moving))
+                                                 step))
+                                             (plist-get move :queue)))
+                             (t (plist-get move :queue))))
+                (given (if (memq state '(idle refused))
+                           (seq-filter (lambda (request)
+                                         (eql (plist-get request :if-match)
+                                              (plist-get base :revision)))
+                                       (plist-get move :given-up))
+                         (plist-get move :given-up))))
+           (and (or (not (eq state 'idle)) given)
+                (techo-queue--put move :base base :base-mark (plist-get record :base-mark)
+                                  :save (techo-queue--content base)
+                                  :queue queue :given-up given))))))
+
+(defun techo-queue-note-move-kept (move)
+  "Return MOVE, a Note's move record after a take, as the shell is to keep it.
+Without the base, the mark and the latest save it was handed
+\(`techo-queue-note-move'), and at rest without a step queued: the
+next take is handed those again, as they are then.  Pure."
+  (let ((out nil))
+    (cl-loop for (key value) on move by #'cddr
+             unless (or (memq key '(:base :base-mark :save))
+                        (and (eq key :queue) (eq (plist-get move :state) 'idle)))
+             do (setq out (nconc out (list key value))))
+    out))
+
+(defun techo-queue-note-move-rest (move)
+  "Return MOVE, a Note's move record, put back at rest for a read of the shell's.
+Nothing frozen, queued or read; its given-up requests kept, to settle
+at the next base advance (`techo-queue-note-move').  The move the
+latest save asks for is worked out again from it.  Slice M3b4a: a
+move's 412, or its replay past the revision it was sent on, is read by
+the upload's Decide, which a resume starts; the queue's own read is
+M3b4b's.  Pure."
+  (techo-queue--put move :state 'idle :attempt nil :queue nil :true-base nil :head nil
+                    :copy nil :sends 0 :reason nil :landing-taken nil :held nil))
+
+(defun techo-queue-note-move-new (record)
+  "Return a new queue record at rest for the move of RECORD, a Note's upload.
+Nothing queued, frozen or given up; its base RECORD's, handed over as
+`techo-queue-note-move' hands one over.  The person's move command
+then queues a step on it, through the table (`command').  Pure."
+  (let ((base (techo-queue-note-node (plist-get record :base))))
+    (list :id (plist-get record :id) :kind (plist-get base :kind) :base base
+          :save (techo-queue--content base) :queue nil :state 'idle :attempt nil :sends 0
+          :given-up nil :reason nil :base-mark (plist-get record :base-mark) :freezes 0)))
 
 ;;;; A restart
 

@@ -705,7 +705,9 @@ MUTANTS = (
      "                       ((eq op 'create) nil)\n"),
     ('m3a4-note-view-slot-always-queued', "                       (pending (list (techo-queue-note-step 'replace))))",
      "                       (t (list (techo-queue-note-step 'replace))))"),
-    ('m3a4-note-view-frozen-step-queued', "          :queue (cond ((eq state 'out) nil)\n", "          :queue (cond\n"),
+    # M3b4a: re-pointed; the view's queue appends the moves' steps.
+    ('m3a4-note-view-frozen-step-queued', "          :queue (append (cond ((eq state 'out) nil)\n",
+     "          :queue (append (cond\n"),
     ('m3a4-note-view-create-after-its-answer', "         (op (if (and create (null base)) 'create 'replace))",
      "         (op (if create 'create 'replace))"),
     ('m3a4-note-states-not-the-queue-s', "(handoff . stopped) (dead . dead)", "(handoff . handoff) (dead . dead)"),

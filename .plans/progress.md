@@ -114,7 +114,8 @@ close-out under **Close-outs**, newest first.
   reads a landed write back. M3b2 (2026-12-19): Projects and
   Journals as files, top level only. M3b3a (2026-12-19): parents
   at create; B1 goes round trip. M3b3b (2026-12-19): parents from
-  the server. **M3b4 is next:** the move step.
+  the server. M3b4a (2026-12-19): a Note's move, its plain
+  answers. **M3b4b is next:** a move's `412`.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -246,6 +247,41 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3b4a: a Note's move (2026-12-19)
+
+- **Delivers:** a parent change saved on a synced node is sent as
+  a move; retry and cancel of a refused one
+  ([one-note.md](one-note.md#a-notes-move-m3b4a)). Six phases
+  against a real server. No model, table or trace changed.
+- **The design changed in review.** The first build gave the move
+  record a base and a stored target, and inferred the hand-back
+  from "idle on another revision". A review reproduced seven
+  faults from that: a retry after a restore put the Note back on
+  its old revision and mark, and a write went on it; a cancel
+  wrote the file and then said nothing was changed; a retry sent
+  a parent the file no longer named. No body, title or tags could
+  be lost. The move record now holds neither base nor target.
+- **A second review of the redesign** found it sound, and
+  reproduced a cancelled move sent again at once when the line
+  had been put back outside Emacs. Fixed: cancel judges the file
+  on disk.
+- **The parent the feed last showed took four tries** across two
+  slices. The rule that holds: always keep the newest shown, and
+  compare with the base where it is used.
+- **Where the shell goes past the tables:** the hand-over and the
+  hand-back; a refused move dropped or re-pointed; a move put
+  back at rest at a restore; a move's `read` handed to the
+  upload's `checking`.
+- **Left for M3b4b:** a move behind a given-up upload ID waits,
+  with words; a late landing seen only by a head read is not
+  told; a cancel whose event fails after its write is untested.
+- **Under the gate:** build 45 minutes; review 18; fixes 22;
+  second review 35; fixes 13; the gate on the last code: `make
+  check-slice` 600 s, the round trip 149 s, the three kill
+  trips on url.el 1125 s.
+- **Evidence:** the gate, each part passing; 1,098 ERT tests;
+  fourteen new shell mutants, each killed by name.
 
 ### M3 slice M3b3b: parents from the server (2026-12-19)
 

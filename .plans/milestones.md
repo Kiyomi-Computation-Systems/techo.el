@@ -508,6 +508,11 @@ kind.
   2026-12-19:** parents at create, the wait, the pre-checks, the
   orphan, decisions 1 and 7, B1 end to end. **M3b3b, done
   2026-12-19:** parents from the feed, and a moved head taken.
+- **M3b4 is two slices** (2026-12-19). **M3b4a, done
+  2026-12-19:** the move step, its plain answers, retry and
+  cancel (decisions 5 and 6). M3b4b: a move's `412`, a given-up
+  move found landed, the `parent` review, a move behind a
+  given-up upload ID.
 
 ### M3c. Tasks and promotion
 

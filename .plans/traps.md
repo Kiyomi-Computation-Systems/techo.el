@@ -1486,3 +1486,18 @@ rule that avoids it.
   Reproduced 2026-12-19, against M3b1's code.
 - **Rule:** a command that reads or edits a visited buffer's
   whole text widens first.
+
+## A cancel judged the latest save, not the file
+
+- **Expected:** a cancel that has nothing to write changes
+  nothing.
+- **Happened:** a refused move's line was put back on disk by
+  another program. Cancel had nothing to write, so it never read
+  the file; the latest save still named the refused parent, and
+  the move was sent again at once after "cancelled".
+- **See it again:** in `techo-sync--cancel-move`, judge the file
+  only when a write is needed, and run
+  `techo-sync-test-a-cancel-takes-a-line-put-back-on-disk`.
+  Reproduced 2026-12-19 by the second review.
+- **Rule:** a command that answers for a file reads the file, not
+  the record's memory of it.

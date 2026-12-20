@@ -660,9 +660,10 @@ effects it handles (a spec checks the tables).
   (`parent-too-deep`). The save is held: kept, not sent, judged
   again at each save, released by nothing else.
 - **A parent changed before the create is sent** is folded into
-  the create. Changed after, it is a move (M3b4): the save is not
-  taken. So is a change while a create given up under another
-  parent may still land.
+  the create. Changed while the create is out, the save is not
+  taken; so is a change while a create given up under another
+  parent may still land. Once the create is answered, it is a
+  move (M3b4a).
 - **No write takes a moved parent or an edited kind.** The merge
   after a `412` waits; a file agrees with the server "as it is"
   only when its kind and parent are its node's.
@@ -711,6 +712,52 @@ effects it handles (a spec checks the tables).
   already read at that revision, is not read again until the
   server has a newer one; a save recovers it. No build was
   released.
+
+## A Note's move (M3b4a)
+
+- **A `TECHO_PARENT` change saved on a node the server holds is
+  a move:** `POST …/move` with the parent, `If-Match`, a request
+  ID and the mark. Only a create frozen and not yet answered
+  still refuses a changed parent.
+- **Two records, one base.** Content stays on the create and
+  upload tables; the move runs on the queue table through a move
+  record (`:move`). That record holds no base and no target: each
+  send freezes from the upload's base and mark as they are then,
+  and the parent is the latest save's, worked out at every
+  dispatch and retry. The upload's base takes the move's revision
+  and parent only from an applied or replayed answer.
+- **Order.** The move is handed over only at rest: the upload
+  idle, nothing to send, no ID given up. Content goes first; a
+  move waiting for its target's create lets content pass; while a
+  move is out, refused or stalled, content waits, with words.
+- **One move, toward the latest save.** A line changed again
+  before the send re-points it; the model would queue two.
+- **Answers.** `200`, or a replay at the revision: the base moves.
+  `409`, whatever its code: refused and kept; `techo-sync-retry`
+  sends it under a new ID, to the parent the file names now; a
+  line put back drops the move and the held edit goes. `404`:
+  dead. No answer: the same request again. A `412` or a replay
+  past the revision stops the Note; a resume reads the head, the
+  upload decides, and the move goes again or is found made
+  (M3b4b does the rest).
+- **The save is pre-checked** as a create's parent is: a loop,
+  not held here, the kind, the trash, the depth.
+- **Cancel of a refused move** (decision 6) is decided first, then
+  writes the server's parent into the file by the guarded write.
+  It judges the file on disk: a line already put back there is
+  taken as the latest save; other changes on disk, or unsaved
+  edits, refuse it.
+- **A given-up move that lands later** is told when the feed
+  shows it. Seen only through a `412`'s head read, it is not.
+- **A restore learnt while a move is out:** the request is given
+  up, and the settle read sends the move again on the settled
+  base, or takes it as made.
+- **A move behind an upload that holds a given-up ID waits,** and
+  says to save an edit, which settles the ID.
+- **`:behind` keeps the newest parent the feed showed,** the top
+  level as nil; it is compared with the base where it is used.
+- **Taking the server's version in a review is refused** while a
+  move is to make.
 
 ## Pre-checks
 
