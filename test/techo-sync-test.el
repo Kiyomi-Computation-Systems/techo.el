@@ -10938,9 +10938,9 @@ Forgetting the last Note removes the hook."
 (ert-deftest techo-sync-test-a-refused-enrolment-leaves-the-buffer ()
   "A file the slice cannot sync is refused before anything goes into it."
   (techo-sync-test-session
+    ;; A title after body text: local text no longer refuses (M3c1).
     (with-temp-file "p.org"
-      (insert "#+title: Plain\n* Task\n:LOGBOOK:\n"
-              "CLOCK: [2026-12-01 Tue 10:00]--[2026-12-01 Tue 11:00] =>  1:00\n:END:\n"))
+      (insert "Prose first.\n#+title: Late\n"))
     (let ((buffer (find-file-noselect "p.org")) (after-save-hook nil))
       (unwind-protect
           (with-current-buffer buffer
@@ -15105,8 +15105,8 @@ title line.  A version Org cannot hold is refused."
                    '("its title holds a line break, which an Org file cannot hold"
                      "it holds the character U+0000, which an Org file cannot hold"
                      "its body holds a title line, which Techo cannot write into an Org file as body"
-                     "its body holds a clock or a logbook line, which Techo cannot write into an Org \
-file as body")))))
+                     "its body holds a clock, a logbook, a logged note or a clocktable, which Techo \
+cannot write into an Org file as body")))))
 
 ;;;; The missing list and restore (M2d2): the shell
 
@@ -18610,6 +18610,440 @@ after one made while stopped (the bytes before it not the agreed ones)."
       (should-not (plist-get (techo-sync-test-record) :stopped))
       (techo-sync-test-save (techo-sync-test-with-custom (techo-sync-test-text) "mine too"))
       (techo-sync-test-held-on-disk (techo-sync-test-bytes "n.org") agreed))))
+
+;;;; Local-only text kept in place (M3c1)
+
+(defconst techo-sync-test-logbook
+  ":LOGBOOK:\nCLOCK: [2026-12-01 Tue 10:00]--[2026-12-01 Tue 11:00] =>  1:00\n:END:\n"
+  "A LOGBOOK drawer with one clock.")
+
+(defconst techo-sync-test-clock
+  "CLOCK: [2026-12-01 Tue 12:00]--[2026-12-01 Tue 12:30] =>  0:30\n"
+  "A clock line.")
+
+(defun techo-sync-test-tags-written (text)
+  "Return TEXT, a Note file's, with the empty tags line a feed write puts last."
+  (string-replace ":TECHO_CONTENT_TYPE: text/org\n" ":TECHO_CONTENT_TYPE: text/org\n:TECHO_TAGS: []\n"
+                  text))
+
+(ert-deftest techo-sync-test-a-clock-saved-alone-sends-nothing ()
+  "A save that adds only a LOGBOOK and a clock is the agreement now.
+Local-only text is in no value, so the save is of text the server
+never sees (`techo-sync--local-save-p'): nothing is sent or pending,
+and the file's bytes are agreed.  The server's next change lands
+around each run, which stays where it was, byte for byte."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n* pears\n")
+    (let ((logged (techo-sync-test-text nil (concat "* apples\n" techo-sync-test-logbook
+                                                    "* pears\n" techo-sync-test-clock))))
+      (techo-sync-test-save logged)
+      (should (equal (list techo-sync-test-wire (techo-sync-pending-p (techo-sync-test-record))
+                           (plist-get (techo-sync-test-record) :agreed-hash))
+                     (list nil nil (techo-sync-test-hash logged))))
+      (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
+      (techo-sync-test-reply (techo-sync-test-answer
+                              200 (techo-sync-test-node techo-sync-test-id 2
+                                                        '((body . "* apples\n* pears\n* plums\n")))))
+      (should (equal (list (techo-sync-test-bytes "n.org") techo-sync-test-wire)
+                     (list (techo-sync-test-tags-written
+                            (techo-sync-test-text nil (concat "* apples\n" techo-sync-test-logbook
+                                                              "* pears\n" techo-sync-test-clock
+                                                              "* plums\n")))
+                           nil))))))
+
+(ert-deftest techo-sync-test-an-undo-keeps-local-text-in-place ()
+  "A merge, and its undo, keep the file's local text byte for byte.
+n.org's save holds a LOGBOOK under one heading and a clock under
+another; it meets a 412, and the head's change of another line is
+merged in, each run where it was; the server is sent bodies alone.
+The person clocks again, a save of local text alone, which sends
+nothing, keeps the merge's undo and is agreed.  Undone, the file holds
+the save's lines again, and every run where it was, the new clock too."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (let* ((again (concat ":LOGBOOK:\n"
+                          "CLOCK: [2026-12-02 Wed 10:00]--[2026-12-02 Wed 11:00] =>  1:00\n"
+                          (substring techo-sync-test-logbook 10)))
+           (logged (lambda (body &optional logbook)
+                     (techo-sync-test-text
+                      nil (string-replace
+                           "* pears\n" (concat "* pears\n" (or logbook techo-sync-test-logbook))
+                           (string-replace "* limes\n" (concat "* limes\n" techo-sync-test-clock)
+                                           body))))))
+      (techo-sync-test-save (funcall logged techo-sync-test-mine))
+      (let ((put (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))))
+        (should (equal (alist-get 'body (techo-sync-test-body put)) techo-sync-test-mine)))
+      (techo-sync-test-head-read 2 `((body . ,techo-sync-test-theirs)))
+      (should (equal (techo-sync-test-bytes "n.org") (funcall logged techo-sync-test-both)))
+      (let ((put (techo-sync-test-reply
+                  (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 3
+                                                                    `((body . ,techo-sync-test-both)))))))
+        (should (equal (alist-get 'body (techo-sync-test-body put)) techo-sync-test-both)))
+      (techo-sync-test-save (funcall logged techo-sync-test-both again))
+      ;; Its bytes agreed, the undo kept (M3c1's review).
+      (should (equal (list techo-sync-test-wire (and (plist-get (techo-sync-test-record) :merge) t)
+                           (plist-get (techo-sync-test-record) :agreed-hash))
+                     (list nil t (techo-sync-test-hash (techo-sync-test-bytes "n.org")))))
+      (techo-sync-undo-merge "n.org")
+      (should (equal (list (techo-sync-test-bytes "n.org") techo-sync-test-wire
+                           (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind))
+                     (list (funcall logged techo-sync-test-mine again) nil 'undone))))))
+
+(ert-deftest techo-sync-test-a-merge-that-loses-an-anchor-goes-to-review ()
+  "A merge that would leave local text without its heading is never written.
+n.org's save edits one line, and the head renames the heading its
+LOGBOOK is under, lines apart: the merge is clean, but the file cannot
+keep the LOGBOOK under its heading.  The Note goes to review, its file
+as it was, and nothing more is sent."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (let ((mine (techo-sync-test-text
+                 nil (string-replace "* pears\n" (concat "* pears\n" techo-sync-test-logbook)
+                                     (string-replace "* limes" "* LIMES" techo-sync-test-fruit)))))
+      (techo-sync-test-save mine)
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-head-read 2 '((body . "* apples\n* PEARS\n* plums\n* figs\n* limes\n")))
+      (should (equal (list (techo-sync-test-bytes "n.org") techo-sync-test-wire
+                           (plist-get (techo-sync-test-record) :state)
+                           (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind))
+                     (list mine nil 'review 'prose))))))
+
+(ert-deftest techo-sync-test-local-text-in-the-way-is-said-plainly ()
+  "Why local text keeps a version out of a file, and what to do, in plain words.
+The one test of these words: the feed's write, a merge's review and an
+undo each name what is in the way, with no rule's name, the way on,
+and that a logged note moved off its log position is sent.  Any other
+refusal names its rule; a title with a line break, whatever the file
+holds."
+  (let ((moved "move it under a heading both versions have, or out of the file, and save, then "))
+    (should (equal (mapcar (lambda (case) (apply #'techo-sync--cannot-write-words "n.org" case))
+                           '(((:refused body-local-syntax :detail "CLOCK: [2026-12-01 Tue]\n"))
+                             ((:refused local-anchor-lost))
+                             ((:refused unrepresentable :detail :too-large))
+                             ((:refused unrepresentable :detail :changed) t)
+                             ((:refused unrepresentable :detail :changed))
+                             ((:refused unrepresentable :detail :title) t)))
+                   (list "the server's version cannot be written into n.org: its body holds a clock, \
+a logbook, a logged note or a clocktable, which Techo cannot write into an Org file as body; take \
+it out on the device that wrote it, and the next version is written"
+                         (concat "the server's version cannot be written into n.org: a clock, a logbook, \
+a logged note or a clocktable in the file is under a heading or after a line that this version \
+renames or removes, and Techo does not move them; " moved "poll again; a logged note moved off its \
+heading's log position becomes body text, which is sent")
+                         "the server's version cannot be written into n.org: this version changes more \
+of the file than Techo can follow to keep its clocks, logbooks, logged notes and clocktables in \
+place; move them out of the file and save, then poll again"
+                         (concat "the server's version cannot be written into n.org: this version would \
+not read back as itself beside a clock, a logbook, a logged note or a clocktable in the file, which \
+may be in its way; " moved "poll again; a logged note moved off its heading's log position becomes \
+body text, which is sent")
+                         "the server's version cannot be written into n.org: unrepresentable :changed"
+                         "the server's version cannot be written into n.org: unrepresentable :title")))
+    (should (equal (techo-sync--merge-in-the-way-words "n.org" 2 '(:refused local-anchor-lost))
+                   (concat "n.org and the server's revision 2 merge cleanly, but a clock, a logbook, a \
+logged note or a clocktable in the file is under a heading or after a line that the merge renames \
+or removes, and Techo does not move them; nothing is sent or written: " moved "resolve; a logged \
+note moved off its heading's log position becomes body text, which is sent.  M-x \
+techo-sync-resolve keeps the file and sends it over the server's version, so make the file hold \
+the server's change too; C-u M-x techo-sync-resolve takes the server's version into the file, and \
+the file's own change is not kept")))
+    (should (equal (techo-sync--undo-in-the-way-words "n.org" '(:refused local-anchor-lost))
+                   (concat "what n.org held before the merge cannot be written into it now: a clock, a \
+logbook, a logged note or a clocktable in the file is under a heading or after a line that the undo \
+renames or removes, and Techo does not move them; " moved "undo again; a logged note moved off its \
+heading's log position becomes body text, which is sent, and the merge can no longer be undone")))))
+
+(ert-deftest techo-sync-test-a-lost-anchor-holds-the-note-till-the-text-moves ()
+  "The server's version that renames the heading over a LOGBOOK is not written.
+The Note is behind for local text in the way, its file as it was,
+byte for byte, and the read is not kept as tried.  The person moves
+the LOGBOOK under another heading and saves, which sends nothing; the
+next poll reads the version again and writes it, the LOGBOOK where the
+person put it."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n* pears\n")
+    (let ((logged (techo-sync-test-text nil (concat "* apples\n" techo-sync-test-logbook "* pears\n")))
+          (moved (techo-sync-test-text nil (concat "* apples\n* pears\n" techo-sync-test-logbook)))
+          (theirs (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 2
+                                                                    '((body . "* APPLES\n* pears\n"))))))
+      (techo-sync-test-save logged)
+      (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
+      (techo-sync-test-reply theirs)
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-behind :why)
+                           (techo-sync-test-behind :tried) techo-sync-test-wire)
+                     (list logged (techo-sync--cannot-write-words "n.org" '(:refused local-anchor-lost))
+                           nil nil)))
+      (techo-sync-test-save moved)
+      (should-not techo-sync-test-wire)
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (techo-sync-test-reply theirs)
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-behind))
+                     (list (techo-sync-test-tags-written
+                            (techo-sync-test-text nil (concat "* APPLES\n* pears\n"
+                                                              techo-sync-test-logbook)))
+                           nil))))))
+
+(ert-deftest techo-sync-test-local-syntax-from-the-server-holds-the-note ()
+  "The server's version whose body holds a clock is not written.
+Written, the clock would leave the body at the next read.  The Note
+is behind for it, its file as it was, and the read is kept as tried:
+only a newer version can change that, so the next poll reads nothing."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
+      (techo-sync-test-reply (techo-sync-test-answer
+                              200 (techo-sync-test-node
+                                   techo-sync-test-id 2
+                                   `((body . ,(concat "* apples\n" techo-sync-test-clock))))))
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-behind :why)
+                           (techo-sync-test-behind :tried))
+                     (list bytes (techo-sync--cannot-write-words "n.org" '(:refused body-local-syntax))
+                           2)))
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c1")))))))
+
+(ert-deftest techo-sync-test-anchors-past-the-bound-hold-the-note ()
+  "The server's version whose anchors pass their bound is not written.
+`techo-note-merge-cells' bounds them as it bounds a merge: past it,
+the Note is behind for the local text in the way, its file as it was."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n* pears\n* plums\n")
+    (let ((logged (techo-sync-test-text nil (concat "* apples\n* pears\n" techo-sync-test-logbook
+                                                    "* plums\n"))))
+      (techo-sync-test-save logged)
+      (let ((techo-note-merge-cells 15))
+        (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
+        (techo-sync-test-reply (techo-sync-test-answer
+                                200 (techo-sync-test-node techo-sync-test-id 2
+                                                          '((body . "* APPLES\n* pears\n* PLUMS\n"))))))
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-behind :why))
+                     (list logged (techo-sync--cannot-write-words
+                                   "n.org" '(:refused unrepresentable :detail :too-large))))))))
+
+(ert-deftest techo-sync-test-a-clock-after-a-merge-takes-the-next-version ()
+  "A clock-in after a merge whose undo is kept agrees the file all the same.
+The merge's PUT lands; the person clocks in, a save of local text
+alone: nothing is sent, the undo is kept, and the bytes are agreed.
+The server's next version is read and written, each run in place."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (let* ((again (concat ":LOGBOOK:\n"
+                          "CLOCK: [2026-12-02 Wed 10:00]--[2026-12-02 Wed 11:00] =>  1:00\n"
+                          (substring techo-sync-test-logbook 10)))
+           (body (lambda (body &optional logbook)
+                   (string-replace
+                    "* pears\n" (concat "* pears\n" (or logbook techo-sync-test-logbook))
+                    (string-replace "* limes\n" (concat "* limes\n" techo-sync-test-clock) body))))
+           (figs "* APPLES\n* pears\n* PLUMS\n* FIGS\n* limes\n"))
+      (techo-sync-test-save (techo-sync-test-text nil (funcall body techo-sync-test-mine)))
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-head-read 2 `((body . ,techo-sync-test-theirs)))
+      (techo-sync-test-reply
+       (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 3
+                                                         `((body . ,techo-sync-test-both)))))
+      (techo-sync-test-save (techo-sync-test-text nil (funcall body techo-sync-test-both again)))
+      (should (equal (list techo-sync-test-wire (and (plist-get (techo-sync-test-record) :merge) t)
+                           (plist-get (techo-sync-test-record) :agreed-hash))
+                     (list nil t (techo-sync-test-hash (techo-sync-test-bytes "n.org")))))
+      (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 4))
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (techo-sync-test-reply (techo-sync-test-answer
+                              200 (techo-sync-test-node techo-sync-test-id 4 `((body . ,figs)))))
+      (should (string-suffix-p (concat "#+title: Shopping\n" (funcall body figs again))
+                               (techo-sync-test-bytes "n.org")))
+      (should-not (techo-sync-test-behind)))))
+
+(ert-deftest techo-sync-test-a-clock-while-a-put-is-out-takes-the-next-version ()
+  "A clock-in while the save's PUT is out is agreed once the PUT lands.
+The PUT's answer agrees what it sent; the file's latest save projects
+to exactly that, so its bytes, the clock-in's, are agreed, and the
+server's next version is written around the LOGBOOK."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n* pears\n")
+    (techo-sync-test-save (techo-sync-test-text nil "* apples, mine\n* pears\n"))
+    (techo-sync-test-save (techo-sync-test-text nil (concat "* apples, mine\n" techo-sync-test-logbook
+                                                            "* pears\n")))
+    (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                        techo-sync-test-id 2
+                                                        '((body . "* apples, mine\n* pears\n")))))
+    (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-record) :agreed-hash))
+                   (list nil (techo-sync-test-hash (techo-sync-test-bytes "n.org")))))
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 3))
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+    (techo-sync-test-reply (techo-sync-test-answer
+                            200 (techo-sync-test-node techo-sync-test-id 3
+                                                      '((body . "* apples, mine\n* pears\n* plums\n")))))
+    (should (string-suffix-p (concat "#+title: Shopping\n* apples, mine\n" techo-sync-test-logbook
+                                     "* pears\n* plums\n")
+                             (techo-sync-test-bytes "n.org")))
+    (should-not (techo-sync-test-behind))))
+
+(ert-deftest techo-sync-test-a-clock-while-a-put-is-out-meets-its-412 ()
+  "A clock-in while the save's PUT is out, then a 412: the merge keeps the clock.
+The head is read and merged with the file as it is, the LOGBOOK in it;
+the merge goes into the file around the LOGBOOK, and once its PUT
+lands the file is agreed, so the next version is written too."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (let ((logged (lambda (body) (string-replace "* pears\n" (concat "* pears\n" techo-sync-test-logbook)
+                                                 body))))
+      (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-mine))
+      (techo-sync-test-save (techo-sync-test-text nil (funcall logged techo-sync-test-mine)))
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-test-head-read 2 `((body . ,techo-sync-test-theirs)))
+      (should (equal (techo-sync-test-bytes "n.org") (techo-sync-test-text nil (funcall logged techo-sync-test-both))))
+      (let ((put (techo-sync-test-reply
+                  (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 3
+                                                                    `((body . ,techo-sync-test-both)))))))
+        (should (equal (alist-get 'body (techo-sync-test-body put)) techo-sync-test-both)))
+      (should (equal (list techo-sync-test-wire (plist-get (techo-sync-test-record) :agreed-hash))
+                     (list nil (techo-sync-test-hash (techo-sync-test-bytes "n.org"))))))))
+
+(ert-deftest techo-sync-test-a-clock-and-an-edit-while-a-put-is-out-stay-unsent ()
+  "A clock-in with a prose edit, while a PUT is out, is never agreed by its answer.
+The answer agrees what the PUT sent, the bytes it was made from; the
+latest save holds an edit besides, so its bytes are not agreed, and
+the edit goes as a PUT of its own."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n* pears\n")
+    (techo-sync-test-save (techo-sync-test-text nil "* apples, mine\n* pears\n"))
+    (let ((sent (techo-sync-test-hash (techo-sync-test-bytes "n.org"))))
+      (techo-sync-test-save (techo-sync-test-text nil (concat "* apples, mine\n" techo-sync-test-logbook
+                                                              "* pears, mine too\n")))
+      (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                          techo-sync-test-id 2
+                                                          '((body . "* apples, mine\n* pears\n")))))
+      (should (equal (list (plist-get (techo-sync-test-record) :agreed-hash)
+                           (techo-sync-pending-p (techo-sync-test-record))
+                           (alist-get 'body (techo-sync-test-body (techo-sync-test-request))))
+                     (list sent t "* apples, mine\n* pears, mine too\n"))))))
+
+(ert-deftest techo-sync-test-a-merge-that-loses-an-anchor-says-why ()
+  "The review of a merge local text stops says that local text is in the way.
+The merge is clean; only the LOGBOOK under a heading the server renamed
+stops it.  The person is told why, and what to do, in plain words."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-save (techo-sync-test-text
+                           nil (string-replace "* pears\n" (concat "* pears\n" techo-sync-test-logbook)
+                                               (string-replace "* limes" "* LIMES"
+                                                               techo-sync-test-fruit))))
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (techo-sync-test-head-read 2 '((body . "* apples\n* PEARS\n* plums\n* figs\n* limes\n")))
+    (let ((words (plist-get (plist-get (techo-sync-test-record) :review) :words)))
+      (should (equal words (techo-sync--merge-in-the-way-words
+                            "n.org" 2 '(:refused local-anchor-lost))))
+      (should (= 1 (techo-sync-test-told (regexp-quote words)))))))
+
+(ert-deftest techo-sync-test-an-undo-refused-for-local-text-says-why ()
+  "An undo that cannot keep local text in place is refused, the file as it is.
+After the merge lands, the person clocks in under a heading the merge
+took from the server; the text before the merge has no such heading,
+so the undo writes nothing and says that local text is in the way."
+  (techo-sync-test-session
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-merged-landed-with-a-clock-under "* PLUMS\n")
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-undo-merge "n.org")
+      (should (equal (list (techo-sync-test-bytes "n.org") (plist-get (techo-sync-test-record) :review)
+                           techo-sync-test-wire)
+                     (list bytes nil nil)))
+      (should (equal (techo-sync-test-logged "cannot be written into it now")
+                     (techo-sync--undo-in-the-way-words "n.org" '(:refused local-anchor-lost)))))))
+
+(defun techo-sync-test-merged-landed-with-a-clock-under (heading)
+  "Merge n.org after a 412 and land the merge; then clock in under HEADING.
+A save of local text alone; return nothing."
+  (techo-sync-test-save (techo-sync-test-text nil techo-sync-test-mine))
+  (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+  (techo-sync-test-head-read 2 `((body . ,techo-sync-test-theirs)))
+  (techo-sync-test-reply (techo-sync-test-echoed 200 (techo-sync-test-node
+                                                      techo-sync-test-id 3
+                                                      `((body . ,techo-sync-test-both)))))
+  (techo-sync-test-save (techo-sync-test-text nil (string-replace heading (concat heading techo-sync-test-clock)
+                                                                  techo-sync-test-both)))
+  (should-not techo-sync-test-wire))
+
+(ert-deftest techo-sync-test-a-note-in-the-way-is-read-again-once-moved ()
+  "A version read back otherwise beside local text is read again once it moves.
+The server's indented line, written after the logged note, would join
+it: `unrepresentable', with local text in the file, so not kept as
+tried, and the words say local text may be in the way.  The person
+moves the note under another heading, which sends nothing; the next
+poll reads the version again and writes it."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* H\nx\n* G\ny\n")
+    (let ((note "- Note taken on [2026-12-01 Tue 10:00] \\\\\n  remark\n")
+          (theirs (techo-sync-test-answer 200 (techo-sync-test-node
+                                               techo-sync-test-id 2
+                                               '((body . "* H\n  more\nx\n* G\ny\n"))))))
+      (techo-sync-test-save (techo-sync-test-text nil (concat "* H\n" note "x\n* G\ny\n")))
+      (should-not techo-sync-test-wire)
+      (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
+      (techo-sync-test-reply theirs)
+      (should (equal (list (techo-sync-test-behind :why) (techo-sync-test-behind :tried))
+                     (list (techo-sync--cannot-write-words
+                            "n.org" '(:refused unrepresentable :detail :changed) t)
+                           nil)))
+      (techo-sync-test-save (techo-sync-test-text nil (concat "* H\nx\n* G\n" note "y\n")))
+      (should-not techo-sync-test-wire)
+      (techo-sync-poll)
+      (should (equal (techo-sync-test-urls) (list (techo-sync-test-node-url))))
+      (techo-sync-test-reply theirs)
+      (should (string-suffix-p (concat "#+title: Shopping\n* H\n  more\nx\n* G\n" note "y\n")
+                               (techo-sync-test-bytes "n.org"))))))
+
+(ert-deftest techo-sync-test-unrepresentable-with-no-local-text-is-tried ()
+  "A version read back otherwise, no local text in the file, is kept as tried.
+Its title ends in a CR, which Org trims: `unrepresentable', `:changed',
+the refusal local text in the file would have made one to move here.
+With none, nothing here can change it, only a newer version: the
+words name the rule, and the next poll reads nothing."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
+    (techo-sync-test-reply (techo-sync-test-answer 200 (techo-sync-test-node techo-sync-test-id 2
+                                                                             '((title . "Shopping\r")))))
+    (should (equal (list (techo-sync-test-behind :why) (techo-sync-test-behind :tried))
+                   (list (techo-sync--cannot-write-words
+                          "n.org" '(:refused unrepresentable :detail :changed))
+                         2)))
+    (techo-sync-poll)
+    (should (equal (techo-sync-test-urls) (list (techo-sync-test-page-url "c1"))))))
+
+(ert-deftest techo-sync-test-a-clock-drawer-read-otherwise-holds-the-write ()
+  "A clock drawer agreed under one setting, then read under another, loses nothing.
+With the variable `org-clock-into-drawer' \"CLOCKING\" the drawer is local, its
+bytes agreed.  With the setting back at t, its lines are body and
+its clock follows `:CLOCKING:', which the server's version lacks: the
+write is held, the file as it was, and not kept as tried.  With
+\"CLOCKING\" again, the next poll reads the version again and writes
+it, the drawer in place (M3c1's second review)."
+  (techo-sync-test-session
+    (techo-sync-test-created-with "* apples\n* pears\n")
+    (let* ((drawer (concat ":CLOCKING:\n" techo-sync-test-clock ":END:\n"))
+           (bytes (techo-sync-test-text nil (concat "* apples\n" drawer "* pears\n")))
+           (two (techo-sync-test-answer 200 (techo-sync-test-node
+                                             techo-sync-test-id 2
+                                             '((body . "* apples\n* pears\n* plums\n"))))))
+      (let ((org-clock-into-drawer "CLOCKING"))
+        (techo-sync-test-save bytes)
+        (should (equal (list (plist-get (techo-sync-test-record) :agreed-hash) techo-sync-test-wire)
+                       (list (techo-sync-test-hash bytes) nil))))
+      (let ((org-clock-into-drawer t))
+        (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2))
+        (techo-sync-test-reply two)
+        (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-behind :why)
+                             (techo-sync-test-behind :tried))
+                       (list bytes (techo-sync--cannot-write-words "n.org" '(:refused local-anchor-lost))
+                             nil))))
+      (let ((org-clock-into-drawer "CLOCKING"))
+        (techo-sync-poll)
+        (techo-sync-test-reply two)
+        (should (string-suffix-p (concat "* apples\n" drawer "* pears\n* plums\n")
+                                 (techo-sync-test-bytes "n.org")))))))
 
 (defun techo-sync-test-kind-edited-in-review ()
   "Put n.org in review, both sides changing its line; then save it as a Project.

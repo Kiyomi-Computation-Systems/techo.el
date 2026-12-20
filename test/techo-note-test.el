@@ -15,6 +15,7 @@
 
 (require 'cl-lib)
 (require 'ert)
+(require 'org-clock)
 (require 'seq)
 
 (eval-and-compile
@@ -92,9 +93,6 @@
            "* Child\n:PROPERTIES:\n:ID: 019ae000-0000-7000-8000-000000000009\n"
            ":TECHO_KIND: task\n:END:\n")
    ;; Outside slice 0k.
-   (concat
-    (techo-note-test-drawer)
-    "#+title: t\n* Log\n:LOGBOOK:\n- Note taken on [2026-12-01 Tue 10:00]\n:END:\n")
    (concat (techo-note-test-drawer) "Prose first.\n#+title: Late\n")
    (concat
     (techo-note-test-drawer
@@ -108,7 +106,11 @@
    (concat
     (techo-note-test-drawer
      ":TECHO_PARENT: [[id:019ae000-0000-7000-8000-000000000005]]") "x\n")
-   (concat (techo-note-test-drawer ":TECHO_PARENT: not-an-id") "x\n"))
+   (concat (techo-note-test-drawer ":TECHO_PARENT: not-an-id") "x\n")
+   ;; Local-only text, in the slice since M3c1.
+   (concat
+    (techo-note-test-drawer)
+    "#+title: t\n* Log\n:LOGBOOK:\n- Note taken on [2026-12-01 Tue 10:00]\n:END:\n"))
   "Note texts the port and the prototype both read.")
 
 (defun techo-note-test-folder (kind &rest lines)
@@ -166,10 +168,8 @@ M3b3)."
   "A text the slice cannot write back is refused, naming what it holds."
   (should (equal (mapcar (lambda (text)
                            (plist-get (techo-note-project text) :detail))
-                         (seq-subseq techo-note-test-texts 13 18))
-                 '(local-text title-not-first "TECHO_ID"
-                              "TECHO_RELATED"
-                              "TECHO_CONTENT_TYPE"))))
+                         (seq-subseq techo-note-test-texts 13 17))
+                 '(title-not-first "TECHO_ID" "TECHO_RELATED" "TECHO_CONTENT_TYPE"))))
 
 (ert-deftest techo-note-test-contract-refusals ()
   "The contract's own rules, as the prototype names them."
@@ -466,6 +466,633 @@ The text projects as that kind; with no kind given, a Note's."
                        (list :id id :kind kind :title "Winter" :body ""
                              :content-type "text/org" :tags :keep :props nil)))))
     (should (string-search "\n:TECHO_KIND: note\n" (techo-note-enrol-text "x\n" id)))))
+
+;;;; Local-only text (slice M3c1)
+
+(defconst techo-note-test-logbook
+  ":LOGBOOK:\nCLOCK: [2026-12-01 Tue 10:00]--[2026-12-01 Tue 11:00] =>  1:00\n:END:\n"
+  "A LOGBOOK drawer with one clock.")
+
+(defconst techo-note-test-clock
+  "CLOCK: [2026-12-01 Tue 10:00]--[2026-12-01 Tue 11:00] =>  1:00\n"
+  "A clock line.")
+
+(defun techo-note-test-note (body &rest lines)
+  "Return a Note file holding BODY after its title, LINES in its drawer."
+  (concat (apply #'techo-note-test-drawer ":TECHO_CONTENT_TYPE: text/org" lines)
+          "#+title: N\n" body))
+
+(defun techo-note-test-local (text)
+  "Return the local-only text of TEXT, a Note's, as the port gives it.
+A list of (RUN . HEADINGS): each run of it, and the lines of the
+headings above it, outermost first and without their newlines, as the
+prototype's residue gives them."
+  (let* ((elements (plist-get (techo-note--parse text) :elements))
+         (lines (vconcat (techo-note--body-lines elements))))
+    (mapcar (lambda (run)
+              (cons (car run) (mapcar (lambda (i) (techo-note--bare (aref lines i))) (cdr run))))
+            (techo-note--runs elements))))
+
+(defun techo-note-test-body (text)
+  "Return the body TEXT, a Note's, projects to, or the rule refusing it."
+  (let ((projected (techo-note-project text)))
+    (or (plist-get projected :refused) (plist-get (plist-get projected :value) :body))))
+
+(defun techo-note-test-written (text body &optional prototype)
+  "Return TEXT, a Note's, with BODY written in, or the rule refusing it.
+PROTOTYPE non-nil: as the prototype, `techo-body-inject', writes it."
+  (let* ((value (plist-put (copy-sequence (plist-get (techo-note-project text) :value))
+                           :body body))
+         (written (if prototype (techo-body-inject text value) (techo-note-inject text value))))
+    (or (plist-get written :text) (plist-get written :refused))))
+
+(ert-deftest techo-note-test-local-only-text-in-every-position ()
+  "Decision 3: a LOGBOOK, a clock and a logged note are no part of a Note's body.
+What Org's parser reads, wherever it reads one, each run kept with the
+headings above it, as the prototype reads it.  A note is one only at
+a heading's log position, so never at the top of a Note.  The Note's
+own value written back changes nothing (law 2)."
+  (let ((logbook techo-note-test-logbook) (clock techo-note-test-clock)
+        (state "- State \"DONE\"       from \"TODO\"       [2026-12-01 Tue 10:00]\n")
+        (note "- Note taken on [2026-12-01 Tue 10:00] \\\\\n  a logged note\n")
+        (others (concat "- Rescheduled from \"[2026-11-30 Mon]\" on [2026-12-01 Tue 10:00]\n"
+                        "- Not scheduled, was \"[2026-11-30 Mon]\" on [2026-12-01 Tue 10:00]\n"
+                        "- New deadline from \"[2026-11-30 Mon]\" on [2026-12-01 Tue 10:00]\n"
+                        "- Removed deadline, was \"[2026-11-30 Mon]\" on [2026-12-01 Tue 10:00]\n"
+                        "- Refiled on [2026-12-01 Tue 10:00]\n"
+                        "- CLOSING NOTE [2026-12-01 Tue 10:00] \\\\\n  done\n"))
+        (blocks (concat "#+begin_export html\n" techo-note-test-clock "#+end_export\n"
+                        "#+begin_comment\n" techo-note-test-clock "#+end_comment\n"
+                        "#+begin_verse\n" techo-note-test-clock "#+end_verse\n"
+                        "\\begin{verbatim}\n" techo-note-test-clock "\\end{verbatim}\n")))
+    (dolist (case
+             (list
+              ;; the body                               its projection      its local text
+              (list (concat logbook "Prose.\n")         "Prose.\n"          (list (list logbook)))
+              (list (concat clock "Prose.\n")           "Prose.\n"          (list (list clock)))
+              (list (concat state note "Prose.\n")      (concat state note "Prose.\n") nil)
+              (list (concat "* H\n" state note "Prose.\n") "* H\nProse.\n"
+                    (list (list (concat state note) "* H")))
+              (list (concat "* H\n" logbook state "Prose.\n") "* H\nProse.\n"
+                    (list (list (concat logbook state) "* H")))
+              (list (concat "* H\nProse.\n" state)      (concat "* H\nProse.\n" state) nil)
+              (list (concat "Prose.\n" clock "More.\n") "Prose.\nMore.\n"   (list (list clock)))
+              (list (concat "Prose.\n* Sub\nSCHEDULED: <2026-12-01 Tue>\n" logbook note "Sub prose.\n")
+                    "Prose.\n* Sub\nSCHEDULED: <2026-12-01 Tue>\nSub prose.\n"
+                    (list (list (concat logbook note) "* Sub")))
+              (list (concat "* Sub\n:PROPERTIES:\n:CUSTOM_ID: s\n:END:\n" state "Sub prose.\n")
+                    "* Sub\n:PROPERTIES:\n:CUSTOM_ID: s\n:END:\nSub prose.\n"
+                    (list (list state "* Sub")))
+              (list (concat "#+begin_example\n" logbook "#+end_example\n")
+                    (concat "#+begin_example\n" logbook "#+end_example\n") nil)
+              (list (concat "#+begin_quote\n" clock "#+end_quote\n")
+                    "#+begin_quote\n#+end_quote\n" (list (list clock)))
+              (list (concat "Prose.\n" logbook)         "Prose.\n"          (list (list logbook)))
+              ;; A note goes on as Org's item does: past one blank line.
+              (list "* H\n- Note taken on [2026-12-01 Tue 10:00] \\\\\n  one\n\n  two\nProse.\n"
+                    "* H\nProse.\n"
+                    (list (list "- Note taken on [2026-12-01 Tue 10:00] \\\\\n  one\n\n  two\n" "* H")))
+              ;; A state note for a heading that lost its keyword.
+              (list "* H\n- State              from \"TODO\"       [2026-12-01 Tue 10:00]\nProse.\n"
+                    "* H\nProse.\n"
+                    (list (list "- State              from \"TODO\"       [2026-12-01 Tue 10:00]\n"
+                                "* H")))
+              (list (concat "* H\n" others "Prose.\n") "* H\nProse.\n" (list (list others "* H")))
+              ;; Notes, then an item that is no note: the list goes on as prose.
+              (list (concat "* H\n" state "- buy milk\n" note)
+                    (concat "* H\n- buy milk\n" note) (list (list state "* H")))
+              ;; A clock is CLOCK:, a blank and a date stamp, or Org's bare duration.
+              (list "Prose.\nCLOCK: =>  1:00\nCLOCK: [2026-12-01 Tue 10:00] was the meter.\n"
+                    "Prose.\nCLOCK: [2026-12-01 Tue 10:00] was the meter.\n"
+                    (list (list "CLOCK: =>  1:00\n")))
+              ;; Export, comment and verse blocks, and a LaTeX environment, hold text.
+              (list blocks blocks nil)
+              ;; Another drawer at the log position ends it: a note after it is prose.
+              (list (concat "* Sub\n:NOTES:\nx\n:END:\n" note)
+                    (concat "* Sub\n:NOTES:\nx\n:END:\n" note) nil)
+              ;; A run under the second of two sibling headings is under that one only.
+              (list (concat "* A\nx\n* B\ny\n" clock) "* A\nx\n* B\ny\n" (list (list clock "* B")))
+              ;; A drawer holds what Org parses in it; a LOGBOOK cannot nest in one.
+              (list ":NOTES:\n:LOGBOOK:\n:END:\nkept\n:END:\n" ":NOTES:\n:LOGBOOK:\n:END:\nkept\n:END:\n"
+                    nil)
+              ;; A sub-heading's broken property drawer is a drawer Org parses into.
+              (list (concat "* Sub\n:PROPERTIES:\n:CUSTOM_ID: sub\n:LOGBOOK:\n" clock ":END:\nSub text.\n")
+                    "* Sub\n:PROPERTIES:\n:CUSTOM_ID: sub\n:LOGBOOK:\n:END:\nSub text.\n"
+                    (list (list clock "* Sub")))))
+      (let ((text (techo-note-test-note (car case))))
+        (should (equal (list (car case) (techo-note-test-body text) (techo-note-test-local text))
+                       case))
+        (should (equal (list (car case) (techo-note-test-local text))
+                       (list (car case)
+                             (plist-get (plist-get (techo-body-project text) :residue) :local))))
+        (should (equal (list (car case)
+                             (techo-note-inject text (plist-get (techo-note-project text) :value)))
+                       (list (car case) (list :text text))))))))
+
+(defconst techo-note-test-logged
+  (concat "# -*- mode: org -*-\n"
+          (techo-note-test-drawer ":TECHO_TAGS: [\"c++\",\"日本\"]" ":TECHO_AT: 2026-12-01T15:00"
+                                  ":TECHO_CONTENT_TYPE: text/org" ":CATEGORY: study")
+          "#+title: Study notes\n#+filetags: :school:\nOpening prose.\n* Meeting\n"
+          techo-note-test-logbook "Agenda.\n#+begin_src org\n"
+          ":LOGBOOK:\nCLOCK: [2026-12-01 Tue 12:00]--[2026-12-01 Tue 13:00] =>  1:00\n:END:\n"
+          "#+end_src\n- Note taken on [2026-12-01 Tue 14:00] \\\\\n  stays prose here\n"
+          "CLOCK: [2026-12-01 Tue 15:00]--[2026-12-01 Tue 15:30] =>  0:30\nClosing prose.\n")
+  "A Note with local-only text, and a block and a note that only look local.
+The prototype's `techo-bc-note', with only what the port syncs.")
+
+(ert-deftest techo-note-test-a-remote-body-keeps-local-text-in-place ()
+  "Lines added at the top, in the middle and at the end move no local text.
+Each run stays right after its line, the LOGBOOK under its heading, as
+the prototype writes it; the body is the server's."
+  (let* ((text techo-note-test-logged)
+         (edit (lambda (text)
+                 (string-replace "Agenda.\n" "Agenda, edited.\nA new line.\n"
+                                 (string-replace "Closing prose.\n" "Closing prose, edited.\n" text))))
+         (body (concat "New top.\n" (funcall edit (techo-note-test-body text))))
+         (want (string-replace "#+title: Study notes\n" "#+title: Study notes\nNew top.\n"
+                               (funcall edit text))))
+    (should (equal (techo-note-test-written text body) want))
+    (should (equal (techo-note-test-written text body t) want))
+    (should (equal (techo-note-test-local want) (techo-note-test-local text)))
+    (should (equal (techo-note-test-body want) body))))
+
+(ert-deftest techo-note-test-local-anchor-lost ()
+  "Local text whose line the server's version removed is refused, never re-homed.
+The heading above a LOGBOOK renamed, or the line a clock follows
+deleted: `local-anchor-lost', as the prototype refuses it.  A line
+edited that no run follows is written."
+  (let* ((text techo-note-test-logged)
+         (body (techo-note-test-body text))
+         (bodies (list (string-replace "* Meeting\n" "* Meeting, renamed\n" body)
+                       (string-replace "  stays prose here\n" "" body))))
+    (should (equal (mapcar (lambda (new) (techo-note-test-written text new)) bodies)
+                   '(local-anchor-lost local-anchor-lost)))
+    (should (equal (mapcar (lambda (new) (techo-note-test-written text new t)) bodies)
+                   '(local-anchor-lost local-anchor-lost)))
+    (should (equal (techo-note-test-written text (string-replace "Agenda.\n" "Agenda, edited.\n" body))
+                   (string-replace "Agenda.\n" "Agenda, edited.\n" text)))))
+
+(ert-deftest techo-note-test-local-text-cannot-be-written-into-a-block ()
+  "A body that would put local text inside a block is refused.
+The clock would read back as the block's text: `unrepresentable'."
+  (let ((text (techo-note-test-note "Prose.\nCLOCK: [2026-12-01 Tue 10:00]\nMore.\n")))
+    (should (equal (techo-note-test-local text) '(("CLOCK: [2026-12-01 Tue 10:00]\n"))))
+    (should (eq (techo-note-test-written text "#+begin_src text\nProse.\nMore.\n#+end_src\n")
+                'unrepresentable))))
+
+(ert-deftest techo-note-test-local-text-never-changes-heading ()
+  "Each run keeps the image of the headings above it, or the write is refused.
+Twin headings, of which the one kept is not known; a heading renamed
+above a clock whose line is kept; a heading come in between; the
+heading above gone; a section moved; no heading, and the line gone.
+All `local-anchor-lost', as the prototype refuses them.  Lines added
+elsewhere put the clock right after its line."
+  (let* ((twins (techo-note-test-note (concat "* Standup\n" techo-note-test-logbook
+                                              "Monday: did X.\n* Standup\nTuesday: did Y.\n")))
+         (clocked (techo-note-test-note (concat "* A\nx\n" techo-note-test-clock "y\n")))
+         (moved (techo-note-test-note (concat "* Alpha\n" techo-note-test-logbook
+                                              "Alpha text.\n* Beta\nBeta text.\n")))
+         (plain (techo-note-test-note (concat "Prose.\n" techo-note-test-clock "More.\n")))
+         (cases (list (list twins "* Standup\nTuesday: did Y.\n")
+                      (list clocked "* A, renamed\nx\ny\n")
+                      (list clocked "* A\n** New\nx\ny\n")
+                      (list clocked "x\ny\n")
+                      (list moved "* Beta\nBeta text.\n* Alpha\nAlpha text.\n")
+                      (list plain "More.\n"))))
+    (should (equal (mapcar (lambda (case) (apply #'techo-note-test-written case)) cases)
+                   (make-list 6 'local-anchor-lost)))
+    (should (equal (mapcar (lambda (case) (techo-note-test-written (car case) (cadr case) t)) cases)
+                   (make-list 6 'local-anchor-lost)))
+    (should (equal (techo-note-test-written clocked "* A\nw\nx\ny\nz\n")
+                   (techo-note-test-note (concat "* A\nw\nx\n" techo-note-test-clock "y\nz\n"))))))
+
+(ert-deftest techo-note-test-local-text-after-incoming-planning-and-drawer ()
+  "A run at a heading's log position goes after its new planning line and drawer.
+So Org still reads them as the heading's (review round 2, f06)."
+  (let* ((old (techo-note-test-note (concat "* Sub\n" techo-note-test-logbook "Sub text.\n")))
+         (meta (concat "* Sub\nSCHEDULED: <2026-12-03 Thu>\n:PROPERTIES:\n"
+                       ":CUSTOM_ID: sub\n:END:\n"))
+         (written (techo-note-test-written old (concat meta "Sub text.\n"))))
+    (should (equal written (techo-note-test-note (concat meta techo-note-test-logbook "Sub text.\n"))))
+    (with-temp-buffer
+      (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+      (insert written)
+      (goto-char (point-min))
+      (re-search-forward "^\\* Sub")
+      (should (equal (list (org-entry-get nil "SCHEDULED") (org-entry-get nil "CUSTOM_ID"))
+                     '("<2026-12-03 Thu>" "sub"))))))
+
+(ert-deftest techo-note-test-local-text-last-with-no-final-newline ()
+  "A last line of local text with no newline takes the server's body all the same.
+The clock gets its newline when a body line comes after it.  The
+prototype refuses this write: the clock and the next line join."
+  (let ((text (techo-note-test-note
+               (concat "Prose.\n" (string-remove-suffix "\n" techo-note-test-clock)))))
+    (should (equal (techo-note-test-written text "Prose.\nMore.\n")
+                   (techo-note-test-note (concat "Prose.\n" techo-note-test-clock "More.\n"))))
+    (should (eq (techo-note-test-written text "Prose.\nMore.\n" t) 'unrepresentable))))
+
+(ert-deftest techo-note-test-local-text-past-the-bound-is-unrepresentable ()
+  "Anchors past `techo-note-merge-cells' cells refuse the write: `unrepresentable'.
+Their two line matches each need a table of the old body's lines
+against the new's, once the lines common at either end are taken out.
+Up to the bound the body is written; past it, refused, the detail
+`:too-large'.  A Note with no local text needs no anchors, and takes a
+body whatever its size."
+  (let* ((old (mapconcat (lambda (n) (format "b%d\n" n)) (number-sequence 1 9) ""))
+         (new (mapconcat (lambda (n) (format "r%d\n" n)) (number-sequence 1 9) ""))
+         (logged (techo-note-test-note (concat "* H\n" techo-note-test-logbook old)))
+         (plain (techo-note-test-note (concat "* H\n" old)))
+         ;; Nine old lines against nine new, after the heading: (9 + 1) * (9 + 1).
+         (body (concat "* H\n" new)))
+    (let ((techo-note-merge-cells 100))
+      (should (equal (techo-note-test-written logged body)
+                     (techo-note-test-note (concat "* H\n" techo-note-test-logbook new)))))
+    (let ((techo-note-merge-cells 99))
+      (should (equal (techo-note-inject logged (plist-put (copy-sequence
+                                                          (plist-get (techo-note-project logged)
+                                                                     :value))
+                                                         :body body))
+                     '(:refused unrepresentable :detail :too-large)))
+      (should (equal (techo-note-test-written plain body) (techo-note-test-note body))))))
+
+;;;; Local-only text in Org's own hands, C2 (slice M3c1)
+
+(defun techo-note-test-org-logs (text heading note &optional purpose state previous)
+  "Return TEXT, a Note's, with NOTE logged under HEADING by Org itself.
+Org's own `org-store-log-note', as `org-add-note' ends, for PURPOSE,
+`note' by default, from the state PREVIOUS to STATE; Org's settings
+as they are bound."
+  (with-temp-buffer
+    (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+    (insert text)
+    (goto-char (point-min))
+    (re-search-forward (concat "^" (regexp-quote heading) "$"))
+    (beginning-of-line)
+    (let ((org-log-note-marker (point-marker))
+          (org-log-note-purpose (or purpose 'note))
+          (org-log-note-state state)
+          (org-log-note-previous-state previous)
+          (org-log-note-effective-time (encode-time '(0 0 12 1 12 2026 nil nil 0)))
+          (org-log-note-window-configuration (current-window-configuration))
+          (org-log-note-return-to (point-marker))
+          (org-log-post-message nil)
+          (org-note-abort nil)
+          (inhibit-message t))
+      (with-current-buffer (generate-new-buffer " *techo-note-test-note*")
+        (insert note)
+        ;; It takes the note from the current buffer, and kills it.
+        (org-store-log-note)))
+    (buffer-string)))
+
+(ert-deftest techo-note-test-a-clocktable-is-local ()
+  "A clocktable dynamic block, as Org writes one, is local-only text (C2).
+Its sums are this device's clocks.  It stays where it is through a
+body of the server's and is never sent; a body holding one is
+refused, `body-local-syntax'.  Only Org's own block name makes one."
+  (require 'org-clock)
+  (let* ((plain (techo-note-test-note
+                 (concat "* Meeting\n" techo-note-test-logbook "Agenda.\n* Report\n"
+                         "#+BEGIN: clocktable :scope file :maxlevel 2\n#+END:\nAfter.\n")))
+         (text (with-temp-buffer
+                 (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+                 (insert plain)
+                 (goto-char (point-min))
+                 (re-search-forward "^#\\+BEGIN: clocktable")
+                 (beginning-of-line)
+                 (let ((inhibit-message t)) (org-update-dblock))
+                 (buffer-string)))
+         (table (and (string-match "^#\\+BEGIN: clocktable.*\n\\(?:.*\n\\)*?#\\+END:\n" text)
+                     (match-string 0 text))))
+    ;; Org wrote its sums into the block.
+    (should (string-match-p "^| Meeting +| 1:00 +|$" table))
+    (should (equal (techo-note-test-body text) "* Meeting\nAgenda.\n* Report\nAfter.\n"))
+    (should (equal (techo-note-test-local text)
+                   (list (list techo-note-test-logbook "* Meeting") (list table "* Report"))))
+    (should (equal (techo-note-test-written text "* Meeting\nAgenda.\n* Report\nAfter, edited.\n")
+                   (string-replace "After.\n" "After, edited.\n" text)))
+    (should (eq (techo-note-test-written text (concat "* Meeting\nAgenda.\n* Report\n" table))
+                'body-local-syntax))
+    (let ((other "#+BEGIN: CLOCKTABLE\nx\n#+END:\n"))
+      (should (equal (techo-note-test-body (techo-note-test-note other)) other)))))
+
+(ert-deftest techo-note-test-the-log-drawer-is-local ()
+  "The drawer Org logs into is local-only text, LOGBOOK or another (C2).
+The one the variable `org-log-into-drawer' names, and the one the Note's own
+LOG_INTO_DRAWER property names, in any case: a note Org itself logs
+into either stays out of the body.  The property's \"t\" names
+LOGBOOK, and its \"nil\" none.  Without the setting, such a drawer is
+the person's own text, sent.  A heading's LOG_INTO_DRAWER in the body
+is not read: only the Note's own drawer names one."
+  (let* ((base (techo-note-test-note "* H\nProse.\n"))
+         (notes (let ((org-log-into-drawer "NOTES"))
+                  (techo-note-test-org-logs base "* H" "a remark")))
+         (journal (techo-note-test-org-logs
+                   (techo-note-test-note "* H\nProse.\n" ":LOG_INTO_DRAWER: Journal")
+                   "* H" "a remark")))
+    ;; Org logged each note into its drawer.
+    (should (string-search "\n* H\n:NOTES:\n- Note taken on " notes))
+    (should (string-search "\n* H\n:Journal:\n- Note taken on " journal))
+    (let ((org-log-into-drawer "NOTES"))
+      (should (equal (techo-note-test-body notes) "* H\nProse.\n")))
+    (should (equal (techo-note-test-body journal) "* H\nProse.\n"))
+    (should (equal (techo-note-test-body notes) (substring notes (length (techo-note-test-note "")))))
+    (should (equal (mapcar (lambda (value)
+                             (techo-note-test-body
+                              (techo-note-test-note "* H\n:T:\nx\n:END:\n:NIL:\ny\n:END:\n"
+                                                    (concat ":LOG_INTO_DRAWER: " value))))
+                           '("t" "nil"))
+                   (make-list 2 "* H\n:T:\nx\n:END:\n:NIL:\ny\n:END:\n")))
+    (let ((own "* H\n:PROPERTIES:\n:LOG_INTO_DRAWER: Diary\n:END:\n:Diary:\nx\n:END:\n"))
+      (should (equal (techo-note-test-body (techo-note-test-note own)) own)))))
+
+(ert-deftest techo-note-test-the-person-s-note-headings-are-local ()
+  "A note under the person's own `org-log-note-headings' is local-only text (C2).
+As Org itself logs one, a state change's too; a note under Org's own
+headings stays local all the same.  Away from a heading's log
+position, or under Org's headings alone, the person's is prose."
+  (let* ((org-log-note-headings '((note . "Remark by %U on %t") (state . "Went %s from %S at %t")))
+         (user-full-name "Maya Chen")
+         (base (techo-note-test-note "* H\nProse.\n"))
+         (remark (techo-note-test-org-logs base "* H" "a remark"))
+         (went (techo-note-test-org-logs base "* H" "" 'state "DONE" "TODO"))
+         (lines (lambda (text) (substring text (+ 4 (length (techo-note-test-note ""))) -7))))
+    ;; Org logged each under the person's headings.
+    (should (string-prefix-p "- Remark by Maya Chen on [2026-12-01 " (funcall lines remark)))
+    (should (string-prefix-p "- Went \"DONE\" from \"TODO\" at [2026-12-01 " (funcall lines went)))
+    (should (equal (mapcar #'techo-note-test-body (list remark went))
+                   '("* H\nProse.\n" "* H\nProse.\n")))
+    (should (equal (techo-note-test-local remark) (list (list (funcall lines remark) "* H"))))
+    (should (equal (techo-note-test-body
+                    (techo-note-test-note
+                     "* H\n- Note taken on [2026-12-01 Tue 10:00] \\\\\n  still Org's\nProse.\n"))
+                   "* H\nProse.\n"))
+    (should (equal (techo-note-test-body (techo-note-test-note (funcall lines remark)))
+                   (funcall lines remark)))
+    (let ((org-log-note-headings (default-toplevel-value 'org-log-note-headings)))
+      (should (equal (techo-note-test-body remark)
+                     (substring remark (length (techo-note-test-note ""))))))))
+
+(defun techo-note-test-org-clocks (text heading)
+  "Return TEXT, a Note's, after Org itself clocks in and out under HEADING.
+Org's settings as they are bound."
+  (with-temp-buffer
+    (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+    (insert text)
+    (goto-char (point-min))
+    (re-search-forward (concat "^" (regexp-quote heading) "$"))
+    (beginning-of-line)
+    (let ((inhibit-message t))
+      (org-clock-in)
+      (org-clock-out))
+    (buffer-string)))
+
+(ert-deftest techo-note-test-the-clock-drawer-is-local ()
+  "The drawer Org clocks into is local-only text, as the log drawer is (C2).
+The one the variable `org-clock-into-drawer' names, when a string,
+and the one the Note's own CLOCK_INTO_DRAWER property names: a clock
+Org itself puts in either stays out of the body, its drawer's lines
+too.  The setting t, or a number, has Org clock into the log drawer,
+LOGBOOK or the one variable `org-log-into-drawer' names, local
+already; so does the property's \"t\".  A number in the property is no
+drawer's name."
+  (let* ((base (techo-note-test-note "* H\nProse.\n"))
+         (named (let ((org-clock-into-drawer "CLOCKING"))
+                  (techo-note-test-org-clocks base "* H")))
+         (own (techo-note-test-org-clocks
+               (techo-note-test-note "* H\nProse.\n" ":CLOCK_INTO_DRAWER: Timesheet") "* H"))
+         (logged (let ((org-clock-into-drawer t) (org-log-into-drawer "NOTES"))
+                   (techo-note-test-org-clocks base "* H")))
+         (counted (let ((org-clock-into-drawer 1) (org-log-into-drawer "NOTES"))
+                    (techo-note-test-org-clocks (techo-note-test-org-clocks base "* H") "* H")))
+         (told (techo-note-test-org-clocks
+                (techo-note-test-note "* H\nProse.\n" ":CLOCK_INTO_DRAWER: t"
+                                      ":LOG_INTO_DRAWER: Journal")
+                "* H")))
+    ;; Org clocked into each drawer.
+    (should (string-search "\n* H\n:CLOCKING:\nCLOCK: [" named))
+    (should (string-search "\n* H\n:Timesheet:\nCLOCK: [" own))
+    (should (string-search "\n* H\n:NOTES:\nCLOCK: [" logged))
+    (should (string-search "\n* H\n:NOTES:\nCLOCK: [" counted))
+    (should (string-search "\n* H\n:Journal:\nCLOCK: [" told))
+    (let ((org-clock-into-drawer "CLOCKING"))
+      (should (equal (techo-note-test-body named) "* H\nProse.\n")))
+    (should (equal (techo-note-test-body own) "* H\nProse.\n"))
+    (let ((org-log-into-drawer "NOTES"))
+      (should (equal (mapcar #'techo-note-test-body (list logged counted))
+                     '("* H\nProse.\n" "* H\nProse.\n"))))
+    (should (equal (techo-note-test-body told) "* H\nProse.\n"))
+    ;; Without the setting, a CLOCKING drawer is the person's own text,
+    ;; its clock alone local.
+    (should (equal (techo-note-test-body named) "* H\n:CLOCKING:\n:END:\nProse.\n"))
+    (let ((counting "* H\n:3:\nx\n:END:\n"))
+      (should (equal (techo-note-test-body (techo-note-test-note counting ":CLOCK_INTO_DRAWER: 3"))
+                     counting)))))
+
+(defun techo-note-test-in-a-fresh-emacs (form)
+  "Return what FORM gives in a fresh Emacs, which is to load techo-note.el alone.
+The person's variable `org-clock-into-drawer' is \"CLOCKING\", set by Customize
+before anything of Org loads, as an init file sets it: it waits for
+the variable's `defcustom'.  This suite loads org-clock itself, so
+only another Emacs can show what techo-note.el loads."
+  (with-temp-buffer
+    (let ((status (call-process
+                   (expand-file-name invocation-name invocation-directory) nil (list t nil) nil
+                   "-Q" "--batch"
+                   "--eval" "(custom-set-variables '(org-clock-into-drawer \"CLOCKING\"))"
+                   "-l" (expand-file-name "../techo-note.el" techo-note-test-directory)
+                   "--eval" (format "(prin1 %S)" form))))
+      (should (equal (list status (buffer-string)) (list 0 (buffer-string))))
+      (car (read-from-string (buffer-string))))))
+
+(ert-deftest techo-note-test-a-clock-drawer-set-before-org-clock-is-local ()
+  "The person's clock drawer is local however techo-note.el is loaded.
+Set by Customize before Org, the variable `org-clock-into-drawer' waits for
+org-clock's `defcustom': techo-note.el loads it, so the drawer's lines
+are no part of the body, sent, and a body of the server's keeps them,
+clock or none (M3c1's second review)."
+  (let* ((kept (techo-note-test-note "* apples\n:CLOCKING:\nto bill: 2h, Acme\n:END:\n* pears\n"))
+         (clocked (techo-note-test-note
+                   (concat "* apples\n:CLOCKING:\n"
+                           "CLOCK: [2026-12-01 Tue 12:00]--[2026-12-01 Tue 12:30] =>  0:30\n"
+                           ":END:\n* pears, mine\n")))
+         (read (techo-note-test-in-a-fresh-emacs
+                `(list (plist-get (plist-get (techo-note-project ,kept) :value) :body)
+                       (plist-get (plist-get (techo-note-project ,clocked) :value) :body)
+                       (plist-get (techo-note-inject
+                                   ,kept (plist-put (plist-get (techo-note-project ,kept) :value)
+                                                    :body "* apples\n* pears\n* plums\n"))
+                                  :text)))))
+    (should (equal read (list "* apples\n* pears\n" "* apples\n* pears, mine\n"
+                              (concat kept "* plums\n"))))))
+
+(ert-deftest techo-note-test-a-note-logged-with-two-spaces-is-local ()
+  "A note Org itself logs is local whatever blanks follow its bullet.
+With `org-list-two-spaces-after-bullet-regexp' matching \"-\", Org
+writes \"-  Note taken on\"."
+  (let* ((org-list-two-spaces-after-bullet-regexp "-")
+         (noted (techo-note-test-org-logs (techo-note-test-note "* H\nProse.\n") "* H" "a remark")))
+    (should (string-search "\n* H\n-  Note taken on [2026-12-01 " noted))
+    (should (equal (techo-note-test-body noted) "* H\nProse.\n"))))
+
+;;;; A seeded fuzz with Org as the oracle, the local half (slice M3c1)
+
+(defconst techo-note-test-fuzz-lines
+  ["Prose." "" "* H" "** H2" "*bold*" "#+begin_src" "#+end_src" "#+begin_example" "#+end_example"
+   "#+begin_quote" "#+end_quote" ":LOGBOOK:" ":END:" ":PROPERTIES:" ":ID: x" ":NOTES:"
+   "CLOCK: [2026-12-01 Tue 10:00]--[2026-12-01 Tue 11:00] =>  1:00" "CLOCK: =>  1:00"
+   "- State \"DONE\"       from \"TODO\"       [2026-12-01 Tue 10:00]"
+   "- Note taken on [2026-12-01 Tue 10:00] \\\\" "  indented" "SCHEDULED: <2026-12-01 Tue>"
+   "- item" "\\begin{equation}" "\\end{equation}" ": fixed" "# comment" "#+begin_verse" "#+end_verse"
+   "  :LOGBOOK:" "  :END:" "  CLOCK: [2026-12-01 Tue 12:00]"
+   "#+BEGIN: clocktable :scope file" "#+END:" ":JOURNAL:"
+   "- Remark by Maya Chen on [2026-12-01 Tue 10:00]"]
+  "Lines the fuzz builds bodies from: the prototype's, and C2's local text.")
+
+(defun techo-note-test-org-lines (text types test)
+  "Return the lines of TEXT in an element of TYPES that passes TEST.
+As Org's parser reads TEXT."
+  (with-temp-buffer
+    (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+    (insert text)
+    (let (lines)
+      (org-element-map (org-element-parse-buffer) types
+        (lambda (e)
+          (when (funcall test e)
+            (let ((first (line-number-at-pos (org-element-property :begin e)))
+                  (last (save-excursion (goto-char (org-element-property :end e))
+                                        (skip-chars-backward " \t\n") (line-number-at-pos))))
+              (cl-loop for i from first to last do (push i lines))))))
+      (sort (delete-dups lines) #'<))))
+
+(defun techo-note-test-org-local-lines (text)
+  "Return the lines of TEXT that are a clock, a log drawer or a clocktable to Org.
+The log drawers are LOGBOOK and JOURNAL, the fuzz's variable
+`org-log-into-drawer'."
+  (techo-note-test-org-lines
+   text '(clock drawer dynamic-block)
+   (lambda (e)
+     (pcase (org-element-type e)
+       ('clock t)
+       ('drawer (member (upcase (org-element-property :drawer-name e)) '("LOGBOOK" "JOURNAL")))
+       (_ (equal (org-element-property :block-name e) "clocktable"))))))
+
+(defun techo-note-test-org-note-lines (text)
+  "Return the lines of TEXT in a note at a heading's log position, by Org.
+An item whose first line is a note's, under Org's headings or the
+fuzz's own, written out here, not taken from the port; at the log
+position, as Org's parser places the heading's section: after its
+planning line and property drawer, through clocks, LOGBOOK and JOURNAL
+drawers and notes, up to the first other element.  A note anywhere
+else is prose (M3c1's review, F9)."
+  (with-temp-buffer
+    (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
+    (insert text)
+    (let ((note-re (concat "\\`[ \t]*- \\(?:State +\\(?:\"[^\"\n]*\" +\\)?from \\|Note taken on \\["
+                           "\\|CLOSING NOTE \\[\\|Rescheduled from \"\\|Not scheduled, was \""
+                           "\\|New deadline from \"\\|Removed deadline, was \"\\|Refiled on \\["
+                           "\\|Remark by \\)"))
+          (lines nil))
+      (cl-labels ((at (pos) (line-number-at-pos pos))
+                  (first-line (e) (buffer-substring (org-element-property :begin e)
+                                                    (save-excursion
+                                                      (goto-char (org-element-property :begin e))
+                                                      (line-end-position))))
+                  (keep (e) (let ((last (save-excursion
+                                          (goto-char (org-element-property :end e))
+                                          (skip-chars-backward " \t\n")
+                                          (at (point)))))
+                              (cl-loop for i from (at (org-element-property :begin e)) to last
+                                       do (push i lines)))))
+        (org-element-map (org-element-parse-buffer) 'headline
+          (lambda (headline)
+            (let ((section (car (org-element-contents headline))) (open t))
+              (when (eq (org-element-type section) 'section)
+                (dolist (child (org-element-contents section))
+                  (when open
+                    (pcase (org-element-type child)
+                      ((or 'planning 'property-drawer 'clock) nil)
+                      ('drawer (unless (member (upcase (org-element-property :drawer-name child))
+                                               '("LOGBOOK" "JOURNAL"))
+                                 (setq open nil)))
+                      ('plain-list
+                       (dolist (item (org-element-contents child))
+                         (if (and open (string-match-p note-re (first-line item)))
+                             (keep item)
+                           (setq open nil))))
+                      (_ (setq open nil))))))))))
+      (sort (delete-dups lines) #'<))))
+
+(defun techo-note-test-port-local-lines (text)
+  "Return the lines of TEXT, a Note's, local in the port's reading, from line 1."
+  (let* ((doc (techo-note--parse text))
+         (line (+ (length (plist-get doc :head))
+                  (length (techo-note--lines (techo-note--drawer-render (plist-get doc :drawer))))))
+         lines)
+    (dolist (element (plist-get doc :elements))
+      (setq line (1+ line))
+      (when (eq (car element) 'local) (push line lines)))
+    (nreverse lines)))
+
+(defun techo-note-test-org-disagrees (text)
+  "Return how the port's local lines in TEXT disagree with Org's reading, or nil.
+Every line Org reads as a clock, a log drawer or a clocktable is local;
+every local line is one of those or in a note at a heading's log position."
+  (let ((org (techo-note-test-org-local-lines text))
+        (mine (techo-note-test-port-local-lines text)))
+    (cond ((not (cl-subsetp org mine)) (list 'local-text-sent (cl-set-difference org mine)))
+          ((not (cl-subsetp (cl-set-difference mine org) (techo-note-test-org-note-lines text)))
+           (list 'prose-held-local
+                 (cl-set-difference (cl-set-difference mine org)
+                                    (techo-note-test-org-note-lines text)))))))
+
+(defun techo-note-test-fuzz-body ()
+  "Return a random body of one to six lines from `techo-note-test-fuzz-lines'."
+  (mapconcat (lambda (_) (concat (aref techo-note-test-fuzz-lines
+                                       (random (length techo-note-test-fuzz-lines)))
+                                 "\n"))
+             (number-sequence 1 (1+ (random 6))) ""))
+
+(ert-deftest techo-note-test-fuzz-agrees-with-org ()
+  "Random bodies, Org's parser the oracle: what is local, law 2, and every write.
+With C2's settings: a JOURNAL drawer Org logs into, and the person's
+own note heading.  150 Notes read: every line Org reads as local is
+local, every local line is that or a note, and the Note's own value
+written back changes nothing.  Then 100 bodies of the server's,
+lines added before or after a Note's body, which has local text at
+its top and under two headings: each written text agrees with Org the
+same way, and its local text is the same runs under the same headings."
+  (random "techo-note-fuzz")
+  (let ((org-log-into-drawer "JOURNAL")
+        (org-log-note-headings (cons '(note . "Remark by %U on %t")
+                                     (default-toplevel-value 'org-log-note-headings)))
+        (bad nil) (written 0)
+        (old (techo-note-test-note (concat "Prose.\n" techo-note-test-logbook "More.\n* H\n"
+                                           techo-note-test-logbook "Under H.\n* G\nx\n"
+                                           techo-note-test-clock "y\n"))))
+    (dotimes (_ 150)
+      (let* ((text (techo-note-test-note (techo-note-test-fuzz-body)))
+             (result (techo-note-project text)))
+        (unless (plist-get result :refused)
+          (when (techo-note-test-org-disagrees text)
+            (push (list (techo-note-test-org-disagrees text) text) bad))
+          (unless (equal (techo-note-inject text (plist-get result :value)) (list :text text))
+            (push (list 'law-2 text) bad)))))
+    (dotimes (_ 100)
+      (let* ((body (techo-note-test-body old))
+             (new (if (zerop (random 2)) (concat body (techo-note-test-fuzz-body))
+                    (concat (techo-note-test-fuzz-body) body)))
+             (text (techo-note-test-written old new)))
+        (when (stringp text)
+          (setq written (1+ written))
+          (when (techo-note-test-org-disagrees text)
+            (push (list (techo-note-test-org-disagrees text) text) bad))
+          (unless (equal (techo-note-test-local text) (techo-note-test-local old))
+            (push (list 'local-text-changed text) bad)))))
+    (should (equal bad nil))
+    ;; Not a fuzz of refusals: most bodies are written.
+    (should (> written 30))))
 
 (ert-deftest techo-note-test-decodes-strict-utf-8 ()
   "A managed file is UTF-8 with Unix line ends, no BOM and no NUL."

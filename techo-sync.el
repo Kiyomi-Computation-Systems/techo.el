@@ -2393,6 +2393,22 @@ request's for a given-up one.  Any other signals
                       (plist-get (car (techo-sync--answer-sender record context json)) :body)))
           (t (signal 'techo-sync-outside-slice '(base))))))
 
+(defun techo-sync--agreed-bytes (record sender)
+  "Return the hash of the file's bytes agreed once SENDER is, from RECORD.
+SENDER is (VALUE . HASH): what a write sent, and the hash of the bytes
+it was made from (`techo-sync--answer-sender').  Those bytes are
+agreed; or, when RECORD's latest save is exactly VALUE, the latest
+save's bytes (`:hash'), saved since with text the server never sees
+alone, such as a clock-in while the write was out: they project to
+what the server now holds, so they agree as the sent ones do (M3c1's
+review).  A latest save that holds anything else of the person's, an
+edit of the body, title, tags or TECHO_AT, is not VALUE: the sent
+bytes are agreed, the save stays a local edit, and it is sent.  A
+sender with no bytes agrees none (HASH nil).  Pure."
+  (if (and (cdr sender) (plist-get record :hash) (equal (plist-get record :save) (car sender)))
+      (plist-get record :hash)
+    (cdr sender)))
+
 (defun techo-sync--answer-sender (record context json)
   "Return what the write CONTEXT's answer, JSON, is for sent, from RECORD.
 \(VALUE . HASH), HASH the file's bytes it was made from: our latest
@@ -2738,14 +2754,16 @@ slice cannot work out signals `techo-sync-outside-slice'."
                (put :base (techo-sync--copy-node old json))
                (unless (eq (plist-get old :machine) 'create)
                  (put :agreed (techo-sync--sent old))
-                 (put :agreed-hash (techo-sync--sent-hash old))))
+                 (put :agreed-hash (techo-sync--agreed-bytes
+                                    old (cons (techo-sync--sent old)
+                                              (techo-sync--sent-hash old))))))
               (t
                (put :base (techo-sync--answer-base old context json))
                ;; What the file held when it was sent is now agreed: the
                ;; server's own answer to it says so.
                (let ((sender (techo-sync--answer-sender old context json)))
                  (put :agreed (car sender))
-                 (put :agreed-hash (cdr sender)))))))
+                 (put :agreed-hash (techo-sync--agreed-bytes old sender)))))))
           ;; The base is a revision read under the mark synced to (rule 1).
           ('write-base-mark (put :base-mark synced))
           ('set-held (put :held t))
@@ -5581,19 +5599,24 @@ Text the server never sees.  RECORD is its Note's before the save.
 Then the file's new bytes are what agrees with the server, and its
 next change is written into them, the local text kept (slice M3b2,
 round 2): a property the contract does not own, a folder's TECHO_AT,
-a comment line.  Only when
-all of these hold: VALUE is RECORD's latest save, content type and all,
-so the save is no event; the bytes before it were the ones agreed
-\(`:hash' is `:agreed-hash'); and the Note is at rest, with no local
-edit (`techo-sync-pending-p'), write intent, stop, review or merge
-kept.  Else the file is not what was agreed, and a change of the
-server's is held for it as before (`techo-sync--file-problem').  Pure."
+a comment line, and since slice M3c1 a LOGBOOK, a clock or a logged
+note.  Only when all of these hold: VALUE is RECORD's latest save,
+content type and all, so the save is no event; the bytes before it
+were the ones agreed (`:hash' is `:agreed-hash'); and the Note is at
+rest, with no local edit (`techo-sync-pending-p'), write intent, stop
+or review.  Else the file is not what was agreed, and a change of the
+server's is held for it as before (`techo-sync--file-problem').  A
+merge's undo record kept (`:merge') holds no agreement back (M3c1's
+review): its merge is agreed once sent, the save leaves the merge's
+projection as it was, and an undo judges the file's projection, not
+its agreement (`techo-sync-undo-problem'), writing the text before
+the merge around the local text there now, or refusing.  Pure."
   (and (equal value (plist-get record :save))
        (plist-get record :agreed-hash)
        (equal (plist-get record :hash) (plist-get record :agreed-hash))
        (not (techo-sync-pending-p record))
        (not (or (plist-get record :intent) (plist-get record :stopped)
-                (plist-get record :review) (plist-get record :merge)))))
+                (plist-get record :review)))))
 
 (defun techo-sync--save-events (record value hash)
   "Feed RECORD's machine what the save VALUE, its bytes hashing to HASH, changed.
@@ -7763,6 +7786,20 @@ parent's name, read from the store."
 
 (defun techo-sync--review-words (record decision)
   "Return the words of RECORD's review for DECISION, Decide's conflict.
+A merge local text keeps out of the file says so, and what to do
+\(`techo-sync--merge-in-the-way-words', M3c1's review); any other, what
+both sides changed (`techo-sync--conflict-words')."
+  (let ((refusal (list :refused (plist-get decision :refused)
+                       :detail (plist-get decision :detail))))
+    (if (and (plist-get decision :refused)
+             (techo-sync--fixed-here-p refusal (plist-get decision :local)))
+        (techo-sync--merge-in-the-way-words (techo-sync--name record)
+                                            (plist-get (plist-get record :head) :revision)
+                                            refusal)
+      (techo-sync--conflict-words record decision))))
+
+(defun techo-sync--conflict-words (record decision)
+  "Return the words of RECORD's review for DECISION, Decide's conflict.
 What both sides changed, from which revision to which, or for a
 request held back after a restore, that the server's version is not
 as it was; and the ways out (`techo-sync-resolve'), those the
@@ -7818,6 +7855,29 @@ revision %s" now since))
                    (format "and the server's revision %s changed the same lines of revision %s"
                            now since))))
             (techo-sync--ways-out (plist-get record :head) record))))
+
+(defun techo-sync--undo-in-the-way-words (name refusal)
+  "Return why NAME's merge is not undone when local text is in the way.
+REFUSAL is inject's, writing the text before the merge into the file
+\(`techo-sync-undo-problem', M3c1's review).  Pure."
+  (format "what %s held before the merge cannot be written into it now: %s; %s" name
+          (techo-sync--in-the-way-words refusal "the undo")
+          (techo-sync--in-the-way-fix refusal "undo again" t)))
+
+(defun techo-sync--merge-in-the-way-words (name revision refusal)
+  "Return the words of NAME's review when local text is in its merge's way.
+The merge of the server's REVISION is clean, but REFUSAL, inject's,
+says the file's local text cannot stay in place around it (M3c1's
+review): what is in the way, what to do, and what each resolve then
+does.  Keeping the file sends it over the server's change, which the
+file must hold too; taking the server's version drops the file's own
+change.  Neither merges again.  Pure."
+  (format "%s and the server's revision %s merge cleanly, but %s; nothing is sent or written: \
+%s.  M-x techo-sync-resolve keeps the file and sends it over the server's version, so make the \
+file hold the server's change too; C-u M-x techo-sync-resolve takes the server's version into \
+the file, and the file's own change is not kept"
+          name revision (techo-sync--in-the-way-words refusal "the merge")
+          (techo-sync--in-the-way-fix refusal "resolve")))
 
 (defun techo-sync--identity-words (record)
   "Return the words of RECORD's review `identity': its ID is another node's.
@@ -9500,7 +9560,9 @@ of its own that clears the intent, the write's acknowledgement
 write.  A Note that cannot take NODE falls behind, NODE's revision
 waiting (`techo-sync--fall-behind'); when only a read could show why,
 another state or parent or a value its file cannot hold, a FRESH read
-is kept so the poll does not read it again (`:tried').  A buffer that
+is kept so the poll does not read it again (`:tried'), but for local
+text the person can move in the file, which each poll reads it again
+for (`techo-sync--fixed-here-p', slice M3c1).  A buffer that
 will not take the change writes nothing, and commits no intent: the
 Note falls behind, and the next poll tries again.  A directory sync
 that fails after the rename leaves the file, and its buffer, holding
@@ -9541,12 +9603,12 @@ merged into the file once the save goes to the server" (file-name-nondirectory f
                                        ": its file stays as it is")
                                (and fresh (plist-get node :revision))))
      ((plist-get injected :refused)
-      (techo-sync--fall-behind
-       id (plist-get node :revision)
-       (format "the server's version cannot be written into %s: %s %s"
-               (file-name-nondirectory file) (plist-get injected :refused)
-               (or (plist-get injected :detail) ""))
-       (and fresh (plist-get node :revision))))
+      (let ((local (techo-sync--local-in-the-way-p injected (plist-get read :text))))
+        (techo-sync--fall-behind
+         id (plist-get node :revision)
+         (techo-sync--cannot-write-words (file-name-nondirectory file) injected local)
+         ;; Local text the person can move here: a poll reads it again.
+         (and fresh (not (techo-sync--fixed-here-p injected local)) (plist-get node :revision)))))
      ((techo-store-in-transaction-p techo-sync--store)
       (error "Techo: a file write inside a store transaction"))
      (t
@@ -9754,11 +9816,15 @@ written or sent.  Forget the Note, then enrol it again"))))
         (pcase (plist-get decision :fact)
           ('merge-conflict (techo-sync--apply-step id merging decision (plist-get read :hash)))
           ((guard (plist-get injected :refused))
-           ;; The merge is not what the file can hold: a person decides.
-           (techo-sync--apply-step id merging
-                                   (list :fact 'merge-conflict :reason 'prose
-                                         :refused (plist-get injected :refused))
-                                   (plist-get read :hash)))
+           ;; The merge is not what the file can hold: a person decides,
+           ;; told when local text is in its way (M3c1's review).
+           (techo-sync--apply-step
+            id merging
+            (list :fact 'merge-conflict :reason 'prose
+                  :refused (plist-get injected :refused)
+                  :detail (plist-get injected :detail)
+                  :local (techo-sync--local-in-the-way-p injected (plist-get read :text)))
+            (plist-get read :hash)))
           ((guard (plist-get injected :text))
            (techo-sync--write-merge id merging read decision (plist-get injected :text)))
           (fact (error "Techo: a merge decided `%s' on the head it merged" fact))))))))
@@ -10020,10 +10086,14 @@ in if the server refused the key: wait for its answer")))
           ((null read) (format "%s cannot be read: make it readable, then undo" name))
           ((not (equal value (plist-get merge :merged)))
            (format "%s changed since the merge, so there is nothing to undo safely" name))
-          (t (let ((injected (techo-note-inject text (techo-sync--undone-value merge))))
-               (and (plist-get injected :refused)
-                    (format "what %s held before the merge cannot be written into it now (%s)"
-                            name (techo-sync--refusal-words injected))))))))
+          (t (let* ((injected (techo-note-inject text (techo-sync--undone-value merge)))
+                    (local (techo-sync--local-in-the-way-p injected text)))
+               (cond ((null (plist-get injected :refused)) nil)
+                     ;; Local text in the undo's way (M3c1's review).
+                     ((techo-sync--fixed-here-p injected local)
+                      (techo-sync--undo-in-the-way-words name injected))
+                     (t (format "what %s held before the merge cannot be written into it now (%s)"
+                                name (techo-sync--refusal-words injected)))))))))
 
 ;;;###autoload
 (defun techo-sync-undo-merge (file)
@@ -11567,9 +11637,81 @@ Plain words, with no rule's name.  Pure."
           ((eq rule 'body-has-title)
            "its body holds a title line, which Techo cannot write into an Org file as body")
           ((eq rule 'body-local-syntax)
-           "its body holds a clock or a logbook line, which Techo cannot write into an Org \
-file as body")
+           "its body holds a clock, a logbook, a logged note or a clocktable, which Techo \
+cannot write into an Org file as body")
           (t "an Org file cannot hold it as the server keeps it"))))
+
+(defun techo-sync--local-in-the-way-p (refusal text)
+  "Return non-nil when REFUSAL may be local text in TEXT's way.
+REFUSAL is `techo-note-inject''s writing into TEXT, a file's: an
+`unrepresentable' one, TEXT holding local-only text
+\(`techo-note-local-text-p'), which may be what the written text read
+back otherwise beside (M3c1's review)."
+  (and (eq (plist-get refusal :refused) 'unrepresentable) text
+       (techo-note-local-text-p text)))
+
+(defun techo-sync--fixed-here-p (refusal &optional local)
+  "Return non-nil when REFUSAL, `techo-note-inject''s, an edit here can end.
+The file's local text stands in the way (slice M3c1): a run whose
+heading or line the text written renames or removes
+\(`local-anchor-lost'); runs the file is too long to keep in place
+\(`unrepresentable' `:too-large'); or, LOCAL non-nil, the file holding
+local text, a text that would read back otherwise beside it
+\(`unrepresentable'), as a line joining a logged note (M3c1's review).
+A title with a line break or a U+0000 is refused for the value alone,
+whatever the file holds.  Moved or taken out and saved, the same text
+can be written.  Pure."
+  (let ((rule (plist-get refusal :refused)) (detail (plist-get refusal :detail)))
+    (or (eq rule 'local-anchor-lost)
+        (and (eq rule 'unrepresentable)
+             (or (eq detail :too-large)
+                 (and local (not (memq detail '(:title :nul)))))))))
+
+(defun techo-sync--in-the-way-words (refusal subject)
+  "Return why local text is in the way of SUBJECT, by REFUSAL, in plain words.
+SUBJECT names the text that would be written: \"this version\", \"the
+merge\", \"the undo\".  REFUSAL is one `techo-sync--fixed-here-p'
+takes.  No rule's name.  Pure."
+  (cond ((eq (plist-get refusal :refused) 'local-anchor-lost)
+         (format "a clock, a logbook, a logged note or a clocktable in the file is under a \
+heading or after a line that %s renames or removes, and Techo does not move them" subject))
+        ((eq (plist-get refusal :detail) :too-large)
+         (format "%s changes more of the file than Techo can follow to keep its clocks, \
+logbooks, logged notes and clocktables in place" subject))
+        (t (format "%s would not read back as itself beside a clock, a logbook, a logged note \
+or a clocktable in the file, which may be in its way" subject))))
+
+(defun techo-sync--in-the-way-fix (refusal then &optional undo)
+  "Return what the person can do about local text in the way, by REFUSAL.
+Move it under a heading both versions have, or out of the file, and
+save; THEN says what follows.  Runs the file is too long to keep in
+place go out of it.  A logged note moved off its heading's log
+position is body text, and sent, which the words say; UNDO non-nil,
+the merge can then no longer be undone either.  Pure."
+  (if (eq (plist-get refusal :detail) :too-large)
+      (format "move them out of the file and save, then %s" then)
+    (format "move it under a heading both versions have, or out of the file, and save, then \
+%s; a logged note moved off its heading's log position becomes body text, which is sent%s"
+            then (if undo ", and the merge can no longer be undone" ""))))
+
+(defun techo-sync--cannot-write-words (name refusal &optional local)
+  "Return why the server's version is not written into NAME, by REFUSAL.
+REFUSAL is `techo-note-inject''s; LOCAL non-nil when the file holds
+local-only text (`techo-note-local-text-p').  Local-only syntax in
+the server's body, and local text in the file in the way
+\(`techo-sync--fixed-here-p'), say why in plain words and what the
+person can do (slice M3c1); any other refusal names its rule and
+detail.  Pure."
+  (let ((rule (plist-get refusal :refused)))
+    (cond ((eq rule 'body-local-syntax)
+           (format "the server's version cannot be written into %s: %s; take it out on the \
+device that wrote it, and the next version is written" name (techo-sync--unwritable-words refusal)))
+          ((techo-sync--fixed-here-p refusal local)
+           (format "the server's version cannot be written into %s: %s; %s" name
+                   (techo-sync--in-the-way-words refusal "this version")
+                   (techo-sync--in-the-way-fix refusal "poll again")))
+          (t (format "the server's version cannot be written into %s: %s %s" name
+                     rule (or (plist-get refusal :detail) ""))))))
 
 (defun techo-sync--restored-words (name revision)
   "Return what the person is told once NAME is restored from REVISION."

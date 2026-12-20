@@ -16,10 +16,10 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1292 mutants: 1288 killed, 4 survived.
+1298 mutants: 1294 killed, 4 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1279 met only the tests the previous record names for them, and one of
+1285 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
 only those that failed. The other 13 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
@@ -27,7 +27,7 @@ a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 920 tests.
+Baseline: `shell-ert` 951 tests.
 
 ## Survivors
 
@@ -63,6 +63,12 @@ Baseline: `shell-ert` 920 tests.
 | `note-inject-roundtrip-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-inject-refuses-what-org-would-misread` (its recorded tests, run alone) |
 | `note-head-counted-after-it-is-reversed` | `techo-note.el` | killed | shell-ert: `note-test-a-comment-head-of-two-lines-is-not-the-body` (its recorded tests, run alone) |
 | `note-enrol-comments-reversed` | `techo-note.el` | killed | shell-ert: `note-test-enrols-a-plain-file` (its recorded tests, run alone) |
+| `local-run-dropped` | `techo-note.el` | killed | shell-ert: `note-test-a-clock-drawer-set-before-org-clock-is-local`, `note-test-a-clocktable-is-local`, `note-test-a-remote-body-keeps-local-text-in-place` and 15 more |
+| `local-run-duplicated` | `techo-note.el` | killed | shell-ert: `note-test-a-clock-drawer-set-before-org-clock-is-local`, `note-test-a-clocktable-is-local`, `note-test-a-remote-body-keeps-local-text-in-place` and 14 more |
+| `local-run-before-its-anchor` | `techo-note.el` | killed | shell-ert: `note-test-a-remote-body-keeps-local-text-in-place`, `note-test-local-anchor-lost`, `note-test-local-text-last-with-no-final-newline` and 1 more |
+| `local-anchors-early-match-only` | `techo-note.el` | killed | shell-ert: `note-test-local-text-never-changes-heading` |
+| `local-heading-chain-unchecked` | `techo-note.el` | killed | shell-ert: `note-test-fuzz-agrees-with-org`, `note-test-local-text-never-changes-heading` |
+| `agreement-moved-over-an-unsent-edit` | `techo-sync.el` | killed | shell-ert: `sync-test-a-clock-and-an-edit-while-a-put-is-out-stay-unsent` |
 | `http-header-case-kept` | `techo-http.el` | killed | shell-ert: `http-test-reads-an-answer`, `http-test-reads-headers-as-url-el-leaves-them`, `http-test-reads-the-restore-mark` (its recorded tests, run alone) |
 | `http-crlf-only-headers` | `techo-http.el` | killed | shell-ert: `http-test-reads-headers-as-url-el-leaves-them`, `http-test-url-carries-the-mark-both-ways`, `http-test-url-sends-text-that-is-not-ascii` (its recorded tests, run alone) |
 | `http-invalid-json-is-nil` | `techo-http.el` | killed | shell-ert: `http-test-refuses-what-is-no-answer` (its recorded tests, run alone) |
@@ -1324,9 +1330,9 @@ Baseline: `shell-ert` 920 tests.
 | `undo-opens-a-review-over-a-move-out` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-is-not-undone-while-its-move-is-out` (its recorded tests, run alone) |
 | `move-read-request-without-an-id` | `techo-sync.el` | killed | shell-ert: `sync-test-a-restore-during-a-move-s-head-read-looks-up-a-true-id` (its recorded tests, run alone) |
 | `agreed-on-a-move-to-make-injected` | `techo-sync.el` | killed | shell-ert: `sync-test-a-kept-parent-goes-when-the-head-is-back-at-its-base`, `sync-test-a-merge-that-is-the-head-s-text-says-no-edit-goes`, `sync-test-a-move-s-412-is-read-at-once-and-goes-again` (its recorded tests, run alone) |
-| `trashed-above-judges-the-parent-only` | `techo-sync.el` | killed | shell-ert: `sync-test-missing-entries-folder-trashed`, `sync-test-the-walk-up-finds-the-nearest-folder-in-the-trash` |
-| `own-trashed-row-replaced-by-the-folder-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-the-trash-itself-is-not-told-as-in-its-folder-s`, `sync-test-missing-entries-folder-trashed` |
-| `trashed-itself-told-in-the-folder-s-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-the-trash-itself-is-not-told-as-in-its-folder-s` |
-| `folder-trash-moves-the-note` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes`, `sync-test-a-note-under-a-folder-in-the-trash-is-listed-and-stays-active`, `sync-test-in-the-trash-with-a-folder-is-not-told-again-after-a-restart` |
-| `folder-trash-holds-the-save` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-the-trash-itself-is-not-told-as-in-its-folder-s`, `sync-test-a-note-under-a-folder-in-the-trash-is-listed-and-stays-active` |
-| `untrashed-folder-judged-trashed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes` |
+| `trashed-above-judges-the-parent-only` | `techo-sync.el` | killed | shell-ert: `sync-test-missing-entries-folder-trashed`, `sync-test-the-walk-up-finds-the-nearest-folder-in-the-trash` (its recorded tests, run alone) |
+| `own-trashed-row-replaced-by-the-folder-s` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-the-trash-itself-is-not-told-as-in-its-folder-s`, `sync-test-missing-entries-folder-trashed` (its recorded tests, run alone) |
+| `trashed-itself-told-in-the-folder-s-trash` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-the-trash-itself-is-not-told-as-in-its-folder-s` (its recorded tests, run alone) |
+| `folder-trash-moves-the-note` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes`, `sync-test-a-note-under-a-folder-in-the-trash-is-listed-and-stays-active`, `sync-test-in-the-trash-with-a-folder-is-not-told-again-after-a-restart` (its recorded tests, run alone) |
+| `folder-trash-holds-the-save` | `techo-sync.el` | killed | shell-ert: `sync-test-a-note-in-the-trash-itself-is-not-told-as-in-its-folder-s`, `sync-test-a-note-under-a-folder-in-the-trash-is-listed-and-stays-active` (its recorded tests, run alone) |
+| `untrashed-folder-judged-trashed` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-shown-out-of-the-trash-takes-new-nodes` (its recorded tests, run alone) |
