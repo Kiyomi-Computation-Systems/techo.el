@@ -54,6 +54,13 @@
 ;; feed, its TECHO_PARENT naming the Project by its title; an edit then
 ;; syncs as before.
 ;;
+;; A Note's move (slice M3b4a): vn.org, filed here under a Project, is
+;; moved on the server; its answer lost, the same request is replayed;
+;; refused for a trashed target, it is retried after the untrash, sent
+;; to a parent re-pointed meanwhile, or cancelled, the file agreeing;
+;; and a move into a Project whose create the proxy holds waits for it
+;; (`techo-e2e-moves').
+;;
 ;; Notes meet the queue through a seam (slice M3a4): ar.org, archived
 ;; by the other device, takes its 412's head, and the merge lands in
 ;; the archived Note; h.org and h2.org, trashed there, hold their
@@ -2717,6 +2724,176 @@ the server keeps the Note under the Project"
     (techo-sync-forget nfile)
     (techo-sync-forget pfile)))
 
+;;;; A Note's move (slice M3b4a)
+
+(defun techo-e2e-moved-to (file id parent)
+  "Save FILE, Note ID titled Moving, filed under PARENT, nil for the top level."
+  (techo-e2e-write (file-name-nondirectory file)
+                   (if parent (techo-e2e-child-text id parent "Moving")
+                     (concat ":PROPERTIES:\n:ID: " id "\n:TECHO_KIND: note\n"
+                             ":TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                             (techo-e2e-plain-text "Moving"))))
+  (techo-sync-saved file))
+
+(defun techo-e2e-posts-since (count)
+  "Return each move the shell sent since COUNT of `techo-e2e-sent', oldest first."
+  (seq-filter (lambda (s) (and (equal (nth 1 s) "POST") (string-suffix-p "/move" (nth 2 s))))
+              (reverse (seq-take techo-e2e-sent (- (length techo-e2e-sent) count)))))
+
+(defun techo-e2e-file-parent (file)
+  "Return the parent FILE's TECHO_PARENT names, nil for none."
+  (plist-get (plist-get (techo-note-project (techo-e2e-bytes file)) :value) :parent))
+
+(defun techo-e2e-agreed-p (file id)
+  "Return non-nil when FILE's bytes are node ID's agreement and nothing is pending."
+  (let ((record (techo-sync-record id)))
+    (and (equal (plist-get record :agreed-hash)
+                (secure-hash 'sha256 (encode-coding-string (techo-e2e-bytes file) 'utf-8-unix)))
+         (not (techo-sync-pending-p record)) (null (plist-get record :move))
+         (null (plist-get record :stopped)))))
+
+(defun techo-e2e-moves ()
+  "A Note's move made here, on the straightforward answers (slice M3b4a).
+vp.org, vq.org and vw.org, Projects, and vn.org, a Note at the top
+level, made here.  1. vn.org filed under vp.org: one `POST .../move',
+and the other device finds it there.  2. Its answer lost at the proxy:
+the same request, its ID the same, is sent again and replayed, and the
+Note rests under vq.org.  3. The other device trashes vp.org; vn.org
+filed under it is refused (409), kept and said; untrashed, a retry
+sends it with a new ID, and it lands.  4. Refused again under vq.org,
+then re-pointed to vw.org: a retry sends the move to vw.org.  5.
+Refused under vp.org, then cancelled: the file names vw.org again, as
+the server does, and agrees; nothing is sent.  6. vx.org, a Project,
+its create held at the proxy: vn.org filed under it waits, nothing of
+the move on the wire; released, the create lands, then the move.  Then
+the files are forgotten."
+  (let* ((start (float-time)) (stamp (truncate (* 1000 (float-time))))
+         (pid (techo-sync-uuid stamp)) (qid (techo-sync-uuid (1+ stamp)))
+         (wid (techo-sync-uuid (+ 2 stamp))) (nid (techo-sync-uuid (+ 3 stamp)))
+         (xid (techo-sync-uuid (+ 4 stamp)))
+         (pfile (techo-e2e-write "vp.org" (techo-e2e-folder-text pid "project" "Move here")))
+         (qfile (techo-e2e-write "vq.org" (techo-e2e-folder-text qid "project" "Or here")))
+         (wfile (techo-e2e-write "vw.org" (techo-e2e-folder-text wid "project" "Or there")))
+         (xfile (techo-e2e-write "vx.org" (techo-e2e-folder-text xid "project" "Made offline")))
+         (nfile (techo-e2e-write "vn.org" (concat ":PROPERTIES:\n:ID: " nid "\n:TECHO_KIND: note\n"
+                                                  ":TECHO_CONTENT_TYPE: text/org\n:END:\n"
+                                                  (techo-e2e-plain-text "Moving"))))
+         (mark nil) (sent nil) (wire nil))
+    (techo-sync-poll)
+    (techo-e2e-wait)
+    (dolist (file (list pfile qfile wfile nfile)) (techo-e2e-enrol file))
+    (techo-e2e-wait)
+    ;; 1. A move reaches the other device.
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-moved-to nfile nid pid)
+    (techo-e2e-wait)
+    (techo-e2e-check "moves: vn.org filed under vp.org is one move; the other device finds it there"
+      (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/move" 200)))
+           (equal (alist-get 'parent (techo-e2e-node nid)) pid)
+           (equal (plist-get (plist-get (techo-sync-record nid) :base) :parent) pid)
+           (techo-e2e-agreed-p nfile nid))
+      (techo-e2e-since mark) (techo-sync-record nid))
+    ;; 2. A lost answer: the same ID sent again, and replayed.
+    (techo-e2e-control "lose" `((method . "POST") (prefix . ,(concat "/v1/nodes/" nid "/move"))
+                                (seconds . 45)))
+    (setq sent (length techo-e2e-sent))
+    (techo-e2e-moved-to nfile nid qid)
+    (techo-e2e-until "moves: the move sent again is answered" 150
+                     (lambda () (equal (plist-get (plist-get (techo-sync-record nid) :base) :parent)
+                                       qid)))
+    (techo-e2e-wait)
+    (let ((posts (techo-e2e-posts-since sent)) (node (techo-e2e-node nid)))
+      (techo-e2e-check "moves: a lost answer: the same move, its ID the same, sent again and \
+replayed; the Note rests under vq.org"
+        (and (= 2 (length posts)) (equal (nth 5 (car posts)) (nth 5 (cadr posts)))
+             (equal (alist-get 'parent node) qid)
+             (eql (plist-get (plist-get (techo-sync-record nid) :base) :revision)
+                  (alist-get 'revision node))
+             (techo-e2e-agreed-p nfile nid))
+        posts node (techo-sync-record nid)))
+    ;; 3. Refused: the other device trashed the target; retried after the untrash.
+    (techo-e2e-check "moves: the other device trashes vp.org" (eql (techo-e2e-put-away pid "trash") 200))
+    (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+    (techo-e2e-moved-to nfile nid pid)
+    (techo-e2e-wait)
+    (techo-e2e-check "moves: the move into the trashed vp.org is refused, kept and said"
+      (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/move" 409)))
+           (eq (plist-get (plist-get (techo-sync-record nid) :move) :state) 'refused)
+           (equal (techo-e2e-file-parent nfile) pid)
+           (= 1 (techo-e2e-told start "vn.org" " was not moved under ")))
+      (techo-e2e-since mark) (techo-sync-record nid))
+    (techo-e2e-check "moves: the other device untrashes vp.org" (eql (techo-e2e-put-away pid "untrash") 200))
+    (techo-sync-retry nfile)
+    (techo-e2e-wait)
+    (let ((posts (techo-e2e-posts-since sent)))
+      (techo-e2e-check "moves: retried, the move goes again with a new ID, and lands"
+        (and (equal (cdr (techo-e2e-since mark)) '(("POST" "/v1/nodes/ID/move" 200)))
+             (= 2 (length posts)) (not (equal (nth 5 (car posts)) (nth 5 (cadr posts))))
+             (equal (alist-get 'parent (techo-e2e-node nid)) pid)
+             (techo-e2e-agreed-p nfile nid))
+        posts (techo-e2e-since mark) (techo-sync-record nid)))
+    ;; 4. Refused, re-pointed, retried: the move goes to the new parent.
+    (techo-e2e-check "moves: the other device trashes vq.org" (eql (techo-e2e-put-away qid "trash") 200))
+    (setq mark (techo-e2e-mark) sent (length techo-e2e-sent))
+    (techo-e2e-moved-to nfile nid qid)
+    (techo-e2e-wait)
+    (techo-e2e-moved-to nfile nid wid)
+    (techo-e2e-wait)
+    (techo-sync-retry nfile)
+    (techo-e2e-wait)
+    (let ((posts (techo-e2e-posts-since sent)))
+      (techo-e2e-check "moves: refused, re-pointed to vw.org and retried, the move goes to vw.org"
+        (and (equal (techo-e2e-since mark) '(("POST" "/v1/nodes/ID/move" 409)
+                                             ("POST" "/v1/nodes/ID/move" 200)))
+             (equal (mapcar (lambda (p) (nth 2 p)) posts)
+                    (list (concat "/v1/nodes/" nid "/move") (concat "/v1/nodes/" nid "/move")))
+             (equal (alist-get 'parent (techo-e2e-node nid)) wid)
+             (techo-e2e-agreed-p nfile nid))
+        posts (techo-e2e-since mark) (techo-sync-record nid)))
+    (techo-e2e-check "moves: the other device untrashes vq.org" (eql (techo-e2e-put-away qid "untrash") 200))
+    ;; 5. Refused, then cancelled: the file and the server agree.
+    (techo-e2e-check "moves: the other device trashes vp.org again"
+      (eql (techo-e2e-put-away pid "trash") 200))
+    (techo-e2e-moved-to nfile nid pid)
+    (techo-e2e-wait)
+    (setq mark (techo-e2e-mark))
+    (techo-sync-cancel nfile)
+    (techo-e2e-wait)
+    (techo-e2e-check "moves: a refused move cancelled: the file names vw.org again, as the server \
+does, and agrees; nothing sent"
+      (and (null (techo-e2e-since mark))
+           (equal (techo-e2e-file-parent nfile) wid)
+           (equal (alist-get 'parent (techo-e2e-node nid)) wid)
+           (equal (plist-get (plist-get (techo-sync-record nid) :base) :parent) wid)
+           (equal (plist-get (techo-sync-record nid) :agreed-hash)
+                  (secure-hash 'sha256 (encode-coding-string (techo-e2e-bytes nfile) 'utf-8-unix)))
+           (= 1 (techo-e2e-told start "vn.org" "'s move is cancelled")))
+      (techo-e2e-since mark) (techo-sync-record nid) (techo-e2e-bytes nfile))
+    (techo-e2e-check "moves: the other device untrashes vp.org again"
+      (eql (techo-e2e-put-away pid "untrash") 200))
+    ;; 6. A move into a Project made offline waits for its create.
+    (setq mark (techo-e2e-mark) wire (techo-e2e-wire))
+    (techo-e2e-control "hold" `((method . "PUT") (prefix . ,(concat "/v1/nodes/" xid))))
+    (techo-e2e-enrol xfile)
+    (techo-e2e-moved-to nfile nid xid)
+    (techo-e2e-check "moves: the move into vx.org waits on its create, naming it"
+      (and (eq (techo-sync-held (techo-sync-record nid)) 'waiting)
+           (equal (techo-sync--waits-on (techo-sync-record nid)) xid)
+           (= 1 (techo-e2e-told start "vn.org" "'s move waits: Made offline .*, its new parent")))
+      (techo-sync-record nid))
+    (techo-e2e-check "moves: nothing of the move reaches the proxy while vx.org's create is held"
+      (cl-notany (lambda (e) (string-search (concat nid "/move") (aref e 1)))
+                 (alist-get 'entries (techo-e2e-control "wire" `((since . ,wire)))))
+      (techo-e2e-control "wire" `((since . ,wire))))
+    (techo-e2e-control "release")
+    (techo-e2e-wait)
+    (techo-e2e-check "moves: released, vx.org's create lands, then the move"
+      (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 201) ("POST" "/v1/nodes/ID/move" 200)))
+           (equal (alist-get 'parent (techo-e2e-node nid)) xid)
+           (techo-e2e-agreed-p nfile nid))
+      (techo-e2e-since mark) (techo-sync-record nid))
+    (dolist (file (list nfile xfile wfile qfile pfile)) (techo-sync-forget file))))
+
 ;;;; The restore mark: a real techo restore
 
 (defun techo-e2e-append (name line)
@@ -3501,6 +3678,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-folders)
     (techo-e2e-parents)
     (techo-e2e-moved-elsewhere)
+    (techo-e2e-moves)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)

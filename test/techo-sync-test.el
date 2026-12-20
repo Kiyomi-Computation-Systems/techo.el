@@ -9977,7 +9977,7 @@ The node is as it is now, past the item's own revision."
     (let ((item (techo-sync-test-item 1 techo-sync-test-id 3)))
       (setf (alist-get 'revision item) 2)
       (techo-sync-test-reply (techo-sync-test-items item)))
-    (should (equal (techo-sync-test-behind) '(:revision 3 :why "the Note is stopped")))))
+    (should (equal (techo-sync-test-behind) '(:revision 3 :why "the Note is stopped" :parent nil)))))
 
 (ert-deftest techo-sync-test-a-held-note-behind-is-told-at-the-poll-and-not-read ()
   "A Note behind, stopped or in two files, is told so as the poll judges it.
@@ -12447,7 +12447,7 @@ too, and nothing is read or written.  As
             (should (equal (list (techo-sync-test-behind) (techo-sync-test-bytes "n.org")
                                  (with-current-buffer buffer (buffer-modified-p))
                                  techo-sync-test-wire)
-                           (list (list :revision 2 :why techo-sync-test-edited-words)
+                           (list (list :revision 2 :why techo-sync-test-edited-words :parent nil)
                                  bytes t nil))))
         (techo-sync-test-kill buffer)))))
 
@@ -12481,7 +12481,7 @@ behind for the edits, and nothing is read or written.  As
             (techo-sync-test-reply (techo-sync-test-page 2 2))
             (should (equal (list (techo-sync-test-behind) (techo-sync-test-bytes "n.org")
                                  techo-sync-test-wire)
-                           (list (list :revision 2 :why techo-sync-test-edited-words)
+                           (list (list :revision 2 :why techo-sync-test-edited-words :parent nil)
                                  bytes nil))))
         (techo-sync-test-kill buffer)))))
 
@@ -19039,10 +19039,13 @@ parent sent.  A save under that parent is taken, and goes."
     (should (equal (alist-get 'parent (techo-sync-test-body (techo-sync-test-request)))
                    techo-sync-test-parent))))
 
-(ert-deftest techo-sync-test-a-parent-changed-once-the-create-left-is-not-taken ()
-  "A save naming another parent once the create was frozen or made is not taken.
-That is a move, not built yet: nothing is sent, the latest save stays
-the one taken, and the person is told."
+(ert-deftest techo-sync-test-a-parent-changed-while-the-create-is-out-is-not-taken ()
+  "A save naming another parent while the create is frozen is not taken.
+The node may be made under the parent the create sent, and only a node
+the server holds is moved: nothing is sent, the latest save stays the
+one taken, and the person is told.  Once the create is answered, a save
+naming another parent is a move (slice M3b4a): its edit goes, then the
+move, and nothing more is told."
   (techo-sync-test-session
     (techo-sync-test-project-created)
     (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
@@ -19053,8 +19056,14 @@ the one taken, and the person is told."
       (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-child-node 1)))
       (techo-sync-test-save (techo-sync-test-child-text nil "* bread\n"))
       (should (equal (list (plist-get (plist-get (techo-sync-test-record) :save) :body)
-                           techo-sync-test-wire (techo-sync-test-told "was not sent: its TECHO_PARENT"))
-                     (list "* apples\n" nil 2))))))
+                           (techo-sync-test-put-of (techo-sync-test-request))
+                           (techo-sync-test-told "was not sent: its TECHO_PARENT"))
+                     (list "* bread\n" (list "\"1\"" techo-sync-test-m0 "* bread\n") 1)))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-child-node 2 nil '((body . "* bread\n")))))
+      (should (equal (techo-sync-test-move-of (techo-sync-test-request))
+                     (list "POST" (techo-sync-test-move-url) "\"2\"" techo-sync-test-m0
+                           '((parent . :null))))))))
 
 (ert-deftest techo-sync-test-enrolment-sends-a-file-with-its-drawer-at-once ()
   "O1: a file with its drawer, enrolled with no unsaved edits, goes at once.
@@ -19185,26 +19194,33 @@ return why the merge waits."
                  (list 'merging bytes puts)))
   (plist-get (techo-sync-test-record) :apply-held)))
 
-(ert-deftest techo-sync-test-a-merge-never-takes-a-save-whose-parent-moved ()
-  "A merge waiting to be written never takes a file whose parent moved (R1).
+(ert-deftest techo-sync-test-a-merge-keeps-a-parent-saved-while-it-waited ()
+  "A merge waiting to be written keeps the parent the person saved meanwhile (R1).
 The person filed n.org under q.org and added a line while its merge
-waited: that save was not taken, and they were told nothing was sent.
-The merge, made again from the file, waits too, for the same reason:
-nothing is sent, the file keeps their line, and so it does when the
-server's next revision comes by the feed.  The line put back and
-saved, the merge goes."
+waited: the save is taken, a move asked for (slice M3b4a), and nothing
+says it was not sent.  The merge, made again from the file, keeps their
+line: written, its edit goes, a replace with no parent; then the move."
   (techo-sync-test-session
     (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
-    (let ((bytes (techo-sync-test-merging-then-saved
-                  (techo-sync-test-child-text techo-sync-test-other-parent
-                                              "* APPLES\n* pears\n* plums\n* figs\n* limes\n* NEW\n"))))
-      (should (= 1 (techo-sync-test-told "was not sent: its TECHO_PARENT")))
-      (should (string-search "TECHO_PARENT" (techo-sync-test-merge-held-on bytes))))
-    (techo-sync-test-save (techo-sync-test-text nil "* APPLES\n* pears\n* plums\n* figs\n* limes\n* NEW\n"))
+    (techo-sync-test-merging-then-saved
+     (techo-sync-test-child-text techo-sync-test-other-parent
+                                 "* APPLES\n* pears\n* plums\n* figs\n* limes\n* NEW\n"))
+    (should (= 0 (techo-sync-test-told "was not sent: its TECHO_PARENT")))
     (techo-sync-poll)
-    (let ((put (seq-find (lambda (e) (equal (plist-get (car e) :method) "PUT")) techo-sync-test-wire)))
-      (should (equal (alist-get 'body (techo-sync-test-body (car put)))
-                     "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n* NEW\n")))))
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (techo-sync-test-child-text techo-sync-test-other-parent
+                                               "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n* NEW\n")))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (list (techo-sync-test-put-of put) (assq 'parent (techo-sync-test-body put)))
+                     (list (list "\"2\"" techo-sync-test-m0
+                                 "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n* NEW\n")
+                           nil)))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 3
+                                                        `((body . ,(alist-get 'body (techo-sync-test-body put))))))))
+    (should (equal (techo-sync-test-move-of (techo-sync-test-request))
+                   (list "POST" (techo-sync-test-move-url) "\"3\"" techo-sync-test-m0
+                         `((parent . ,techo-sync-test-other-parent)))))))
 
 (ert-deftest techo-sync-test-a-merge-never-takes-a-save-whose-kind-changed ()
   "A merge waiting to be written never takes a file whose kind was edited (M3b2).
@@ -19435,17 +19451,18 @@ agrees; nothing is sent."
 
 (ert-deftest techo-sync-test-the-feed-never-writes-a-move-over-the-person-s-line ()
   "A move from the feed is held while the file names a parent the person chose.
-The person filed n.org under q.org and saved: not taken, a move not
-built yet.  The server then moves it under p.org: the file is not the
-agreed bytes, so nothing is written, read or sent; the Note is behind,
-the person's line and their local line kept."
+The person filed n.org under q.org and saved: a move, refused, so kept
+\(slice M3b4a).  The server then moves it under p.org: a move of the
+Note's own is to be made, so nothing is written, read or sent; the Note
+is behind, the person's line and their local line kept."
   (techo-sync-test-session
     (techo-sync-test-project-created)
     (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
     (techo-sync-test-created)
     (techo-sync-test-save (techo-sync-test-with-custom
                            (techo-sync-test-child-text techo-sync-test-other-parent)))
-    (should (= 1 (techo-sync-test-told "was not sent: its TECHO_PARENT")))
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (should (eq (techo-sync-test-move-state) 'refused))
     (let ((bytes (techo-sync-test-bytes "n.org")))
       (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2 "move"
                                                     `((parent . ,techo-sync-test-parent)
@@ -19454,8 +19471,7 @@ the person's line and their local line kept."
                            (plist-get (plist-get (techo-sync-test-record) :base) :revision)
                            (techo-sync-test-behind :revision) techo-sync-test-wire)
                      (list bytes 1 2 nil)))
-      (should (string-search "changed on disk since its last agreement"
-                             (techo-sync-test-behind :why))))))
+      (should (string-search "local edit" (techo-sync-test-behind :why))))))
 
 (ert-deftest techo-sync-test-an-upper-case-parent-is-its-node-and-its-line-stays ()
   "A TECHO_PARENT in upper case names the Project its lower case does.
@@ -19531,10 +19547,12 @@ it was."
 (ert-deftest techo-sync-test-a-moved-head-waits-while-the-person-s-own-parent-is-pending ()
   "A moved head is not taken over a TECHO_PARENT the person changed (M3b3a's rule).
 While the head is read after a 412, the person files n.org under q.org
-and saves: not taken, a move not built yet.  The head, moved under
-p.org, is decided, but the merge made again from the file waits:
-nothing takes their line away, and nothing is sent.  The line put back
-and saved, the merge goes, and the file's line follows the server."
+and saves: taken, a move asked for (slice M3b4a).  The head, moved
+under p.org, is a third parent: both moved it, M3b4b's review
+`parent'.  The Note stops, in words naming both; nothing is written or
+sent, and the file keeps their line.  The line put back and saved, a
+resume reads the head again: the merge goes, the file's line following
+the server, and no move is sent."
   (techo-sync-test-session
     (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
     (techo-sync-test-project-created)
@@ -19542,22 +19560,26 @@ and saved, the merge goes, and the file's line follows the server."
     (techo-sync-test-refused-412 "* APPLES\n* pears\n* plums\n* figs\n* limes\n")
     (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-other-parent
                                                       "* APPLES\n* pears\n* plums\n* figs\n* limes\n"))
-    (should (= 1 (techo-sync-test-told "was not sent: its TECHO_PARENT")))
+    (should (= 0 (techo-sync-test-told "was not sent: its TECHO_PARENT")))
     (let ((bytes (techo-sync-test-bytes "n.org")) (puts (length (techo-sync-test-puts-sent))))
       (techo-sync-test-head-read 2 `((parent . ,techo-sync-test-parent)
                                      (body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
       (let ((record (techo-sync-test-record)))
         (should (equal (list (plist-get record :state) (techo-sync-test-bytes "n.org")
                              (length (techo-sync-test-puts-sent)) techo-sync-test-wire)
-                       (list 'merging bytes puts nil)))
-        (should (string-search "TECHO_PARENT" (plist-get record :apply-held))))
+                       (list 'handoff bytes puts nil)))
+        (should (techo-sync-test-said "on the server, and its TECHO_PARENT puts it under"
+                                      (plist-get record :stopped))))
       (techo-sync-test-save (techo-sync-test-text nil "* APPLES\n* pears\n* plums\n* figs\n* limes\n"))
-      (techo-sync-push)
+      (techo-sync-resume "n.org")
+      (techo-sync-test-head-read 2 `((parent . ,techo-sync-test-parent)
+                                     (body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
       (should (equal (list (techo-sync-test-bytes "n.org")
-                           (alist-get 'body (techo-sync-test-body (techo-sync-test-request))))
+                           (alist-get 'body (techo-sync-test-body (techo-sync-test-request)))
+                           (techo-sync-test-moves-sent))
                      (list (techo-sync-test-child-text techo-sync-test-parent
                                                        "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")
-                           "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n"))))))
+                           "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n" nil))))))
 
 (ert-deftest techo-sync-test-a-create-found-landed-and-moved-is-taken ()
   "A create found landed, its head under another parent since, is taken (M3b3b).
@@ -19692,12 +19714,12 @@ head's, goes once on the head's revision, with no parent."
 
 (ert-deftest techo-sync-test-the-feed-takes-a-line-the-person-set-where-the-server-moves-it ()
   "Person first: a line the person set, then a move there, is taken (round 2).
-At rest, the person files n.org under p.org and saves: not taken, a
-move not built.  The server then moves it under p.org too: the person's
-line and the server agree, and the rest of the file is what was agreed,
-so the feed writes the moved node into it, the line and the local line
-kept, and the file's bytes are agreed.  Nothing is read or sent; a
-later save of content goes on the moved node."
+At rest, the person files n.org under p.org and saves: a move (slice
+M3b4a).  The server moved it under p.org first: the move's 412, and a
+resume reads the head, there already: the person's line and the server
+agree, the move is done and not sent again, the line and the local line
+kept, and the file's bytes are agreed.  A later save of content goes
+on the moved node."
   (techo-sync-test-session
     (techo-sync-test-project-created)
     (techo-sync-test-created)
@@ -19705,22 +19727,26 @@ later save of content goes on the moved node."
       (techo-sync-test-save (techo-sync-test-with-custom
                              (string-replace "][Winter edition]]" "][my own words]]"
                                              (techo-sync-test-child-text techo-sync-test-parent))))
-      (should (= 1 (techo-sync-test-told "was not sent: its TECHO_PARENT")))
-      (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2 "move"
-                                                    `((parent . ,techo-sync-test-parent)
-                                                      (snapshot . 1))))
+      ;; A move (slice M3b4a); the server moved it there first: a 412,
+      ;; and a resume reads the head, there already.
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (techo-sync-resume "n.org")
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m0
+                              (techo-sync-test-answer 200 (techo-sync-test-child-node 2))))
       (let ((bytes (techo-sync-test-bytes "n.org")) (record (techo-sync-test-record)))
         (should (equal (list (techo-sync-test-parent-line bytes)
                              (and (string-search ":CUSTOM: mine\n" bytes) t)
                              (plist-get (plist-get record :base) :revision)
                              (plist-get (plist-get record :base) :parent)
                              (techo-sync-test-agreed-as-it-is) (techo-sync-test-behind)
-                             techo-sync-test-wire)
-                       (list line t 2 techo-sync-test-parent t nil nil)))
+                             techo-sync-test-wire (techo-sync-test-moves-sent))
+                       (list line t 2 techo-sync-test-parent t nil nil
+                             (list techo-sync-test-parent))))
         (techo-sync-test-save (string-replace "* apples\n" "* bread\n" bytes))
         (should (equal (list (techo-sync-test-told "was not sent: its TECHO_PARENT")
                              (techo-sync-test-header (techo-sync-test-request) "If-Match"))
-                       (list 1 "\"2\"")))))))
+                       (list 0 "\"2\"")))))))
 
 (ert-deftest techo-sync-test-a-line-set-where-the-feed-showed-the-move-is-taken ()
   "Server first: a move the feed showed, then the person's line there, is taken.
@@ -19758,27 +19784,20 @@ sent, nothing behind."
                              techo-sync-test-parent t nil 0 nil)))))))
 
 (ert-deftest techo-sync-test-a-line-set-where-the-server-moves-it-with-an-edit-is-held-truly ()
-  "The person's line where the server moves it, with an edit of theirs: held.
-The file is not what was agreed but for its line, so nothing is
-written over the edit; the words say to save an edit, which is sent,
-and it is: the save is taken now, for the feed showed the node under
-that parent.  Its 412 reads the head, under p.org, and the merge goes
-once, the line kept."
+  "The person's line where the server moves it, with an edit of theirs: merged.
+The person files n.org under p.org with an edit: the edit goes first,
+the move after it (slice M3b4a).  The server moved it under p.org with
+an edit of its own: the edit's 412 reads the head, under p.org, and the
+merge goes once, the line kept; the move is done, and never sent."
   (techo-sync-test-session
     (techo-sync-test-project-created)
     (techo-sync-test-created-with techo-sync-test-fruit)
     (let ((mine (techo-sync-test-child-text techo-sync-test-parent
-                                            "* APPLES\n* pears\n* plums\n* figs\n* limes\n")))
+                                            "* APPLES\n* pears\n* plums\n* figs\n* limes\n"))
+          (sent (length techo-sync-test-sent)))
       (techo-sync-test-save mine)
-      (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2 "update"
-                                                    `((parent . ,techo-sync-test-parent))))
-      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-behind :revision)
-                           techo-sync-test-wire)
-                     (list mine 2 nil)))
-      (should (string-search "save an edit of it, which is sent" (techo-sync-test-behind :why)))
-      (let ((sent (length techo-sync-test-sent)))
-        (techo-sync-test-save mine)
-        (should (= 1 (techo-sync-test-told "was not sent: its TECHO_PARENT")))
+      (progn
+        (should (= 0 (techo-sync-test-told "was not sent: its TECHO_PARENT")))
         (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
         (techo-sync-test-head-read 2 `((parent . ,techo-sync-test-parent)
                                        (body . "* apples\n* pears\n* PLUMS\n* figs\n* limes\n")))
@@ -19789,7 +19808,13 @@ once, the line kept."
                               techo-sync-test-parent "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")
                              (list "\"2\"" techo-sync-test-m0
                                    "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")
-                             2)))))))
+                             2)))
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                200 (techo-sync-test-child-node
+                                     3 nil '((body . "* APPLES\n* pears\n* PLUMS\n* figs\n* limes\n")))))
+        (should (equal (list techo-sync-test-wire (techo-sync-test-moves-sent)
+                             (plist-get (techo-sync-test-record) :move))
+                       '(nil nil nil)))))))
 
 (defun techo-sync-test-earlier-handoff ()
   "Stop n.org in `handoff' as a build before slice M3b3b did, for a moved head.
@@ -19840,11 +19865,12 @@ node, and the file's TECHO_PARENT follows.  Nothing stops."
   "A hand-off resumed whose head still cannot be taken sends nothing (round 2).
 The person files n.org under p.org, where its head was read, and
 saves: taken, for the head is there.  The other device has moved it
-under q.org since: the head read again is decided, but the merge made
-from the file waits on the person's line, which names neither: nothing
-is sent, the line kept, the words naming the parent the head just read
-is under.  Decided by the earlier build's rule, the same head hands off
-again: one read, no write, the stop naming that parent."
+under q.org since: the head read again is a third parent against the
+person's line, which names neither (slice M3b4a: their save asks for a
+move to p.org), M3b4b's review `parent': nothing is sent, the line
+kept, the Note handed off again, the words naming the parent the head
+just read is under.  So with the earlier build's rule: one read, no
+write, the stop naming that parent."
   (dolist (rule '(now earlier))
     (techo-sync-test-session
       (techo-sync-test-spring-created)
@@ -19866,29 +19892,31 @@ again: one read, no write, the stop naming that parent."
             (should (equal (list rule (plist-get record :state) (length (techo-sync-test-puts-since sent))
                                  (length (nthcdr sent techo-sync-test-sent))
                                  (techo-sync-test-bytes "n.org") techo-sync-test-wire)
-                           (list rule (if (eq rule 'now) 'merging 'handoff) 0 1 mine nil)))
+                           (list rule 'handoff 0 1 mine nil)))
             (should (techo-sync-test-said "under Spring on the server"
-                                          (if (eq rule 'now) (plist-get record :apply-held)
-                                            (plist-get record :stopped))))))))))
+                                          (plist-get record :stopped)))))))))
 
 (ert-deftest techo-sync-test-a-third-parent-in-review-names-the-server-s ()
-  "In review on a head moved under p.org, a save naming q.org names p.org.
-Not taken: a move of the person's own.  The words name the parent the
-node has on the server, the review's, not the one its base had."
+  "In review on a head moved under p.org, a file naming q.org names p.org.
+The save is taken, a move of the person's own (slice M3b4a); keeping
+the file is refused, both moved it (M3b4b's review `parent'), in words
+naming the parent the node has on the server, the review's, not the
+one its base had.  Nothing is sent."
   (techo-sync-test-session
     (techo-sync-test-spring-created)
     (techo-sync-test-moved-review)
     (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-other-parent
                                                       "* MINE\n* pears\n* plums\n* figs\n* limes\n"))
-    (let ((told (techo-sync-test-logged "was not sent: its TECHO_PARENT")))
-      (should (equal (list (techo-sync-test-told "was not sent: its TECHO_PARENT")
-                           (and (string-search "names Spring" told) t)
-                           (and (string-search "under Winter edition on the server" told) t)
-                           (and (string-search "top level" told) t))
-                     '(1 t t nil))))
+    (should (= 0 (techo-sync-test-told "was not sent: its TECHO_PARENT")))
     (techo-sync-resolve "n.org")
-    (should (equal (list (plist-get (techo-sync-test-record) :state) (techo-sync-test-puts))
-                   '(review nil)))))
+    (let ((told (techo-sync-test-logged "cannot be resolved keeping")))
+      (should (equal (list (and (string-search "names Spring" told) t)
+                           (and (string-search "moved under Winter edition" told) t)
+                           (and (string-search "top level" told) t))
+                     '(t t nil))))
+    (should (equal (list (plist-get (techo-sync-test-record) :state) (techo-sync-test-puts)
+                         (techo-sync-test-moves-sent))
+                   '(review nil nil)))))
 
 ;; A parent the feed showed is the newest it showed (M3b3b's second review).
 
@@ -19909,18 +19937,974 @@ A buffer holds unsaved edits while both items come, so each falls behind."
 
 (ert-deftest techo-sync-test-a-move-back-is-the-parent-the-feed-showed ()
   "A Note moved elsewhere and back is behind under its newest parent.
-A save naming the parent it left is then a move of the person's own:
-not taken, nothing sent, the file as it was saved."
+A save naming the parent it left is then a move of the person's own
+\(slice M3b4a), sent on the base it has, the file as it was saved; its
+edit goes first."
   (techo-sync-test-session
     (techo-sync-test-moved-there-and-back)
     (should (equal (techo-sync-test-behind :revision) 3))
     (should-not (equal (techo-sync-test-behind :parent) techo-sync-test-parent))
-    (let ((sent (length techo-sync-test-sent))
-          (mine (techo-sync-test-child-text techo-sync-test-parent "* bread\n")))
+    (let ((mine (techo-sync-test-child-text techo-sync-test-parent)))
       (techo-sync-test-save mine)
-      (should-not (techo-sync-test-puts-since sent))
+      (should (equal (list (techo-sync-test-move-of (techo-sync-test-request))
+                           (techo-sync-test-bytes "n.org"))
+                     (list (list "POST" (techo-sync-test-move-url) "\"1\"" techo-sync-test-m0
+                                 `((parent . ,techo-sync-test-parent)))
+                           mine))))))
+
+;;;; A Note's move (slice M3b4a)
+
+(defun techo-sync-test-move-node (revision &optional parent fields)
+  "Return n.org's node at REVISION under PARENT, as in a move's 200: no body.
+PARENT nil is the top level; FIELDS, an alist, change it."
+  (assq-delete-all 'body (techo-sync-test-node techo-sync-test-id revision
+                                               (cons (cons 'parent (or parent :null)) fields))))
+
+(defun techo-sync-test-move-of (request)
+  "Return REQUEST, a move, as (METHOD URL IF-MATCH MARK BODY)."
+  (list (plist-get request :method) (plist-get request :url)
+        (techo-sync-test-header request "If-Match") (techo-sync-test-header request "Techo-Mark")
+        (techo-sync-test-body request)))
+
+(defun techo-sync-test-move-url ()
+  "Return the URL of n.org's move."
+  (concat (techo-sync-test-node-url) "/move"))
+
+(defun techo-sync-test-filed (&optional parent body)
+  "Save n.org, made already, filed under PARENT, p.org by default, with BODY.
+Return the request then on the wire, or nil."
+  (techo-sync-test-save (techo-sync-test-child-text (or parent techo-sync-test-parent) body))
+  (car (car techo-sync-test-wire)))
+
+(defun techo-sync-test-move-state ()
+  "Return the state of n.org's move record, or nil when it has none."
+  (plist-get (plist-get (techo-sync-test-record) :move) :state))
+
+(defun techo-sync-test-moves-sent ()
+  "Return each move the fake took, as its body's parent, oldest first."
+  (mapcar (lambda (r) (alist-get 'parent (techo-sync-test-body r)))
+          (seq-filter (lambda (r) (string-suffix-p "/move" (plist-get r :url)))
+                      techo-sync-test-sent)))
+
+(ert-deftest techo-sync-test-a-move-is-sent-and-its-200-moves-the-base ()
+  "A TECHO_PARENT changed on a Note the server holds is a move (slice M3b4a).
+The queue table runs it: `POST .../move' with `{\"parent\": P}', `If-Match'
+the base's revision, a request ID and the base's mark.  Its 200 moves
+the base: the revision and the parent, nothing else; the file already
+names the parent, so nothing is written, and the file agrees: its
+move record is gone, and a feed write is no longer held for it."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-created)
+    (let* ((base (plist-get (techo-sync-test-record) :base))
+           (move (techo-sync-test-filed)))
+      (should (equal (techo-sync-test-move-of move)
+                     (list "POST" (techo-sync-test-move-url) "\"1\"" techo-sync-test-m0
+                           `((parent . ,techo-sync-test-parent)))))
+      (should (string-match-p "\\`[0-9a-f-]\\{36\\}\\'" (techo-sync-test-rid move)))
+      (should (eq (techo-sync-test-move-state) 'out))
+      (should (techo-sync-local-edit-p (techo-sync-test-record)))
+      (let ((bytes (techo-sync-test-bytes "n.org")))
+        (techo-sync-test-reply (techo-sync-test-marked
+                                techo-sync-test-m0
+                                (techo-sync-test-echoed
+                                 200 (techo-sync-test-move-node 2 techo-sync-test-parent))))
+        (let ((record (techo-sync-test-record)))
+          (should (equal (plist-get record :base)
+                         (thread-first (copy-sequence base) (plist-put :revision 2)
+                                       (plist-put :parent techo-sync-test-parent))))
+          (should (equal (list (plist-get record :move) (plist-get record :state)
+                               (techo-sync-test-bytes "n.org") techo-sync-test-wire
+                               (plist-get record :agreed-hash) (plist-get record :stopped))
+                         (list nil 'idle bytes nil (plist-get record :hash) nil)))
+          (should-not (techo-sync-local-edit-p record)))))))
+
+(ert-deftest techo-sync-test-content-goes-before-the-move-and-after-it ()
+  "The hand-over both ways: content, then the move, then content saved meanwhile.
+A save that edits the body and the parent queues the content slot, then
+the move (body-contract.md): the PUT goes first; only once the upload
+rests with nothing given up does the queue table take the move, on the
+revision the PUT made.  A save while the move is out is kept and not
+sent; once the move is answered the upload takes the base back and
+sends it, `If-Match' the revision the move made."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-created)
+    (let ((put (techo-sync-test-filed nil "* bread\n")))
+      (should (equal (list (plist-get put :method) (techo-sync-test-put-of put)
+                           (assq 'parent (techo-sync-test-body put)))
+                     (list "PUT" (list "\"1\"" techo-sync-test-m0 "* bread\n") nil)))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-child-node 2 nil '((parent . :null)
+                                                                      (body . "* bread\n")))))
+      (let ((move (techo-sync-test-request)))
+        (should (equal (techo-sync-test-move-of move)
+                       (list "POST" (techo-sync-test-move-url) "\"2\"" techo-sync-test-m0
+                             `((parent . ,techo-sync-test-parent)))))
+        (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent "* rye\n"))
+        (should (equal (length techo-sync-test-wire) 1))
+        (should (equal (plist-get (plist-get (techo-sync-test-record) :save) :body) "* rye\n"))
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                200 (techo-sync-test-move-node 3 techo-sync-test-parent)))
+        (let ((put (techo-sync-test-request)))
+          (should (equal (techo-sync-test-put-of put) (list "\"3\"" techo-sync-test-m0 "* rye\n")))
+          (should-not (assq 'parent (techo-sync-test-body put))))
+        (should (equal (techo-sync-test-moves-sent) (list techo-sync-test-parent)))))))
+
+(defun techo-sync-test-moved-note ()
+  "Make p.org and n.org at the top level, then file n.org under p.org.
+The move is then out.
+Return the move."
+  (techo-sync-test-project-created)
+  (techo-sync-test-created)
+  (techo-sync-test-filed))
+
+(ert-deftest techo-sync-test-a-move-replayed-at-its-revision-is-adopted ()
+  "A replay of the move at the revision it made is adopted, as a 200 is."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply
+     (lambda (request)
+       (techo-sync-test-answer
+        200 `((seq . 4) (op . "move") (id . ,techo-sync-test-id) (revision . 2)
+              (request . ,(techo-sync-test-rid request))
+              (node . ,(techo-sync-test-move-node 2 techo-sync-test-parent)))
+        (techo-sync-test-rid request) '("techo-replayed" . "true"))))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get (plist-get record :base) :revision)
+                           (plist-get (plist-get record :base) :parent)
+                           (plist-get (plist-get record :base) :body)
+                           (plist-get record :move) (plist-get record :stopped))
+                     (list 2 techo-sync-test-parent "* apples\n" nil nil))))))
+
+(ert-deftest techo-sync-test-a-move-unanswered-goes-again-with-its-id ()
+  "A move with no answer is sent again, the same request with the same ID.
+Then its replay is adopted."
+  (techo-sync-test-session
+    (let* ((move (techo-sync-test-moved-note)))
+      (techo-sync-test-reply '(:error timeout))
+      (let ((again (techo-sync-test-request)))
+        (should (equal (list (techo-sync-test-move-of again) (techo-sync-test-rid again))
+                       (list (techo-sync-test-move-of move) (techo-sync-test-rid move))))
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                200 (techo-sync-test-move-node 2 techo-sync-test-parent)))
+        (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :parent)
+                             (techo-sync-test-move-state))
+                       (list techo-sync-test-parent nil)))))))
+
+(ert-deftest techo-sync-test-a-move-refused-is-kept-and-retried-with-a-new-id ()
+  "A move's 409, whatever its code, is Refused: kept, said, sent again by retry.
+Nothing more is sent by itself, its content saves are kept, and the
+file keeps the person's line.  `techo-sync-retry' sends it again with
+a new request ID; its 200 moves the base."
+  (techo-sync-test-session
+    (let ((move (techo-sync-test-moved-note)) (bytes nil))
+      (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+      (setq bytes (techo-sync-test-bytes "n.org"))
+      (should (equal (list (techo-sync-test-move-state) techo-sync-test-wire
+                           (plist-get (plist-get (techo-sync-test-record) :base) :parent)
+                           (plist-get (techo-sync-test-record) :stopped))
+                     (list 'refused nil nil nil)))
+      (should (techo-sync-test-told "was not moved under Winter edition: the server refused it"))
+      (techo-sync-push)
       (should-not techo-sync-test-wire)
-      (should (equal (techo-sync-test-bytes "n.org") mine)))))
+      (techo-sync-retry "n.org")
+      (let ((again (techo-sync-test-request)))
+        (should (equal (techo-sync-test-move-of again) (techo-sync-test-move-of move)))
+        (should-not (equal (techo-sync-test-rid again) (techo-sync-test-rid move)))
+        (techo-sync-test-reply (techo-sync-test-echoed
+                                200 (techo-sync-test-move-node 2 techo-sync-test-parent))))
+      (should (equal (list (plist-get (plist-get (techo-sync-test-record) :base) :parent)
+                           (techo-sync-test-move-state) (techo-sync-test-bytes "n.org"))
+                     (list techo-sync-test-parent nil bytes))))))
+
+(ert-deftest techo-sync-test-a-move-404-is-dead ()
+  "A move's 404 is Dead, as any write's: the Note stops, and nothing more is sent."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 404 '((code . "not_found"))))
+    (should (equal (list (techo-sync-test-move-state) techo-sync-test-wire)
+                   (list 'dead nil)))
+    (should (techo-sync-test-said "gone on the server" (plist-get (techo-sync-test-record) :stopped)))
+    (techo-sync-resume "n.org")
+    (should-not techo-sync-test-wire)
+    (should (plist-get (techo-sync-test-record) :stopped))))
+
+(ert-deftest techo-sync-test-a-move-s-412-stops-and-a-resume-reads-again ()
+  "A move's 412 stops the Note (M3b4b's read); a resume reads the head and decides.
+Nothing more is sent at the 412, and the file keeps its line.  The
+resume reads the node: the head, edited elsewhere, under the parent the
+move was sent from, is merged by the upload's Decide, and the move goes
+again on the head's revision."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+    (should (equal (list (techo-sync-test-move-state) techo-sync-test-wire)
+                   (list 'read nil)))
+    (should (plist-get (techo-sync-test-record) :stopped))
+    (should (equal (techo-sync-test-bytes "n.org")
+                   (techo-sync-test-child-text techo-sync-test-parent)))
+    (techo-sync-resume "n.org")
+    (techo-sync-test-head-read 2 nil)
+    ;; The head's edit is merged into the file, which keeps its line, and
+    ;; goes first; then the move, on the revision that edit made.
+    (should (equal (techo-sync-test-parent-line (techo-sync-test-bytes "n.org"))
+                   (techo-sync-test-parent-line (techo-sync-test-child-text techo-sync-test-parent))))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (car (techo-sync-test-put-of put)) "\"2\""))
+      (should-not (assq 'parent (techo-sync-test-body put)))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 3
+                                                        `((body . ,(alist-get 'body (techo-sync-test-body put))))))))
+    (let ((move (techo-sync-test-request)))
+      (should (equal (techo-sync-test-move-of move)
+                     (list "POST" (techo-sync-test-move-url) "\"3\"" techo-sync-test-m0
+                           `((parent . ,techo-sync-test-parent))))))
+    (should-not (plist-get (techo-sync-test-record) :stopped))))
+
+(ert-deftest techo-sync-test-a-move-replayed-past-its-revision-stops-and-resumes ()
+  "A move's replay past the revision it made stops the Note; a resume reads again.
+The base is computed at the revision the move made, under its parent:
+the head read decides from it, and no move is sent again."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply
+     (lambda (request)
+       (techo-sync-test-answer
+        200 `((seq . 4) (op . "move") (id . ,techo-sync-test-id) (revision . 2)
+              (request . ,(techo-sync-test-rid request))
+              (node . ,(techo-sync-test-move-node 3 techo-sync-test-parent)))
+        (techo-sync-test-rid request) '("techo-replayed" . "true"))))
+    (should (equal (list (techo-sync-test-move-state) techo-sync-test-wire)
+                   (list 'read nil)))
+    (techo-sync-resume "n.org")
+    (techo-sync-test-head-read 3 `((parent . ,techo-sync-test-parent)))
+    (should (equal (techo-sync-test-moves-sent) (list techo-sync-test-parent)))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get (plist-get record :base) :revision)
+                           (plist-get (plist-get record :base) :parent)
+                           (plist-get record :move) (plist-get record :stopped))
+                     (list 3 techo-sync-test-parent nil nil))))))
+
+(ert-deftest techo-sync-test-a-move-into-a-new-project-waits-and-the-content-goes ()
+  "A move into a Project whose create is not answered waits (operations.md E).
+Meanwhile the Note's content saves go (operations.md C, `PASSES').  Once
+the Project's 201 is in, the move goes."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-project-saved)
+    (techo-sync-test-filed)
+    (should (equal (length techo-sync-test-wire) 1))
+    (should (eq (techo-sync-held (techo-sync-test-record)) 'waiting))
+    (should (equal (techo-sync--waits-on (techo-sync-test-record)) techo-sync-test-parent))
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent "* bread\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-project-node 1)))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (techo-sync-test-put-of put) (list "\"1\"" techo-sync-test-m0 "* bread\n")))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-child-node 2 nil '((parent . :null)
+                                                                      (body . "* bread\n"))))))
+    (should (equal (techo-sync-test-move-of (techo-sync-test-request))
+                   (list "POST" (techo-sync-test-move-url) "\"2\"" techo-sync-test-m0
+                         `((parent . ,techo-sync-test-parent)))))))
+
+(ert-deftest techo-sync-test-a-move-waits-while-its-content-passes ()
+  "The content saved while a move waits on its new parent's create is sent.
+PASSES: p.org's create refused, so not answered, n.org's move into it
+waits; the same save's edit goes, and so does the next, while the move
+still waits."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-project-refused)
+    (techo-sync-test-filed nil "* bread\n")
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"1\"" techo-sync-test-m0 "* bread\n")))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-child-node 2 nil '((parent . :null)
+                                                                    (body . "* bread\n")))))
+    (should-not techo-sync-test-wire)
+    (should (eq (techo-sync-held (techo-sync-test-record)) 'waiting))
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent "* rye\n"))
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"2\"" techo-sync-test-m0 "* rye\n")))
+    (should-not (techo-sync-test-moves-sent))))
+
+(defun techo-sync-test-move-hold (file)
+  "Return the rule FILE's latest save is held for, its Note's, or nil."
+  (plist-get (techo-sync-precheck-hold (techo-sync--record-of-file file)) :rule))
+
+(ert-deftest techo-sync-test-a-move-is-pre-checked-at-the-save ()
+  "A move is judged at the save, with M3b3a's reasons and holds (slice M3b4a).
+A Project filed under itself, `parent-loop'; a Note under a folder not
+synced here, `parent-not-held'; under another Note, `parent-kind';
+under a Project the feed showed in the server's trash, `parent-trashed'.
+The save is held: nothing of it is sent, its edit neither.  A save
+naming a parent it can go in, or none, goes."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-save (techo-sync-test-folder-under techo-sync-test-parent
+                                                        techo-sync-test-parent)
+                          "p.org")
+    (should (equal (list (techo-sync-test-move-hold "p.org") techo-sync-test-wire)
+                   '(parent-loop nil))))
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-elsewhere "* bread\n"))
+    (should (equal (list (techo-sync-test-move-hold "n.org") techo-sync-test-wire)
+                   '(parent-not-held nil))))
+  (techo-sync-test-session
+    (techo-sync-test-project-created "m.org" techo-sync-test-other-parent "note")
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-other-parent))
+    (should (equal (list (techo-sync-test-move-hold "n.org") techo-sync-test-wire)
+                   '(parent-kind nil))))
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-created)
+    (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-parent 2 "trash"
+                                                  '((state . "trashed") (snapshot . 1)
+                                                    (kind . "project")
+                                                    (title . "Winter edition"))))
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent "* bread\n"))
+    (should (equal (list (techo-sync-test-move-hold "n.org") techo-sync-test-wire)
+                   '(parent-trashed nil)))
+    (techo-sync-test-save (techo-sync-test-child-text nil "* bread\n"))
+    (should (equal (list (techo-sync-test-move-hold "n.org")
+                         (techo-sync-test-put-of (techo-sync-test-request)))
+                   (list nil (list "\"1\"" techo-sync-test-m0 "* bread\n"))))
+    (should-not (techo-sync-test-moves-sent))))
+
+(ert-deftest techo-sync-test-a-refused-move-cancelled-puts-the-server-s-parent-back ()
+  "A refused move may be cancelled (the owner's decision O6).
+The step is dropped, and the parent the server holds the Note under is
+written back into its TECHO_PARENT, the rest of the file as it was, so
+the file agrees and the next save asks for no move.  The move's ID
+stays given up till the next write of the Note moves its base past
+it."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "wrong_state"))))
+    (techo-sync-cancel "n.org")
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-move-state)
+                           (length (plist-get (plist-get record :move) :given-up))
+                           (plist-get (plist-get record :save) :parent)
+                           (techo-sync-test-agreed-as-it-is) (techo-sync-local-edit-p record)
+                           techo-sync-test-wire)
+                     (list (techo-sync-test-child-text nil) 'idle 1 nil t nil nil))))
+    (techo-sync-test-save (techo-sync-test-child-text nil))
+    (techo-sync-push)
+    (should-not techo-sync-test-wire)
+    (techo-sync-test-save (techo-sync-test-child-text nil "* bread\n"))
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"1\"" techo-sync-test-m0 "* bread\n")))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-child-node 2 nil '((parent . :null)
+                                                                    (body . "* bread\n")))))
+    (should (equal (list (plist-get (techo-sync-test-record) :move) techo-sync-test-wire
+                         (techo-sync-test-moves-sent))
+                   (list nil nil (list techo-sync-test-parent))))))
+
+(ert-deftest techo-sync-test-cancel-takes-back-only-a-refused-move ()
+  "Cancel is refused for a move out or still to send: M3a4's rule stands.
+A refused move goes where the file says (round 2): one whose file names
+another parent since is that move, and cancelled, the file is put back
+under the node's parent on the server, and no move goes."
+  (techo-sync-test-session
+    (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
+    (techo-sync-test-moved-note)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-cancel "n.org")
+      (should (equal (list (techo-sync-test-move-state) (techo-sync-test-bytes "n.org"))
+                     (list 'out bytes))))
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (let ((sent (length techo-sync-test-sent)))
+      (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-other-parent))
+      (techo-sync-cancel "n.org")
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-move-state)
+                           (nthcdr sent techo-sync-test-sent))
+                     (list (techo-sync-test-child-text nil) 'idle nil))))))
+
+(ert-deftest techo-sync-test-a-move-survives-a-restart ()
+  "A move to make, waiting on its new parent, survives a restart; so does one out.
+The save is the move's command, kept in the record: after the restart
+it still waits, and goes once the Project's create is answered.  A
+move out when the session ended is sent again, the same request with
+the same ID."
+  (techo-sync-test-scoped
+    (techo-sync-test-on-disk)
+    (techo-sync-test-project-refused)
+    (techo-sync-test-filed)
+    (should (equal (list (techo-sync-held (techo-sync-test-record)) techo-sync-test-wire)
+                   '(waiting nil)))
+    (techo-sync-test-reopened)
+    (techo-sync-test-key-again)
+    (should (equal (list (techo-sync-held (techo-sync-test-record))
+                         (techo-sync--waits-on (techo-sync-test-record)))
+                   (list 'waiting techo-sync-test-parent)))
+    (techo-sync-test-save (techo-sync-test-project-text) "p.org")
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-project-node 1)))
+    (let ((move (techo-sync-test-request)))
+      (should (equal (techo-sync-test-move-of move)
+                     (list "POST" (techo-sync-test-move-url) "\"1\"" techo-sync-test-m0
+                           `((parent . ,techo-sync-test-parent)))))
+      (techo-sync-test-reopened)
+      (techo-sync-test-key-again)
+      (techo-sync-push)
+      (let ((again (techo-sync-test-request)))
+        (should (equal (list (techo-sync-test-move-of again) (techo-sync-test-rid again))
+                       (list (techo-sync-test-move-of move) (techo-sync-test-rid move))))))))
+
+(ert-deftest techo-sync-test-the-server-s-version-is-not-taken-over-a-move-to-make ()
+  "In review, the server's version is not taken while the Note has a move to make.
+It would put the TECHO_PARENT back over the person's line (slice
+M3b4a).  Keeping the file sends the edit, then the move."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-created-with techo-sync-test-fruit)
+    (techo-sync-test-refused-412 "* MINE\n* pears\n* plums\n* figs\n* limes\n")
+    (techo-sync-test-head-read 2 '((body . "* THEIRS\n* pears\n* plums\n* figs\n* limes\n")))
+    (should (eq (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind) 'prose))
+    (let ((mine (techo-sync-test-child-text techo-sync-test-parent
+                                            "* MINE\n* pears\n* plums\n* figs\n* limes\n")))
+      (techo-sync-test-save mine)
+      (techo-sync-resolve "n.org" t)
+      (should (equal (list (plist-get (techo-sync-test-record) :state)
+                           (techo-sync-test-bytes "n.org") techo-sync-test-wire)
+                     (list 'review mine nil)))
+      (should (techo-sync-test-logged "cannot take the server's version: its move"))
+      (techo-sync-resolve "n.org")
+      (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                     (list "\"2\"" techo-sync-test-m0 "* MINE\n* pears\n* plums\n* figs\n* limes\n")))
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 3
+                                                        '((body . "* MINE\n* pears\n* plums\n* figs\n* limes\n")))))
+      (should (equal (techo-sync-test-move-of (techo-sync-test-request))
+                     (list "POST" (techo-sync-test-move-url) "\"3\"" techo-sync-test-m0
+                           `((parent . ,techo-sync-test-parent))))))))
+
+(ert-deftest techo-sync-test-a-retried-move-goes-on-the-revision-the-edit-before-it-made ()
+  "A move retried after an edit saved while refused goes on the edit's revision.
+While refused the move blocks its Note: the edit is kept, not sent.
+Retried, the move is queued again behind the content slot: the edit
+goes first, and the move, handed the upload's base at rest, goes on the
+revision the edit made, never the one it was refused on."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent "* bread\n"))
+    (should-not techo-sync-test-wire)
+    (techo-sync-retry "n.org")
+    (should (equal (techo-sync-test-put-of (techo-sync-test-request))
+                   (list "\"1\"" techo-sync-test-m0 "* bread\n")))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-child-node 2 nil '((parent . :null)
+                                                                    (body . "* bread\n")))))
+    (should (equal (techo-sync-test-move-of (techo-sync-test-request))
+                   (list "POST" (techo-sync-test-move-url) "\"2\"" techo-sync-test-m0
+                         `((parent . ,techo-sync-test-parent)))))))
+
+(ert-deftest techo-sync-test-the-feed-never-writes-a-move-over-a-file-changed-on-disk ()
+  "The feed's move is held for a file changed on disk and not saved here.
+Its latest save asks for no move, so only the file's bytes hold the
+write: one naming another parent than the move's, or naming that
+parent with an edit of its own, is not the agreement but for its line
+\(`techo-sync--filed-there-p'): nothing is written, read or sent, and
+the file keeps the person's text."
+  (dolist (mine (list (techo-sync-test-child-text techo-sync-test-other-parent)
+                      (techo-sync-test-child-text techo-sync-test-parent "* bread\n")))
+    (techo-sync-test-session
+      (techo-sync-test-project-created)
+      (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
+      (techo-sync-test-created)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region mine nil "n.org" nil 'silent))
+      (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2 "move"
+                                                    `((parent . ,techo-sync-test-parent)
+                                                      (snapshot . 1))))
+      (should (equal (list (techo-sync-test-bytes "n.org")
+                           (plist-get (plist-get (techo-sync-test-record) :base) :revision)
+                           (techo-sync-test-behind :revision) techo-sync-test-wire)
+                     (list mine 1 2 nil))))))
+
+(defun techo-sync-test-answer-by-url (answers)
+  "Answer every request on the wire whose URL is a key of ANSWERS, an alist.
+Each value is an answer or a function of the request.  Loop till none
+match."
+  (let ((again t))
+    (while again
+      (setq again nil)
+      (let ((entry (seq-find (lambda (e) (assoc (plist-get (car e) :url) answers))
+                             techo-sync-test-wire)))
+        (when entry
+          (setq techo-sync-test-wire (delq entry techo-sync-test-wire))
+          (let* ((answer (cdr (assoc (plist-get (car entry) :url) answers)))
+                 (answer (if (functionp answer) (funcall answer (car entry)) answer)))
+            (funcall (cdr entry) answer))
+          (setq again t))))))
+
+(ert-deftest techo-sync-test-a-refused-move-retried-goes-where-the-file-says-now ()
+  "A refused move is retried to the parent the file names now (round 2, review 1).
+No step keeps a parent: the person filed n.org under q.org while the
+move to p.org was refused; nothing goes at that save, and the person
+is told why; retried, the move goes to q.org."
+  (techo-sync-test-session
+    (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (should (eq (techo-sync-test-move-state) 'refused))
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-other-parent))
+    (should-not techo-sync-test-wire)
+    (should (= 1 (techo-sync-test-told "move is refused: this save is kept")))
+    (techo-sync-retry "n.org")
+    (should (equal (alist-get 'parent (techo-sync-test-body (techo-sync-test-request)))
+                   techo-sync-test-other-parent))))
+
+(ert-deftest techo-sync-test-a-refused-move-whose-line-is-put-back-is-dropped ()
+  "A refused move whose TECHO_PARENT is put back is dropped; its edit goes.
+Review 2.
+Nothing is written into the file; the move's ID stays given up; the
+edit saved with the line put back goes, on the base; a retry then
+finds nothing to send, and no move goes."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (let ((mine (techo-sync-test-child-text nil "* bread\n")))
+      (techo-sync-test-save mine)
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-move-state)
+                           (length (plist-get (plist-get (techo-sync-test-record) :move) :given-up))
+                           (techo-sync-test-put-of (techo-sync-test-request)))
+                     (list mine 'idle 1 (list "\"1\"" techo-sync-test-m0 "* bread\n"))))
+      (techo-sync-retry "n.org")
+      (should (equal (techo-sync-test-moves-sent) (list techo-sync-test-parent)))
+      (should (= 1 (techo-sync-test-told "has no refused save to send again"))))))
+
+(ert-deftest techo-sync-test-a-retry-after-the-line-was-put-back-sends-no-move ()
+  "A refused move, the line put back and saved, then retry: no move goes (review 2b)."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (techo-sync-test-save (techo-sync-test-child-text nil))
+    (techo-sync-retry "n.org")
+    (should-not (seq-filter (lambda (e) (string-suffix-p "/move" (plist-get (car e) :url)))
+                            techo-sync-test-wire))
+    (should (equal (techo-sync-test-moves-sent) (list techo-sync-test-parent)))))
+
+(ert-deftest techo-sync-test-a-line-set-to-the-top-level-the-feed-showed-sends-no-move ()
+  "Server first, to the top level: the feed showed n.org there; the person agrees.
+A line set where the server already holds the node agrees, and no move
+is asked for (M3b3b), the top level as any parent: the feed keeps the
+top level shown as `:parent' nil (review 3)."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (techo-sync-test-reply (techo-sync-test-echoed 201 (techo-sync-test-child-node 1)))
+    (let ((buffer (techo-sync-test-edited "n.org")))
+      (unwind-protect
+          (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 2 "move"
+                                                        '((parent . :null) (snapshot . 1))))
+        (techo-sync-test-kill buffer)))
+    (should (equal (list (techo-sync-test-behind :revision)
+                         (plist-member (plist-get (techo-sync-test-record) :behind) :parent)
+                         (techo-sync-test-behind :parent))
+                   '(2 (:parent nil) nil)))
+    (techo-sync-test-save (techo-sync-test-child-text nil))
+    (should-not (techo-sync-test-moves-sent))))
+
+(ert-deftest techo-sync-test-the-feed-keeps-the-newest-parent-shown ()
+  "`:behind' keeps the newest parent shown, the top level too, whatever the base.
+Round 3: the base may move before the parent is used, so it is judged
+against the base only where it is used.  A Note behind under the top
+level, its base moved since under p.org by a move of its own, asks for
+no move when the file names the top level, where the server holds it."
+  (should (equal (techo-sync-behind-after nil 2 "a" nil '(nil))
+                 '(:revision 2 :why "a" :parent nil)))
+  (should (equal (techo-sync-behind-after '(:revision 2 :why "a" :parent nil) 3 "b" nil '("p"))
+                 '(:revision 3 :why "b" :parent "p")))
+  (should (equal (techo-sync-behind-after '(:revision 3 :why "a" :parent "p") 2 "b" nil '("q"))
+                 '(:revision 3 :why "b" :parent "p")))
+  (should (equal (techo-sync-behind-after nil 2 "a") '(:revision 2 :why "a")))
+  (should (equal (techo-sync--newer-parent '(:behind (:revision 2 :why "a" :parent nil)))
+                 '(nil)))
+  (let ((record (list :machine 'upload
+                      :base (list :id techo-sync-test-id :kind "note" :revision 2
+                                  :parent techo-sync-test-parent)
+                      :behind (list :revision 3 :why "a" :parent nil))))
+    (should-not (techo-sync--move-wanted (plist-put (copy-sequence record) :save
+                                                    (list :id techo-sync-test-id :kind "note"))))
+    (should (equal (techo-sync--move-wanted
+                    (plist-put (copy-sequence record) :save
+                               (list :id techo-sync-test-id :kind "note"
+                                     :parent techo-sync-test-other-parent)))
+                   (list techo-sync-test-other-parent)))))
+
+(defun techo-sync-test-refused-then-restored-and-kept ()
+  "Refuse n.org's move, learn a restore to m1, settle n.org into review, keep it."
+  (techo-sync-test-moved-note)
+  (techo-sync-test-reply (techo-sync-test-marked
+                          techo-sync-test-m0
+                          (techo-sync-test-echoed 409 '((code . "invalid_parent")))))
+  (should (eq (techo-sync-test-move-state) 'refused))
+  (techo-sync-test-restore-due)
+  (techo-sync-test-read-mark techo-sync-test-m1)
+  (techo-sync-poll)
+  (techo-sync-test-answer-by-url
+   `((,techo-sync-test-latest
+      . ,(techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-latest-answer "c5" 5)))
+     (,(techo-sync-test-node-url)
+      . ,(techo-sync-test-marked techo-sync-test-m1
+                                 (techo-sync-test-answer
+                                  200 (techo-sync-test-node techo-sync-test-id 3))))
+     (,(concat "http://techo.test/v1/nodes/" techo-sync-test-parent)
+      . ,(techo-sync-test-marked techo-sync-test-m1
+                                 (techo-sync-test-answer 200 (techo-sync-test-project-node 1))))
+     (,(techo-sync-test-page-url "c5")
+      . ,(techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-empty-page 5)))))
+  (should (eq (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind) 'restored))
+  (techo-sync-resolve "n.org")
+  (let ((record (techo-sync-test-record)))
+    (should (equal (list (plist-get (plist-get record :base) :revision)
+                         (plist-get record :base-mark) (plist-get record :review))
+                   (list 3 techo-sync-test-m1 nil)))))
+
+(ert-deftest techo-sync-test-a-move-retried-after-a-restore-goes-on-the-base-now ()
+  "A refused move, a restore, the review kept on revision 3 under m1, then retry.
+Review 4.
+The move record keeps no base: the base never goes back to the one the
+move was refused on.  The kept file's edit goes first, on revision 3
+under m1; then the move, frozen on the base the Note rests on then,
+`If-Match' \"4\" under m1."
+  (techo-sync-test-session
+    (techo-sync-test-refused-then-restored-and-kept)
+    (techo-sync-retry "n.org")
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get (plist-get record :base) :revision)
+                           (plist-get record :base-mark))
+                     (list 3 techo-sync-test-m1))))
+    (let ((put (techo-sync-test-request)))
+      (should (equal (butlast (techo-sync-test-put-of put)) (list "\"3\"" techo-sync-test-m1)))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1
+                              (techo-sync-test-echoed 200 (techo-sync-test-node techo-sync-test-id 4)))))
+    (let ((move (techo-sync-test-request)))
+      (should (equal (cddr (butlast (techo-sync-test-move-of move)))
+                     (list "\"4\"" techo-sync-test-m1))))))
+
+(ert-deftest techo-sync-test-a-cancel-not-taken-writes-nothing ()
+  "A cancel the queue does not take writes nothing and changes nothing (review 5).
+A refused move, then a restore learnt and not yet read: the cancel is
+decided first, and refused; the file and the record are as they were,
+and the person is told it was not cancelled."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (techo-sync-test-restore-due)
+    (techo-sync-test-read-mark techo-sync-test-m1)
+    (let ((bytes (techo-sync-test-bytes "n.org")) (before (techo-sync-test-record)))
+      (techo-sync-cancel "n.org")
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-record))
+                     (list bytes before)))
+      (should (= 1 (techo-sync-test-told "move was not cancelled: the queue does not take it"))))))
+
+(ert-deftest techo-sync-test-a-cancelled-move-that-lands-late-is-told ()
+  "A cancelled move whose given-up copy lands later is told (review 6).
+A 409 is not final: the copy lands, and the feed item carries its
+request ID.  The file follows the server as for any item, and the
+person is told an earlier move of theirs landed after all."
+  (techo-sync-test-session
+    (let* ((move (techo-sync-test-moved-note))
+           (rid (techo-sync-test-rid move)))
+      (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+      (techo-sync-cancel "n.org")
+      (should-not (techo-sync-test-parent-line (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-polled
+       (append (techo-sync-test-item 1 techo-sync-test-id 2 "move"
+                                     `((parent . ,techo-sync-test-parent) (snapshot . 1)))
+               `((request . ,rid))))
+      (should (techo-sync-test-parent-line (techo-sync-test-bytes "n.org")))
+      (should (= 1 (techo-sync-test-told "a move of yours given up earlier landed after all"))))))
+
+(defun techo-sync-test-restore-read (node-revision &optional fields)
+  "Poll after a restore to m1; answer the feed's end, each node's read, the page.
+n.org is at NODE-REVISION.
+FIELDS, an alist, change n.org's node.  Each answer shows m1."
+  (techo-sync-poll)
+  (techo-sync-test-answer-by-url
+   `((,techo-sync-test-latest
+      . ,(techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-latest-answer "c5" 5)))
+     (,(techo-sync-test-node-url)
+      . ,(techo-sync-test-marked techo-sync-test-m1
+                                 (techo-sync-test-answer
+                                  200 (techo-sync-test-node techo-sync-test-id node-revision
+                                                            fields))))
+     (,(concat "http://techo.test/v1/nodes/" techo-sync-test-parent)
+      . ,(techo-sync-test-marked techo-sync-test-m1
+                                 (techo-sync-test-answer 200 (techo-sync-test-project-node 1))))
+     (,(techo-sync-test-page-url "c5")
+      . ,(techo-sync-test-marked techo-sync-test-m1 (techo-sync-test-empty-page 5))))))
+
+(ert-deftest techo-sync-test-a-move-out-at-a-restore-goes-again-once-read ()
+  "A move out when a restore is learnt goes again once the Note is read.
+Finding 7.
+Its answer shows the new mark, so it is set aside, and the sync learns
+the restore: the move is held, its request given up, and the Note is
+not stopped.  Read again, as it was, the Note's base stands under m1;
+the move goes again, frozen on that base and mark, with a new ID."
+  (techo-sync-test-session
+    (let ((move (techo-sync-test-moved-note)))
+      (techo-sync-test-reply (techo-sync-test-marked
+                              techo-sync-test-m1
+                              (techo-sync-test-echoed 200 (techo-sync-test-move-node
+                                                           2 techo-sync-test-parent))))
+      (techo-sync-test-read-mark techo-sync-test-m1)
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (techo-sync-test-move-state) (plist-get record :stopped)
+                             (mapcar (lambda (g) (plist-get g :rid))
+                                     (plist-get (plist-get record :move) :given-up))
+                             (plist-get (plist-get record :base) :revision))
+                       (list 'idle nil (list (techo-sync-test-rid move)) 1))))
+      (should (= 1 (techo-sync-test-told "was restored while its move under Winter edition was out")))
+      (techo-sync-test-restore-read 1)
+      (let ((again (seq-find (lambda (e) (string-suffix-p "/move" (plist-get (car e) :url)))
+                             techo-sync-test-wire)))
+        (should again)
+        (should (equal (cddr (techo-sync-test-move-of (car again)))
+                       (list "\"1\"" techo-sync-test-m1 `((parent . ,techo-sync-test-parent)))))
+        (should-not (equal (techo-sync-test-rid (car again)) (techo-sync-test-rid move)))))))
+
+(ert-deftest techo-sync-test-a-refused-move-at-a-restore-settles-and-retries-on-the-read ()
+  "A refused move at a restore: the Note settles, its base confirmed under m1.
+Retried, the move goes on that base and mark, never the one it was
+refused under."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (techo-sync-test-restore-due)
+    (techo-sync-test-read-mark techo-sync-test-m1)
+    (techo-sync-test-restore-read 1)
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :base-mark) (plist-get record :settle)
+                           (plist-get record :review) (techo-sync-test-move-state))
+                     (list techo-sync-test-m1 nil nil 'refused))))
+    (techo-sync-retry "n.org")
+    (should (equal (cddr (techo-sync-test-move-of (techo-sync-test-request)))
+                   (list "\"1\"" techo-sync-test-m1 `((parent . ,techo-sync-test-parent)))))))
+
+(ert-deftest techo-sync-test-a-settle-past-a-move-to-make-is-a-review-not-taken ()
+  "A Note read again past its base with a move to make is in review, not taken.
+The server's version is not written over the person's line, and taking
+it is refused while the move is to make; kept, the file goes."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (techo-sync-test-restore-due)
+    (techo-sync-test-read-mark techo-sync-test-m1)
+    (let ((bytes (techo-sync-test-bytes "n.org")))
+      (techo-sync-test-restore-read 3)
+      (should (eq (plist-get (techo-sync-review-of (techo-sync-test-record)) :kind) 'restored))
+      (techo-sync-resolve "n.org" t)
+      (should (equal (list (techo-sync-test-bytes "n.org")
+                           (and (plist-get (techo-sync-test-record) :review) t))
+                     (list bytes t)))
+      (should (techo-sync-test-logged "cannot take the server's version: its move")))))
+
+(ert-deftest techo-sync-test-a-move-is-pre-checked-for-depth ()
+  "A move under a folder with too many folders above it is held.
+The rule is `parent-too-deep'.
+The server's most, 63, is made 0 here: q.org, under p.org, has one."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-save (techo-sync-test-folder-under techo-sync-test-other-parent
+                                                        techo-sync-test-parent)
+                          "q.org")
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            201 (techo-sync-test-project-node 1 techo-sync-test-other-parent nil
+                                                              `((parent . ,techo-sync-test-parent)))))
+    (techo-sync-test-created)
+    (let ((techo-sync-folders-above-most 0))
+      (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-other-parent))
+      (should (equal (list (techo-sync-test-move-hold "n.org") techo-sync-test-wire)
+                     '(parent-too-deep nil))))))
+
+(ert-deftest techo-sync-test-the-feed-never-writes-over-a-move-that-waits ()
+  "A move that waits on its new parent's create holds the feed's write.
+This slice's guard.
+The save's edit went first, and its answer agreed the file as saved,
+its TECHO_PARENT line among it, so the file's bytes hold no write: only
+the move still to make does (`techo-sync-local-edit-p').  The server's
+next version is not written over the line: the Note is behind, nothing
+is read or sent."
+  (techo-sync-test-session
+    (techo-sync-test-created)
+    (techo-sync-test-project-refused)
+    (let ((mine (techo-sync-test-child-text techo-sync-test-parent "* bread\n")))
+      (techo-sync-test-save mine)
+      (techo-sync-test-reply (techo-sync-test-echoed
+                              200 (techo-sync-test-node techo-sync-test-id 2 '((body . "* bread\n")))))
+      (should (equal (list (eq (techo-sync-held (techo-sync-test-record)) 'waiting)
+                           (techo-sync-test-agreed-as-it-is))
+                     '(t t)))
+      (techo-sync-test-polled (techo-sync-test-item 1 techo-sync-test-id 3 "update"
+                                                    '((title . "Groceries") (snapshot . 2))))
+      (should (equal (list (techo-sync-test-bytes "n.org") (techo-sync-test-behind :revision)
+                           techo-sync-test-wire)
+                     (list mine 3 nil))))))
+
+(ert-deftest techo-sync-test-a-move-behind-an-edit-given-up-says-why-and-goes-after-one ()
+  "A move behind an edit given up is said at the save and in `techo-sync-behind'.
+An edit refused, then put back: the upload rests with its ID given up,
+and a move is handed over only with nothing given up (the owner's
+decision O5).  The save filing n.org under p.org sends nothing and says
+why and what to do; the next edit goes, is taken, settles the ID, and
+the move follows on the revision it made."
+  (techo-sync-test-session
+    (techo-sync-test-project-created)
+    (techo-sync-test-created)
+    (techo-sync-test-save (techo-sync-test-child-text nil "* bread\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "wrong_state"))))
+    (techo-sync-test-save (techo-sync-test-child-text nil))
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent))
+    (should (equal (list techo-sync-test-wire (techo-sync-test-told "move under Winter edition \
+waits: an edit sent earlier was refused and given up"))
+                   '(nil 1)))
+    (should (techo-sync-test-said "an edit sent earlier was refused and given up"
+                                  (techo-sync-behind "n.org")))
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-parent "* rye\n"))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-node techo-sync-test-id 2 '((body . "* rye\n")))))
+    (should (equal (techo-sync-test-move-of (techo-sync-test-request))
+                   (list "POST" (techo-sync-test-move-url) "\"2\"" techo-sync-test-m0
+                         `((parent . ,techo-sync-test-parent)))))))
+
+(defun techo-sync-test-moves-on-the-wire ()
+  "Return each move on the wire now."
+  (seq-filter (lambda (e) (string-suffix-p "/move" (plist-get (car e) :url)))
+              techo-sync-test-wire))
+
+(defun techo-sync-test-written-outside (text)
+  "Write TEXT to n.org as another editor would: no save is taken here."
+  (let ((coding-system-for-write 'utf-8-unix))
+    (write-region text nil "n.org" nil 'silent)))
+
+(ert-deftest techo-sync-test-a-cancel-takes-a-line-put-back-on-disk ()
+  "A refused move whose line was put back on disk, not saved here, is cancelled.
+Round 3 (review2-c1): the cancel judges the file as it is on disk; its
+content is the latest save's but for the parent, so that text is taken
+as the latest save: nothing is written, no move is wanted, none goes,
+and the person is told it is cancelled."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (let ((back (techo-sync-test-child-text nil)))
+      (techo-sync-test-written-outside back)
+      (techo-sync-cancel "n.org")
+      (let ((record (techo-sync-test-record)))
+        (should (equal (list (techo-sync-test-moves-on-the-wire) (techo-sync-test-bytes "n.org")
+                             (plist-get (plist-get record :save) :parent)
+                             (plist-get record :hash) (techo-sync--move-wanted record)
+                             (techo-sync-test-move-state))
+                       (list nil back nil (techo-sync--text-hash back) nil 'idle)))
+        (should (= 1 (techo-sync-test-told "move is cancelled")))))))
+
+(ert-deftest techo-sync-test-a-cancel-with-unsaved-edits-changes-nothing ()
+  "A cancel while a buffer holds unsaved edits is refused, and nothing is changed.
+The line put back on disk, then edited in a buffer, not saved: the
+record, the file and the wire are as they were."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (techo-sync-test-written-outside (techo-sync-test-child-text nil))
+    (let ((buffer (techo-sync-test-edited "n.org")))
+      (unwind-protect
+          (let ((bytes (techo-sync-test-bytes "n.org")) (before (techo-sync-test-record)))
+            (techo-sync-cancel "n.org")
+            (should (equal (list (techo-sync-test-record) (techo-sync-test-bytes "n.org")
+                                 techo-sync-test-wire)
+                           (list before bytes nil)))
+            (should (= 1 (techo-sync-test-told "move was not cancelled"))))
+        (techo-sync-test-kill buffer)))))
+
+(ert-deftest techo-sync-test-a-cancel-of-a-file-filed-elsewhere-on-disk-moves-it-there ()
+  "A refused move, its file filed elsewhere on disk: dropped, and it goes there.
+The text on disk is taken as the latest save; it asks for a move to
+q.org, which goes, and the person is not told the move is cancelled."
+  (techo-sync-test-session
+    (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+    (techo-sync-test-written-outside (techo-sync-test-child-text techo-sync-test-other-parent))
+    (techo-sync-cancel "n.org")
+    (should (equal (mapcar (lambda (e) (alist-get 'parent (techo-sync-test-body (car e))))
+                           (techo-sync-test-moves-on-the-wire))
+                   (list techo-sync-test-other-parent)))
+    (should (= 0 (techo-sync-test-told "move is cancelled")))
+    (should (= 1 (techo-sync-test-told "refused move is dropped, but its file names")))))
+
+(ert-deftest techo-sync-test-a-late-landing-while-the-file-is-held-keeps-its-line ()
+  "A late landing, the feed not to write the file, says the file keeps its line.
+Round 3 (review2-g1): refused to p.org, re-pointed to q.org, retried;
+that move's 412 stops the Note; the feed then shows the first move
+landed.  The file keeps q.org, and the words say so, and why."
+  (techo-sync-test-session
+    (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
+    (let* ((move (techo-sync-test-moved-note))
+           (rid (techo-sync-test-rid move)))
+      (techo-sync-test-reply (techo-sync-test-echoed 409 '((code . "invalid_parent"))))
+      (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-other-parent))
+      (techo-sync-retry "n.org")
+      (techo-sync-test-reply (techo-sync-test-echoed 412 '((code . "precondition_failed"))))
+      (should (eq (techo-sync-test-move-state) 'read))
+      (techo-sync-test-polled
+       (append (techo-sync-test-item 1 techo-sync-test-id 2 "move"
+                                     `((parent . ,techo-sync-test-parent) (snapshot . 1)))
+               `((request . ,rid))))
+      (should (equal (techo-sync-test-parent-line (techo-sync-test-bytes "n.org"))
+                     (techo-sync-test-parent-line
+                      (techo-sync-test-child-text techo-sync-test-other-parent))))
+      (should (= 1 (techo-sync-test-told "landed after all.*keeps its own TECHO_PARENT.*the Note is \
+stopped")))
+      (should (= 0 (techo-sync-test-told "landed after all.*its file follows"))))))
+
+(ert-deftest techo-sync-test-a-move-re-pointed-while-out-goes-again-from-where-it-landed ()
+  "A move out, the line re-pointed meanwhile: its 200 is the base, then a new move.
+The base takes p.org at revision 2, the server's truth, and the move to
+q.org goes `If-Match' \"2\" (review2-b1)."
+  (techo-sync-test-session
+    (techo-sync-test-project-created "q.org" techo-sync-test-other-parent)
+    (techo-sync-test-moved-note)
+    (techo-sync-test-save (techo-sync-test-child-text techo-sync-test-other-parent))
+    (should (= 1 (length techo-sync-test-wire)))
+    (techo-sync-test-reply (techo-sync-test-echoed
+                            200 (techo-sync-test-move-node 2 techo-sync-test-parent)))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get (plist-get record :base) :revision)
+                           (plist-get (plist-get record :base) :parent))
+                     (list 2 techo-sync-test-parent))))
+    (should (equal (cddr (techo-sync-test-move-of (techo-sync-test-request)))
+                   (list "\"2\"" techo-sync-test-m0
+                         `((parent . ,techo-sync-test-other-parent)))))))
+
+(ert-deftest techo-sync-test-a-move-found-made-at-a-restore-is-taken ()
+  "A move out at a restore, found made by the settle's read, is taken: no review.
+Round 3: the read shows the node under p.org at revision 2, nothing
+else changed, and no edit pending: that is the base, under m1, the
+file agrees as it is, nothing is sent, and the person is told."
+  (techo-sync-test-session
+    (techo-sync-test-moved-note)
+    (techo-sync-test-reply (techo-sync-test-marked
+                            techo-sync-test-m1
+                            (techo-sync-test-echoed 200 (techo-sync-test-move-node
+                                                         2 techo-sync-test-parent))))
+    (techo-sync-test-read-mark techo-sync-test-m1)
+    (techo-sync-test-restore-read 2 `((parent . ,techo-sync-test-parent)))
+    (let ((record (techo-sync-test-record)))
+      (should (equal (list (plist-get record :review) (plist-get record :settle)
+                           (plist-get (plist-get record :base) :revision)
+                           (plist-get (plist-get record :base) :parent)
+                           (plist-get record :base-mark) (plist-get record :move)
+                           (techo-sync-test-agreed-as-it-is) (techo-sync-test-moves-on-the-wire))
+                     (list nil nil 2 techo-sync-test-parent techo-sync-test-m1 nil t nil))))
+    (should (= 1 (techo-sync-test-told "made on the server already")))))
 
 (provide 'techo-sync-test)
 

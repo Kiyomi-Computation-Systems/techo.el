@@ -47,6 +47,10 @@ Note round trip against a disposable server (`make check-e2e`).
   is kept.
 - `M-x techo-sync-enrol` now sends a file with no unsaved edits at
   once.
+- Changing a synced Note's `TECHO_PARENT` line and saving moves it
+  on the server. If the server refuses, `M-x techo-sync-retry`
+  tries again, and `M-x techo-sync-cancel` puts the line back to
+  where the Note is.
 - A Note moved to another Project or Journal on another device
   gets its `TECHO_PARENT` line written here. An edit not yet sent
   when it moved is merged and sent, where it used to stop.
