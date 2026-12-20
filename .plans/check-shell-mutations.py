@@ -37,7 +37,8 @@ MUTANTS = (
     # The Note file: the Org contract's port, the bytes and the worker's write.
     (NOTE, 'note-at-dropped', "(list (cons 'at at))", 'nil'),
     (NOTE, 'note-title-not-trimmed', r'"[ \t\r]+" "[ \t\r]+"))', r'"[\r]+" "[\r]+"))'),
-    (NOTE, 'note-techo-id-in-slice', """(dolist (key '("TECHO_ID" "TECHO_PARENT" """, """(dolist (key '("TECHO_PARENT" """),
+    # M3b3: re-pointed; TECHO_PARENT is read since, and left the slice's limits.
+    (NOTE, 'note-techo-id-in-slice', """(dolist (key '("TECHO_ID" "TECHO_RELATED" """, """(dolist (key '("TECHO_RELATED" """),
     (NOTE, 'note-title-twice-unchecked', "(when (cdr titles) (techo-note--refuse 'title-twice))",
      "(when nil (techo-note--refuse 'title-twice))"),
     (NOTE, 'note-tags-never-written', '(unless (or (eq tags :keep) (equal tags (plist-get now :tags)))',
@@ -253,8 +254,9 @@ MUTANTS = (
      '         (stored nil)'),
     (SYNC, 'sync-refused-key-is-lost', "     ((and stored (not (eq account 'refused)))", '     (stored'),
     (SYNC, 'sync-wrong-password-lost', """(401 (if (equal code "invalid_credentials") 'credentials 'lost))""", "(401 'lost)"),
-    (SYNC, 'sync-enrol-without-hook', "    (add-hook 'after-save-hook #'techo-sync--after-save)\n    (techo-sync--log 'user \"%s is enrolled",
-     "    (ignore 'after-save-hook)\n    (techo-sync--log 'user \"%s is enrolled"),
+    # M3b3: re-pointed; enrolment may send at once (the owner's decision O1).
+    (SYNC, 'sync-enrol-without-hook', "    (add-hook 'after-save-hook #'techo-sync--after-save)\n    (if (or (buffer-modified-p)",
+     "    (ignore 'after-save-hook)\n    (if (or (buffer-modified-p)"),
     # M3a4: re-pointed into `techo-sync--forget-2'.
     (SYNC, 'sync-forget-keeps-the-hook', "  (unless (techo-sync-field :enrolled)\n    (remove-hook",
      "  (unless t\n    (remove-hook"),
@@ -1016,9 +1018,10 @@ MUTANTS = (
      "         (memq 'as-it-was facts) (memq 'live facts)\n         nil)))"),
     (SYNC, 'trace-upload-found-at-revision-1', "           (cons sent (if create 1 (alist-get 'revision json))))",
      "           (cons sent (if t 1 (alist-get 'revision json))))"),
+    # M3b3: re-pointed; a create's given-up ID keeps its parent too.
     (SYNC, 'trace-upload-given-up-without-its-if-match',
-     '                                    :if-match (plist-get (plist-get record :attempt)\n                                                         :if-match)\n',
-     '                                    :if-match nil\n'),
+     '                                     :if-match (plist-get (plist-get record :attempt)\n                                                          :if-match)\n',
+     '                                     :if-match nil\n'),
     (SYNC, 'trace-upload-found-keeps-the-given-up', "          ((and (eq event 'found) (memq 'live facts)) nil)",
      "          ((and (eq event 'found) (memq 'live facts)) given-up)"),
     (SYNC, 'trace-upload-kept-forgets-the-earlier',
@@ -1690,10 +1693,11 @@ MUTANTS = (
      '                   :agreed (cons (techo-sync--sent record) (techo-sync--sent-hash record)))))'),
     (SYNC, 'apply-agrees-the-merge', '             (list :base head :agreed (techo-sync--agreed-on head text nil))))',
      '             (list :base head :agreed (cons (plist-get context :value) nil))))'),
-    (SYNC, 'agreed-on-the-file-as-it-is', '    (cond ((and value (techo-sync--at-base-p value node ack))\n',
-     '    (cond (value\n'),
-    (SYNC, 'agreed-at-the-head-injected', '    (cond ((and value (techo-sync--at-base-p value node ack))\n',
-     '    (cond ((and nil value (techo-sync--at-base-p value node ack))\n'),
+    # M3b3: re-pointed; a file agrees as it is only of the node's kind and under its parent.
+    (SYNC, 'agreed-on-the-file-as-it-is', '    (cond (as-it-is (cons value (techo-sync--text-hash text)))',
+     '    (cond (value (cons value (techo-sync--text-hash text)))'),
+    (SYNC, 'agreed-at-the-head-injected', '         (as-it-is (and value (techo-sync--at-base-p value node ack)\n',
+     '         (as-it-is (and nil value (techo-sync--at-base-p value node ack)\n'),
     (SYNC, 'apply-rests-on-the-old-base', '             (list :base head :agreed (techo-sync--agreed-on head text nil))))',
      '             (list :base (plist-get record :base) :agreed (techo-sync--agreed-on head text nil))))'),
     (SYNC, 'merge-sent-with-the-refused-id', '                      :rid (techo-sync--need context :rid-new)\n',
@@ -2787,7 +2791,8 @@ MUTANTS = (
      '                         (if nil\n'),
     (SYNC, 'untakeable-unknown-state-said-moved', "  (if (member (plist-get node :state) '(\"active\" \"archived\" \"trashed\"))",
      "  (if t"),
-    (SYNC, 'untakeable-move-unsaid', '      (format "the Note was moved to another parent on the server%s, which a Note file \\\ncannot show yet"',
+    # M3b3: re-pointed; the words are true now that a file shows its parent.
+    (SYNC, 'untakeable-move-unsaid', '      (format "the Note was moved to another parent on the server%s, and taking a move made \\\nthere is not built yet"',
      '      (format "the Note changed%s"'),
     (SYNC, 'retry-refused-not-checked', "          ((not (eq (plist-get record :state) 'refused))\n           (format \"%s has no refused save to send again\" name))",
      '          (nil\n           (format "%s has no refused save to send again" name))'),
@@ -2904,14 +2909,40 @@ MUTANTS = (
      "          (nil"),
     # M3b2: a Project or a Journal is a file of its own kind, with no props; a Task is a heading.
     # (`note-project-kind-accepted', which held a Project outside the slice, is retired with that rule.)
-    (SYNC, 'folder-kind-sent-as-note', "      (append `((kind . ,(plist-get value :kind))) content\n",
-     "      (append '((kind . \"note\")) content\n"),
+    # M3b3: re-pointed; a create's parent follows its kind.
+    (SYNC, 'folder-kind-sent-as-note', "      (append `((kind . ,(plist-get value :kind)))\n",
+     "      (append '((kind . \"note\"))\n"),
     (SYNC, 'folder-props-sent', '  (equal (plist-get value :kind) "note"))', '  t)'),
     (NOTE, 'note-task-file-accepted', """'("task" "contact")) (techo-note--refuse 'kind-misplaced""",
      """'("contact")) (techo-note--refuse 'kind-misplaced"""),
     # M3b2, round 2: a save of local text alone becomes the agreement only on the bytes agreed before it.
     (SYNC, 'local-save-agreed-over-unagreed-bytes',
      '       (equal (plist-get record :hash) (plist-get record :agreed-hash))\n', ''),
+    # M3b3: parents at create; the dependency, the pre-checks at the command, the orphan.
+    (SYNC, 'parent-wait-sends', "                 ((techo-queue-lost-p why nil context) 'orphaned)\n                 (t 'waiting))))))",
+     "                 ((techo-queue-lost-p why nil context) 'orphaned)\n                 (t nil))))))"),
+    (SYNC, 'parent-dropped-from-the-create',
+     "              (and (plist-get value :parent) `((parent . ,(plist-get value :parent))))\n",
+     "              nil\n"),
+    (SYNC, 'parent-kind-unchecked',
+     "            ((not (member kind (cdr (assoc (plist-get folder :kind) techo-queue-holds))))\n",
+     "            ((and nil (member kind (cdr (assoc (plist-get folder :kind) techo-queue-holds))))\n"),
+    (SYNC, 'parent-depth-off-by-one',
+     "            ((> (techo-sync--folders-above parent view-of) techo-sync-folders-above-most)",
+     "            ((>= (techo-sync--folders-above parent view-of) techo-sync-folders-above-most)"),
+    (SYNC, 'parent-orphan-sent', "                 ((techo-queue-lost-p why nil context) 'orphaned)\n",
+     "                 ((techo-queue-lost-p why nil context) nil)\n"),
+    (SYNC, 'parent-save-ignored', "       (equal (plist-get save :parent) (plist-get sent :parent))\n", ""),
+    # M3b3, round 2: a merge, an agreement, a given-up create and a loop.
+    (SYNC, 'merge-takes-a-moved-parent',
+     "          ((techo-sync--parent-moved record local)\n           (format \"%s was not sent: %s\" name (techo-sync--parent-moved record local))))))",
+     "          (nil\n           (format \"%s was not sent: %s\" name (techo-sync--parent-moved record local))))))"),
+    (SYNC, 'agreed-on-ignores-the-parent',
+     "                        (equal (plist-get value :parent) (plist-get node :parent))))\n", "                        t))\n"),
+    (SYNC, 'given-up-parent-ignored', "         (given (and record value (not made) (techo-sync--given-up-parent record value)))\n",
+     "         (given nil)\n"),
+    (SYNC, 'parent-loop-unchecked', "      (cond ((and id (techo-sync--loop-p id parent view-of)) 'parent-loop)\n",
+     "      (cond ((and nil (techo-sync--loop-p id parent view-of)) 'parent-loop)\n"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

@@ -112,8 +112,9 @@ close-out under **Close-outs**, newest first.
   [milestones.md](milestones.md#m3b-folders-parents-and-moves).
   M3b1 (2026-12-19) gave the queue table the rows it lacked and
   reads a landed write back. M3b2 (2026-12-19): Projects and
-  Journals as files, top level only. **M3b3 is next:** parents at
-  create, and enrolment.
+  Journals as files, top level only. M3b3a (2026-12-19): parents
+  at create; B1 goes round trip. **M3b3b is next:** parents from
+  the feed, and a moved head taken.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -245,6 +246,42 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3b3a: parents at create (2026-12-19)
+
+- **Delivers:** a new node filed under a Project or Journal: the
+  create carries `parent` and waits for its parent's; five
+  refusals at the save; the orphan; enrolment that sends at once
+  ([one-note.md](one-note.md#parents-at-create-m3b3a)). B1, the
+  done-when, passes against a real server, and so does a create
+  found landed by lookup, owed since M3b1. No model, table or
+  trace changed; the create trace exceptions `maker-parent` and
+  `parent-save` are gone.
+- **The review reproduced a way past the slice's own guard:** a
+  save that moved the parent, told "not sent", was merged and
+  sent by the next poll after a `412`, and a later feed write
+  then took the parent line out. No body text was lost. The
+  guard stood at the save and at resolve, not where a merge reads
+  the file again. Fixed at the merge and at the agreement, for an
+  edited kind too (M3b2's gap); thirteen places that read a file
+  again were listed and judged.
+- **Also fixed:** a parent changed after a refused create, then
+  that create found landed, stopped the Note with no way out; a
+  file naming itself, or two folders naming each other, waited
+  for good with cancel refused; the orphan's words; two tests
+  that could not fail; four that leaned on an answer no server
+  gives.
+- **Where production differs from the model:** a refused parent
+  holds the save, where the model makes no record; the orphan is
+  no review; a parent change while a given-up create may land is
+  refused, where the model folds it.
+- **Left:** nothing is said when a parent is lost, until the
+  child's next save; an upper-case parent ID is refused.
+- **Under the gate:** build 35 minutes; review 7; fixes 17; the
+  gate `make check-slice` 647 s, the round trip 117 s, the three
+  kill trips on url.el 1128 s.
+- **Evidence:** the gate, each part passing; 1,041 ERT tests; ten
+  new shell mutants, each killed by name.
 
 ### M3 slice M3b2: Projects and Journals as files (2026-12-19)
 

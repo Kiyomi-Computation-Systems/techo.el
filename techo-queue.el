@@ -2271,11 +2271,12 @@ A Note's request is frozen while it is out: `creating' and `waiting';
 a read and a lookup after a 412 or a restore are the queue's `read'
 and `look'; a merge waiting for its file, as a review, sends nothing.")
 
-(defun techo-queue-note-step (op)
+(defun techo-queue-note-step (op &optional parent)
   "Return a Note's step OP, `create' or `replace', at no counter.
-A Note keeps no queue of its own: its one step is worked out each time
+A create names its PARENT, nil at the top level (slice M3b3).  A Note
+keeps no queue of its own: its one step is worked out each time
 \(`techo-queue-note-view'), so it holds no counter."
-  (techo-queue--step op))
+  (techo-queue--step op parent))
 
 (defun techo-queue-note-node (node)
   "Return NODE, a Note's node as the shell has it, as the core's node.
@@ -2306,22 +2307,32 @@ slot, a `replace', while PENDING, the shell's judgement that the latest
 save is not agreed (`techo-sync-pending-p'); a step frozen is the
 frozen request (`:attempt').  So `techo-queue-eligible' says whether
 the Note's step may go, and why not: a replace on a base trashed is
-`held'.  Pure."
+`held', and a create waits on its parent's (slice M3b3), given in the
+context's `:records'.  The kind is the record's: its base's, else its
+latest save's (slice M3b3).  A create names the parent it was frozen
+with, else the latest save's, which a save may still change: a parent
+changed before the create is frozen is folded into it (the owner's
+decision O7).  Pure."
   (let* ((create (not (eq (plist-get record :machine) 'upload)))
          (states (alist-get (if create 'create 'upload) techo-queue-note-states))
          (state (alist-get (plist-get record :state) states))
          (base (plist-get record :base))
          (op (if (and create (null base)) 'create 'replace))
+         (parent (and (eq op 'create)
+                      (plist-get (or (plist-get record :frozen) (plist-get record :save))
+                                 :parent)))
          (attempt (plist-get record :attempt)))
-    (list :id (plist-get record :id) :kind "note" :base (techo-queue-note-node base)
+    (list :id (plist-get record :id)
+          :kind (plist-get (or base (plist-get record :save)) :kind)
+          :base (techo-queue-note-node base)
           :save (techo-queue--content (techo-queue-note-node (plist-get record :save)))
           :queue (cond ((eq state 'out) nil)
-                       ((eq op 'create) (list (techo-queue-note-step 'create)))
+                       ((eq op 'create) (list (techo-queue-note-step 'create parent)))
                        (pending (list (techo-queue-note-step 'replace))))
           :state state
           :attempt (and (eq state 'out)
                         (list :rid (if create (plist-get record :rid) (plist-get attempt :rid))
-                              :step (techo-queue-note-step op)
+                              :step (techo-queue-note-step op parent)
                               :if-match (plist-get attempt :if-match)))
           :sends (or (plist-get record :sends) 0) :given-up (plist-get record :given-up)
           :base-mark (plist-get record :base-mark) :held (plist-get record :held)

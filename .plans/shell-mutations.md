@@ -16,18 +16,18 @@ to the incoming core's named specs for pages, heads and purges).
 No Techo server: the end-to-end run and its deliberate breakages are
 [one-note.md](one-note.md)'s.
 
-1237 mutants: 1235 killed, 2 survived.
+1247 mutants: 1245 killed, 2 survived.
 
 A quick run wrote this record, each mutant in its own scratch copy.
-1228 met only the tests the previous record names for them, and one of
+1232 met only the tests the previous record names for them, and one of
 those failed: their rows say "(its recorded tests, run alone)" and name
-only those that failed. The other 9 met the whole suite and stopped
+only those that failed. The other 15 met the whole suite and stopped
 at the first check that failed; there, a check that did not load, or ran
 a different number of tests from the baseline, would have stopped the run.
 A quick record does not show that every test is failed by some mutant;
 a whole run does.
 
-Baseline: `shell-ert` 795 tests.
+Baseline: `shell-ert` 820 tests.
 
 ## Survivors
 
@@ -1271,7 +1271,17 @@ Baseline: `shell-ert` 795 tests.
 | `identity-without-lookups` | `techo-sync.el` | killed | shell-ert: `create-trace-test-answer-facts`, `create-trace-test-states`, `sync-test-a-copy-at-another-revision-is-not-the-base` (its recorded tests, run alone) |
 | `lookups-before-the-412` | `techo-sync.el` | killed | shell-ert: `sync-test-a-copy-at-another-revision-is-not-the-base`, `sync-test-a-create-found-landed-in-conflict-is-the-upload-s-review`, `sync-test-a-create-found-landed-merges-a-head-past-revision-1` (its recorded tests, run alone) |
 | `new-id-written-over-a-changed-file` | `techo-sync.el` | killed | shell-ert: `sync-test-forget-gives-no-new-id-it-cannot-write` (its recorded tests, run alone) |
-| `folder-kind-sent-as-note` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-create-carries-its-kind-and-no-props`, `sync-test-enrol-with-a-prefix-asks-the-kind`, `sync-test-enrolment-in-a-narrowed-buffer-takes-the-whole-file` |
-| `folder-props-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-create-carries-its-kind-and-no-props` |
-| `note-task-file-accepted` | `techo-note.el` | killed | shell-ert: `note-test-agrees-with-the-prototype`, `note-test-contract-refusals`, `sync-test-a-task-file-is-still-refused` |
-| `local-save-agreed-over-unagreed-bytes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-local-save-moves-no-agreement-unless-at-rest` |
+| `folder-kind-sent-as-note` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-create-carries-its-kind-and-no-props`, `sync-test-enrol-with-a-prefix-asks-the-kind`, `sync-test-enrolment-in-a-narrowed-buffer-takes-the-whole-file` (its recorded tests, run alone) |
+| `folder-props-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-folder-s-create-carries-its-kind-and-no-props` (its recorded tests, run alone) |
+| `note-task-file-accepted` | `techo-note.el` | killed | shell-ert: `note-test-agrees-with-the-prototype`, `note-test-contract-refusals`, `sync-test-a-task-file-is-still-refused` (its recorded tests, run alone) |
+| `local-save-agreed-over-unagreed-bytes` | `techo-sync.el` | killed | shell-ert: `sync-test-a-local-save-moves-no-agreement-unless-at-rest` (its recorded tests, run alone) |
+| `parent-wait-sends` | `techo-sync.el` | killed | shell-ert: `sync-test-a-child-is-never-sent-before-its-parent-s-201`, `sync-test-a-create-queued-before-its-parent-was-trashed-waits`, `sync-test-a-create-whose-parent-is-lost-is-orphaned` and 8 more |
+| `parent-dropped-from-the-create` | `techo-sync.el` | killed | shell-ert: `sync-test-a-child-is-never-sent-before-its-parent-s-201`, `sync-test-a-create-queued-before-its-parent-was-trashed-waits`, `sync-test-a-create-s-parent-is-judged-at-the-command` and 5 more |
+| `parent-kind-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-create-s-parent-is-judged-at-the-command` |
+| `parent-depth-off-by-one` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-too-deep-is-refused-on-the-folders-known` |
+| `parent-orphan-sent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-create-whose-parent-is-lost-is-orphaned`, `sync-test-an-orphan-says-why-its-parent-is-lost`, `sync-test-an-orphaned-create-cancelled-is-forgotten` and 1 more |
+| `parent-save-ignored` | `techo-sync.el` | killed | shell-ert: `create-trace-test-other-facts`, `create-trace-test-states`, `sync-test-a-create-s-parent-is-judged-at-the-command` and 2 more |
+| `merge-takes-a-moved-parent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-merge-never-takes-a-save-whose-parent-moved` |
+| `agreed-on-ignores-the-parent` | `techo-sync.el` | killed | shell-ert: `sync-test-a-file-agrees-as-it-is-only-of-its-node-s-kind-and-parent` |
+| `given-up-parent-ignored` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-change-while-a-create-may-land-is-not-taken`, `sync-test-the-words-of-a-parent-refused-or-waited-on` |
+| `parent-loop-unchecked` | `techo-sync.el` | killed | shell-ert: `sync-test-a-parent-loop-is-refused-at-the-command` |

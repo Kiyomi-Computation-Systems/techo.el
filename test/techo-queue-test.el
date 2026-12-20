@@ -1955,6 +1955,68 @@ On a base in the server's trash the slot is held; archived, it goes."
                          (plist-get (plist-get (view 'waiting t) :attempt) :if-match))
                    '(out nil 2)))))
 
+(ert-deftest techo-queue-test-a-note-view-has-its-kind-and-its-create-s-parent ()
+  "A view's kind is its record's, and its create names the parent (slice M3b3).
+The kind is the base's, else the latest save's: a Project's view is a
+Project's.  At rest the create carries the latest save's parent, which
+a save may still change; frozen, the parent it was sent with."
+  (let* ((parent "019ae000-0000-7000-8000-0000000000f0")
+         (other "019ae000-0000-7000-8000-0000000000f1")
+         (save (list :id "N" :kind "project" :title "T" :body "" :parent parent))
+         (queued (techo-queue-note-view (list :id "N" :machine 'create :state 'queued :save save) t))
+         (out (techo-queue-note-view (list :id "N" :machine 'create :state 'creating :rid "r1"
+                                           :frozen save :save (plist-put (copy-sequence save)
+                                                                         :parent other))
+                                     t)))
+    (should (equal (list (plist-get queued :kind) (plist-get queued :queue))
+                   (list "project" (list (techo-queue-note-step 'create parent)))))
+    (should (equal (list (plist-get out :kind) (plist-get (plist-get out :attempt) :step))
+                   (list "project" (techo-queue-note-step 'create parent))))
+    (should (equal (plist-get (techo-queue-note-view (list :id "N" :machine 'upload :state 'idle
+                                                           :base (techo-queue-test-note :kind "journal")
+                                                           :save save)
+                                                     t)
+                              :kind)
+                   "journal"))))
+
+(ert-deftest techo-queue-test-a-note-s-create-waits-on-its-parent-s-create ()
+  "A Note's create under P goes once P's create is answered (E, B1).
+Till then it waits, naming P; so it does while P is in the server's
+trash.  A create at the top level waits on nothing."
+  (let* ((parent "019ae000-0000-7000-8000-0000000000f0")
+         (child (techo-queue-note-view
+                 (list :id "C" :machine 'create :state 'queued
+                       :save (list :id "C" :kind "note" :title "" :body "" :parent parent))
+                 t))
+         (folder (lambda (&rest fields)
+                   (techo-queue-note-view
+                    (append (list :id parent :machine 'create :state 'queued
+                                  :save (list :id parent :kind "project" :title "P" :body ""))
+                            fields)
+                    nil))))
+    (should (equal (techo-queue-eligible child (list :records (list (funcall folder))))
+                   (cons nil parent)))
+    (should (equal (techo-queue-eligible child (list :records (list (funcall folder :state 'creating
+                                                                             :rid "r1"))))
+                   (cons nil parent)))
+    (should (equal (techo-queue-eligible child (list :records (list (funcall folder :machine 'upload
+                                                                             :state 'idle
+                                                                             :base (techo-queue-test-note
+                                                                                    :kind "project")))))
+                   (list (techo-queue-note-step 'create parent))))
+    (should (equal (techo-queue-eligible child (list :records (list (funcall folder :machine 'upload
+                                                                             :state 'idle
+                                                                             :base (techo-queue-test-note
+                                                                                    :kind "project"
+                                                                                    :state "trashed")))))
+                   (cons nil parent)))
+    (should (equal (techo-queue-eligible (techo-queue-note-view
+                                          (list :id "C" :machine 'create :state 'queued
+                                                :save (list :id "C" :kind "note" :title "" :body ""))
+                                          t)
+                                         nil)
+                   (list (techo-queue-note-step 'create))))))
+
 (ert-deftest techo-queue-test-a-note-view-maps-every-machine-state ()
   "Each state of a Note's two machines is a state of the queue's table."
   (dolist (machine '(create upload))

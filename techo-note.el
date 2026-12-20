@@ -24,8 +24,9 @@
 ;;   is (:refused RULE :detail DETAIL), RULE named as the contract
 ;;   names it.  What the slice cannot write back without the parts it
 ;;   left in the prototype is refused as `outside-slice': local-only
-;;   text (its anchors), a title keyword after body text, a parent,
-;;   links, an enrolled Org ID and a body that is not Org.
+;;   text (its anchors), a title keyword after body text, links, an
+;;   enrolled Org ID and a body that is not Org.  A parent is read and
+;;   written since slice M3b3.
 ;; - The local boundary, `.plans/local-boundary.el' (design
 ;;   `.plans/local-boundary.md'): the file's bytes read raw and decoded
 ;;   as strict UTF-8 (`techo-note-read'), and the worker's write
@@ -410,15 +411,24 @@ From `techo-body--block-length' and `techo-body--source-block'."
                 when (techo-note--match "\\`[ \t]*#\\+end_src[ \t]*\\'" text t)
                 return (= count (length lines)))))
 
-(defun techo-note--parent-p (value)
-  "Return non-nil when VALUE is a parent the contract takes with no index.
-An `id:' link to a node ID, or a bare one.  From `techo-body--parent'."
-  (techo-note-v7-p
-   (if
-       (techo-note--match
-        "\\`\\[\\[id:\\([^]\n]+\\)\\]\\(?:\\[[^]\n]*\\]\\)?\\]\\'" value)
-       (match-string 1 value)
-     value)))
+(defun techo-note--parent-id (value)
+  "Return the node ID VALUE, a TECHO_PARENT line's, names; nil for none.
+An `id:' link to a node ID, with a description or none, or a bare one:
+the contract with no index.  The description is display only.  From
+`techo-body--parent'."
+  (let ((id (if (techo-note--match
+                 "\\`\\[\\[id:\\([^]\n]+\\)\\]\\(?:\\[[^]\n]*\\]\\)?\\]\\'" value)
+                (match-string 1 value)
+              value)))
+    (and (techo-note-v7-p id) id)))
+
+(defun techo-note--parent-line (id title)
+  "Return the TECHO_PARENT value naming node ID, with TITLE as its description.
+`[[id:ID][TITLE]]'; `[[id:ID]]' when TITLE is nil, empty, or holds a
+`]' or a line break, which an Org link's description cannot."
+  (if (and title (not (equal title "")) (not (string-match-p "[]\n]" title)))
+      (concat "[[id:" id "][" title "]]")
+    (concat "[[id:" id "]]")))
 
 (defun techo-note--links-p (value)
   "Return non-nil when VALUE is a JSON array of node IDs.
@@ -432,8 +442,10 @@ A Note, a Project or a Journal, of the kind its drawer says.  From
 `techo-body--value', for a file, checking in its order.  A Note's
 props are its TECHO_AT; a Project and a Journal have none, so their
 TECHO_AT is never read: a local property (slice M3b2).  Then the
-slice's own limits: no `TECHO_ID', parent, links, body that is not
-Org, local-only text, or title keyword after body text."
+slice's own limits: no `TECHO_ID', links, body that is not Org,
+local-only text, or title keyword after body text.  TECHO_PARENT is
+`:parent', last, the node ID it names, when it names one (slice
+M3b3)."
   (let* ((drawer (plist-get doc :drawer))
          (elements (plist-get doc :elements))
          (get (lambda (key) (techo-note--drawer-get drawer key)))
@@ -452,9 +464,10 @@ Org, local-only text, or title keyword after body text."
                 (techo-note--source-block-p lines))
       (techo-note--refuse 'foreign-body-malformed))
     (let ((parent (funcall get "TECHO_PARENT")))
-      (unless (or (null parent) (equal parent "") (techo-note--parent-p parent))
+      (unless (or (null parent) (equal parent "") (techo-note--parent-id parent))
         (techo-note--refuse 'parent-invalid parent)))
-    (let ((tags (techo-note--tags (funcall get "TECHO_TAGS"))))
+    (let ((tags (techo-note--tags (funcall get "TECHO_TAGS")))
+          (parent (funcall get "TECHO_PARENT")))
       (dolist (key '("TECHO_RELATED" "TECHO_BLOCKS"))
         (let ((links (funcall get key)))
           (unless (or (null links) (equal links "") (techo-note--links-p links))
@@ -462,7 +475,7 @@ Org, local-only text, or title keyword after body text."
       (unless (or (null at) (equal at "") (techo-note--when-p at))
         (techo-note--refuse 'when-invalid at))
       ;; The slice's own limits, after every contract rule.
-      (dolist (key '("TECHO_ID" "TECHO_PARENT" "TECHO_RELATED" "TECHO_BLOCKS"))
+      (dolist (key '("TECHO_ID" "TECHO_RELATED" "TECHO_BLOCKS"))
         (unless (member (funcall get key) '(nil "" "[]"))
           (techo-note--refuse 'outside-slice key)))
       (unless (member type '("text/org" :keep))
@@ -471,21 +484,26 @@ Org, local-only text, or title keyword after body text."
         (techo-note--refuse 'outside-slice 'local-text))
       (when (and titles (not (eq (car (car elements)) 'title)))
         (techo-note--refuse 'outside-slice 'title-not-first))
-      (list :id id :kind kind
-            ;; Org trims a keyword's value of blanks, a CR included.
-            :title (if titles
-                       (progn (techo-note--match techo-note--title-re
-                                                 (techo-note--bare (car titles))
-                                                 t)
-                              (string-trim (match-string 1
-                                                         (techo-note--bare
-                                                          (car titles)))
-                                           "[ \t\r]+" "[ \t\r]+"))
-                     "")
-            :body (techo-note--normal-body (apply #'concat lines))
-            :content-type type
-            :tags tags
-            :props (and at (not (equal at "")) (list (cons 'at at)))))))
+      (append
+       (list :id id :kind kind
+             ;; Org trims a keyword's value of blanks, a CR included.
+             :title (if titles
+                        (progn (techo-note--match techo-note--title-re
+                                                  (techo-note--bare (car titles))
+                                                  t)
+                               (string-trim (match-string 1
+                                                          (techo-note--bare
+                                                           (car titles)))
+                                            "[ \t\r]+" "[ \t\r]+"))
+                      "")
+             :body (techo-note--normal-body (apply #'concat lines))
+             :content-type type
+             :tags tags
+             :props (and at (not (equal at "")) (list (cons 'at at))))
+       ;; A parent last, and only when there is one: a value at the top
+       ;; level is as it was before slice M3b3.
+       (and parent (not (equal parent ""))
+            (list :parent (techo-note--parent-id parent)))))))
 
 (defun techo-note-project (text)
   "Read TEXT, a file node's, into a value: a Note's, a Project's or a Journal's.
@@ -495,14 +513,19 @@ the drawer's, \"note\", \"project\" or \"journal\"; a Task or a Contact
 is a heading, never a file (`kind-misplaced').  :tags is :keep when
 the file has no TECHO_TAGS, and :content-type :keep when it has no
 TECHO_CONTENT_TYPE.  :props is a Note's TECHO_AT, and nil for a
-Project or a Journal, which have none.  From `techo-body-project'."
+Project or a Journal, which have none.  :parent, last, is the node ID
+TECHO_PARENT names; a value at the top level has none (slice M3b3).
+From `techo-body-project'."
   (catch 'techo-note-refused
     (list :value (techo-note--value (techo-note--parse text)))))
 
 ;;;; Writing a value into the text
 
-(defun techo-note--apply (doc value)
+(defun techo-note--apply (doc value &optional parent-title)
   "Return DOC changed to hold the Note VALUE.
+A parent other than DOC's is written as a link with PARENT-TITLE, the
+parent's title, as its description (`techo-note--parent-line'); the
+same parent keeps its line, whatever its description (slice M3b3).
 From `techo-body--apply', for a Note whose title, if any, comes first."
   (let* ((now (techo-note--value doc)) (drawer (plist-get doc :drawer))
          (elements (plist-get doc :elements)))
@@ -529,6 +552,11 @@ From `techo-body--apply', for a Note whose title, if any, comes first."
         (setq drawer (techo-note--drawer-set drawer "TECHO_TAGS"
                                              (decode-coding-string
                                               (json-serialize tags) 'utf-8)))))
+    (let ((parent (plist-get value :parent)))
+      (unless (equal parent (plist-get now :parent))
+        (setq drawer (techo-note--drawer-set drawer "TECHO_PARENT"
+                                             (and parent
+                                                  (techo-note--parent-line parent parent-title))))))
     (unless (equal (plist-get value :props) (plist-get now :props))
       (setq drawer
             (techo-note--drawer-set drawer "TECHO_AT"
@@ -560,10 +588,14 @@ From `techo-body--apply', for a Note whose title, if any, comes first."
     (thread-first doc (plist-put :drawer drawer)
                   (plist-put :elements elements))))
 
-(defun techo-note-inject (text value)
+(defun techo-note-inject (text value &optional parent-title)
   "Write the Note VALUE into TEXT, the Note file's current text.
 Return (:text NEW), or (:refused RULE :detail DETAIL).  NEW ends in a
-newline and projects back to VALUE, normalised.  From
+newline and projects back to VALUE, normalised.  VALUE's parent, when
+TEXT names another, goes in as `[[id:X][PARENT-TITLE]]', or `[[id:X]]'
+with no PARENT-TITLE, as when X is not held here; a line naming the
+same parent is kept as it is, for its description is display only
+\(body-contract.md, \"The field table\", slice M3b3).  From
 `techo-body-inject', for a Note."
   (catch 'techo-note-refused
     (cond ((string-search "\n" (plist-get value :title))
@@ -573,7 +605,7 @@ newline and projects back to VALUE, normalised.  From
            (techo-note--refuse 'unrepresentable :nul)))
     (let* ((want (techo-note-normal value))
            (new (techo-note--render (techo-note--apply (techo-note--parse text)
-                                                       want)))
+                                                       want parent-title)))
            (back (techo-note-project new)))
       (cond ((plist-get back :refused)
              (techo-note--refuse 'unrepresentable (plist-get back :refused)))
