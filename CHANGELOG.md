@@ -47,6 +47,14 @@ Note round trip against a disposable server (`make check-e2e`).
   is kept.
 - `M-x techo-sync-enrol` now sends a file with no unsaved edits at
   once.
+- A move that meets a newer version on the server is read and
+  sent again by itself. When both devices moved a Note, a review
+  offers keeping your parent or taking the server's
+  (`C-u M-x techo-sync-resolve`); your text is merged either way.
+- Taking the server's version in any review drops a move not yet
+  made, and says so.
+- `M-x techo-sync-undo-merge` waits while the Note's move is
+  unanswered.
 - Changing a synced Note's `TECHO_PARENT` line and saving moves it
   on the server. If the server refuses, `M-x techo-sync-retry`
   tries again, and `M-x techo-sync-cancel` puts the line back to

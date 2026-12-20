@@ -210,9 +210,10 @@ class Server:
 class Proxy(http.server.ThreadingHTTPServer):
     """Forwards to the server on PORT; records each request's size, never its headers' values.
 
-    With `nodes_log` set to a file, each GET and PUT of a node (`/v1/nodes/ID`)
+    With `nodes_log` set to a file, each GET and PUT of a node (`/v1/nodes/ID`),
+    and each move of one (`POST /v1/nodes/ID/move`, logged `MOVE`, slice M3b4b),
     goes one at a time, and adds a JSON line to that file before its answer
-    goes back (`node_entry`): a PUT's `If-Match`, request ID and body's hash,
+    goes back (`node_entry`): a write's `If-Match`, request ID and body's hash,
     the node's revision the server held just before it, read first with the
     same key, and what the server answered. A lookup of a request ID
     (`/v1/requests/ID`) adds a line `LOOKUP`, and a restore the round trip
@@ -243,6 +244,7 @@ class Proxy(http.server.ThreadingHTTPServer):
 
 
 NODE_PATH = re.compile(r'/v1/nodes/([0-9a-f-]{36})')
+MOVE_PATH = re.compile(r'/v1/nodes/([0-9a-f-]{36})/move')
 REQUEST_PATH = re.compile(r'/v1/requests/([0-9a-f-]{36})')
 
 
@@ -254,9 +256,9 @@ def if_match_revision(value):
 
 def node_entry(method, node, headers, body, before, status, answer_headers, data):
     """One line of the node log: the request, the node's revision before it, and the answer.
-    BODY is the request's bytes, kept only as a SHA-256 hash, a PUT's. BEFORE is the
-    revision a read just before a PUT showed: None for no node (404), the read's status
-    as text when it showed neither. Never a header's value but these."""
+    BODY is the request's bytes, kept only as a SHA-256 hash, a write's: a PUT's or a MOVE's.
+    BEFORE is the revision a read just before a write showed: None for no node (404), the
+    read's status as text when it showed neither. Never a header's value but these."""
     try:
         json_answer = json.loads(data) if status in (200, 201) else {}
     except ValueError:
@@ -264,7 +266,7 @@ def node_entry(method, node, headers, body, before, status, answer_headers, data
     return {'method': method, 'node': node, 'rid': headers.get('Techo-Request-Id'),
             'if_match': if_match_revision(headers.get('If-Match')) if 'If-Match' in headers else None,
             'if_none_match': headers.get('If-None-Match'),
-            'body': hashlib.sha256(body).hexdigest() if method == 'PUT' else None,
+            'body': hashlib.sha256(body).hexdigest() if method in ('PUT', 'MOVE') else None,
             'before': before, 'status': status,
             'replayed': (answer_headers.get('Techo-Replayed') or '').lower() == 'true',
             'revision': json_answer.get('revision'), 'time': time.time()}
@@ -370,18 +372,20 @@ class ProxyHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
             return
         node = NODE_PATH.fullmatch(self.path.split('?')[0])
+        move = MOVE_PATH.fullmatch(self.path.split('?')[0]) if self.command == 'POST' else None
         lookup = REQUEST_PATH.fullmatch(self.path.split('?')[0])
         if self.server.nodes_log and lookup and self.command == 'GET':
             with self.server.nodes_lock:
                 answer, data = self.upstream(body)
                 self.node_log({'method': 'LOOKUP', 'node': None, 'rid': lookup.group(1),
                                'status': answer.status, 'time': time.time()})
-        elif self.server.nodes_log and node and self.command in ('GET', 'PUT'):
-            # One node request at a time, so the read before a PUT is the revision it met.
+        elif self.server.nodes_log and ((node and self.command in ('GET', 'PUT')) or move):
+            # One node request at a time, so the read before a write is the revision it met.
             with self.server.nodes_lock:
-                before = self.revision_before(node.group(1)) if self.command == 'PUT' else None
+                method, found = ('MOVE', move) if move else (self.command, node)
+                before = self.revision_before(found.group(1)) if method != 'GET' else None
                 answer, data = self.upstream(body)
-                entry = node_entry(self.command, node.group(1), self.headers, body, before, answer.status,
+                entry = node_entry(method, found.group(1), self.headers, body, before, answer.status,
                                    answer.headers, data)
                 self.node_log(entry)
         else:

@@ -1573,15 +1573,16 @@ MUTANTS = (
     # mine rests the Note on them, its agreement what the node means for the file, so the file's text goes, in
     # one commit with its dispatch; take theirs writes the node through the feed's write and its
     # acknowledgement ends the review, under the review's mark; a refusal changes nothing.
+    # M3b4b: re-pointed; the settle's review words say a move since its base.
     (SYNC, 'review-keeps-no-node',
-     "name held holds ways)\n                       :node node :mark mark)))\n"
+     "name held holds moved ways)\n                       :node node :mark mark)))\n"
      "          ((and disk",
-     "name held holds ways)\n                       :mark mark)))\n"
+     "name held holds moved ways)\n                       :mark mark)))\n"
      "          ((and disk"),
     (SYNC, 'review-keeps-no-mark',
-     "name held holds ways)\n                       :node node :mark mark)))\n"
+     "name held holds moved ways)\n                       :node node :mark mark)))\n"
      "          (t (cons 'taken",
-     "name held holds ways)\n                       :node node)))\n"
+     "name held holds moved ways)\n                       :node node)))\n"
      "          (t (cons 'taken"),
     (SYNC, 'resolve-keeps-the-old-base', '                  (plist-put :base (plist-get review :node))\n', ''),
     (SYNC, 'resolve-keeps-the-old-mark', '                  (plist-put :base-mark (plist-get review :mark))\n', ''),
@@ -1601,8 +1602,8 @@ MUTANTS = (
      '    (cond ((and nil (null review))\n           (format "%s is not in review'),
     (SYNC, 'resolve-outside-an-event', '  (let ((said (techo-sync--event\n               (lambda ()',
      '  (let ((said (funcall\n               (lambda ()'),
-    (SYNC, 'take-sends', '       (if theirs (techo-sync--take-theirs file) (techo-sync--keep-mine file))',
-     '       (techo-sync--keep-mine file)'),
+    # M3b4b: re-pointed; a review `parent' is resolved on its own path first.
+    (SYNC, 'take-sends', '             (theirs (techo-sync--take-theirs file))\n', ''),
     (SYNC, 'take-keeps-the-review',
      '                                  ((plist-get record :review) (techo-sync--review-ended record))\n', ''),
     (SYNC, 'take-busy-by-its-own-command', '(techo-sync--busy-p own)', '(techo-sync--busy-p)'),
@@ -1707,8 +1708,9 @@ MUTANTS = (
     # M3b3: re-pointed; a file agrees as it is only of the node's kind and under its parent.
     (SYNC, 'agreed-on-the-file-as-it-is', '    (cond (as-it-is (cons value (techo-sync--text-hash text)))',
      '    (cond (value (cons value (techo-sync--text-hash text)))'),
-    (SYNC, 'agreed-at-the-head-injected', '         (as-it-is (and value (techo-sync--at-base-p value node ack)\n',
-     '         (as-it-is (and nil value (techo-sync--at-base-p value node ack)\n'),
+    # M3b4b: re-pointed; the content is judged first, the parent after it.
+    (SYNC, 'agreed-at-the-head-injected', '         (content (and value (techo-sync--at-base-p value node ack)\n',
+     '         (content (and nil value (techo-sync--at-base-p value node ack)\n'),
     (SYNC, 'apply-rests-on-the-old-base', '             (list :base head :agreed (techo-sync--agreed-on head text nil))))',
      '             (list :base (plist-get record :base) :agreed (techo-sync--agreed-on head text nil))))'),
     (SYNC, 'merge-sent-with-the-refused-id', '                      :rid (techo-sync--need context :rid-new)\n',
@@ -2380,8 +2382,9 @@ MUTANTS = (
      "        (t\n         (techo-sync--log 'user \"%s is no longer synced\""),
     (SYNC, 'resume-misses-a-note-in-its-trash', '  (let ((record (techo-sync--record-of-note file)) (own nil) (held nil))',
      '  (let ((record (techo-sync--record-of-file file)) (own nil) (held nil))'),
-    (SYNC, 'resolve-misses-a-note-in-its-trash', '     ;; A Note in its local trash, named by its old name (slice M2d1).\n     (setq file (techo-sync--note-file file))\n     (if (null (techo-sync--record-of-file file))\n         (techo-sync--log \'user "%s is not synced: there is nothing to resolve"',
-     '     (if (null (techo-sync--record-of-file file))\n         (techo-sync--log \'user "%s is not synced: there is nothing to resolve"'),
+    # M3b4b: re-pointed; the record is read once, for the review `parent' too.
+    (SYNC, 'resolve-misses-a-note-in-its-trash', '     ;; A Note in its local trash, named by its old name (slice M2d1).\n     (setq file (techo-sync--note-file file))\n     (let ((record (techo-sync--record-of-file file)))',
+     '     (let ((record (techo-sync--record-of-file file)))'),
     (SYNC, 'undo-misses-a-note-in-its-trash', '     ;; A Note in its local trash, named by its old name (slice M2d1).\n     (setq file (techo-sync--note-file file))\n     (if (null (techo-sync--record-of-file file))\n         (techo-sync--log \'user "%s is not synced: there is no merge to undo"',
      '     (if (null (techo-sync--record-of-file file))\n         (techo-sync--log \'user "%s is not synced: there is no merge to undo"'),
     (SYNC, 'purge-after-a-404-not-confirmed', '               (when (and record (plist-get record :gone) (not (plist-get record :purged))',
@@ -2684,16 +2687,17 @@ MUTANTS = (
     (SYNC, 'merge-held-said-as-sent', "           (if limit\n               (techo-sync--log 'user", "           (if nil\n               (techo-sync--log 'user"),
     (SYNC, 'merge-not-judged-as-it-is-written', '                (limit (techo-sync-precheck value (techo-sync--save-base merged))))',
      '                (limit nil))'),
-    (SYNC, 'ways-out-by-the-reason', '            (techo-sync--ways-out (plist-get record :head)))))',
+    # M3b4b: re-pointed; the ways out are told with the Note's move to make.
+    (SYNC, 'ways-out-by-the-reason', '            (techo-sync--ways-out (plist-get record :head) record))))',
      "            (if (eq (plist-get decision :reason) 'content-type) techo-sync--foreign-ways-out\n"
      '              techo-sync--review-ways-out))))'),
-    (SYNC, 'settle-review-offers-a-version-not-org', '(ways (techo-sync--ways-out node)))', '(ways techo-sync--review-ways-out))'),
+    (SYNC, 'settle-review-offers-a-version-not-org', '(ways (techo-sync--ways-out node record))', '(ways techo-sync--review-ways-out)'),
     (SYNC, 'revision-words-hide-the-content-type', '  (if (techo-sync--foreign-p node)\n      (format "%s, %s, not Org"',
      '  (if nil\n      (format "%s, %s, not Org"'),
     (SYNC, 'behind-says-only-the-hold', '        (if why (concat why "; " words) words)))))', '        words))))'),
     (SYNC, 'review-ways-out-of-a-content-type-as-any',
-     '  (if (techo-sync--foreign-p node) techo-sync--foreign-ways-out techo-sync--review-ways-out))',
-     '  (if nil techo-sync--foreign-ways-out techo-sync--review-ways-out))'),
+     '    (cond ((techo-sync--foreign-p node) techo-sync--foreign-ways-out)',
+     '    (cond (nil techo-sync--foreign-ways-out)'),
     # M2d2 round 2: an empty directory, taken as an unmounted mount point, and the prefix that restores
     # there anyway; a deleted file whose Note is held; the guards round 1 left with no spec; a restore
     # kept till answered; a buffer that does not hold the Note; a trash name the person owns; plain
@@ -2801,7 +2805,8 @@ MUTANTS = (
     (SYNC, 'kept-words-held-unsaid', '          ((and (not (techo-sync--own-hold record)) (techo-sync--trash-words record)))\n', ''),
     (SYNC, 'judge-untrashed-unsaid', '                                       (techo-sync--trash-words record))\n',
      '                                       nil)\n'),
-    (SYNC, 'adopted-unsaid', '        (when adopted (techo-sync--log \'user "%s" adopted)))', '        (ignore adopted))'),
+    # M3b4b: re-pointed; a move's words are told beside it.
+    (SYNC, 'adopted-unsaid', '        (when adopted (techo-sync--log \'user "%s" adopted))\n', '        (ignore adopted)\n'),
     (SYNC, 'adopted-said-of-the-same-state', '            (and (not (equal was "archived"))\n', '            (and t\n'),
     (SYNC, 'adopted-archive-says-review-sends', '                         (if (eq fact \'merge-conflict)\n',
      '                         (if nil\n'),
@@ -2952,8 +2957,10 @@ MUTANTS = (
     (SYNC, 'merge-takes-a-moved-parent',
      "          ((techo-sync--parent-moved record local)\n           (format \"%s was not sent: %s\" name (techo-sync--parent-moved record local))))))",
      "          (nil\n           (format \"%s was not sent: %s\" name (techo-sync--parent-moved record local))))))"),
+    # M3b4b: re-pointed; a file under another parent agrees but for it, its bytes not.
     (SYNC, 'agreed-on-ignores-the-parent',
-     "                        (equal (plist-get value :parent) (plist-get node :parent))))\n", "                        t))\n"),
+     "         (as-it-is (and content (equal (plist-get value :parent) (plist-get node :parent))))\n",
+     "         (as-it-is (and content t))\n"),
     # M3b4a: re-pointed; only a create's given-up parent is judged.
     (SYNC, 'given-up-parent-ignored', "         (given (and record value (not made) (null (plist-get record :base))\n                     (techo-sync--given-up-parent record value)))\n",
      "         (given nil)\n"),
@@ -2961,7 +2968,8 @@ MUTANTS = (
      "      (cond ((and nil (techo-sync--loop-p id parent view-of)) 'parent-loop)\n"),
     # M3b3b: parents from the server.  A move made elsewhere is taken where no parent change of
     # the file's own is pending, and only there; the person's text and line are kept.
-    (SYNC, 'rebase-takes-over-our-parent', "          ((or (equal mine was) (equal mine now)) (list now)))))",
+    # M3b4b: re-pointed; the base's parent is a set once a review `parent' is resolved.
+    (SYNC, 'rebase-takes-over-our-parent', "          ((or (member mine was) (equal mine now)) (list now)))))",
      "          (t (list now)))))"),
     (SYNC, 'moved-head-edit-dropped',
      "                            (techo-sync--with-parent merged (car parent)))\n",
@@ -3031,9 +3039,11 @@ MUTANTS = (
     (SYNC, 'move-pre-checks-skipped',
      "                          ;; A move the save asks for (slice M3b4a).\n                          (techo-sync--move-wanted\n",
      "                          ;; A move the save asks for (slice M3b4a).\n                          (ignore\n"),
-    # Taking the server's version would put the TECHO_PARENT back over a move to make.
-    (SYNC, 'theirs-taken-over-a-move', "          ((and theirs (techo-sync--move-pending-p record))\n",
-     "          ((and nil theirs (techo-sync--move-pending-p record))\n"),
+    # M3b4b, the review round: taking the server's version drops a move to make (finding
+    # F1), and is refused only while a move's request may still land.
+    (SYNC, 'theirs-taken-over-a-move',
+     "          ((and theirs (memq (plist-get (plist-get record :move) :state) '(out stalled)))\n",
+     "          ((and nil theirs (memq (plist-get (plist-get record :move) :state) '(out stalled)))\n"),
     # Round 3: cancel judges the file as it is on disk, a line put back there taken.
     (SYNC, 'cancel-disk-check-skipped',
      "         (same (equal (plist-get read :hash) (plist-get record :hash)))\n",
@@ -3050,6 +3060,67 @@ MUTANTS = (
     (SYNC, 'behind-forgets-the-top-level',
      "         (parent (cond ((and shown revision (>= revision newest)) shown)\n",
      "         (parent (cond ((and shown revision (>= revision newest)) (and (car shown) shown))\n"),
+    # M3b4b: a move's 412 read at once, and the review `parent'.
+    (SYNC, 'move-412-taken-as-applied', "         (decoded (list :rid rid :status status :code (alist-get 'code json)",
+     "         (decoded (list :rid rid :status (if (eql status 412) 200 status) :code (alist-get 'code json)"),
+    # The 412'd move sent again as if unanswered: the same request ID, on the stale revision.
+    (SYNC, 'move-412-sent-again-with-its-id',
+     "          ((or (techo-sync-failure answer) (not (techo-sync--echo-p answer rid)))\n           (cons 'timeout nil))\n          (t (cons (techo-queue-answer-event decoded) decoded)))))",
+     "          ((or (eql status 412) (techo-sync-failure answer) (not (techo-sync--echo-p answer rid)))\n           (cons 'timeout nil))\n          (t (cons (techo-queue-answer-event decoded) decoded)))))"),
+    # No head read: the move goes again on the revision its 412 refused.
+    (SYNC, 'move-read-not-read',
+     "                       (plist-put :result nil)\n                       (plist-put :state 'checking)\n",
+     "                       (plist-put :result nil)\n                       (plist-put :state 'idle)\n"),
+    # A review `parent' resolved with no head read: the move on a stale revision, no merge.
+    (SYNC, 'parent-resolved-unread',
+     "                       (plist-put :may-have-landed nil)\n                       (plist-put :state 'checking)\n                       (plist-put :sends 0)\n                       (plist-put :attempt (list :value value :rid (techo-sync-uuid)\n",
+     "                       (plist-put :may-have-landed nil)\n                       (plist-put :state 'idle)\n                       (plist-put :sends 0)\n                       (plist-put :attempt (list :value value :rid (techo-sync-uuid)\n"),
+    # Taking the server's parent drops the move without writing the file.
+    (SYNC, 'parent-taken-without-the-write',
+     "         (why (or (plist-get new :refused)\n                  (and write\n                       (condition-case failure\n                           (progn\n                             (techo-sync--check-lock)\n                             (techo-note-replace-and-write (car (techo-note-buffers file)) file",
+     "         (why (or (plist-get new :refused)\n                  (and write\n                       (condition-case failure\n                           (progn\n                             (techo-sync--check-lock)\n                             (ignore (car (techo-note-buffers file)) file"),
+    # Taking the server's parent writes the file but keeps the move.
+    (SYNC, 'parent-written-but-kept', "                                                      (if write (plist-get new :text) text)",
+     "                                                      text"),
+    (SYNC, 'move-sent-while-the-parent-review-is-open',
+     "       (not (plist-get record :review)) (not (plist-get record :settle))",
+     "       (not (and (plist-get record :review)\n                 (not (eq (plist-get (plist-get record :review) :reason) 'parent))))\n       (not (plist-get record :settle))"),
+    (SYNC, 'parent-kept-unchecked',
+     "      (let ((held (techo-sync--parent-held (techo-sync--parent-rebased record node) value)))",
+     "      (let ((held nil))"),
+    (SYNC, 'parent-taken-over-a-changed-file',
+     "               (techo-sync--new-id-problem record read \"resolve it again\")))",
+     "               nil))"),
+    # A cancel whose event failed after its write: a retry must judge the file on disk.
+    (SYNC, 'retry-of-a-move-judges-the-record',
+     "                        ((eq (plist-get (plist-get record :move) :state) 'refused)\n                         (techo-sync--retry-disk-problem record)))))",
+     "                        ((eq (plist-get (plist-get record :move) :state) 'refused)\n                         nil))))"),
+    # A file whose move is to make agrees but for its parent: no edit of the head's text goes.
+    # The review round: keeping the file, the base's own parent counts too (finding F3);
+    # taking the server's, its parent alone, so a move since is followed, not undone.
+    (SYNC, 'parent-kept-asks-again-at-the-true-base',
+     "                                                            (list there\n                                                                  (plist-get base :parent)))\n",
+     "                                                            (list there))\n"),
+    (SYNC, 'parent-taken-keeps-the-true-base', "                                                 :parents (if theirs (list there)\n",
+     "                                                 :parents (if theirs (list there (plist-get base :parent))\n"),
+    # Review round 2: a parent Techo took from the server is no move of the person's, so
+    # a restore back to the base never finds that request as it was (finding T4).
+    (SYNC, 'taken-parent-found-as-it-was',
+     "                     ((and (memq 'held-never facts) (not (plist-get attempt :taken))\n",
+     "                     ((and (memq 'held-never facts)\n"),
+    # No review opens over a move out or stalled: the undo is refused then.
+    (SYNC, 'undo-opens-a-review-over-a-move-out',
+     "          ((memq (plist-get (plist-get record :move) :state) '(out stalled read look review))\n"
+     "           (format \"%s's merge cannot be undone now: its move %s %s, then undo\" name\n",
+     "          (nil\n"
+     "           (format \"%s's merge cannot be undone now: its move %s %s, then undo\" name\n"),
+    # A move's read holds a request ID never sent: a restore's lookup of it is a true one.
+    (SYNC, 'move-read-request-without-an-id',
+     "                       (plist-put :attempt (list :value (plist-get record :save)\n                                                 :rid (techo-sync-uuid)\n",
+     "                       (plist-put :attempt (list :value (plist-get record :save)\n                                                 :rid nil\n"),
+    (SYNC, 'agreed-on-a-move-to-make-injected',
+     "          (content (cons (techo-sync--with-parent value (plist-get node :parent)) nil))",
+     "          (nil nil)"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')
@@ -3085,6 +3156,18 @@ SUITE = Suite(
             'equivalent here: the order only picks which of two Notes due at once goes first, and no rule of '
             "this slice orders Notes; M1's operation queue (operations.md) does, with specs of its own. Since "
             "M1a SQLite reads the IDs through the primary key's index, in order, with or without ORDER BY."),
+        'theirs-taken-over-a-move': (
+            'equivalent since M3b4b (review round 2): no review opens over a move out or stalled. '
+            'Decide, which makes the reviews prose, title, tags, at, content-type and parent, runs '
+            'only on a content request, and content waits while a move is out or stalled '
+            '(techo-sync--due-event). The settle read reviews only after a restore, and '
+            'techo-sync--restore-learned puts a move out or stalled at rest, in the same event, '
+            'before the feed starts again; without a restore it never reviews (the mark is the '
+            "base's, and a newer revision applies). An undo, which makes the review undone, is "
+            'refused while a move is out or stalled (techo-sync-undo-problem, the mutant '
+            'undo-opens-a-review-over-a-move-out). A move goes out only from a Note that may '
+            'step, never one in review. A request in flight is refused earlier. The clause stays '
+            'as a guard.'),
         'merge-takes-a-moved-parent': (
             'equivalent since M3b4a: a merge is made on an upload\'s record, whose file takes any parent, a '
             'move (techo-sync--move-wanted), so techo-sync--parent-moved never refuses one there; the '

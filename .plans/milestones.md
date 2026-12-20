@@ -510,9 +510,10 @@ kind.
   2026-12-19:** parents from the feed, and a moved head taken.
 - **M3b4 is two slices** (2026-12-19). **M3b4a, done
   2026-12-19:** the move step, its plain answers, retry and
-  cancel (decisions 5 and 6). M3b4b: a move's `412`, a given-up
-  move found landed, the `parent` review, a move behind a
-  given-up upload ID.
+  cancel (decisions 5 and 6). **M3b4b, done 2026-12-20:** a
+  move's `412` read at once, the review of the parent, a
+  given-up move found landed. A move behind a given-up upload
+  ID keeps its wait.
 
 ### M3c. Tasks and promotion
 
