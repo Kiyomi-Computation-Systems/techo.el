@@ -530,6 +530,13 @@ kind.
 - **Done when:** `make check-e2e` finishes a Task offline and promotes a
   TODO across two files with a kill between them.
 - Items 21, 24, 31.
+- **Eleven slices and a Myers slice** (the owner, 2026-12-20):
+  local-only text; the Task heading; the node seam; Task files;
+  writes into a heading; Task commands; their `412`; promotion in
+  two; a Task made elsewhere appended to the capture file; the
+  exit. A Task trashed elsewhere stays in place until M3e.
+- **M3c1, done 2026-12-20:** local-only text kept in place, for
+  file nodes.
 
 ### M3d. Contacts, bodies that are not Org, links
 

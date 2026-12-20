@@ -23,10 +23,13 @@
 ;;   `techo-note-inject' writes a value into a Note's text.  A refusal
 ;;   is (:refused RULE :detail DETAIL), RULE named as the contract
 ;;   names it.  What the slice cannot write back without the parts it
-;;   left in the prototype is refused as `outside-slice': local-only
-;;   text (its anchors), a title keyword after body text, links, an
-;;   enrolled Org ID and a body that is not Org.  A parent is read and
-;;   written since slice M3b3.
+;;   left in the prototype is refused as `outside-slice': a title
+;;   keyword after body text, links, an enrolled Org ID and a body
+;;   that is not Org.  A parent is read and written since slice M3b3.
+;;   Local-only text, a LOGBOOK, a clock, a logged note, and C2's
+;;   other log drawer and clocktable, is in no value since slice
+;;   M3c1, and stays in place through every write by its anchors
+;;   (`techo-note--rebody').
 ;; - The local boundary, `.plans/local-boundary.el' (design
 ;;   `.plans/local-boundary.md'): the file's bytes read raw and decoded
 ;;   as strict UTF-8 (`techo-note-read'), and the worker's write
@@ -45,6 +48,9 @@
 
 (require 'cl-lib)
 (require 'org)
+;; `org-clock-into-drawer' is org-clock's: loaded here, the person's
+;; value is set before a drawer's name is read (M3c1's second review).
+(require 'org-clock)
 (require 'org-element)
 (require 'seq)
 (require 'subr-x)
@@ -84,6 +90,20 @@
 (defconst techo-note--inline-level 15
   "The heading level at which Org reads an inline task.")
 
+(defconst techo-note--planning-re
+  "\\`[ \t]*\\(?:CLOSED\\|DEADLINE\\|SCHEDULED\\):"
+  "A planning line, as Org's parser finds one: in any case.")
+
+(defconst techo-note--note-headings
+  '("CLOSING NOTE %t" "State %-12s from %-12S %t" "Note taken on %t"
+    "Rescheduled from %S on %t" "Not scheduled, was %S on %t"
+    "New deadline from %S on %t" "Removed deadline, was %S on %t"
+    "Refiled on %t")
+  "The headings of the notes Org logs by default, `org-log-note-headings''s.
+Org 9.7's, but for a clock-out note's, which has none.  A note under
+one of them is local-only text whatever the person's own headings
+are (C2, slice M3c1).")
+
 (defun techo-note--refuse (rule &optional detail)
   "Stop with the named RULE, and DETAIL if any."
   (throw 'techo-note-refused (list :refused rule :detail detail)))
@@ -106,6 +126,12 @@ From `techo-body--lines'."
 (defun techo-note--bare (line)
   "Return LINE without its newline."
   (string-remove-suffix "\n" line))
+
+(defun techo-note--heading-level (line)
+  "Return the level of LINE when it is a heading, else nil.
+From `techo-body--heading-level'."
+  (when (techo-note--match techo-note--heading-start-re (techo-note--bare line))
+    (1- (match-end 0))))
 
 (defun techo-note-v7-p (id)
   "Return non-nil when ID is a version 7 UUID as Techo takes one.
@@ -238,23 +264,99 @@ kept as it is; a new property goes last.  From `techo-body--drawer-set'."
 
 ;;;; What Org reads
 
-(defun techo-note--org-read (text)
+(defun techo-note--local-drawers (drawer)
+  "Return the names, in upper case, of the drawers Org logs or clocks into.
+In a Note whose own property drawer is DRAWER.  LOGBOOK; the drawer
+`org-log-into-drawer' names, when it names one, and the one DRAWER's
+LOG_INTO_DRAWER property names, \"t\" being LOGBOOK and \"nil\" none,
+as Org's function `org-log-into-drawer' reads it (C2, slice M3c1); the
+drawer `org-clock-into-drawer' names, when a string, and the one
+DRAWER's CLOCK_INTO_DRAWER names, \"t\" and \"nil\" being none of its
+own and digits a count, as Org's function `org-clock-into-drawer'
+reads it (M3c1's review).  Org clocks into the log drawer, or LOGBOOK,
+for any other value.  The settings' default values, never a buffer's
+own: what the projection reads is the same in every buffer.  No
+property is inherited, nor read from below the Note's drawer: only the
+node's own text names them.  Org finds a drawer by its name in any
+case."
+  (let ((log (default-value 'org-log-into-drawer))
+        (clock (default-value 'org-clock-into-drawer))
+        (own-log (techo-note--drawer-get drawer "LOG_INTO_DRAWER"))
+        (own-clock (techo-note--drawer-get drawer "CLOCK_INTO_DRAWER"))
+        (named (lambda (name) (and (stringp name) (string-match-p "[^ \t]" name) name))))
+    (delete-dups
+     (mapcar #'upcase
+             (delq nil (list "LOGBOOK"
+                             (funcall named log)
+                             (and (not (member own-log '("t" "nil"))) (funcall named own-log))
+                             (funcall named clock)
+                             (and (not (member own-clock '("t" "nil")))
+                                  (not (string-match-p "\\`[0-9]+\\'" (or own-clock "")))
+                                  (funcall named own-clock))))))))
+
+(defun techo-note--spaced-re (text)
+  "Return a regexp for TEXT, any run of spaces in it matching any run of them."
+  (replace-regexp-in-string " +" " +" (regexp-quote text) t t))
+
+(defun techo-note--note-heading-re (heading)
+  "Return a regexp for the start of a note's first line Org logs under HEADING.
+HEADING is an `org-log-note-headings' format; the regexp matches after
+the item's bullet.  Each escape matches what `org-store-log-note'
+writes for it: a time stamp for %t, %d, %T and %D, a state or a date
+quoted, or nothing, for %s and %S, and any text for %u and %U.  The
+rest is itself, a run of spaces any run of them, as Org's
+`org-skip-over-state-notes' reads a state note's."
+  (let ((start 0) (parts nil))
+    (while (string-match "%-?[0-9.]*\\([a-zA-Z]\\)" heading start)
+      (let ((from (match-beginning 0)) (to (match-end 0))
+            (escape (match-string 1 heading)))
+        (push (techo-note--spaced-re (substring heading start from)) parts)
+        (push (pcase escape
+                ((or "t" "d") org-ts-regexp-inactive)
+                ((or "T" "D") org-ts-regexp)
+                ((or "s" "S") "\\(?:\"[^\"\n]*\"\\)?")
+                ((or "u" "U") ".*?")
+                (_ (regexp-quote (substring heading from to))))
+              parts)
+        (setq start to)))
+    (push (techo-note--spaced-re (substring heading start)) parts)
+    (apply #'concat (nreverse parts))))
+
+(defun techo-note--note-re ()
+  "Return the regexp the first line of a note Org logs matches.
+A list item under one of Org's own headings, `techo-note--note-headings',
+or the person's, the default value of `org-log-note-headings' (C2,
+slice M3c1).  Any blanks after the bullet: Org writes two where
+`org-list-two-spaces-after-bullet-regexp' says so.  A heading with no
+text, a clock-out note's by default, starts no line of its own, so it
+is none."
+  (concat "\\`[ \t]*-[ \t]+\\(?:"
+          (mapconcat #'techo-note--note-heading-re
+                     (delete-dups
+                      (seq-filter (lambda (heading)
+                                    (and (stringp heading) (not (string-empty-p heading))))
+                                  (append techo-note--note-headings
+                                          (mapcar #'cdr-safe
+                                                  (default-value 'org-log-note-headings)))))
+                     "\\|")
+          "\\)"))
+
+(defun techo-note--org-read (text drawers)
   "Return a vector: what Org takes each line of TEXT, a Note file, for.
-A line is nil, `local' (a clock, a LOGBOOK drawer, or a logged note at
-a heading's log position) or `title' (a title keyword).  Refuse a
+A line is nil, `local' or `title' (a title keyword).  Local text is a
+clock, a drawer Org logs or clocks into, one of DRAWERS, upper case
+\(`techo-note--local-drawers'), a clocktable dynamic block, or a logged
+note at a heading's log position (`techo-note--note-re').  Refuse a
 managed heading inside the Note.  From `techo-body--org-read', for a
-file and no Contact block."
+file and no Contact block; C2's log drawers, clocktable and note
+headings are slice M3c1's."
   (with-temp-buffer
     (let ((org-inhibit-startup t)) (delay-mode-hooks (org-mode)))
     (insert text)
     (let
         ((tree (org-element-parse-buffer 'element))
          (roles (make-vector (max 1 (length (techo-note--lines text))) nil))
-         (note-re
-          (concat
-           "\\`[ \t]*- \\(?:State +\\(?:\"[^\"\n]*\" +\\)?from \\|Note taken on \\["
-           "\\|CLOSING NOTE \\[\\|Rescheduled from \"\\|Not scheduled, was \""
-           "\\|New deadline from \"\\|Removed deadline, was \"\\|Refiled on \\[\\)")))
+         (note-re (techo-note--note-re)))
       (cl-labels ((line (pos) (1- (line-number-at-pos pos)))
                   (last (element)
                     (save-excursion
@@ -269,10 +371,14 @@ file and no Contact block."
                   (name (element)
                     (upcase (or (org-element-property :drawer-name element)
                                 ""))))
-        (org-element-map tree '(clock drawer)
+        (org-element-map tree '(clock drawer dynamic-block)
                          (lambda (element)
-                           (when (or (eq (org-element-type element) 'clock)
-                                     (equal (name element) "LOGBOOK"))
+                           (when (pcase (org-element-type element)
+                                   ('clock t)
+                                   ('drawer (member (name element) drawers))
+                                   ;; Org updates a block of its own name alone.
+                                   (_ (equal (org-element-property :block-name element)
+                                             "clocktable")))
                              (mark element 'local))))
         (org-element-map tree 'keyword
                          (lambda (element)
@@ -303,13 +409,12 @@ file and no Contact block."
                                        (org-element-property
                                         :raw-value headline)))))))
              ;; The log position: after the planning line and the
-             ;; property drawer, LOGBOOK drawers, clocks and logged notes.
+             ;; property drawer, log drawers, clocks and logged notes.
              (dolist (child children)
                (when open
                  (pcase (org-element-type child)
                    ((or 'planning 'property-drawer 'clock) nil)
-                   ('drawer (unless (equal (name child)
-                                           "LOGBOOK")
+                   ('drawer (unless (member (name child) drawers)
                               (setq open nil)))
                    ('plain-list
                     (dolist (item (org-element-contents child))
@@ -328,11 +433,14 @@ file and no Contact block."
                    (_ (setq open nil)))))))))
       roles)))
 
-(defun techo-note--classify (text skip)
+(defun techo-note--classify (text skip drawer)
   "Sort the lines of TEXT after its first SKIP lines into elements.
 Each is (TYPE . LINE), TYPE being `body', `local' or `title' as Org
-reads the whole TEXT.  From `techo-body--classify', for a file."
-  (let ((roles (techo-note--org-read text)) (index skip) out)
+reads the whole TEXT, DRAWER the Note's own property drawer, which
+may name its log and clock drawers (`techo-note--local-drawers').  From
+`techo-body--classify', for a file."
+  (let ((roles (techo-note--org-read text (techo-note--local-drawers drawer)))
+        (index skip) out)
     (dolist (line (nthcdr skip (techo-note--lines text)))
       (when (and (techo-note--match techo-note--heading-start-re
                                     (techo-note--bare line))
@@ -369,13 +477,18 @@ From `techo-body--parse-file' and `techo-body--kind'."
                      kind)))
       ;; `reverse', not `nreverse': the head is counted just below.
       (list :head (reverse head) :drawer drawer
-            :elements (techo-note--classify text (+ (length head) end 1))))))
+            :elements (techo-note--classify text (+ (length head) end 1) drawer)))))
 
 (defun techo-note--render (doc)
   "Return the Note DOC as text."
   (concat (apply #'concat (plist-get doc :head))
           (techo-note--drawer-render (plist-get doc :drawer))
           (mapconcat #'cdr (plist-get doc :elements) "")))
+
+(defun techo-note--body-lines (elements)
+  "Return the body lines among ELEMENTS, as they are in the file.
+From `techo-body--body-lines'."
+  (cl-loop for element in elements when (eq (car element) 'body) collect (cdr element)))
 
 (defun techo-note--tags (value)
   "Read the TECHO_TAGS property VALUE: :keep when absent, [] when empty.
@@ -447,10 +560,11 @@ A Note, a Project or a Journal, of the kind its drawer says.  From
 `techo-body--value', for a file, checking in its order.  A Note's
 props are its TECHO_AT; a Project and a Journal have none, so their
 TECHO_AT is never read: a local property (slice M3b2).  Then the
-slice's own limits: no `TECHO_ID', links, body that is not Org,
-local-only text, or title keyword after body text.  TECHO_PARENT is
-`:parent', last, the node ID it names, when it names one (slice
-M3b3)."
+slice's own limits: no `TECHO_ID', links, body that is not Org, or
+title keyword after body text.  TECHO_PARENT is `:parent', last, the
+node ID it names, when it names one (slice M3b3).  Local-only text is
+in no value, and no limit since slice M3c1: it stays in the file
+\(`techo-note--rebody')."
   (let* ((drawer (plist-get doc :drawer))
          (elements (plist-get doc :elements))
          (get (lambda (key) (techo-note--drawer-get drawer key)))
@@ -459,8 +573,7 @@ M3b3)."
          (id (or (funcall get "TECHO_ID") org-id))
          (titles (cl-loop for e in elements when (eq (car e) 'title) collect
                           (cdr e)))
-         (lines (cl-loop for e in elements when (eq (car e) 'body) collect
-                         (cdr e)))
+         (lines (techo-note--body-lines elements))
          (type (techo-note--content-type (funcall get "TECHO_CONTENT_TYPE")))
          (at (and (equal kind "note") (funcall get "TECHO_AT"))))
     (unless (techo-note-v7-p id) (techo-note--refuse 'id-not-v7 id))
@@ -485,8 +598,6 @@ M3b3)."
           (techo-note--refuse 'outside-slice key)))
       (unless (member type '("text/org" :keep))
         (techo-note--refuse 'outside-slice "TECHO_CONTENT_TYPE"))
-      (when (assq 'local elements)
-        (techo-note--refuse 'outside-slice 'local-text))
       (when (and titles (not (eq (car (car elements)) 'title)))
         (techo-note--refuse 'outside-slice 'title-not-first))
       (append
@@ -524,6 +635,16 @@ From `techo-body-project'."
   (catch 'techo-note-refused
     (list :value (techo-note--value (techo-note--parse text)))))
 
+(defun techo-note-local-text-p (text)
+  "Return non-nil when there is local-only text in TEXT, a file node's.
+A LOGBOOK, a clock, a logged note, a drawer Org logs or clocks into,
+or a clocktable, as the projection reads them (`techo-note--org-read');
+nil for a text that is no file node.  Slice M3c1's review: a write
+refused for reading back otherwise may have that text in its way."
+  (eq (catch 'techo-note-refused
+        (and (assq 'local (plist-get (techo-note--parse text) :elements)) 'local))
+      'local))
+
 ;;;; Writing a value into the text
 
 (defun techo-note--apply (doc value &optional parent-title)
@@ -531,9 +652,11 @@ From `techo-body-project'."
 A parent other than DOC's is written as a link with PARENT-TITLE, the
 parent's title, as its description (`techo-note--parent-line'); the
 same parent keeps its line, whatever its description (slice M3b3).
+Its `:expected' is each run of local text as `techo-note--rebody'
+says, nil when DOC has none, or `:same' when the body did not change.
 From `techo-body--apply', for a Note whose title, if any, comes first."
   (let* ((now (techo-note--value doc)) (drawer (plist-get doc :drawer))
-         (elements (plist-get doc :elements)))
+         (elements (plist-get doc :elements)) (expected :same))
     (unless (and (equal (plist-get now :id) (plist-get value :id))
                  (equal (plist-get now :kind) (plist-get value :kind)))
       (techo-note--refuse 'identity-mismatch))
@@ -570,28 +693,33 @@ From `techo-body--apply', for a Note whose title, if any, comes first."
       (unless (or (eq type :keep) (equal type (plist-get now :content-type)))
         (setq drawer
               (techo-note--drawer-set drawer "TECHO_CONTENT_TYPE" type))))
-    ;; The body: no local text is in the slice, so the body is every line
-    ;; but the title.
+    ;; The body.  Local-only text stays where it is, each run after the
+    ;; image of the line it followed (`techo-note--rebody'); with none,
+    ;; the body is every line but the title.
     (let ((lines (techo-note--lines (plist-get value :body)))
           (title (assq 'title elements)))
-      (unless (equal lines
-                     (cl-loop for e in elements when (eq (car e) 'body) collect
-                              (cdr e)))
+      (unless (equal lines (techo-note--body-lines elements))
         (let* ((meta (concat (apply #'concat (plist-get doc :head))
                              (techo-note--drawer-render drawer)))
                (checked (techo-note--classify (concat meta
                                                       (apply #'concat lines))
                                               (length
-                                               (techo-note--lines meta)))))
+                                               (techo-note--lines meta))
+                                              drawer)))
           (when (assq 'local checked)
             (techo-note--refuse 'body-local-syntax (cdr (assq 'local checked))))
           (when (assq 'title checked)
             (techo-note--refuse 'body-has-title (cdr (assq 'title checked)))))
-        (setq elements (append (and title (list title))
-                               (mapcar (lambda (line) (cons 'body line))
-                                       lines)))))
+        (if (assq 'local elements)
+            (let ((rebodied (techo-note--rebody elements lines)))
+              (setq elements (car rebodied) expected (cdr rebodied)))
+          (setq elements (append (and title (list title))
+                                 (mapcar (lambda (line) (cons 'body line))
+                                         lines))
+                expected nil))))
     (thread-first doc (plist-put :drawer drawer)
-                  (plist-put :elements elements))))
+                  (plist-put :elements elements)
+                  (plist-put :expected expected))))
 
 (defun techo-note-inject (text value &optional parent-title)
   "Write the Note VALUE into TEXT, the Note file's current text.
@@ -600,7 +728,16 @@ newline and projects back to VALUE, normalised.  VALUE's parent, when
 TEXT names another, goes in as `[[id:X][PARENT-TITLE]]', or `[[id:X]]'
 with no PARENT-TITLE, as when X is not held here; a line naming the
 same parent is kept as it is, for its description is display only
-\(body-contract.md, \"The field table\", slice M3b3).  From
+\(body-contract.md, \"The field table\", slice M3b3).
+
+Local-only text in TEXT stays where it is (slice M3c1): each run
+keeps the headings above it, byte for byte, or the write is refused,
+`local-anchor-lost' (`techo-note--rebody'); anchors that need more
+than `techo-note-merge-cells' cells refuse it as `unrepresentable',
+the detail `:too-large'.  A body that holds local-only syntax itself
+is refused, `body-local-syntax': written, it would leave the body.  A
+TEXT whose last line has no newline is read as if it had one, so no
+run of local text there joins the line put after it.  From
 `techo-body-inject', for a Note."
   (catch 'techo-note-refused
     (cond ((string-search "\n" (plist-get value :title))
@@ -609,9 +746,13 @@ same parent is kept as it is, for its description is display only
                (string-search "\0" (plist-get value :body)))
            (techo-note--refuse 'unrepresentable :nul)))
     (let* ((want (techo-note-normal value))
-           (new (techo-note--render (techo-note--apply (techo-note--parse text)
-                                                       want parent-title)))
-           (back (techo-note-project new)))
+           (changed (techo-note--apply (techo-note--parse (techo-note--normal-body text))
+                                       want parent-title))
+           (new (techo-note--render changed))
+           (back (catch 'techo-note-refused
+                   (let ((doc (techo-note--parse new)))
+                     (list :value (techo-note--value doc)
+                           :runs (techo-note--runs (plist-get doc :elements)))))))
       (cond ((plist-get back :refused)
              (techo-note--refuse 'unrepresentable (plist-get back :refused)))
             ((cl-loop for (key field) on want by #'cddr
@@ -621,6 +762,10 @@ same parent is kept as it is, for its description is display only
                                       (plist-get (plist-get back :value)
                                                  key)))))
              (techo-note--refuse 'unrepresentable :changed))
+            ;; Each run where it was, under the images of its headings.
+            ((not (or (eq (plist-get changed :expected) :same)
+                      (equal (plist-get back :runs) (plist-get changed :expected))))
+             (techo-note--refuse 'local-anchor-lost))
             (t (list :text (techo-note--normal-body new)))))))
 
 (defun techo-note-enrol-text (text id &optional kind)
@@ -779,6 +924,141 @@ From `techo-body-merge'."
         (if conflicts
             (list :conflict (nreverse conflicts))
           (list :merged (apply #'concat (nreverse out)) :hunks (nreverse hunks)))))))
+
+;;;; Local text and its anchors (slice M3c1)
+
+(defun techo-note--chains (lines)
+  "Return a vector: the heading chain of each gap 0 to N among N body LINES.
+LINES is a vector.  A chain is the indices of the headings enclosing
+the gap, outermost first.  From `techo-body--chains'."
+  (let ((chains (make-vector (1+ (length lines)) nil)) (stack nil))
+    (dotimes (index (length lines))
+      (let ((level (techo-note--heading-level (aref lines index))))
+        (when level
+          (while (and stack (>= (caar stack) level)) (pop stack))
+          (push (cons level index) stack)))
+      (aset chains (1+ index) (reverse (mapcar #'cdr stack))))
+    chains))
+
+(defun techo-note--runs (elements)
+  "Return the local-only text among ELEMENTS as a list of (TEXT . CHAIN).
+Contiguous local lines make one TEXT; CHAIN is the indices, among the
+body lines, of the headings enclosing it (`techo-note--chains').
+From `techo-body--runs'."
+  (let ((chains (techo-note--chains (vconcat (techo-note--body-lines elements))))
+        (gap 0) (run nil) (out nil))
+    (dolist (element elements)
+      (if (eq (car element) 'local)
+          (setq run (concat run (cdr element)))
+        (when run
+          (push (cons run (aref chains gap)) out)
+          (setq run nil))
+        (when (eq (car element) 'body) (setq gap (1+ gap)))))
+    (when run (push (cons run (aref chains gap)) out))
+    (nreverse out)))
+
+(defun techo-note--meta-end (lines heading)
+  "Return the index of the last line of HEADING's metadata in the vector LINES.
+HEADING is a heading line's index: its planning line, then its property
+drawer, as Org reads them, end there, or the heading itself does.
+From `techo-body--meta-end'."
+  (let ((at heading) (n (length lines)))
+    (when (and (< (1+ at) n)
+               (techo-note--match techo-note--planning-re
+                                  (techo-note--bare (aref lines (1+ at))) t))
+      (setq at (1+ at)))
+    (when (and (< (1+ at) n)
+               (techo-note--match techo-note--properties-re
+                                  (techo-note--bare (aref lines (1+ at))) t))
+      ;; Its first `:END:', every line before it a property line.
+      (let ((end (cl-loop for i from (+ at 2) below n
+                          for bare = (techo-note--bare (aref lines i))
+                          when (techo-note--match techo-note--end-re bare t) return i
+                          unless (techo-note--match techo-note--property-re bare) return nil)))
+        (when end (setq at end))))
+    at))
+
+(defun techo-note--meta-of (lines)
+  "Return a vector: for each index of the vector LINES, whose metadata it is.
+The heading's index, or nil for a line that is no heading's metadata
+\(`techo-note--meta-end').  From `techo-body--meta-of'."
+  (let ((owners (make-vector (length lines) nil)))
+    (dotimes (i (length lines))
+      (when (techo-note--heading-level (aref lines i))
+        (cl-loop for j from i to (techo-note--meta-end lines i) do (aset owners j i))))
+    owners))
+
+(defun techo-note--lcs-late (a b)
+  "Match A and B, vectors of numbers, as `techo-note--lcs' does, from their ends.
+Where duplicate lines leave a choice, this alignment takes the other
+one.  From `techo-body--lcs-late'."
+  (let ((reversed (techo-note--lcs (reverse a) (reverse b)))
+        (n (length a)) (m (length b))
+        (map (make-vector (length a) nil)))
+    (dotimes (i n)
+      (let ((j (aref reversed (- n i 1))))
+        (when j (aset map i (- m j 1)))))
+    map))
+
+(defun techo-note--expected (run chains image)
+  "Return the RUN (TEXT . GAP) as (TEXT . CHAIN) by the old CHAINS' IMAGE.
+CHAIN is :lost when a heading that enclosed the run has no image.
+From `techo-body--expected'."
+  (let ((chain (mapcar image (aref chains (cdr run)))))
+    (cons (car run) (if (memq nil chain) :lost chain))))
+
+(defun techo-note--rebody (elements new)
+  "Return (ELEMENTS . EXPECTED): ELEMENTS with their body lines made NEW.
+A run of local text at a heading's log position goes after the image
+of that heading, and after the new planning line and property drawer
+that follow it there, so Org still reads them as the heading's; any
+other run goes right after the image of the body line it followed; a
+run before any body line, and the title, stay first.  A line's image
+is its match in NEW under both `techo-note--lcs' and
+`techo-note--lcs-late': with none, or two, its local text is refused,
+`local-anchor-lost', never put elsewhere.  The two matches are bounded
+as a merge's are: past `techo-note-merge-cells' cells the write is
+refused, `unrepresentable', the detail `:too-large'.  EXPECTED lists
+each old run as (TEXT . CHAIN), CHAIN the images of the headings that
+enclosed it, or :lost: what `techo-note-inject' checks the written
+text against.  From `techo-body--rebody'."
+  (pcase-let* ((old (vconcat (techo-note--body-lines elements)))
+               (lines (vconcat new))
+               (`(,a ,b) (techo-note--line-codes (list old lines))))
+    (when (> (techo-note--cells a b) techo-note-merge-cells)
+      (techo-note--refuse 'unrepresentable :too-large))
+    (let* ((early (techo-note--lcs a b)) (late (techo-note--lcs-late a b))
+           (image (lambda (i)
+                    (let ((j (aref early i))) (and j (eql j (aref late i)) j))))
+           (owners (techo-note--meta-of old))
+           (chains (techo-note--chains old))
+           (gaps (make-vector (1+ (length lines)) nil))
+           (gap 0) (run nil) (expected nil) (out nil))
+      (dolist (element elements)
+        (if (eq (car element) 'body)
+            (setq gap (1+ gap))
+          (let* ((before (and (> gap 0) (1- gap)))
+                 (owner (and before (aref owners before)))
+                 (anchor (and before (funcall image (or owner before))))
+                 (to (cond ((null before) 0)
+                           ((null anchor)
+                            (if (eq (car element) 'local)
+                                (techo-note--refuse 'local-anchor-lost (cdr element))
+                              0))
+                           ((and owner (eq (car element) 'local))
+                            (1+ (techo-note--meta-end lines anchor)))
+                           (t (1+ anchor)))))
+            (push element (aref gaps to))))
+        (if (eq (car element) 'local)
+            (setq run (cons (concat (car run) (cdr element)) gap))
+          (when run
+            (push (techo-note--expected run chains image) expected)
+            (setq run nil))))
+      (when run (push (techo-note--expected run chains image) expected))
+      (dotimes (j (1+ (length lines)))
+        (setq out (append (aref gaps j) out))
+        (when (< j (length lines)) (push (cons 'body (aref lines j)) out)))
+      (cons (nreverse out) (nreverse expected)))))
 
 ;;;; The file's bytes
 

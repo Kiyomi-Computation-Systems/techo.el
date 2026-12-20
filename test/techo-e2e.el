@@ -67,6 +67,12 @@
 ;; save, saying which folder; untrashed, the row goes, and tn.org saved
 ;; again is made (`techo-e2e-trashed-folder').
 ;;
+;; Local-only text kept in place (slice M3c1): lt.org's LOGBOOK under a
+;; heading and clock after a line stay in its file, byte for byte,
+;; through a clock-in that sends nothing, the other device's edit around
+;; them, and a 412's merge; the other device never sees them
+;; (`techo-e2e-local-text').
+;;
 ;; Notes meet the queue through a seam (slice M3a4): ar.org, archived
 ;; by the other device, takes its 412's head, and the merge lands in
 ;; the archived Note; h.org and h2.org, trashed there, hold their
@@ -3000,6 +3006,113 @@ edition .*, is in the server's trash"))
     (when (get-buffer techo-missing-buffer) (kill-buffer techo-missing-buffer))
     (dolist (file (list nfile cfile pfile)) (techo-sync-forget file))))
 
+;;;; Local-only text kept in place (slice M3c1)
+
+(defconst techo-e2e-local-logbook
+  ":LOGBOOK:\nCLOCK: [2026-12-01 Tue 10:00]--[2026-12-01 Tue 11:00] =>  1:00\n:END:\n"
+  "A LOGBOOK drawer with one clock, under lt.org's first heading.")
+
+(defconst techo-e2e-local-clock
+  "CLOCK: [2026-12-01 Tue 14:00]--[2026-12-01 Tue 14:30] =>  0:30\n"
+  "A clock line, after a line under lt.org's second heading.")
+
+(defun techo-e2e-clocked (logbook clock)
+  "Return the LOGBOOK drawer with the CLOCK line put first in it, as Org clocks in."
+  (concat ":LOGBOOK:\n" clock (string-remove-prefix ":LOGBOOK:\n" logbook)))
+
+(defun techo-e2e-local-text ()
+  "Check that local-only text stays in its file, byte for byte (M3c1).
+lt.org holds a LOGBOOK under its first heading and a clock after a
+line under its second.  1. Enrolled and saved: its create's body holds
+neither.  2. A clock-in here, alone, sends nothing and is the
+agreement.  3. The other device edits the lines around them: the poll
+writes its version into the file, each run where it was.  4. Both
+edit, lines apart, and the person clocks in again: the PUT meets a
+412, the head is read, the merge goes into the file and to the
+server, and lands; the file keeps every run, and the other device
+sees none.  Then the file is forgotten."
+  (let* ((head "#+title: Local text\n")
+         (agenda (concat "Agenda " techo-e2e-scripts))
+         (body (lambda (agenda zeroth second &optional logbook clock)
+                 (concat "* Meeting\n" (or logbook "") agenda "\n* Notes\n" zeroth "first\n"
+                         (or clock "") second "\n")))
+         (logbook techo-e2e-local-logbook) (clock techo-e2e-local-clock)
+         (again (techo-e2e-clocked logbook "CLOCK: [2026-12-02 Wed 09:00]--[2026-12-02 Wed 09:45] =>  0:45\n"))
+         (thrice (techo-e2e-clocked again "CLOCK: [2026-12-03 Thu 09:00]--[2026-12-03 Thu 09:15] =>  0:15\n"))
+         (id (techo-e2e-new-note "lt.org" (concat head (funcall body agenda "" "second" logbook clock))))
+         (file (techo-e2e-file "lt.org"))
+         (mark nil))
+    ;; 1. Made: its body alone.
+    (techo-e2e-check "local text: the create's body holds no LOGBOOK and no clock"
+      (and (equal (alist-get 'body (techo-e2e-node id)) (funcall body agenda "" "second"))
+           (techo-e2e-agreed-p file id))
+      (techo-e2e-node id) (techo-sync-record id))
+    ;; 2. A clock-in, alone.
+    (setq mark (techo-e2e-mark))
+    (with-current-buffer (find-file-noselect file)
+      (goto-char (point-min))
+      (search-forward logbook)
+      (replace-match again t t)
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (techo-e2e-check "local text: a clock-in alone sends nothing, and its bytes are agreed"
+      (and (null (techo-e2e-since mark)) (techo-e2e-agreed-p file id)
+           (string-search again (techo-e2e-bytes file)))
+      (techo-e2e-since mark) (techo-sync-record id))
+    ;; 3. The other device edits the lines around them.
+    (let ((theirs (concat agenda ", theirs")))
+      (techo-e2e-edit id "Local text" (funcall body theirs "zeroth, theirs\n" "second, theirs"))
+      (setq mark (techo-e2e-mark))
+      (techo-sync-poll)
+      (techo-e2e-wait)
+      (let ((bytes (techo-e2e-bytes file)))
+        (techo-e2e-check "local text: the other device's edit around them is written, each run \
+where it was, byte for byte"
+          (and (equal (techo-e2e-since mark) '(("GET" "/v1/changes" 200) ("GET" "/v1/nodes/ID" 200)))
+               (string-prefix-p (concat ":PROPERTIES:\n:ID: " id "\n") bytes)
+               (string-suffix-p (concat ":END:\n" head (funcall body theirs "zeroth, theirs\n"
+                                                                "second, theirs" again clock))
+                                bytes)
+               (techo-e2e-agreed-p file id))
+          (techo-e2e-since mark) bytes)))
+    ;; 4. Both edit, lines apart, and the person clocks in again: a 412 and a merge.
+    (let* ((theirs (concat agenda ", theirs again"))
+           (revision (techo-e2e-edit id "Local text"
+                                     (funcall body theirs "zeroth, theirs\n" "second, theirs"))))
+      (with-current-buffer (find-file-noselect file)
+        (goto-char (point-min))
+        (search-forward again)
+        (replace-match thrice t t)
+        (search-forward "second, theirs\n")
+        (replace-match "second, mine\n" t t)
+        (setq mark (techo-e2e-mark))
+        (save-buffer)
+        (kill-buffer))
+      (techo-e2e-wait)
+      (let ((node (techo-e2e-node id)) (record (techo-sync-record id))
+            (bytes (techo-e2e-bytes file)))
+        (techo-e2e-check "local text: both edit: the PUT meets a 412, the head is read, the merge \
+is sent and lands"
+          (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 412) ("GET" "/v1/nodes/ID" 200)
+                                              ("PUT" "/v1/nodes/ID" 200)))
+               (equal (alist-get 'body node) (funcall body theirs "zeroth, theirs\n" "second, mine"))
+               (eql (alist-get 'revision node) (1+ revision))
+               (eq (plist-get record :state) 'idle) (not (techo-sync-pending-p record)))
+          (techo-e2e-since mark) node record)
+        (techo-e2e-check "local text: the merge in the file keeps the LOGBOOK and the clock, byte \
+for byte"
+          (string-suffix-p (concat ":END:\n" head (funcall body theirs "zeroth, theirs\n"
+                                                           "second, mine" thrice clock))
+                           bytes)
+          bytes)
+        (techo-e2e-check "local text: the other device never sees a clock or a LOGBOOK"
+          (not (string-match-p "CLOCK\\|LOGBOOK" (alist-get 'body node)))
+          node)))
+    (techo-sync-forget file)
+    (techo-sync-poll)
+    (techo-e2e-wait)))
+
 ;;;; A move's 412 (slice M3b4b)
 
 (defun techo-e2e-refile (file parent)
@@ -3916,6 +4029,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-moves)
     (techo-e2e-move-met)
     (techo-e2e-trashed-folder)
+    (techo-e2e-local-text)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)

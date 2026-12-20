@@ -117,8 +117,10 @@ close-out under **Close-outs**, newest first.
   the server. M3b4a (2026-12-19): a Note's move, its plain
   answers. M3b4b (2026-12-20): a move's `412`, and both devices
   moving. M3b5 (2026-12-20): trashed folders shown. **M3b's exit
-  passed on 2026-12-20. M3c is next:** Tasks and promotion; its
-  plan and the owner's decisions come first.
+  passed on 2026-12-20.** M3c, Tasks and promotion: planned and
+  decided on 2026-12-20, eleven slices. M3c1 (2026-12-20):
+  local-only text kept in place. **M3c2 is next:** a Task
+  heading in Org, pure.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -250,6 +252,34 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c1: local-only text kept in place (2026-12-20)
+
+- **Delivers:** clocks, log and clock drawers, logged notes and
+  clocktables stay in a Note's file through every write, merge
+  and undo, and are never sent
+  ([one-note.md](one-note.md#local-only-text-kept-in-place-m3c1)).
+  One more phase against a real server. No model, table or trace
+  changed.
+- **Two reviews; neither found a way to lose text in the write.**
+  The first reproduced local text sent (the clock drawer, a note
+  with two blanks after its bullet), a Note only clocked on that
+  stopped taking versions, and words that offered two ways out of
+  a review when moving a drawer was the fix. The second, run
+  because the fix moved the agreement in two more cases, found
+  that guard sound and one fault in the clock drawer: read before
+  `org-clock` loaded, a customised drawer was body, and a version
+  could replace its lines.
+- **The bound is met sooner than planned:** see the section. The
+  owner: ship, and Myers' diff as a slice before the exit.
+- **For the owner, not built:** a command that merges again after
+  the person moved local text; a setting changed between sessions.
+- **The gate:** `make check-slice` 700 s; the round trip 151 s
+  (559 checks); all three kill trips 1330 s.
+- **Under the gate:** build 43 minutes; reviews 17 and 15; fixes
+  24 and 11.
+- **Evidence:** 1,172 ERT tests; six new shell mutants, each
+  killed by name.
 
 ### M3 slice M3b5: trashed folders shown, and M3b's exit (2026-12-20)
 

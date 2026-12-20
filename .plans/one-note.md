@@ -838,6 +838,53 @@ effects it handles (a spec checks the tables).
 - **Not built:** the buffer's words and hiding in lists and
   completion (body-contract.md D4) are M4c's.
 
+## Local-only text kept in place (M3c1)
+
+- **What is local:** a CLOCK line; the drawers `LOGBOOK`, the one
+  `org-log-into-drawer` or `org-clock-into-drawer` names when a
+  string, and the one the node's own `LOG_INTO_DRAWER` or
+  `CLOCK_INTO_DRAWER` names; a logged note at a heading's log
+  position, under Org's note headings or the person's own; a
+  `clocktable` dynamic block (the owner's C1 and C2, 2026-12-20).
+  The settings are read by their default values; an inherited
+  property is not read. `org-clock` is loaded first, so a
+  customised value is set before it is read.
+- **Never sent, never in a value.** A save of local text alone
+  sends nothing and moves the agreement, also past a kept undo
+  record and while a write is out (the answer agrees the latest
+  save's bytes when its value is exactly the one sent). Prose
+  cannot be agreed that way: its projection differs.
+- **Kept in place by anchors.** A body written from the server or
+  a merge puts each run back after the image of the line before
+  it, under the same headings; the file is read back and each run
+  checked. A run with no place is `local-anchor-lost`; a body
+  from the server holding local syntax is `body-local-syntax`.
+  Nothing is written either way and the Note waits behind with
+  words.
+- **The bound.** The line match shares the merge's bound
+  (`techo-note-merge-cells`); past it the write is refused
+  (`unrepresentable`, `:too-large`). A 2,000-line Note with 100
+  runs is written when the changes fall within about 1,000 lines
+  of each other (190 ms), refused when the first and last lines
+  both change. Myers' diff replaces the match before M3c's exit
+  (the owner, 2026-12-20).
+- **Read again, not kept as tried:** a write refused for a lost
+  anchor, the bound, or `unrepresentable` with local text in the
+  file (but for a title or a NUL). One `GET` a poll until the
+  person moves the text; the cursor moves on.
+- **A merge stopped by local text** is a review whose words say
+  what is in the way and what each way out does. Resolve does
+  not merge again: a command for that is not built.
+- **Production differs:** a last line with no newline is read as
+  if it had one; a Note with no local text skips the anchors;
+  local text before `#+title:` is still refused.
+- **Known limits:** a plain item after a CLOCK line (a clock-out
+  note under Org's empty heading) is prose and is sent. A
+  setting changed between sessions changes what is local: the
+  next save sends the drawer or removes it from the server;
+  nothing is lost here. A clock can land inside a property
+  drawer the server adds around its anchor line.
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and

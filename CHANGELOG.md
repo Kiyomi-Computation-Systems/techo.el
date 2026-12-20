@@ -47,6 +47,11 @@ Note round trip against a disposable server (`make check-e2e`).
   is kept.
 - `M-x techo-sync-enrol` now sends a file with no unsaved edits at
   once.
+- A Note keeps its clocks, LOGBOOK and other log or clock drawers,
+  logged notes and clocktables in place, and never sends them.
+  Before, a Note holding any of these was refused. When a version
+  from the server leaves no place for one of them, the Note waits
+  and says what to move.
 - A Note under a Project or Journal in the server's trash is
   listed by `M-x techo-missing` as in the trash with it. It is
   not trashed itself and still syncs. You are told once, and once

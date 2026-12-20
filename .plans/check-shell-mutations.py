@@ -83,6 +83,24 @@ MUTANTS = (
      '      (list :head (nreverse head) :drawer drawer'),
     (NOTE, 'note-enrol-comments-reversed', "(concat (apply #'concat (nreverse head))",
      "(concat (apply #'concat head)"),
+    # M3c1: local-only text kept in place by its anchors.  A body that holds local syntax
+    # itself is refused by the guard `note-body-clock-unchecked' mutates.
+    (NOTE, 'local-run-dropped', '            (push element (aref gaps to))))',
+     "            (unless (eq (car element) 'local) (push element (aref gaps to)))))"),
+    (NOTE, 'local-run-duplicated', '            (push element (aref gaps to))))',
+     "            (push element (aref gaps to))\n"
+     "            (when (eq (car element) 'local) (push element (aref gaps to)))))"),
+    (NOTE, 'local-run-before-its-anchor', '                           (t (1+ anchor)))))',
+     '                           (t anchor))))'),
+    (NOTE, 'local-anchors-early-match-only', '(let ((j (aref early i))) (and j (eql j (aref late i)) j))',
+     '(aref early i)'),
+    (NOTE, 'local-heading-chain-unchecked',
+     '(equal (plist-get back :runs) (plist-get changed :expected))', 't'),
+    # M3c1's review: a write's answer agrees the latest save's bytes only when that save
+    # projects to exactly what was sent; one holding a prose edit besides stays unagreed.
+    (SYNC, 'agreement-moved-over-an-unsent-edit',
+     '  (if (and (cdr sender) (plist-get record :hash) (equal (plist-get record :save) (car sender)))',
+     '  (if (and (cdr sender) (plist-get record :hash))'),
     # The transports.
     (HTTP, 'http-header-case-kept', 'collect (cons (downcase (match-string 1 line))',
      'collect (cons (match-string 1 line)'),
