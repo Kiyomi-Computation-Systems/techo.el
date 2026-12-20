@@ -215,6 +215,18 @@
 ;; parent not lost, or a cancel, ends it.  Enrolment sends a file whose
 ;; drawer is there at once (`techo-sync--enrol').
 ;;
+;; Parents from the server (slice M3b3b).  A move made elsewhere is
+;; taken wherever no parent change of the Note's own is pending: the
+;; feed writes the file's TECHO_PARENT as any change, by the guarded
+;; write (`techo-sync-state-takeable-p', `techo-sync--write-target'),
+;; and after a 412 the rebase takes the head's parent, the edit merged
+;; and sent on the moved node (`techo-sync--rebased-parent').  The line
+;; names a parent held here by its title, else by its ID.  A parent the
+;; person saved is never taken from them: the save is not taken
+;; (`techo-sync--parent-moved'), so the file is not the agreed bytes,
+;; which hold every write, a merge's too; a review is kept only on a
+;; file naming its node's parent (`techo-sync--keep-parent-problem').
+;;
 ;; The store (slice M1a, `techo-store.el', `.plans/store.md') keeps the
 ;; records, the server's fields and the sync record in SQLite.  Each
 ;; event is one transaction (`techo-sync--event'): everything it
@@ -1560,14 +1572,18 @@ each, as a plist (`techo-sync-head-past-p' the first):
   (:fact fault)          HEAD is at or below EXPECTED: no answer to
                          decide on, for a 412 said the server held a
                          revision past it.
-  (:fact life-changed)   HEAD is under another parent, which a Note
-                         file cannot show before M3b: a hand-off, a
-                         stop.  A Note's one step, its content's
-                         replace, sets neither the state nor the
-                         parent, so the queue's rebase
-                         (`techo-queue-rebase', operations.md D, slice
-                         M3a4) keeps it on any head: HEAD archived or
-                         trashed is decided as any other.
+  (:fact life-changed)   HEAD is under another parent than BASE, and
+                         SAVE names a third: a parent change of the
+                         file's own that no replace can send, and no
+                         move is built (M3b4): a hand-off, a stop.
+                         A Note's one step, its content's replace,
+                         sets neither the state nor the parent, so
+                         the queue's rebase (`techo-queue-rebase',
+                         operations.md D, slices M3a4 and M3b3b)
+                         keeps it on any head: HEAD archived or
+                         trashed is decided as any other, and HEAD
+                         under another parent too, its parent taken
+                         (`techo-sync--rebased-parent').
   (:fact merge-conflict :reason content-type)
                          HEAD's content type is not BASE's: what its
                          body is changed, which no merge decides
@@ -1580,11 +1596,14 @@ each, as a plist (`techo-sync-head-past-p' the first):
                          (`at', slice M3a1), first found in that order.
   (:fact merge-kept :merged SAVE)
                          the merge is SAVE as it is: the server holds
-                         nothing the save lacks.
+                         nothing the save lacks, its parent included.
   (:fact merge-changes :merged V :hunks H)
                          V is SAVE with the merged body, title, tags
-                         and TECHO_AT; H the body's hunks, nil when one
-                         side alone changed it.
+                         and TECHO_AT, under the parent the rebase
+                         gives, HEAD's; H the body's hunks, nil when
+                         one side alone changed it.  So it is for SAVE
+                         as it is under another parent than its own:
+                         the file's TECHO_PARENT is to follow.
 
 The body merges line by line (`techo-note-merge-body') when both
 sides changed it; the title and the TECHO_AT each as one value; the
@@ -1599,11 +1618,12 @@ tags as a set, a change on both sides being for a person to decide
           (title (techo-sync--merge-scalar (plist-get base :title) (plist-get save :title)
                                            (plist-get head :title)))
           (at (techo-sync--merge-scalar (techo-sync--at base) (techo-sync--at save)
-                                        (techo-sync--at head))))
+                                        (techo-sync--at head)))
+          (parent (techo-sync--rebased-parent base save head)))
       (cond
-       ;; A move is taken only once a Note file shows its parent (M3b).
-       ((not (equal (plist-get head :parent) (plist-get base :parent)))
-        '(:fact life-changed))
+       ;; A parent change of the file's own the head does not share: no
+       ;; replace sends it, and no move is built (M3b4).
+       ((null parent) '(:fact life-changed))
        ((not (equal (plist-get head :content-type) (plist-get base :content-type)))
         '(:fact merge-conflict :reason content-type))
        ((plist-get body :too-large)
@@ -1618,15 +1638,44 @@ tags as a set, a change on both sides being for a person to decide
              (equal (car at) (techo-sync--at save))
              (techo-sync--same-raw
               (techo-sync--effective-tags (car tags) (plist-get head :tags) ack)
-              (techo-sync--effective-tags (plist-get save :tags) (plist-get head :tags) ack)))
+              (techo-sync--effective-tags (plist-get save :tags) (plist-get head :tags) ack))
+             ;; A file to be filed elsewhere is no file kept as it is.
+             (equal (car parent) (plist-get save :parent)))
         (list :fact 'merge-kept :merged save))
-       (t (list :fact 'merge-changes
-                :merged (thread-first (copy-sequence save)
+       (t (let ((merged (thread-first (copy-sequence save)
                                       (plist-put :body (plist-get body :merged))
                                       (plist-put :title (car title))
                                       (plist-put :tags (car tags))
-                                      (plist-put :props (and (car at) (list (cons 'at (car at))))))
-                :hunks (plist-get body :hunks)))))))
+                                      (plist-put :props (and (car at) (list (cons 'at (car at))))))))
+            (list :fact 'merge-changes
+                  :merged (if (equal (car parent) (plist-get save :parent))
+                              merged
+                            (techo-sync--with-parent merged (car parent)))
+                  :hunks (plist-get body :hunks))))))))
+
+(defun techo-sync--rebased-parent (base save head)
+  "Return (PARENT), the parent the rebase gives the latest SAVE; or nil.
+Operations.md D for the parent, a scalar a Note's replace never sets
+\(slice M3b3b): BASE is the node the request was made from, HEAD the
+server's now, and SAVE the file's.  HEAD under BASE's parent: SAVE's
+parent stands, as before.  HEAD under another, and SAVE under BASE's,
+no parent change of the file's own: \"with no step on the field, the
+head's value is taken\", HEAD's.  SAVE under HEAD's already: the change
+is made, HEAD's.  SAVE under a third: nil, a change of the file's own
+that only a move could send (M3b4).  PARENT nil is the top level.  Pure."
+  (let ((was (plist-get base :parent)) (now (plist-get head :parent))
+        (mine (plist-get save :parent)))
+    (cond ((equal now was) (list mine))
+          ((or (equal mine was) (equal mine now)) (list now)))))
+
+(defun techo-sync--with-parent (value parent)
+  "Return the Note VALUE under PARENT, as a file's projection has it.
+Its `:parent' last, or none at the top level, PARENT nil
+\(`techo-note-project').  Pure."
+  (let ((out nil))
+    (cl-loop for (key field) on value by #'cddr
+             unless (eq key :parent) do (setq out (nconc out (list key field))))
+    (if parent (nconc out (list :parent parent)) out)))
 
 ;;;; Facts
 
@@ -1989,19 +2038,25 @@ is the true base (`:base'): the create model's `decide' (slice M3b1).
 As `techo-sync-decide' gives one, first found:
 
   (:fact life-changed)   HEAD is under another parent than the create
-                         sent: a hand-off, as an upload's 412 meets one.
+                         sent, and that create intends another parent
+                         than the one the create that made the node
+                         sent (`:maker-parent'): a parent change of
+                         its own, which only a move could make (M3b4),
+                         a hand-off, as an upload's 412 meets one.
   (:fact meta-changed :reason fields)
                          its kind, content type or props are not what
                          the create sent: what no merge covers.
   any of `techo-sync-decide''s, from revision 1 to the latest save
-  against HEAD, every head past it.
+  against HEAD, every head past it: HEAD moved since the node was made
+  is taken (slice M3b3b), as an upload takes one.
 
 HEAD archived or trashed is decided as any other, as the queue's rebase
 takes a state no step of the Note sets (slice M3a4): the create
 model hands it off, the shell does not (the trace test's `rebase').
 Nil while revision 1 is not read back.  Pure."
   (let ((frozen (plist-get record :frozen)) (base (plist-get record :base)))
-    (cond ((not (equal (plist-get head :parent) (plist-get frozen :parent)))
+    (cond ((and (not (equal (plist-get head :parent) (plist-get frozen :parent)))
+                (not (equal (plist-get frozen :parent) (plist-get record :maker-parent))))
            '(:fact life-changed))
           ((not (and (equal (plist-get head :kind) (plist-get frozen :kind))
                      (equal (plist-get head :content-type) (plist-get frozen :content-type))
@@ -3080,10 +3135,17 @@ was not read" said))
            ;; A create of ours found landed, its node since gone (M3b1).
            (format "%sthe node a create of this Note made is gone on the server; re-keying is \
 not in this slice: nothing was written, and nothing more is sent" said)
-         (format "%sthe Note was moved to another parent on the server while its edit was \
-out, and taking a move made there is not built yet, so its edit is not merged: nothing was \
-written, and nothing more is sent.  The file keeps your text; M-x techo-sync-forget stops \
-syncing it" said)))
+         ;; A move made on the server is taken (slice M3b3b); what stops
+         ;; is a parent of the Note's own the server's does not share,
+         ;; named for the head just read.
+         (format "%sthe Note is %s on the server, and it is meant to be %s, which only a move \
+could make, and moving a node is not built yet: its edit is not merged, nothing was written, \
+and nothing more is sent.  The file keeps your text.  Name the server's parent in its \
+TECHO_PARENT and save, then M-x techo-sync-resume reads it again; or M-x techo-sync-forget \
+stops syncing it" said
+                 (techo-sync--parent-words (plist-get (plist-get record :head) :parent))
+                 (techo-sync--parent-words
+                  (plist-get (or (plist-get record :frozen) (plist-get record :save)) :parent)))))
       ('stalled (cond ((eq (plist-get record :result) 'unauthorized)
                        "the server refused the key (401): log in again")
                       ((and (plist-get record :unechoed)
@@ -4509,7 +4571,22 @@ parent.  Pure."
   "Return where a parent ID puts a node, in words: under it, or at the top level."
   (if id (concat "under " (techo-sync--parent-name id)) "at the top level"))
 
-(defun techo-sync--parent-moved (record value)
+(defun techo-sync--newer-parent (record &optional node)
+  "Return (PARENT), the parent RECORD's node is under on the server now; or nil.
+The newest known past RECORD's base: NODE's, a version about to be
+written, when given; else the server's version a review was decided
+on (`techo-sync-review-of'); else the head read after a 412 (`:head');
+else the parent the feed last showed (`:behind''s `:parent').  Nil
+when none is known.  PARENT nil is the top level (slice M3b3b).  Pure."
+  (let ((reviewed (plist-get (techo-sync-review-of record) :node))
+        (head (plist-get record :head))
+        (behind (plist-get record :behind)))
+    (cond (node (list (plist-get node :parent)))
+          (reviewed (list (plist-get reviewed :parent)))
+          ((consp head) (list (plist-get head :parent)))
+          ((plist-member behind :parent) (list (plist-get behind :parent))))))
+
+(defun techo-sync--parent-moved (record value &optional node)
   "Return why the save VALUE of RECORD's file is not taken, for its parent; or nil.
 Its TECHO_PARENT names another parent than its node's, or than the one
 its create was frozen with, sent or about to be: that is a move, which
@@ -4520,19 +4597,33 @@ till Techo knows whether it landed.  Taken, the file and the server
 would differ with no step to bring them together, and a write of the
 server's version would put the old parent back over the person's
 line.  A create neither frozen nor given up takes any parent, judged at
-the command (`techo-sync--parent-held').  The words name both parents.
-Pure but for the parents' names, read from the store."
+the command (`techo-sync--parent-held').  A save naming the parent
+the server holds the node under now, as far as this client knows it
+\(`techo-sync--newer-parent', NODE, a version about to be written, the
+newest), is taken too (slice M3b3b): the server's version a review was
+decided on, keeping the file then needing that parent
+\(`techo-sync--keep-parent-problem'); the head read after a 412, which
+a merge then takes; or the parent the feed showed, which its next
+write takes.  The words name both parents, the node's as the server
+holds it when that is known.  Pure but for the parents' names, read
+from the store."
   (let* ((made (or (plist-get record :base) (plist-get record :frozen)))
          (given (and record value (not made) (techo-sync--given-up-parent record value)))
+         (newer (and record (techo-sync--newer-parent record node)))
          (named (if (plist-get value :parent)
                     (techo-sync--parent-name (plist-get value :parent))
                   "no parent")))
     (cond ((and record value made
-                (not (equal (plist-get value :parent) (plist-get made :parent))))
-           (format "its TECHO_PARENT names %s, but its node %s %s, and moving a node is not \
+                (not (equal (plist-get value :parent) (plist-get made :parent)))
+                (not (and newer (equal (plist-get value :parent) (car newer)))))
+           (if (and newer (not (equal (car newer) (plist-get made :parent))))
+               (format "its TECHO_PARENT names %s, but its node is %s on the server, and moving \
+a node is not built yet: nothing was sent; name that parent in it, or put the line back, then \
+save" named (techo-sync--parent-words (car newer)))
+             (format "its TECHO_PARENT names %s, but its node %s %s, and moving a node is not \
 built yet: nothing was sent; put the line back, then save"
-                   named (if (plist-get record :base) "is" "was sent to be made")
-                   (techo-sync--parent-words (plist-get made :parent))))
+                     named (if (plist-get record :base) "is" "was sent to be made")
+                     (techo-sync--parent-words (plist-get made :parent)))))
           (given
            (format "its TECHO_PARENT names %s, but a create of it was sent to be made %s, and \
 may have landed there: its parent cannot change till Techo knows whether it did, so nothing \
@@ -5020,7 +5111,8 @@ See `techo-sync-resume'."
         (techo-sync--log 'user "%s stays in review: %s" (techo-sync--name record)
                          (plist-get (plist-get record :review) :words))))
      ((not (or (eq (plist-get record :state) 'stalled)
-               (techo-sync--carries-on-p record (plist-get record :state))))
+               (techo-sync--carries-on-p record (plist-get record :state))
+               (techo-sync--decided-again-p record)))
       (techo-sync--stop (plist-get record :id)
                         (techo-sync--why record (plist-get record :state) nil)))
      (t (techo-sync--carry-on record)))
@@ -5033,6 +5125,23 @@ See `techo-sync-resume'."
       (when trash (techo-sync--log 'user "%s" trash)))
     (techo-sync--pump)))
 
+(defun techo-sync--decided-again-p (record)
+  "Return non-nil when a resume is to read RECORD's head again and decide again.
+RECORD stopped in `handoff' on a head read, which it keeps (`:head'):
+after a 412 to an upload's write, or on a create of ours found landed.
+No row of the tables leaves `handoff' at a resume; the shell carries it
+on from `checking', the state it was decided in, whose rows read the
+head and Decide on it (`techo-sync--due-event'), as for a Note stopped
+in `checking' (slice M3b3b).  A head that still cannot be decided hands
+off again, its stop in words for that head.  A hand-off on a node gone,
+or with no head read, stays.  Pure."
+  (and (eq (plist-get record :state) 'handoff)
+       (memq (plist-get record :machine) '(create upload))
+       (consp (plist-get record :head))
+       (if (eq (plist-get record :machine) 'create)
+           (and (plist-get record :frozen) (plist-get record :outcome) t)
+         (and (plist-get record :attempt) t))))
+
 (defun techo-sync--carry-on (record)
   "Clear RECORD's stop and its wait; a stalled Note takes `resume'.
 A create that waits or stopped starts a new budget, as the table's
@@ -5040,8 +5149,13 @@ A create that waits or stopped starts a new budget, as the table's
 stall it, every dispatch after would wait again.  So does an upload
 stopped in its reads after a 412 (`checking', `looking'), whose stop
 past the budget says to resume (`techo-sync--unanswered'): one resume
-reads again.  In the event open."
+reads again.  A Note stopped in `handoff' on a head read is carried
+on from `checking', as one stopped there is: its head is read again and
+decided again (`techo-sync--decided-again-p', slice M3b3b).  In the
+event open."
   (let ((stalled (eq (plist-get record :state) 'stalled)))
+    (when (techo-sync--decided-again-p record)
+      (setq record (plist-put (copy-sequence record) :state 'checking)))
     (techo-store-put-record
      techo-sync--store (plist-get record :id)
      (thread-first (if (and (not stalled)
@@ -6253,33 +6367,33 @@ yet: the next poll tries again" (techo-sync--name record))))
 
 (defun techo-sync-state-takeable-p (base node)
   "Return non-nil when a Note at rest on BASE takes NODE's state and parent.
-The same parent, and the same state, or any two of the three states: a
-trash or an untrash is written as any change, the file's bytes the
-same, and the file then moves to or from its local trash
-\(`techo-sync-move-owed', slice M2d1); an archive or an unarchive is
-written as any change, and the file stays where it is: an archived
-node is an ordinary node (the guide, \"Putting a node away\"; slice
-M3a4).  A move to another parent is not taken (M3b).  Pure."
+The same state, or any two of the three states: a trash or an untrash
+is written as any change, the file's bytes the same, and the file then
+moves to or from its local trash (`techo-sync-move-owed', slice
+M2d1); an archive or an unarchive is written as any change, and the
+file stays where it is: an archived node is an ordinary node (the
+guide, \"Putting a node away\"; slice M3a4).  Any parent: a move made
+elsewhere is written as any change, the file's TECHO_PARENT then
+naming the new parent, and the file stays where it is (slice M3b3b).
+A Note at rest has no parent change of its own pending: one the
+person saved is not taken (`techo-sync--parent-moved'), and leaves
+the file other than the agreed bytes, which hold any write
+\(`techo-sync--file-problem').  Pure."
   (let ((was (plist-get base :state)) (now (plist-get node :state))
         (states '("active" "archived" "trashed")))
-    (and (equal (plist-get node :parent) (plist-get base :parent))
-         (or (equal now was)
-             (and (member now states) (member was states) t)))))
+    (or (equal now was)
+        (and (member now states) (member was states) t))))
 
 (defconst techo-sync--trashed-held
   "the Note was trashed on the server while it holds an edit not sent: kept here"
   "The words of a Note behind a trash, for a local edit not sent (slice M2d1).")
 
-(defun techo-sync--untakeable-words (node op)
-  "Return why a Note does not take NODE, whose state or parent it cannot take.
-OP is the item's op, or nil for a read.  Moved to another parent, a
-move made elsewhere, which this build does not take yet (M3b3b); or a
-state Techo does not know.  Pure."
-  (if (member (plist-get node :state) '("active" "archived" "trashed"))
-      (format "the Note was moved to another parent on the server%s, and taking a move made \
-there is not built yet" (if op (format " (%s)" op) ""))
-    (format "the Note is in a state Techo does not know on the server (%s)"
-            (plist-get node :state))))
+(defun techo-sync--untakeable-words (node _op)
+  "Return why a Note does not take NODE, in a state it cannot take.
+A state Techo does not know (`techo-sync-state-takeable-p').  The
+item's op, or nil for a read, is not said.  Pure."
+  (format "the Note is in a state Techo does not know on the server (%s)"
+          (plist-get node :state)))
 
 (defun techo-sync--untrashed-words (record)
   "Return what the person is told of RECORD's Note out of the server's trash.
@@ -6336,8 +6450,9 @@ read again since the feed started again (`:settle') is behind for any
 item with a node, its base's revision no longer the server's to
 compare, and gone for one with none.  A trash or an untrash is taken
 as any change (`techo-sync-state-takeable-p'), and the file moves
-after (`techo-sync-move-owed', slice M2d1); a Note trashed while it
-holds a local edit is behind, in words that say so.  A Note gone by
+after (`techo-sync-move-owed', slice M2d1); so is a move to another
+parent, the file's TECHO_PARENT written (slice M3b3b); a Note trashed
+while it holds a local edit is behind, in words that say so.  A Note gone by
 a read's 404 takes no later item that shows no node: it is never
 marked purged, so its file never moves.  An archive or an unarchive
 is taken as any change (slice M3a4).  A Note whose edit is held for
@@ -6421,18 +6536,21 @@ the file as it is then, or takes the server's version.  Pure."
   "Return words for HEAD archived, trashed or moved since WAS, or \"\".
 For a held request's review (M2b5): what a resolve then does (slice
 M3a4).  Keeping the file sends it to the archived Note, or keeps it
-held while the Note is in the trash (`techo-sync-held'), or writes it
-into the moved Note; taking the server's version takes it into the
-file, archived or trashed (`techo-sync-state-takeable-p'), but not a
-move, which leaves the Note behind.  Pure."
+held while the Note is in the trash (`techo-sync-held'); for a moved
+Note, it needs the file's TECHO_PARENT to name the new parent first
+\(`techo-sync--keep-parent-problem', slice M3b3b).  Taking the
+server's version takes it into the file, archived, trashed or moved
+\(`techo-sync-state-takeable-p').  Pure but for the new parent's name,
+read from the store."
   (let ((change (cond ((not (equal (plist-get head :parent) (plist-get was :parent)))
                        "moved")
                       ((not (equal (plist-get head :state) (plist-get was :state)))
                        (plist-get head :state)))))
     (pcase change
       ('nil "")
-      ("moved" ", moved on the server meanwhile: keeping the file writes it into the moved \
-Note, and taking the server's version leaves the Note behind, moved")
+      ("moved" (format ", moved on the server meanwhile, %s: keeping the file needs its \
+TECHO_PARENT to name that parent first, and taking the server's version takes it into the file, \
+moved" (techo-sync--parent-words (plist-get head :parent))))
       ("archived" ", archived on the server meanwhile: keeping the file sends it to the \
 archived Note, and taking the server's version takes it into the file")
       ("trashed" ", trashed on the server meanwhile: keeping the file keeps it here, not sent \
@@ -6857,11 +6975,13 @@ sends the saved file" name))
                    name
                    (techo-sync--kind-clash record (plist-get projected :value))
                    (techo-sync--kind-of record)))
-          ;; Its parent edited: keeping the file would leave it naming
-          ;; another parent than its node's, with no move to send (M3b3).
-          ((and (not theirs) (techo-sync--parent-moved record (plist-get projected :value)))
+          ;; Its parent another than the version it would rest on: kept,
+          ;; the file would name another parent than its node's, with no
+          ;; move to send (M3b3), whoever moved it (M3b3b).
+          ((and (not theirs)
+                (techo-sync--keep-parent-problem record (plist-get projected :value) node))
            (format "%s cannot be resolved keeping the file: %s" name
-                   (techo-sync--parent-moved record (plist-get projected :value))))
+                   (techo-sync--keep-parent-problem record (plist-get projected :value) node)))
           ((and theirs (techo-sync--foreign-p node))
            (format "the server's version of %s is %s, not Org, which Techo does not write into \
 an Org file: keep the file instead, with M-x techo-sync-resolve, which sends it as text/org"
@@ -6872,6 +6992,27 @@ save, then resolve" name (techo-sync--limit-words limit)))
           ((plist-get agreed :refused)
            (format "the server's version cannot be written into %s (%s): forget the \
 Note, then enrol it again" name (techo-sync--refusal-words agreed))))))
+
+(defun techo-sync--keep-parent-problem (record value node)
+  "Return why RECORD's review may not be resolved keeping the file VALUE; or nil.
+VALUE is the file's projection, NODE the server's version the review
+was decided on, which keeping the file rests the Note on
+\(`techo-sync-resolved'): the file must name NODE's parent, for nothing
+sends a parent change and a keep writes no file (slice M3b3b).  A
+parent the person changed is said as a save of it is
+\(`techo-sync--parent-moved'); a move made on the server names its new
+parent and both ways out.  Pure but for the parents' names, read from
+the store."
+  (and value node (not (equal (plist-get value :parent) (plist-get node :parent)))
+       (if (equal (plist-get node :parent) (plist-get (plist-get record :base) :parent))
+           (techo-sync--parent-moved record value)
+         (format "the server's version it would rest on was moved %s, and its TECHO_PARENT \
+names %s: nothing was sent.  Name that parent in it and save, then resolve; or C-u M-x \
+techo-sync-resolve takes the server's version"
+                 (techo-sync--parent-words (plist-get node :parent))
+                 (if (plist-get value :parent)
+                     (techo-sync--parent-name (plist-get value :parent))
+                   "no parent")))))
 
 (defun techo-sync--refusal-words (refusal)
   "Return REFUSAL, a (:refused RULE :detail DETAIL), as \"RULE DETAIL\"."
@@ -6895,17 +7036,25 @@ its read settles it."
         (and (techo-sync-behind-p record)
              (< (or (plist-get behind :tried) 0) (plist-get behind :revision))))))
 
-(defun techo-sync-behind-after (behind revision why &optional tried)
+(defun techo-sync-behind-after (behind revision why &optional tried shown)
   "Return a Note's `:behind' once REVISION waits for WHY; BEHIND is its last.
 The highest revision known to wait is kept: REVISION nil adds none.
 WHY is what the person is told.  TRIED, given when a read of the
 node at that revision showed a cause only a read sees, is kept as
-`:tried', the revision raised to it at least; else the last one's."
-  (let ((tried (or tried (plist-get behind :tried))))
-    (append (list :revision (max (or revision 0) (or (plist-get behind :revision) 0)
-                                 (or tried 0))
-                  :why why)
-            (and tried (list :tried tried)))))
+`:tried', the revision raised to it at least; else the last one's.
+SHOWN, (PARENT), the parent the node that waits is under, is kept as
+`:parent' when REVISION is the highest known, none for the top level;
+else the last one's
+\(slice M3b3b): a save naming it is taken (`techo-sync--newer-parent')."
+  (let* ((tried (or tried (plist-get behind :tried)))
+         (newest (max (or revision 0) (or (plist-get behind :revision) 0) (or tried 0)))
+         ;; The top level is kept as no `:parent': a save naming none is
+         ;; judged against the base, and the feed's write against its node.
+         (parent (cond ((and shown revision (>= revision newest)) (and (car shown) shown))
+                       ((plist-member behind :parent) (list (plist-get behind :parent))))))
+    (append (list :revision newest :why why)
+            (and tried (list :tried tried))
+            (and parent (list :parent (car parent))))))
 
 (defun techo-sync-read-unanswered-p (status)
   "Return non-nil when a node read's STATUS is no answer the feed can take.
@@ -7303,12 +7452,13 @@ page is asked once none is left.  In the pump's event."
           ((techo-sync-field :cursor) (techo-sync--send-page))
           (t (techo-sync--send-latest)))))
 
-(defun techo-sync--fall-behind (id revision why &optional tried)
+(defun techo-sync--fall-behind (id revision why &optional tried node)
   "Keep on node ID's record that REVISION waits, and WHY it was not taken.
 The feed then goes on past the Note, which holds only itself.  The
 record's `:behind' keeps the highest revision known to wait, REVISION
-nil for none new, the newest words, and TRIED, a read's revision that
-showed a cause only a read sees (`techo-sync-behind-after').  It is
+nil for none new, the newest words, TRIED, a read's revision that
+showed a cause only a read sees, and the parent NODE, the version that
+waits, is under, when given (`techo-sync-behind-after').  It is
 committed only when it changes and before the page's cursor: a kill
 loses nothing, for the page is read again or the record says the Note
 is behind.  Outside an event, a commit of its own, the scope's lock
@@ -7316,7 +7466,10 @@ checked first (`techo-sync--check-lock'); inside one, the pump's,
 part of it.  The person is told when the words change."
   (let* ((record (techo-sync-record id))
          (old (plist-get record :behind))
-         (behind (techo-sync-behind-after old revision why tried)))
+         ;; The newest parent shown, the base's too: one kept from an
+         ;; older item would let a save name a parent the node has left.
+         (behind (techo-sync-behind-after old revision why tried
+                                          (and node (list (plist-get node :parent))))))
     (when record
       (unless (equal behind old)
         (unless techo-sync--in-event (techo-sync--check-lock))
@@ -7557,7 +7710,8 @@ gone (`techo-sync--gone'), and a node alive brings a gone Note back
                  (techo-sync--gone id (plist-get record :gone) t)
                  (techo-sync--purged id)))
               ('behind (techo-sync--fall-behind
-                        id (alist-get 'revision (alist-get 'node item)) (cdr action)))
+                        id (alist-get 'revision (alist-get 'node item)) (cdr action) nil
+                        (techo-sync--node (alist-get 'node item))))
               ;; An edit held for the server's trash (slice M3a4).
               ((or 'untrashed 'retrashed)
                (techo-sync--untrashed id (alist-get 'revision (alist-get 'node item))
@@ -7739,14 +7893,20 @@ but held by the buffers its recovery found (`:held' on the intent,
           (t (format "a write of the server's version into %s is not acknowledged \
 yet: %s" name (or held "the next poll tries again"))))))
 
-(defun techo-sync--file-problem (record &optional took)
+(defun techo-sync--file-problem (record &optional took node)
   "Return why RECORD's file cannot take a server version now, or nil.
 It must exist, be open in no buffer but one that can take it too
 \(`techo-sync--open-buffer-problem'), hold no write not yet
-acknowledged, be readable, and hold the bytes last agreed.  TOOK
-non-nil: the person takes the server's version from a review
-\(`techo-sync-resolve'), or undoes a merge (`techo-sync-undo-merge'),
-and the bytes it holds are theirs to replace."
+acknowledged, be readable, and hold the bytes last agreed, or differ
+from them only where the person and the server agree: a TECHO_PARENT
+the person set to the parent NODE, the version to write, is under, or
+with no NODE the one the feed last showed (`techo-sync--filed-there-p',
+slice M3b3b).  TOOK non-nil: the person takes the server's version
+from a review (`techo-sync-resolve'), or undoes a merge
+\(`techo-sync-undo-merge'), and the bytes it holds are theirs to
+replace.  The words for a file not agreed say how a save of it goes:
+sent, or not, its TECHO_PARENT a move of the person's own
+\(`techo-sync--parent-moved')."
   (let ((file (plist-get record :file)))
     (cond ((not (file-exists-p file))
            ;; A local trash is not enrolled (slice M2d1).
@@ -7770,10 +7930,44 @@ techo-sync-forget in its buffer" (file-name-nondirectory file) (techo-sync--name
           ;; Not what was last agreed: a save of its own merges it (M3b2).
           ((and (not took)
                 (not (equal (plist-get (techo-note-read file) :hash)
-                            (plist-get record :agreed-hash))))
-           (format "%s changed on disk since its last agreement with the server, so the \
+                            (plist-get record :agreed-hash)))
+                ;; Unless it differs only by a parent the server holds it
+                ;; under too (slice M3b3b).
+                (not (techo-sync--filed-there-p record (techo-note-read file) node)))
+           (let* ((text (plist-get (techo-note-read file) :text))
+                  (moved (and text (techo-sync--parent-moved
+                                    record (plist-get (techo-note-project text) :value) node))))
+             (if moved
+                 (format "%s changed on disk since its last agreement with the server, so the \
+server's version is not written into it, and a save of it is not sent: %s"
+                         (file-name-nondirectory file) moved)
+               (format "%s changed on disk since its last agreement with the server, so the \
 server's version is not written into it: save an edit of it, which is sent, and the \
-server's version is then merged into the file" (file-name-nondirectory file))))))
+server's version is then merged into the file" (file-name-nondirectory file))))))))
+
+(defun techo-sync--filed-there-p (record read node)
+  "Return non-nil when RECORD's file READ is its agreement under a new parent.
+One the server holds the node under, past the base's: NODE's, the
+version to write, or with no NODE the one the feed last showed
+\(`techo-sync--newer-parent').  READ is the file as `techo-note-read'
+gives it.  Its TECHO_PARENT names that parent; its ID and kind are its
+node's; and its content, body, title, TECHO_AT and tags, is the one
+last agreed (`:agreed'), as `techo-sync-pending-p' judges it.  The
+person's line and the server then agree, and the rest of what the
+file holds that the server sees is the agreement: a write of the
+server's version loses nothing of theirs, the line kept as they wrote
+it, and their local lines too (slice M3b3b).  Pure but for the
+projection."
+  (let* ((text (plist-get read :text))
+         (value (and text (plist-get (techo-note-project text) :value)))
+         (agreed (plist-get record :agreed))
+         (there (techo-sync--newer-parent record node)))
+    (and value agreed there
+         (equal (plist-get value :parent) (car there))
+         (not (equal (car there) (plist-get (plist-get record :base) :parent)))
+         (equal (plist-get value :id) (plist-get record :id))
+         (equal (plist-get value :kind) (techo-sync--kind-of record))
+         (not (techo-sync-pending-p (list :save value :agreed agreed))))))
 
 (defun techo-sync--blocked-words (file reason)
   "Return what the person is told when REASON blocks the worker's write of FILE.
@@ -7834,7 +8028,7 @@ answer goes on with the page; nil when the item is done."
          (node (techo-sync--node (alist-get 'node item)))
          ;; A change of state alone, a trash or an untrash: nothing to write.
          (only (and (not fetch) (techo-sync-state-only-p (plist-get record :base) node)))
-         (problem (or (techo-sync--file-problem record)
+         (problem (or (techo-sync--file-problem record nil node)
                       (techo-sync--write-problem id record))))
     ;; What the record was when the item was decided, to decide again
     ;; just before the write.
@@ -7845,7 +8039,7 @@ answer goes on with the page; nil when the item is done."
                                     (techo-sync--intent-words record))
            nil)
           (only (techo-sync--state-taken id record node) nil)
-          (problem (techo-sync--fall-behind id (plist-get node :revision) problem)
+          (problem (techo-sync--fall-behind id (plist-get node :revision) problem nil node)
                    nil)
           (fetch (techo-sync--read-node id record (plist-get node :revision))
                  t)
@@ -8031,12 +8225,15 @@ left to the next poll.  The caller goes on with the feed."
   (let* ((record (techo-sync-record id)) (base (plist-get record :base))
          (file (plist-get record :file))
          (hold (if took (techo-sync--own-hold record) (techo-sync-note-hold record)))
-         (problem (or (techo-sync--file-problem record took)
+         (problem (or (techo-sync--file-problem record took node)
                       (techo-sync--write-problem id record)))
          (read (and (not problem) (techo-note-read file)))
+         ;; A parent other than the file's goes in named by its title
+         ;; when it is held here (slice M3b3b).
          (injected (and (plist-get read :text)
                         (techo-note-inject (plist-get read :text)
-                                           (techo-sync--node-value node)))))
+                                           (techo-sync--node-value node)
+                                           (techo-sync--held-title (plist-get node :parent))))))
     (cond
      ((and (not took)
            (or (techo-sync-local-edit-p record)
@@ -8046,8 +8243,8 @@ left to the next poll.  The caller goes on with the feed."
        id (plist-get node :revision)
        (format "%s was saved while the server's version was read: that version is \
 merged into the file once the save goes to the server" (file-name-nondirectory file))))
-     (hold (techo-sync--fall-behind id (plist-get node :revision) hold))
-     (problem (techo-sync--fall-behind id (plist-get node :revision) problem))
+     (hold (techo-sync--fall-behind id (plist-get node :revision) hold nil node))
+     (problem (techo-sync--fall-behind id (plist-get node :revision) problem nil node))
      ((not (techo-sync-state-takeable-p base node))
       (techo-sync--fall-behind id (plist-get node :revision)
                                (concat (techo-sync--untakeable-words node nil)
@@ -8256,9 +8453,13 @@ written or sent.  Forget the Note, then enrol it again"))))
      (t
       (let* ((merging (plist-put (copy-sequence record) :save local))
              (decision (techo-sync--decision merging 'apply nil))
+             (merged (plist-get decision :merged))
+             ;; A head moved elsewhere names its parent by its title when
+             ;; it is held here (slice M3b3b).
              (injected (and (memq (plist-get decision :fact) '(merge-kept merge-changes))
-                            (techo-note-inject (plist-get read :text)
-                                               (plist-get decision :merged)))))
+                            (techo-note-inject (plist-get read :text) merged
+                                               (techo-sync--held-title
+                                                (plist-get merged :parent))))))
         (pcase (plist-get decision :fact)
           ('merge-conflict (techo-sync--apply-step id merging decision (plist-get read :hash)))
           ((guard (plist-get injected :refused))
@@ -8428,8 +8629,14 @@ held before the merge" (techo-sync--name record)
   "Return what undoing MERGE, a Note's undo record (`:merge'), writes.
 The file's projection before the merge: its title, body, tags and
 TECHO_AT, which a replace now sends (slice M3a1), so keeping the file
-then sends them all.  Pure."
-  (copy-sequence (plist-get merge :local)))
+then sends them all.  Its parent is the merge's: a move made on the
+server that the merge took stays (slice M3b3b), for no replace sends
+a parent, and the review rests on the moved node.  Pure."
+  (let ((local (plist-get merge :local))
+        (parent (plist-get (plist-get merge :merged) :parent)))
+    (if (equal parent (plist-get local :parent))
+        (copy-sequence local)
+      (techo-sync--with-parent local parent))))
 
 (defun techo-sync--undone-words (record &optional changed)
   "Return the words of the review RECORD's Note is in once its merge is undone.
@@ -8901,12 +9108,13 @@ acknowledged (`:intent'): its recovery decides that first.  Pure."
 (defun techo-sync-state-only-p (base node)
   "Return non-nil when NODE differs from BASE in its state alone, or not at all.
 NODE is an item's node, its body unchanged since BASE (its snapshot
-not past BASE's revision): the same title, tags, props and content
-type, and a state BASE takes (`techo-sync-state-takeable-p').  Such an
-item writes nothing into the file (slice M2d1).  Pure."
+not past BASE's revision): the same title, tags, props, content type
+and parent, and a state BASE takes (`techo-sync-state-takeable-p').
+Such an item writes nothing into the file (slice M2d1); a move writes
+the file's TECHO_PARENT (slice M3b3b).  Pure."
   (and (techo-sync-state-takeable-p base node)
        (cl-every (lambda (key) (equal (plist-get base key) (plist-get node key)))
-                 '(:title :tags :props :content-type))))
+                 '(:title :tags :props :content-type :parent))))
 
 (defun techo-sync-trash-names (file id)
   "Return the two names FILE's local trash may take, beside it, for node ID.
@@ -9853,10 +10061,12 @@ techo-sync-login)" name)))))
 (defun techo-sync-restore-node-problem (name base node)
   "Return why NODE, read to restore NAME's Note at rest on BASE, is not written.
 In words for the person, or nil.  No node; content not Org, which no
-Note file holds; in the server's trash; or under another parent, or in
-a state Techo does not know, which Techo does not take
-\(`techo-sync-state-takeable-p').  An archived node is restored as any
-other (slice M3a4).  Pure."
+Note file holds; in the server's trash; or in a state Techo does not
+know, which Techo does not take (`techo-sync-state-takeable-p').  An
+archived node is restored as any other (slice M3a4), and so is a node
+moved under another parent, its file naming that parent (slice
+M3b3b): a restore goes only at rest, with no parent change of the
+Note's own pending.  Pure."
   (cond ((null node) (format "%s was not restored: its read showed no node" name))
         ((let ((type (plist-get node :content-type))) (and type (not (equal type "text/org"))))
          (format "%s was not restored: its content is %s, which Techo does not write into an \

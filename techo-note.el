@@ -414,12 +414,17 @@ From `techo-body--block-length' and `techo-body--source-block'."
 (defun techo-note--parent-id (value)
   "Return the node ID VALUE, a TECHO_PARENT line's, names; nil for none.
 An `id:' link to a node ID, with a description or none, or a bare one:
-the contract with no index.  The description is display only.  From
-`techo-body--parent'."
-  (let ((id (if (techo-note--match
-                 "\\`\\[\\[id:\\([^]\n]+\\)\\]\\(?:\\[[^]\n]*\\]\\)?\\]\\'" value)
-                (match-string 1 value)
-              value)))
+the contract with no index.  The description is display only.  An ID
+in upper case, or in both, names the node its lower case does (the
+guide, \"Nodes\"), and is returned in lower case, as Techo answers
+one (slice M3b3b); the prototype `techo-body--parent' refuses it."
+  (let* ((raw (if (techo-note--match
+                   "\\`\\[\\[id:\\([^]\n]+\\)\\]\\(?:\\[[^]\n]*\\]\\)?\\]\\'" value)
+                  (match-string 1 value)
+                value))
+         ;; ASCII hex digits and hyphens only, so `downcase' changes
+         ;; nothing but A to F.
+         (id (if (techo-note--match "\\`[-0-9A-Fa-f]+\\'" raw) (downcase raw) raw)))
     (and (techo-note-v7-p id) id)))
 
 (defun techo-note--parent-line (id title)

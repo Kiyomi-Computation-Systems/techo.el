@@ -358,9 +358,41 @@ same ID."
     (should (equal (list line (techo-note-project (techo-note-test-parented line)))
                    (list line (list :value (techo-note-test-parented-value))))))
   (should (equal (techo-note-project (techo-note-test-parented
-                                      ":TECHO_PARENT: [[id:019AE000-0000-7000-8000-000000000005]]"))
+                                      ":TECHO_PARENT: [[id:019ae000-0000-7000-8000-00000000000g]]"))
                  '(:refused parent-invalid
-                            :detail "[[id:019AE000-0000-7000-8000-000000000005]]"))))
+                            :detail "[[id:019ae000-0000-7000-8000-00000000000g]]"))))
+
+(ert-deftest techo-note-test-an-upper-case-parent-is-the-same-node ()
+  "An upper-case ID in TECHO_PARENT names the node its lower case does.
+The guide, \"Nodes\": upper and lower case are the same node wherever an
+ID is sent, and Techo answers in lower case.  So the value's `:parent'
+is the lower case, as a server's parent is, and a write naming that
+parent keeps the line's bytes as they are, its description and case.
+Slice M3b3b; the prototype refuses it, `parent-invalid'.  A line that is
+no version 7 UUID in either case is still refused."
+  (let* ((upper (upcase techo-note-test-parent))
+         (lines (list (concat ":TECHO_PARENT: [[id:" upper "][Winter edition]]")
+                      (concat ":TECHO_PARENT: [[id:" upper "]]")
+                      (concat ":TECHO_PARENT: " upper)
+                      (concat ":TECHO_PARENT: [[id:" (substring upper 0 9)
+                              (substring techo-note-test-parent 9) "]]"))))
+    (dolist (line lines)
+      (let ((text (techo-note-test-parented line))
+            (value (techo-note-test-parented-value techo-note-test-parent)))
+        (should (equal (list line (techo-note-project text))
+                       (list line (list :value value))))
+        ;; The same parent, a title changed: the line is kept, byte for byte.
+        (should (equal (list line (techo-note-inject text (plist-put (copy-sequence value)
+                                                                     :title "Renamed")
+                                                     "Another title"))
+                       (list line (list :text (replace-regexp-in-string
+                                               "#\\+title: Plain" "#+title: Renamed" text
+                                               t t)))))))
+    (should (equal (techo-note-project
+                    (techo-note-test-parented
+                     ":TECHO_PARENT: [[id:019AE000-0000-6000-8000-000000000005]]"))
+                   '(:refused parent-invalid
+                              :detail "[[id:019AE000-0000-6000-8000-000000000005]]")))))
 
 (ert-deftest techo-note-test-a-parent-is-written-with-its-title ()
   "A parent goes in as `[[id:X][TITLE]]', TITLE the one given; else `[[id:X]]'.

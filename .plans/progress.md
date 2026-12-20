@@ -113,8 +113,8 @@ close-out under **Close-outs**, newest first.
   M3b1 (2026-12-19) gave the queue table the rows it lacked and
   reads a landed write back. M3b2 (2026-12-19): Projects and
   Journals as files, top level only. M3b3a (2026-12-19): parents
-  at create; B1 goes round trip. **M3b3b is next:** parents from
-  the feed, and a moved head taken.
+  at create; B1 goes round trip. M3b3b (2026-12-19): parents from
+  the server. **M3b4 is next:** the move step.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -246,6 +246,38 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3b3b: parents from the server (2026-12-19)
+
+- **Delivers:** a move made on another device is written into the
+  file; after a `412` a moved head is rebased and the edit sent
+  once; upper-case parent IDs
+  ([one-note.md](one-note.md#parents-from-the-server-m3b3b)). No
+  model, table or trace changed. The upload trace test's `rebase`
+  exception grew by two steps, where the model hands a moved head
+  off and the shell now takes it.
+- **Two reviews, neither finding a way to lose text.** The first
+  reproduced four dead ends or false words: the person and the
+  server choosing the same parent was refused as a move, at the
+  merge and at the feed; a hand-off had no way out but forget; a
+  review named the wrong parent. The fixes loosened two guards
+  on what a write may take, so the fix round was reviewed too.
+  That found the parent the feed last showed going stale after a
+  move back, so a save was sent that could only meet a `412`.
+  Fixed, with its test.
+- **A killer lost and found:** a deleted test was the only killer
+  of two older mutants. The builder now runs every mutant whose
+  recorded killer it deleted or renamed.
+- **From M3b1:** the operations suite's `precheck-kind-ignored`
+  had no site; it points again. Every mutant in the fourteen
+  suites has one site.
+- **Left:** the gap for records of an earlier build, above.
+- **Under the gate:** build 36 minutes; review 10; fixes 35;
+  second review 7; the gate on the last code: `make check-slice`
+  540 s, the round trip 118 s. The three kill trips on
+  url.el, 1124 s, ran before the last one-line fix.
+- **Evidence:** the gate, each part passing; 1,061 ERT tests;
+  twelve new shell mutants, each killed by name.
 
 ### M3 slice M3b3a: parents at create (2026-12-19)
 

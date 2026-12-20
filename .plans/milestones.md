@@ -506,8 +506,8 @@ kind.
   decision 8 (enrol asks the kind).
 - **M3b3 is two slices** (2026-12-19). **M3b3a, done
   2026-12-19:** parents at create, the wait, the pre-checks, the
-  orphan, decisions 1 and 7, B1 end to end. M3b3b: parents from
-  the feed, and a moved head taken.
+  orphan, decisions 1 and 7, B1 end to end. **M3b3b, done
+  2026-12-19:** parents from the feed, and a moved head taken.
 
 ### M3c. Tasks and promotion
 

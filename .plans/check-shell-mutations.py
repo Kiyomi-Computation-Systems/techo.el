@@ -777,13 +777,15 @@ MUTANTS = (
     (NOTE, 'auto-save-beside-the-file',
      '(let ((buffer-file-name file))\n                        (make-auto-save-file-name))',
      '(concat (file-name-directory file) "#" (file-name-nondirectory file) "#")'),
+    # M3b3b round 2: re-pointed; the file is judged with the node to write.
     (SYNC, 'blocked-unchecked-before-the-read',
-     '(problem (or (techo-sync--file-problem record)\n                      (techo-sync--write-problem id record))))',
-     '(problem (techo-sync--file-problem record)))'),
+     '(problem (or (techo-sync--file-problem record nil node)\n                      (techo-sync--write-problem id record))))',
+     '(problem (techo-sync--file-problem record nil node)))'),
+    # M3b3b round 2: re-pointed; the file is judged with the node to write.
     (SYNC, 'blocked-unchecked-before-the-intent',
-     '(problem (or (techo-sync--file-problem record took)\n                      (techo-sync--write-problem id record)))\n'
+     '(problem (or (techo-sync--file-problem record took node)\n                      (techo-sync--write-problem id record)))\n'
      '         (read',
-     '(problem (techo-sync--file-problem record took))\n         (read'),
+     '(problem (techo-sync--file-problem record took node))\n         (read'),
     (SYNC, 'blocked-not-kept',
      '      (techo-store-put-record techo-sync--store id\n'
      '                              (plist-put (copy-sequence record) :blocked reason)))',
@@ -1104,13 +1106,15 @@ MUTANTS = (
     (SYNC, 'behind-item-stops-the-feed', "              ('behind (techo-sync--fall-behind\n",
      "              ('behind (setq done t) (techo-sync--feed-stop (cdr action)) (ignore\n"),
     # M2d1: re-pointed past the change of state alone, judged first.
+    # M3b3b round 2: re-pointed; the Note behind keeps the parent the node is under.
     (SYNC, 'behind-before-the-read-ends-the-page',
-     '          (problem (techo-sync--fall-behind id (plist-get node :revision) problem)\n                   nil)',
-     '          (problem (techo-sync--fall-behind id (plist-get node :revision) problem)\n                   t)'),
+     '          (problem (techo-sync--fall-behind id (plist-get node :revision) problem nil node)\n                   nil)',
+     '          (problem (techo-sync--fall-behind id (plist-get node :revision) problem nil node)\n                   t)'),
     (SYNC, 'behind-read-does-not-go-on', '    (techo-sync--feed-go-on)))', '    nil))'),
+    # M3b3b round 2: re-pointed into the `let*' that also keeps the parent shown.
     (SYNC, 'behind-revision-not-the-highest',
-     '(max (or revision 0) (or (plist-get behind :revision) 0)\n                                 (or tried 0))',
-     '(or revision (plist-get behind :revision) tried)'),
+     '(newest (max (or revision 0) (or (plist-get behind :revision) 0) (or tried 0)))',
+     '(newest (or revision (plist-get behind :revision) tried))'),
     (SYNC, 'behind-failed-read-forgets-its-revision', '           id revision\n', '           id nil\n'),
     (SYNC, 'behind-kept-without-the-lock',
      '      (unless (equal behind old)\n        (unless techo-sync--in-event (techo-sync--check-lock))\n',
@@ -1219,7 +1223,8 @@ MUTANTS = (
     (SYNC, 'gone-lifted-without-the-lock',
      '    (techo-sync--check-lock)\n    (techo-store-put-record techo-sync--store id (plist-put record :gone nil))',
      '    (techo-store-put-record techo-sync--store id (plist-put record :gone nil))'),
-    (SYNC, 'tried-not-kept', '            (and tried (list :tried tried)))))', '            nil)))'),
+    # M3b3b round 2: re-pointed; the parent shown follows it.
+    (SYNC, 'tried-not-kept', '            (and tried (list :tried tried))\n', '            nil\n'),
     # M2c1 round 2: re-pointed into the judge's test, which now leaves a held write to its recovery.
     (SYNC, 'tried-ignored-by-the-judge', '(when (and (techo-sync-catch-up-p record)',
      '(when (and (techo-sync-behind-p record)'),
@@ -1243,9 +1248,10 @@ MUTANTS = (
     (SYNC, 'late-hold-keeps-a-settled-conflict',
      '          (let ((hold (techo-sync--read-hold (techo-sync--conflict-settled record))))',
      '          (let ((hold (techo-sync--read-hold record)))'),
+    # M3b3b round 2: re-pointed; the Note behind keeps the parent the node is under.
     (SYNC, 'late-hold-unchecked-at-the-write',
-     '     (hold (techo-sync--fall-behind id (plist-get node :revision) hold))\n',
-     '     ((and nil hold) (techo-sync--fall-behind id (plist-get node :revision) hold))\n'),
+     '     (hold (techo-sync--fall-behind id (plist-get node :revision) hold nil node))\n',
+     '     ((and nil hold) (techo-sync--fall-behind id (plist-get node :revision) hold nil node))\n'),
     (SYNC, 'forgotten-read-stops-the-feed',
      '         ((null record)\n          (techo-sync--log \'step "%s, read for the feed, is no longer synced" id))\n', ''),
     # M2d1: re-pointed past the trashed hold the judge asks first.
@@ -1254,10 +1260,11 @@ MUTANTS = (
     (SYNC, 'judge-keeps-a-settled-conflict', '                (let* ((record (techo-sync--conflict-settled record))\n',
      '                (let* ((record record)\n'),
     # M2d1: re-pointed to the state test the write now asks (`techo-sync-state-takeable-p').
+    # M3b3b round 2: re-pointed; the Note behind keeps the parent the node is under.
     (SYNC, 'catch-up-writes-an-archived-note',
-     '     (problem (techo-sync--fall-behind id (plist-get node :revision) problem))\n'
+     '     (problem (techo-sync--fall-behind id (plist-get node :revision) problem nil node))\n'
      '     ((not (techo-sync-state-takeable-p base node))',
-     '     (problem (techo-sync--fall-behind id (plist-get node :revision) problem))\n'
+     '     (problem (techo-sync--fall-behind id (plist-get node :revision) problem nil node))\n'
      '     ((not (or t (techo-sync-state-takeable-p base node)))'),
     # M2a1a, round three (the second review): a catch-up read the server did not answer leaves the Note as it
     # was and asks the page, the rest of the catch-up dropped (a 401 still pauses); a conflict settled outside
@@ -1282,9 +1289,10 @@ MUTANTS = (
      '              (error (techo-sync--fall-behind\n'),
     (SYNC, 'back-taken-as-gone', '                            item (plist-put (copy-sequence record) :gone nil))))',
      '                            item record)))'),
+    # M3b3b round 2: re-pointed; the item's node goes with it.
     (SYNC, 'behind-at-the-items-revision',
-     "                        id (alist-get 'revision (alist-get 'node item)) (cdr action)))",
-     "                        id (alist-get 'revision item) (cdr action)))"),
+     "                        id (alist-get 'revision (alist-get 'node item)) (cdr action) nil\n",
+     "                        id (alist-get 'revision item) (cdr action) nil\n"),
     # M2a2: starting again after a 410 or a restore. One commit drops the cursor and its seq and marks each upload
     # record at rest to settle (`:settle'), its `:behind' gone; a record with a write out, and a create, are its
     # machine's. With no cursor the feed asks `latest' (through the mark), keeps its cursor with no seq, reads
@@ -1646,12 +1654,11 @@ MUTANTS = (
      '  (if nil'),
     (SYNC, 'decide-head-at-the-revision-is-past', '    (and (natnump revision) (> revision expected))))',
      '    (and (natnump revision) (>= revision expected))))'),
-    # M3a4: Decide takes another state as it is; a move still stops.
-    (SYNC, 'decide-state-handed-off', '       ((not (equal (plist-get head :parent) (plist-get base :parent)))\n',
-     '       ((or (not (equal (plist-get head :state) (plist-get base :state)))\n'
-     '            (not (equal (plist-get head :parent) (plist-get base :parent))))\n'),
-    (SYNC, 'decide-parent-unchecked', '       ((not (equal (plist-get head :parent) (plist-get base :parent)))\n        \'(:fact life-changed))',
-     '       (nil\n        \'(:fact life-changed))'),
+    # M3a4: Decide takes another state as it is.  M3b3b: re-pointed; a move is taken too
+    # (`decide-parent-unchecked', which held a move stopped, is retired with that rule).
+    (SYNC, 'decide-state-handed-off', "       ((null parent) '(:fact life-changed))\n",
+     "       ((or (null parent) (not (equal (plist-get head :state) (plist-get base :state))))\n"
+     "        '(:fact life-changed))\n"),
     (SYNC, 'decide-too-large-merged', '       ((plist-get body :too-large)\n',
      '       ((and nil (plist-get body :too-large))\n'),
     (SYNC, 'decide-prose-conflict-merged', '       ((plist-get body :conflict)\n',
@@ -1797,8 +1804,9 @@ MUTANTS = (
     (SYNC, 'undo-changed-file-unchecked', '          ((not (equal value (plist-get merge :merged)))\n',
      '          ((and nil (not (equal value (plist-get merge :merged))))\n'),
     # M3a1: re-pointed; the undo writes the file's projection before the merge, TECHO_AT too.
-    (SYNC, 'undo-writes-the-merge', '  (copy-sequence (plist-get merge :local)))',
-     '  (copy-sequence (plist-get merge :merged)))'),
+    # M3b3b: re-pointed; the undone value keeps a parent the merge took.
+    (SYNC, 'undo-writes-the-merge', '        (copy-sequence local)\n',
+     '        (copy-sequence (plist-get merge :merged))\n'),
     (SYNC, 'undo-not-reviewed', '                                     (plist-put :review (techo-sync-undone-review now))\n',
      ''),
     (SYNC, 'undo-keeps-the-undo-record', '                   (plist-put :hash hash)\n                   (plist-put :merge nil)\n',
@@ -1833,8 +1841,9 @@ MUTANTS = (
     (SYNC, 'merge-undo-not-chained', '(chained (and earlier (equal (plist-get intent :local) (plist-get earlier :merged)))))',
      '(chained nil))'),
     # M3a1: what this once killed is the rule now; the old rule, the merge's TECHO_AT kept, is the mutant.
-    (SYNC, 'undo-keeps-the-merges-techo-at', '  (copy-sequence (plist-get merge :local)))',
-     '  (plist-put (copy-sequence (plist-get merge :local)) :props\n             (plist-get (plist-get merge :merged) :props)))'),
+    # M3b3b: re-pointed; the undone value keeps a parent the merge took.
+    (SYNC, 'undo-keeps-the-merges-techo-at', '        (copy-sequence local)\n',
+     '        (plist-put (copy-sequence local) :props\n                   (plist-get (plist-get merge :merged) :props))\n'),
     (SYNC, 'undo-write-unblocked', '                    (or (techo-sync--file-problem record t)\n                        (techo-sync--write-problem id record)))))',
      '                    (techo-sync--file-problem record t))))'),
     (SYNC, 'undo-hold-says-poll-again', '"then poll again" "then run M-x techo-sync-undo-merge again"',
@@ -2181,8 +2190,9 @@ MUTANTS = (
     # runs; what holds it (each cause); the move (its intent first, under the lock, the file never over
     # another, one acknowledging commit); its recovery; the words; the leftovers; the note's link-based move.
     # M3a4: re-pointed; an archive is taken now, so its mutant leaves it out.
-    (SYNC, 'trash-kept-behind', '             (and (member now states) (member was states) t)))))',
-     '             nil))))'),
+    # M3b3b: re-pointed; a parent is no longer judged there.
+    (SYNC, 'trash-kept-behind', '        (and (member now states) (member was states) t))))',
+     '        nil)))'),
     (SYNC, 'archive-not-taken', "(states '(\"active\" \"archived\" \"trashed\")))", "(states '(\"active\" \"trashed\")))"),
     (SYNC, 'write-target-refuses-trash', '     ((not (techo-sync-state-takeable-p base node))\n      (techo-sync--fall-behind id',
      '     ((not (equal (plist-get node :state) (plist-get base :state)))\n      (techo-sync--fall-behind id'),
@@ -2340,8 +2350,9 @@ MUTANTS = (
      '    (unless t\n'),
     (SYNC, 'state-only-item-written', '         (only (and (not fetch) (techo-sync-state-only-p (plist-get record :base) node)))',
      '         (only nil)'),
-    (SYNC, 'state-only-ignores-the-tags', "                 '(:title :tags :props :content-type))))",
-     "                 '(:title :props :content-type))))"),
+    # M3b3b: re-pointed; a move is no change of state alone.
+    (SYNC, 'state-only-ignores-the-tags', "                 '(:title :tags :props :content-type :parent))))",
+     "                 '(:title :props :content-type :parent))))"),
     (SYNC, 'state-only-taken-over-an-intent', '    (cond ((and only (plist-get record :intent))',
      '    (cond ((and nil only (plist-get record :intent))'),
     (SYNC, 'state-taken-without-the-lock', '  (techo-sync--check-lock)\n  (techo-store-put-record\n   techo-sync--store id\n   (techo-sync-behind-settled',
@@ -2508,7 +2519,8 @@ MUTANTS = (
      '         (problem (or nil\n                      (techo-sync-restore-node-problem'),
     (SYNC, 'restore-writes-a-trashed-node', '        ((equal (plist-get node :state) "trashed")\n         (format "%s was not restored: it is in the server\'s trash',
      '        ((and nil (equal (plist-get node :state) "trashed"))\n         (format "%s was not restored: it is in the server\'s trash'),
-    # M3a4: an archive is restored as any version; a move is not.
+    # M3a4: an archive is restored as any version.  M3b3b: so is a move; the check refuses a state Techo does
+    # not know (the name kept for its record).
     (SYNC, 'restore-writes-a-moved-node', '        ((not (techo-sync-state-takeable-p base node))\n         (format "%s was not restored: %s"',
      '        ((and nil (not (techo-sync-state-takeable-p base node)))\n         (format "%s was not restored: %s"'),
     (SYNC, 'restore-writes-a-tags-line-for-none', "    (when (equal (plist-get value :tags) [])\n      (setq value (plist-put value :tags :keep)))\n",
@@ -2789,11 +2801,8 @@ MUTANTS = (
     (SYNC, 'adopted-said-of-the-same-state', '            (and (not (equal was "archived"))\n', '            (and t\n'),
     (SYNC, 'adopted-archive-says-review-sends', '                         (if (eq fact \'merge-conflict)\n',
      '                         (if nil\n'),
-    (SYNC, 'untakeable-unknown-state-said-moved', "  (if (member (plist-get node :state) '(\"active\" \"archived\" \"trashed\"))",
-     "  (if t"),
-    # M3b3: re-pointed; the words are true now that a file shows its parent.
-    (SYNC, 'untakeable-move-unsaid', '      (format "the Note was moved to another parent on the server%s, and taking a move made \\\nthere is not built yet"',
-     '      (format "the Note changed%s"'),
+    # M3b3b: `untakeable-unknown-state-said-moved' and `untakeable-move-unsaid' are retired: a
+    # move is taken, so no Note is behind for one, and the words name an unknown state only.
     (SYNC, 'retry-refused-not-checked', "          ((not (eq (plist-get record :state) 'refused))\n           (format \"%s has no refused save to send again\" name))",
      '          (nil\n           (format "%s has no refused save to send again" name))'),
     (SYNC, 'retry-own-hold-ignored', '    (cond ((techo-sync--own-hold record)\n           (format "%s cannot be retried: %s" name (techo-sync--own-hold record)))',
@@ -2943,6 +2952,37 @@ MUTANTS = (
      "         (given nil)\n"),
     (SYNC, 'parent-loop-unchecked', "      (cond ((and id (techo-sync--loop-p id parent view-of)) 'parent-loop)\n",
      "      (cond ((and nil (techo-sync--loop-p id parent view-of)) 'parent-loop)\n"),
+    # M3b3b: parents from the server.  A move made elsewhere is taken where no parent change of
+    # the file's own is pending, and only there; the person's text and line are kept.
+    (SYNC, 'rebase-takes-over-our-parent', "          ((or (equal mine was) (equal mine now)) (list now)))))",
+     "          (t (list now)))))"),
+    (SYNC, 'moved-head-edit-dropped',
+     "                            (techo-sync--with-parent merged (car parent)))\n",
+     "                            (techo-sync--with-parent (techo-sync--node-value head) (car parent)))\n"),
+    (SYNC, 'moved-head-parent-line-removed', "    (if parent (nconc out (list :parent parent)) out)))",
+     "    out))"),
+    (SYNC, 'moved-head-kept-unwritten', "             (equal (car parent) (plist-get save :parent)))\n",
+     "             t)\n"),
+    (SYNC, 'create-move-of-its-own-taken',
+     "                (not (equal (plist-get frozen :parent) (plist-get record :maker-parent))))\n",
+     "                nil)\n"),
+    (SYNC, 'resolve-keeps-a-file-under-another-parent',
+     "  (and value node (not (equal (plist-get value :parent) (plist-get node :parent)))\n",
+     "  (and nil value node (not (equal (plist-get value :parent) (plist-get node :parent)))\n"),
+    (SYNC, 'undo-puts-the-old-parent-back', "    (if (equal parent (plist-get local :parent))\n",
+     "    (if t\n"),
+    (NOTE, 'parent-upper-case-not-folded', "(downcase raw)", "raw"),
+    # M3b3b round 2: a file whose parent the server holds it under too is taken, and only that file.
+    (SYNC, 'merge-takes-another-parent-than-the-head',
+     "                (not (and newer (equal (plist-get value :parent) (car newer)))))\n",
+     "                (not newer))\n"),
+    (SYNC, 'feed-writes-over-another-parent', "         (equal (plist-get value :parent) (car there))\n",
+     "         t\n"),
+    (SYNC, 'feed-writes-over-an-edit',
+     "         (not (techo-sync-pending-p (list :save value :agreed agreed))))))",
+     "         t)))"),
+    (SYNC, 'move-taken-as-state-alone', "                 '(:title :tags :props :content-type :parent))))",
+     "                 '(:title :tags :props :content-type))))"),
 )
 
 EMACS = os.environ.get('EMACS', 'emacs')

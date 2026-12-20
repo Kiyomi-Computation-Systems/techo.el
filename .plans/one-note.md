@@ -675,8 +675,42 @@ effects it handles (a spec checks the tables).
 - **Enrolment sends at once** when the buffer has no unsaved
   edits and the file has no record (the owner's decision 1).
 - **Cancel is refused** for a create another create waits on.
-- **An upper-case ID in `TECHO_PARENT` is refused,** as before;
-  the guide takes either case. For the owner.
+
+## Parents from the server (M3b3b)
+
+- **A move made elsewhere is taken.** The feed writes
+  `TECHO_PARENT` by its guarded write: `[[id:X][TITLE]]` when X is
+  held here, `[[id:X]]` when not, no line at the top level. Local
+  lines are kept. A move is never state alone: the file is always
+  written.
+- **After a `412`, a head under another parent is rebased**
+  (operations.md D): the edit is merged and sent once on the new
+  revision, with no `parent`, and the file's line follows. A save
+  already under the head's parent is taken. A save under a third
+  parent stops (`life-changed`).
+- **A line the person set where the server put the node agrees.**
+  The merge takes it; a save naming the parent the server is known
+  to hold the node under is taken; the feed writes over a file
+  that differs from the agreement by that line alone. The parent
+  known is, in order, the node being written, the review's, the
+  head read after a `412`, and the newest the feed showed
+  (`:behind`'s `:parent`).
+- **The person's own parent change stands as in M3b3a:** not
+  taken, and no merge, agreement or feed write removes the line.
+- **A review on a moved node:** keeping the file is refused until
+  the file names the node's parent; taking the server's version
+  writes the line. An undone merge keeps the parent it took.
+- **A create found landed under another parent** is taken, unless
+  the create itself meant another.
+- **A hand-off is carried on by `techo-sync-resume`:** the shell
+  puts the record back in `checking`, the head is read and
+  decided again. The tables have no such row.
+- **A parent ID in upper case** is the same node, kept as typed in
+  the file and sent in lower case.
+- **Known gap:** a Note an earlier build left behind for a move,
+  already read at that revision, is not read again until the
+  server has a newer one; a save recovers it. No build was
+  released.
 
 ## Pre-checks
 
