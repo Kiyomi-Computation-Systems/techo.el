@@ -944,6 +944,34 @@ Pure code in `techo-note.el`; the shell does not call it yet.
   parse. A save must project only the Tasks whose bytes changed
   (M3c4).
 
+## The node seam (M3c3)
+
+A refactor: nothing sent, written, agreed or said changed.
+
+- **One place reaches a node's text.** In `techo-sync.el`, the
+  section "The node seam": `techo-sync--node-read`, `-project`,
+  `-hash`, `-inject`, `-write`, with `techo-sync--name` and
+  `techo-sync--node-at`. Each takes the node's record. A spec
+  reads the source and fails on a call of `techo-note-read`,
+  `-project`, `-inject`, `-write` or `-replace-and-write` outside
+  it (`techo-store-test-only-the-node-seam-reaches-a-nodes-text`).
+- **A record's shape** (`techo-sync--node-shape`): `file` when the
+  record has no `:shape`. Any other shape signals until M3c4;
+  each function chooses by shape exhaustively, so one a later
+  slice forgets signals too.
+- **The hashes are the node's:** `:hash`, `:agreed-hash` and an
+  intent's `:before` and `:after`. For a file node the node is
+  the file, so a store from before opens unchanged.
+- **The commands find their node at point**
+  (`techo-sync--node-at`): forget, cancel, retry, resume,
+  resolve, undo-merge, behind. For a file it is the file's
+  record.
+- **Still one node per file,** each marked `M3c4: one node per
+  file` in the source: the save, enrolment, the claim of an ID,
+  the lookups by a Note's file. Not in the seam: the local
+  trash, restore, and the whole-file test for local text
+  (M3c5's).
+
 ## Pre-checks
 
 A save the server would refuse for its size is kept in the file and

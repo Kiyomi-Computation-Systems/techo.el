@@ -503,6 +503,37 @@ level form of the package is read and every symbol walked (0i's L1)."
                    ("techo-store.el" defun techo-store-call-in-transaction sqlite-rollback)
                    ("techo-store.el" defun techo-store--lock-execute sqlite-execute)))))
 
+;;;; Only the node seam reaches a node's text
+
+(defconst techo-store-test-shell
+  '("techo-machine.el" "techo-queue.el" "techo-store.el" "techo-http.el" "techo-sync.el")
+  "The package's Elisp but `techo-note.el', which reads and writes a node's text.")
+
+(ert-deftest techo-store-test-only-the-node-seam-reaches-a-nodes-text ()
+  "A node's text is read, projected, hashed and written only in the node seam.
+`techo-note-read', `techo-note-project', `techo-note-inject',
+`techo-note-write' and `techo-note-replace-and-write', and the hash of
+a text an agreement holds (`techo-sync--text-hash'), appear only
+inside the seam's own functions (slice M3c3), so a Task heading can
+later be taught to the seam in one place.  Called, quoted,
+sharp-quoted, through `funcall' or `apply': each top level form of the
+package but `techo-note.el', which makes them, is read and every symbol
+walked, as for SQLite."
+  (should (equal (cl-loop for file in techo-store-test-shell
+                          append (mapcar (lambda (use) (cons file use))
+                                         (techo-store-test-uses
+                                          file '(techo-note-read techo-note-project
+                                                                 techo-note-inject techo-note-write
+                                                                 techo-note-replace-and-write
+                                                                 techo-sync--text-hash))))
+                 '(("techo-sync.el" defun techo-sync--node-read techo-note-read)
+                   ("techo-sync.el" defun techo-sync--node-project techo-note-project)
+                   ("techo-sync.el" defun techo-sync--text-hash techo-sync--text-hash)
+                   ("techo-sync.el" defun techo-sync--node-hash techo-sync--text-hash)
+                   ("techo-sync.el" defun techo-sync--node-inject techo-note-inject)
+                   ("techo-sync.el" defun techo-sync--node-write
+                    techo-note-replace-and-write)))))
+
 ;;;; A fake Techo server
 
 (defconst techo-store-test-m0 "00000000000000a0" "The fake server's first restore mark.")

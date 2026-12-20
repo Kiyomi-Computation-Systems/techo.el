@@ -120,7 +120,8 @@ close-out under **Close-outs**, newest first.
   passed on 2026-12-20.** M3c, Tasks and promotion: planned and
   decided on 2026-12-20, eleven slices. M3c1 (2026-12-20):
   local-only text kept in place. M3c2 (2026-12-20): a Task
-  heading in Org, pure. **M3c3 is next:** the node seam.
+  heading in Org, pure. M3c3 (2026-12-20): the node seam.
+  **M3c4 is next:** Task files.
 - **M2b's and M2c's guide gaps are the guide's text at the pin**
   (2026-12-17, the close-out below). **For the owner:** after a
   `412` the client still reads a head at or below the revision
@@ -252,6 +253,29 @@ close-out under **Close-outs**, newest first.
 A count of tests or mutants in a close-out before 2026-12-19 is not
 that day's: a records rule, now gone, rewrote each to the figure
 current when a later slice merged.
+
+### M3 slice M3c3: the node seam (2026-12-20)
+
+- **Delivers:** about sixty sites that read, project, hash,
+  inject or write a node's file go through one seam
+  ([one-note.md](one-note.md#the-node-seam-m3c3)). No behaviour
+  changed; no existing test was edited; no model, table or trace
+  changed.
+- **One new spec** holds the rule by reading the source.
+- **Re-pointed:** twenty-two shell mutants and one breakage whose
+  lines moved; each mutant run by name and killed by its recorded
+  tests.
+- **The review found no behaviour change.** It traced every
+  request, store write, file write and logged line of the 833
+  shell specs under the file before and after: the same. For
+  M3c4: the rule does not yet name the trash's raw hash,
+  enrolment or restore; two re-pointed trash mutants remove two
+  guards where they removed one.
+- **The gate:** `make check-slice` 659 s; the round trip 152 s
+  (559 checks); all three kill trips 1355 s.
+- **Under the gate:** build 34 minutes; review 22, run beside
+  the gate.
+- **Evidence:** 1,211 ERT tests.
 
 ### M3 slice M3c2: a Task heading in Org (2026-12-20)
 

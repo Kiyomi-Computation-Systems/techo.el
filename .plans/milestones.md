@@ -539,6 +539,7 @@ kind.
   file nodes.
 - **M3c2, done 2026-12-20:** a Task heading read, written and
   spliced, pure.
+- **M3c3, done 2026-12-20:** the node seam; no behaviour changed.
 
 ### M3d. Contacts, bodies that are not Org, links
 

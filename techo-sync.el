@@ -90,8 +90,9 @@
 ;;
 ;; Write intents (slice M1c1, `.plans/local-boundary.md', L2 to L4).
 ;; Before the worker's write a commit of its own puts the intent on the
-;; Note's record: the file's hash before, the hash of the bytes to be
-;; written, the node.  The acknowledgement, once the file and its
+;; Note's record: the hash of the node's bytes before, the hash of those
+;; to be written, the node (a file node's bytes are its file's, slice
+;; M3c3's node seam).  The acknowledgement, once the file and its
 ;; directory are synced, clears it.  An intent left by a kill or a
 ;; failed sync is decided when the store opens and at each poll
 ;; (`techo-sync--recover-intents'): retired, acknowledged or dropped.
@@ -685,7 +686,7 @@ record holds a write intent: its recovery decides it
          (not (plist-get record :intent))
          (member file (techo-store-field techo-sync--store :enrolled))
          (file-exists-p file)
-         (not (equal (plist-get (techo-note-read file) :hash) (plist-get record :hash))))))
+         (not (equal (plist-get (techo-sync--node-read record) :hash) (plist-get record :hash))))))
 
 (defun techo-sync--event (function)
   "Call FUNCTION as one event of the shell; return its value.
@@ -2438,7 +2439,7 @@ move: the node is the one the file last agreed with."
          (memq 'as-it-was facts) (memq 'live facts)
          (plist-get record :head))))
 
-(defun techo-sync--agreed-on (node text ack)
+(defun techo-sync--agreed-on (node text ack &optional record)
   "Return (VALUE . HASH): what a Note file holding TEXT agrees with NODE.
 A file whose projection is NODE's on every field the upload sends
 \(`techo-sync--at-base-p', ACK the tag acknowledgment), of NODE's kind
@@ -2453,16 +2454,18 @@ NODE written in, projected, and HASH the hash of those bytes
 written into, VALUE is NODE as the file would project it and HASH
 nil: no bytes of the file ever agreed, so a write of the server's
 into it is held as for a file changed on disk.  NODE with no title or
-body agrees with nothing: nil."
-  (let* ((value (and text (plist-get (techo-note-project text) :value)))
+body agrees with nothing: nil.  RECORD is the node's record, nil for a
+file node: VALUE and HASH are its node's in TEXT (the node seam)."
+  (let* ((value (and text (plist-get (techo-sync--node-project record text) :value)))
          (content (and value (techo-sync--at-base-p value node ack)
                        (equal (plist-get value :kind) (plist-get node :kind))))
          (as-it-is (and content (equal (plist-get value :parent) (plist-get node :parent))))
-         (agreed (and text (not content) (techo-sync--agreed-for node text))))
-    (cond (as-it-is (cons value (techo-sync--text-hash text)))
+         (agreed (and text (not content) (techo-sync--agreed-for node text record))))
+    (cond (as-it-is (cons value (techo-sync--node-hash record text)))
           (content (cons (techo-sync--with-parent value (plist-get node :parent)) nil))
           ((plist-get agreed :text)
-           (cons (plist-get agreed :value) (techo-sync--text-hash (plist-get agreed :text))))
+           (cons (plist-get agreed :value)
+                 (techo-sync--node-hash record (plist-get agreed :text))))
           ((and (stringp (plist-get node :title)) (stringp (plist-get node :body)))
            (cons (techo-note-normal (techo-sync--node-value node)) nil)))))
 
@@ -2485,12 +2488,13 @@ made from (`techo-sync--settle-facts'), whose agreement stands."
     (cond ((eq event 'apply)
            (let ((head (plist-get record :head)))
              ;; The merge cleared the acknowledgment (`clear-tag-ack').
-             (list :base head :agreed (techo-sync--agreed-on head text nil))))
+             (list :base head :agreed (techo-sync--agreed-on head text nil record))))
           ((memq 'merge-kept facts)
            (let ((head (if (eq event 'head) (techo-sync--answer-node event json)
                          (plist-get record :head))))
              (list :base head
-                   :agreed (techo-sync--agreed-on head text (plist-get record :tag-ack)))))
+                   :agreed (techo-sync--agreed-on head text (plist-get record :tag-ack)
+                                                  record))))
           ((and (memq 'held-never facts) (not (memq 'as-it-was facts)))
            (list :base (plist-get (plist-get record :attempt) :was))))))
 
@@ -3037,13 +3041,6 @@ as it is.  Pure."
     (if (and move (eq (plist-get move :state) 'idle) (null (techo-queue-note-move record)))
         (plist-put (copy-sequence record) :move nil)
       record)))
-
-(defun techo-sync--name (record)
-  "Return a short name for RECORD in a message: its file's name.
-For a Note whose text is in its local trash, the name the person gave
-its file, not the trash file's (`:trash', slice M2d1)."
-  (let ((file (or (plist-get (plist-get record :trash) :from) (plist-get record :file))))
-    (if file (file-name-nondirectory file) (plist-get record :id))))
 
 (defun techo-sync--stop (id why &rest extra)
   "Stop node ID's sync and say WHY; put the plist EXTRA into its record too.
@@ -4021,7 +4018,7 @@ stands against the head.  Pure."
 
 (defun techo-sync--parent-resolve-problem (record read value theirs)
   "Return why RECORD's review `parent' may not be resolved so, or nil.
-READ is its file as `techo-note-read' gives it, VALUE its projection;
+READ is its file as `techo-sync--node-read' gives it, VALUE its projection;
 THEIRS non-nil takes the server's parent.  Asked once
 `techo-sync-resolve-problem' finds nothing: a file holding another ID
 it refuses, for the server's version cannot be written into it.
@@ -4059,27 +4056,27 @@ write cannot be made with leaves the file and the record as they
 were, and the person is told why.  Then the review ends in one event
 \(`techo-sync--parent-resolved'), and the server's version is read
 again."
-  (let* ((record (techo-sync--conflict-settled (techo-sync--record-of-file file)))
+  (let* ((record (techo-sync--conflict-settled (techo-sync--node-at file)))
          (there (plist-get (plist-get (techo-sync-review-of record) :node) :parent))
-         (read (techo-sync--resolve-read file))
+         (read (techo-sync--resolve-read record file))
          (text (plist-get read :text))
-         (value (and text (plist-get (techo-note-project text) :value)))
+         (value (and text (plist-get (techo-sync--node-project record text) :value)))
          (problem (or (techo-sync-resolve-problem
                        record read theirs (techo-sync--modified-p file)
                        (plist-get (techo-store-sync techo-sync--store) :synced)
                        (not (techo-sync--there-p file)))
                       (techo-sync--parent-resolve-problem record read value theirs)))
          (write (and (not problem) theirs (not (equal (plist-get value :parent) there))))
-         (new (and write (techo-note-inject text (techo-sync--with-parent value there)
-                                            (techo-sync--held-title there))))
+         (new (and write (techo-sync--node-inject record text
+                                                  (techo-sync--with-parent value there)
+                                                  (techo-sync--held-title there))))
          (why (or (plist-get new :refused)
                   (and write
                        (condition-case failure
                            (progn
                              (techo-sync--check-lock)
-                             (techo-note-replace-and-write (car (techo-note-buffers file)) file
-                                                           (plist-get new :text)
-                                                           (plist-get read :attributes))
+                             (techo-sync--node-write record file (car (techo-note-buffers file))
+                                                     (plist-get new :text) read)
                              nil)
                          ;; Renamed, its directory not synced: the file holds the
                          ;; parent, and the next sync of it makes it last.
@@ -4122,8 +4119,8 @@ is told.  In the event open."
          (review (techo-sync-review-of record))
          (node (plist-get review :node))
          (there (plist-get node :parent))
-         (value (plist-get (techo-note-project text) :value))
-         (hash (techo-sync--text-hash text))
+         (value (plist-get (techo-sync--node-project record text) :value))
+         (hash (techo-sync--node-hash record text))
          (name (techo-sync--name record)))
     (if (not (eq (plist-get review :kind) 'parent))
         (techo-sync--log 'user "%s is not in its review of the parent now: nothing was resolved"
@@ -5054,10 +5051,11 @@ plain words, and a resume reads it again."
 its title: it cannot be merged; nothing was written or sent.  Resume to read it again")))
 
 (defun techo-sync--file-text (record)
-  "Return the text in RECORD's file now, or nil when it cannot be read as one."
+  "Return the text in RECORD's file now, or nil when it cannot be read as one.
+The whole file's, in which its node is (`techo-sync--node-read')."
   (let ((file (plist-get record :file)))
     (and file (file-readable-p file)
-         (condition-case nil (plist-get (techo-note-read file) :text) (error nil)))))
+         (condition-case nil (plist-get (techo-sync--node-read record) :text) (error nil)))))
 
 (defun techo-sync--later (id delay)
   "Make node ID due again only after DELAY seconds, and pump then."
@@ -5205,6 +5203,133 @@ unchanged.  A stopped Note takes it too, and sends once resumed."
       (error (techo-sync--stop id (format "an error in the shell: %s"
                                           (error-message-string problem)))))))
 
+;;;; The node seam (slice M3c3)
+
+;; A record syncs one node, and the shell reaches a node's text only
+;; through this section.  Each function takes the node's record, nil
+;; for a file not synced yet, and its file's text where it needs one:
+;;
+;;   `techo-sync--node-shape'    pure  what the node is in its file
+;;   `techo-sync--node-read'     disk  its file read, the hash the node's
+;;   `techo-sync--node-project'  pure  its value in a file's text
+;;   `techo-sync--node-hash'     pure  the hash of its bytes in a text
+;;   `techo-sync--node-inject'   pure  a value written in: the file's new text
+;;   `techo-sync--node-write'    disk  the guarded write of that text
+;;   `techo-sync--name'          pure  its name in the person's words
+;;   `techo-sync--node-at'       store the record of the node at a position
+;;
+;; A file node, a Note, a Project or a Journal, is its whole file: its
+;; text, its bytes and their hash are the file's, a value goes into the
+;; file's whole text, and each function does what the shell did before
+;; the seam.  A heading, a Task in a Task file, is slice M3c4's: one
+;; subtree of its file, found by its ID (`techo-note-file-nodes'),
+;; projected and written by `techo-note-heading-project',
+;; `techo-note-heading-inject' and `techo-note-splice', its hash its
+;; subtree's (`techo-note-node-hash'), and the file still written whole.
+;; Until then one branch tells the shapes apart,
+;; `techo-sync--node-shape', and it refuses a heading before anything
+;; is read, hashed or written.  An intent's `:before' and `:after', and
+;; a record's `:hash' and `:agreed-hash', are the node's hashes, so
+;; recovery and the agreement judge the node, not its file.
+;;
+;; No other function calls `techo-note-read', `techo-note-project',
+;; `techo-note-inject', `techo-note-write' or
+;; `techo-note-replace-and-write', nor hashes a text for an agreement
+;; (`techo-sync--text-hash'): a spec reads the package's forms and
+;; holds the rule, as the store's SQLite rule is held.  The sites that
+;; take a file's one record for its node's say so, with the comment
+;; "M3c4: one node per file".
+
+(defun techo-sync--node-shape (record)
+  "Return the shape of RECORD's node in its file: `file', the whole file.
+RECORD nil is a file not synced yet.  A record says its shape
+\(`:shape'): none, or `file', is a file node's, a Note's, a Project's
+or a Journal's, and every record is one before slice M3c4.  Any other
+shape, a heading's, is that slice's: signal, so nothing is read,
+hashed or written.  The one test of a node's shape (the node seam).
+Pure."
+  (pcase (plist-get record :shape)
+    ((or 'nil 'file) 'file)
+    (shape (error "Techo: heading nodes: M3c4 (a node of shape %s)" shape))))
+
+(defun techo-sync--node-read (record &optional file)
+  "Read RECORD's node: its file's text, and the hash of the node's bytes.
+FILE is the file read, RECORD's own (`:file') when nil; RECORD nil is
+a file not synced yet, a file node.  Return what `techo-note-read'
+gives, (:text TEXT :attributes ATTRIBUTES :hash HASH): TEXT and
+ATTRIBUTES the whole file's, for the node's projection and the guarded
+write; HASH the node's bytes', which a file node's are the file's.  Or
+\(:refused file-encoding :detail WHY).  Signals as `techo-note-read'
+does.  Reads the disk."
+  (pcase-exhaustive (techo-sync--node-shape record)
+    ('file (techo-note-read (or file (plist-get record :file))))))
+
+(defun techo-sync--node-project (record text)
+  "Return RECORD's node in TEXT, its file's text, as a value.
+\(:value VALUE), or (:refused RULE :detail DETAIL), as
+`techo-note-project' gives them.  A file node's text is the whole of
+TEXT.  A text just written is read back so too.  Pure."
+  (pcase-exhaustive (techo-sync--node-shape record)
+    ('file (techo-note-project text))))
+
+(defun techo-sync--text-hash (text)
+  "Return the hash of the bytes TEXT is in a Note file: UTF-8, Unix line ends."
+  (secure-hash 'sha256 (encode-coding-string text 'utf-8-unix)))
+
+(defun techo-sync--node-hash (record text)
+  "Return the hash of the bytes of RECORD's node in TEXT, its file's text.
+SHA-256, in hex, of the node's text as its file holds it, UTF-8 with
+Unix line ends (`techo-sync--text-hash'): a file node's text is the
+whole of TEXT, so its hash is its file's.  What an intent's `:before'
+and `:after', and a record's `:hash' and `:agreed-hash', hold.  Pure."
+  (pcase-exhaustive (techo-sync--node-shape record)
+    ('file (techo-sync--text-hash text))))
+
+(defun techo-sync--node-inject (record text value &optional parent-title)
+  "Write VALUE into RECORD's node in TEXT, its file's text: the file's new text.
+\(:text NEW), NEW the whole file's, or (:refused RULE :detail DETAIL),
+as `techo-note-inject' gives them; PARENT-TITLE describes a new
+parent's link.  A file node's text is the whole of TEXT.  Pure."
+  (pcase-exhaustive (techo-sync--node-shape record)
+    ('file (techo-note-inject text value parent-title))))
+
+(defun techo-sync--node-write (record file buffer text read &optional before)
+  "Write TEXT into FILE, RECORD's node's, by the guarded write; return the receipt.
+TEXT is the whole file's new text (`techo-sync--node-inject'): the
+write is always the file's whole.  BUFFER, visiting FILE, takes TEXT
+first, or nil for none (`techo-note-replace-and-write'); READ is FILE
+as read when TEXT was made, and another version of it just before the
+rename abandons the write (`techo-note-changed-underneath'); BEFORE,
+when given, is called just before the file is written.  The receipt
+is (:attributes ATTRIBUTES :hash HASH), HASH the node's bytes' as
+written, which a file node's are the file's.  Signals as
+`techo-note-replace-and-write' does.  Writes the disk."
+  (pcase-exhaustive (techo-sync--node-shape record)
+    ('file (techo-note-replace-and-write buffer file text (plist-get read :attributes)
+                                         before))))
+
+(defun techo-sync--name (record)
+  "Return a short name for RECORD in a message: its node's, by its file's name.
+For a Note whose text is in its local trash, the name the person gave
+its file, not the trash file's (`:trash', slice M2d1).  A file node is
+named by its file alone; a heading will be by its file and its title,
+\"tasks.org: Title\" (slice M3c4).  With no file, its ID.  Pure."
+  (let ((file (or (plist-get (plist-get record :trash) :from) (plist-get record :file))))
+    (if file (file-name-nondirectory file) (plist-get record :id))))
+
+(defun techo-sync--node-at (file &optional position)
+  "Return the record of the node at POSITION in FILE, or nil when none is synced.
+For the commands that take a file.  POSITION is a position in a buffer
+visiting FILE, nil for none.  A file node, a Note, a Project or a
+Journal, is the whole of its file, so it is FILE's one record, whatever
+POSITION (`techo-sync--records-of-file'), or the record of the Note
+whose text left FILE for its local trash (`techo-sync--record-of-trashed',
+slice M2d1).  A heading at POSITION in a Task file is slice M3c4's.
+Reads the store."
+  (ignore position)
+  ;; M3c4: one node per file
+  (or (car (techo-sync--records-of-file file)) (techo-sync--record-of-trashed file)))
+
 ;;;; Saves, enrolment, resume
 
 (defun techo-sync--enrolled-p (truename)
@@ -5220,7 +5345,9 @@ Widened: a buffer narrowed to a later heading still opens with the
 drawer its file has."
   (save-restriction
     (widen)
-    (eq (plist-get (techo-note-project (buffer-substring-no-properties (point-min) (point-max)))
+    ;; M3c4: one node per file
+    (eq (plist-get (techo-sync--node-project
+                    nil (buffer-substring-no-properties (point-min) (point-max)))
                    :refused)
         'not-managed)))
 
@@ -5268,11 +5395,12 @@ a trashed node."
                    (user-error "Techo: this buffer visits no file")))
          (trash (techo-sync--trash-claimer (file-truename file)))
          (text (buffer-substring-no-properties (point-min) (point-max)))
-         (new (if (eq (plist-get (techo-note-project text) :refused) 'not-managed)
+         ;; M3c4: one node per file
+         (new (if (eq (plist-get (techo-sync--node-project nil text) :refused) 'not-managed)
                   (techo-note-enrol-text
                    text (techo-sync-uuid (truncate (* 1000 (float-time)))) kind)
                 text))
-         (projected (if (stringp new) (techo-note-project new) new)))
+         (projected (if (stringp new) (techo-sync--node-project nil new) new)))
     (when trash
       (user-error "Techo: %s holds the text of %s, trashed or purged on the server: it \
 is not enrolled, so nothing is ever sent from it"
@@ -5297,7 +5425,9 @@ is not enrolled, so nothing is ever sent from it"
           (goto-char (1+ at))
           (insert (substring new at (+ at (- (length new) (length text))))))))
     (add-hook 'after-save-hook #'techo-sync--after-save)
-    (if (or (buffer-modified-p) (techo-sync--record-of-file file))
+    (if (or (buffer-modified-p)
+            ;; M3c4: one node per file
+            (techo-sync--record-of-file file))
         (techo-sync--log 'user "%s is enrolled as a %s: save it to send it"
                          (file-name-nondirectory file)
                          (plist-get (plist-get projected :value) :kind))
@@ -5362,18 +5492,31 @@ nor takes a lock."
                 (setq techo-sync--pending (delete file techo-sync--pending)))))
 
 (defun techo-sync--record-of-file (file)
-  "Return the record of the Note in FILE, by truename, or nil."
+  "Return the record of the Note in FILE, by truename, or nil.
+The first in the store's order: a file node's file has one record.  A
+Task file (slice M3c4) has one for each Task: see
+`techo-sync--records-of-file'."
   (let ((truename (file-truename file)))
     (cl-loop for id in (techo-store-ids techo-sync--store)
              for record = (techo-sync-record id)
              when (equal (plist-get record :file) truename) return record)))
 
+(defun techo-sync--records-of-file (file)
+  "Return every record whose file is FILE, by truename, in the store's order.
+A file node's file has one, or none; a Task file (slice M3c4) one for
+each Task enrolled in it.  Reads the store."
+  (let ((truename (file-truename file)))
+    (cl-loop for id in (techo-store-ids techo-sync--store)
+             for record = (techo-sync-record id)
+             when (equal (plist-get record :file) truename) collect record)))
+
 (defun techo-sync--holds-id-p (file id)
   "Return non-nil when FILE exists and its Note has the ID ID."
   (and (file-exists-p file)
-       (let ((read (techo-note-read file)))
-         (equal (plist-get (plist-get (techo-note-project
-                                       (or (plist-get read :text) ""))
+       ;; M3c4: one node per file
+       (let ((read (techo-sync--node-read nil file)))
+         (equal (plist-get (plist-get (techo-sync--node-project
+                                       nil (or (plist-get read :text) ""))
                                       :value)
                            :id)
                 id))))
@@ -5515,11 +5658,12 @@ and one whose parent is no longer its to choose is not taken
 \(`techo-sync--parent-moved', slice M3b3).  A create held for its parent,
 or waiting on it, is said so (`techo-sync--wait-words')."
   (let* ((truename (file-truename file))
-         (read (techo-note-read file))
-         (projected (and (not (plist-get read :refused))
-                         (techo-note-project (plist-get read :text))))
-         (value (plist-get projected :value))
+         ;; M3c4: one node per file
          (known (techo-sync--record-of-file file))
+         (read (techo-sync--node-read known file))
+         (projected (and (not (plist-get read :refused))
+                         (techo-sync--node-project known (plist-get read :text))))
+         (value (plist-get projected :value))
          (same-id (and value (techo-sync-record (plist-get value :id))))
          (edited (techo-sync--kind-edited (or known same-id) value))
          (reparented (and (not edited) (techo-sync--parent-moved (or known same-id) value))))
@@ -5779,7 +5923,7 @@ return why (`techo-sync--command')."
   (techo-sync--command
    (lambda ()
      (techo-sync--open)
-     (let ((record (techo-sync--record-of-note file)))
+     (let ((record (techo-sync--node-at file)))
        (if (and record (techo-sync--identity-p record))
            ;; Its ID is another node's: the file takes a new one first,
            ;; outside any event, as a merge is written (slice M3b1).
@@ -5789,10 +5933,10 @@ return why (`techo-sync--command')."
 (defun techo-sync--forget-1 (file &optional anyway)
   "Forget FILE's record and its enrolment, in the event open.
 A Note whose text is in its local trash is found by either name
-\(`techo-sync--record-of-note', slice M2d1).  With neither a record nor
+\(`techo-sync--node-at', slice M2d1).  With neither a record nor
 an enrolment, the person is told it was not synced.  A create that may
 have landed unseen is forgotten only ANYWAY (slice M3a4)."
-  (let* ((record (techo-sync--record-of-note file))
+  (let* ((record (techo-sync--node-at file))
          (enrolled (member (file-truename file) (techo-sync-field :enrolled))))
     (if (and record (not anyway) (techo-sync-may-have-landed-p record))
         (techo-sync--log 'user "%s is still synced: its create was sent, and Techo has not seen \
@@ -5910,14 +6054,14 @@ read after a 412, or one watched, before anything else
   (techo-sync--command
    (lambda ()
      (techo-sync--open)
-     (let ((record (techo-sync--record-of-note file)))
+     (let ((record (techo-sync--node-at file)))
        (if (eq (plist-get (plist-get record :move) :state) 'refused)
            ;; A refused move (the owner's decision O6, slice M3b4a): its
            ;; file is written first, outside any event.
            (techo-sync--cancel-move file record)
      (techo-sync--event
       (lambda ()
-        (let* ((record (techo-sync--record-of-note file))
+        (let* ((record (techo-sync--node-at file))
                (refusal (and record (techo-sync-cancel-refusal (techo-sync--queue-view record)))))
           (cond ((null record)
                  (techo-sync--log 'user "%s is not synced: there is nothing to cancel"
@@ -5981,9 +6125,9 @@ settles it (operations.md F)."
          (taken (techo-sync--move-take record (techo-queue-note-move record) 'cancel nil))
          (back (plist-get (plist-get record :base) :parent))
          (read (and (not (plist-get taken :stop)) (file-readable-p file)
-                    (condition-case nil (techo-note-read file) (error nil))))
+                    (condition-case nil (techo-sync--node-read record file) (error nil))))
          (text (plist-get read :text))
-         (value (and text (plist-get (techo-note-project text) :value)))
+         (value (and text (plist-get (techo-sync--node-project record text) :value)))
          (same (equal (plist-get read :hash) (plist-get record :hash)))
          (write (and value same (not (equal (plist-get value :parent) back))))
          (problem (cond ((plist-get taken :stop)
@@ -5998,16 +6142,15 @@ settles it (operations.md F)."
                          (format "%s changed on disk since it was last saved here: save it in \
 Emacs, then cancel the move again" name))))
          (new (and write (not problem)
-                   (techo-note-inject text (techo-sync--with-parent value back)
-                                      (techo-sync--held-title back))))
+                   (techo-sync--node-inject record text (techo-sync--with-parent value back)
+                                            (techo-sync--held-title back))))
          (why (or problem (plist-get new :refused)
                   (and write
                        (condition-case failure
                            (progn
                              (techo-sync--check-lock)
-                             (techo-note-replace-and-write (car (techo-note-buffers file)) file
-                                                           (plist-get new :text)
-                                                           (plist-get read :attributes))
+                             (techo-sync--node-write record file (car (techo-note-buffers file))
+                                                     (plist-get new :text) read)
                              nil)
                          ;; Renamed, its directory not synced: the file holds the
                          ;; parent, and the next sync of it makes it last.
@@ -6041,8 +6184,8 @@ open."
     (when (and taken (not (plist-get taken :stop)))
       (setq after (techo-sync--move-taken record (plist-get taken :record))))
     (when text
-      (let ((value (plist-get (techo-note-project text) :value))
-            (hash (techo-sync--text-hash text)))
+      (let ((value (plist-get (techo-sync--node-project record text) :value))
+            (hash (techo-sync--node-hash record text)))
         (setq after (thread-first (copy-sequence after)
                                   (plist-put :save value)
                                   (plist-put :hash hash)))
@@ -6117,7 +6260,7 @@ M3b4b): bytes other than its last save's, from another editor or from
 a cancel whose event failed after its write, may name another parent,
 so nothing goes till the file is saved here.  In words for the person.
 Reads the file."
-  (let ((read (techo-sync--resolve-read (plist-get record :file))))
+  (let ((read (techo-sync--resolve-read record)))
     (unless (and read (equal (plist-get read :hash) (plist-get record :hash)))
       (format "%s cannot be retried: it changed on disk since it was last saved here; save it in \
 Emacs, then retry" (techo-sync--name record)))))
@@ -6126,7 +6269,7 @@ Emacs, then retry" (techo-sync--name record)))))
   "Send FILE's refused save again, in the event open; see `techo-sync-retry'.
 A refused move's file is judged on disk first
 \(`techo-sync--retry-disk-problem')."
-  (let* ((record (techo-sync--record-of-note file))
+  (let* ((record (techo-sync--node-at file))
          (problem (cond ((null record) (format "%s is not synced: there is nothing to retry"
                                                (file-name-nondirectory file)))
                         ((techo-sync--retry-problem record))
@@ -6138,7 +6281,7 @@ A refused move's file is judged on disk first
       ;; The queue table's `retry': the step queued again, to go with a
       ;; new request ID at its dispatch (slice M3b4a).
       (techo-sync--move-step (plist-get record :id) 'retry)
-      (unless (plist-get (techo-sync--record-of-note file) :stopped)
+      (unless (plist-get (techo-sync--node-at file) :stopped)
         (techo-sync--log 'user "%s: its refused move goes again, with a new request ID"
                          (techo-sync--name record)))
       (techo-sync--pump))
@@ -6193,7 +6336,7 @@ return why (`techo-sync--command')."
 (defun techo-sync--resume-1 (file)
   "Carry on FILE's stopped or waiting Note, in the event open.
 See `techo-sync-resume'."
-  (let ((record (techo-sync--record-of-note file)) (own nil) (held nil))
+  (let ((record (techo-sync--node-at file)) (own nil) (held nil))
     (unless record (user-error "Techo: %s is not synced" file))
     (when (plist-get (techo-store-sync techo-sync--store) :stalled)
       (techo-sync--sync-take 'resume nil)
@@ -6373,7 +6516,7 @@ one request (`techo-sync--ask-now').  When no store opens, return why
      (techo-sync--open)
      ;; A Note in its local trash, named by its old name (slice M2d1).
      (setq file (techo-sync--note-file file))
-     (let ((record (techo-sync--record-of-file file)))
+     (let ((record (techo-sync--node-at file)))
        (cond ((null record)
               (techo-sync--log 'user "%s is not synced: there is nothing to resolve"
                                (file-name-nondirectory file)))
@@ -6382,10 +6525,12 @@ one request (`techo-sync--ask-now').  When no store opens, return why
              (theirs (techo-sync--take-theirs file))
              (t (techo-sync--keep-mine file)))))))
 
-(defun techo-sync--resolve-read (file)
-  "Return FILE as `techo-note-read' gives it, or nil when it cannot be read."
-  (and (file-readable-p file)
-       (condition-case nil (techo-note-read file) (error nil))))
+(defun techo-sync--resolve-read (record &optional file)
+  "Return RECORD's node read from FILE, or nil when it cannot be read.
+As `techo-sync--node-read' gives it; FILE nil is RECORD's own."
+  (let ((file (or file (plist-get record :file))))
+    (and (file-readable-p file)
+         (condition-case nil (techo-sync--node-read record file) (error nil)))))
 
 (defun techo-sync--modified-p (file)
   "Return non-nil when a buffer visiting FILE has unsaved edits."
@@ -6404,8 +6549,8 @@ told once it committed, or why it was refused."
   (let ((said (techo-sync--event
                (lambda ()
                  (let* ((record (techo-sync--conflict-settled
-                                 (techo-sync--record-of-file file)))
-                        (read (techo-sync--resolve-read file))
+                                 (techo-sync--node-at file)))
+                        (read (techo-sync--resolve-read record file))
                         (problem (techo-sync-resolve-problem
                                   record read nil (techo-sync--modified-p file)
                                   (plist-get (techo-store-sync techo-sync--store) :synced)
@@ -6444,9 +6589,9 @@ held again if the Note is still in the trash" revision
 Written as a feed write is, outside any event (`techo-sync--write-target'):
 the write intent commits, then the file and an open buffer take it,
 then the acknowledgement ends the review.  Held, the review stays."
-  (let* ((record (techo-sync--conflict-settled (techo-sync--record-of-file file)))
+  (let* ((record (techo-sync--conflict-settled (techo-sync--node-at file)))
          (problem (techo-sync-resolve-problem
-                   record (techo-sync--resolve-read file) t nil
+                   record (techo-sync--resolve-read record file) t nil
                    (plist-get (techo-store-sync techo-sync--store) :synced)
                    (not (techo-sync--there-p file)))))
     (if problem
@@ -7902,7 +8047,7 @@ new Note.  The node on the server is left as it is" (techo-sync--name record)))
   "Return why RECORD's file cannot take a new ID now, or nil.
 AGAIN is what to do once it is saved, in words: forget it again, by
 default.
-READ is the file as `techo-note-read' gave it just now, nil when it
+READ is the file as `techo-sync--node-read' gave it just now, nil when it
 could not be read.  The file must be RECORD's Note, its bytes those of
 its last save here (`:hash'), so the person's text is the one the Note
 knows; no buffer may hold unsaved edits of it, or be in the middle of
@@ -7913,7 +8058,7 @@ reading the file system."
   (let* ((file (plist-get record :file))
          (name (techo-sync--name record))
          (value (and (plist-get read :text)
-                     (plist-get (techo-note-project (plist-get read :text)) :value)))
+                     (plist-get (techo-sync--node-project record (plist-get read :text)) :value)))
          (blocked (and value (techo-note-blocked file))))
     (cond ((null value) (format "%s cannot be read as a Note" name))
           ((not (equal (plist-get read :hash) (plist-get record :hash)))
@@ -7940,8 +8085,8 @@ such a write a crash cut before the record went, is forgotten as it
 is."
   (let* ((name (techo-sync--name record))
          (read (and (file-readable-p file)
-                    (condition-case nil (techo-note-read file) (error nil))))
-         (held (plist-get (plist-get (techo-note-project (or (plist-get read :text) ""))
+                    (condition-case nil (techo-sync--node-read record file) (error nil))))
+         (held (plist-get (plist-get (techo-sync--node-project record (or (plist-get read :text) ""))
                                      :value)
                           :id))
          (enrolled (member (file-truename file) (techo-sync-field :enrolled))))
@@ -7952,14 +8097,14 @@ is."
 already; enrol it to send it as a new Note" name))))
       (let* ((id (techo-sync-uuid (truncate (* 1000 (float-time)))))
              (problem (techo-sync--new-id-problem record read))
+             ;; M3c4: one node per file
              (new (and (not problem) (techo-note-new-id (plist-get read :text) id)))
              (why (or problem (plist-get new :refused)
                       (condition-case failure
                           (progn
                             (techo-sync--check-lock)
-                            (techo-note-replace-and-write (car (techo-note-buffers file)) file
-                                                          (plist-get new :text)
-                                                          (plist-get read :attributes))
+                            (techo-sync--node-write record file (car (techo-note-buffers file))
+                                                    (plist-get new :text) read)
                             nil)
                         ;; Renamed, its directory not synced: the file holds
                         ;; the new ID, and the next sync of it makes it last.
@@ -8110,21 +8255,20 @@ kept.  Nil for a Note not in review.  Pure."
                            (t 'restored))
                :node (plist-get review :node) :mark (plist-get review :mark)))))
 
-(defun techo-sync--text-hash (text)
-  "Return the hash of the bytes TEXT is in a Note file: UTF-8, Unix line ends."
-  (secure-hash 'sha256 (encode-coding-string text 'utf-8-unix)))
-
-(defun techo-sync--agreed-for (node text)
+(defun techo-sync--agreed-for (node text &optional record)
   "Return what NODE means for a Note file holding TEXT: (:text NEW :value V).
 NEW is TEXT with NODE written in (`techo-note-inject'), and V its
 projection: what the file would hold and agree, had it taken NODE, as
 a feed write's acknowledgement agrees it (`techo-sync--acknowledge').
-Or inject's refusal, (:refused RULE :detail DETAIL).  Pure."
-  (let ((injected (techo-note-inject text (techo-sync--node-value node))))
+Or inject's refusal, (:refused RULE :detail DETAIL).  RECORD is the
+node's record, nil for a file node: NODE goes into its node in TEXT,
+and V is that node's (the node seam).  Pure."
+  (let ((injected (techo-sync--node-inject record text (techo-sync--node-value node))))
     (if (plist-get injected :refused)
         injected
       (list :text (plist-get injected :text)
-            :value (plist-get (techo-note-project (plist-get injected :text)) :value)))))
+            :value (plist-get (techo-sync--node-project record (plist-get injected :text))
+                              :value)))))
 
 (defun techo-sync--review-ended (record)
   "Return RECORD with its review ended: at rest in `idle', nothing of it held.
@@ -8173,21 +8317,22 @@ save is held (`:prechecked').  A version the file cannot take, one that
 is not Org (`techo-sync--foreign-p', slice M3a1), means nothing for it:
 no agreement, so the file is an edit to send, as text/org.  Pure."
   (let* ((review (techo-sync-review-of record))
-         (agreed (techo-sync--agreed-for (plist-get review :node) text)))
+         (agreed (techo-sync--agreed-for (plist-get review :node) text record)))
     (thread-first (techo-sync--review-ended record)
                   (plist-put :base (plist-get review :node))
                   (plist-put :base-mark (plist-get review :mark))
                   (plist-put :agreed (plist-get agreed :value))
                   (plist-put :agreed-hash (and (plist-get agreed :text)
-                                               (techo-sync--text-hash (plist-get agreed :text))))
+                                               (techo-sync--node-hash
+                                                record (plist-get agreed :text))))
                   (techo-sync--unheld)
-                  (plist-put :save (plist-get (techo-note-project text) :value))
-                  (plist-put :hash (techo-sync--text-hash text))
+                  (plist-put :save (plist-get (techo-sync--node-project record text) :value))
+                  (plist-put :hash (techo-sync--node-hash record text))
                   (techo-sync-behind-settled))))
 
 (defun techo-sync-resolve-problem (record read &optional theirs modified synced gone)
   "Return why RECORD's review may not be resolved now, or nil.
-READ is its file as `techo-note-read' gives it, nil when it cannot be
+READ is its file as `techo-sync--node-read' gives it, nil when it cannot be
 read.  THEIRS non-nil takes the server's version; nil keeps the file.
 MODIFIED is non-nil when a buffer visiting the file has unsaved edits.
 SYNCED is the restore mark synced to.  In words for the person, the
@@ -8219,9 +8364,9 @@ cannot be read, with the way out (slice M2d2).  Pure."
          (node (plist-get review :node))
          (hold (techo-sync--own-hold record))
          (text (plist-get read :text))
-         (projected (and text (techo-note-project text)))
+         (projected (and text (techo-sync--node-project record text)))
          (agreed (and node (plist-get projected :value) (not (techo-sync--foreign-p node))
-                      (techo-sync--agreed-for node text)))
+                      (techo-sync--agreed-for node text record)))
          (limit (and node (not theirs) (plist-get projected :value)
                      (techo-sync-precheck (plist-get projected :value) node))))
     (cond ((null review)
@@ -8481,8 +8626,7 @@ polls tell those once (slice M2c3)."
 See `techo-sync-behind'.  FILE may also be the name a Note had before
 its text went to its local trash (slice M2d1).  Last, a create waiting
 on its parent's, or orphaned (`techo-sync--wait-words', slice M3b3)."
-  (let ((record (and techo-sync--store (or (techo-sync--record-of-file file)
-                                           (techo-sync--record-of-trashed file)))))
+  (let ((record (and techo-sync--store (techo-sync--node-at file))))
     (techo-sync--and-held-words
      record
      (cond ((plist-get (plist-get record :intent) :held) (techo-sync--intent-words record))
@@ -9197,7 +9341,8 @@ the read it sends is answered between commands."
   (let ((buffers (techo-note-buffers file)))
     (techo-sync--judge-buffers file buffers
                                (and buffers (file-readable-p file)
-                                    (plist-get (techo-note-read file) :text)))))
+                                    ;; The file's whole text, whatever node it holds.
+                                    (plist-get (techo-sync--node-read nil file) :text)))))
 
 (defun techo-sync--intent-what (intent)
   "Return what the worker's write of INTENT writes, in the person's words.
@@ -9258,21 +9403,23 @@ Note to stop syncing it" (file-name-nondirectory file) (techo-sync--name record)
                    (file-name-nondirectory file)))
           ;; A local trash edited by hand: its words say the way out (M2d1).
           ((and (not took) (plist-get record :trash)
-                (not (equal (plist-get (techo-note-read file) :hash)
+                (not (equal (plist-get (techo-sync--node-read record) :hash)
                             (plist-get record :agreed-hash))))
            (format "%s, where the text of %s is kept, changed on disk since it was \
 trashed: put back what it held and poll again, or forget the Note with M-x \
 techo-sync-forget in its buffer" (file-name-nondirectory file) (techo-sync--name record)))
           ;; Not what was last agreed: a save of its own merges it (M3b2).
           ((and (not took)
-                (not (equal (plist-get (techo-note-read file) :hash)
+                (not (equal (plist-get (techo-sync--node-read record) :hash)
                             (plist-get record :agreed-hash)))
                 ;; Unless it differs only by a parent the server holds it
                 ;; under too (slice M3b3b).
-                (not (techo-sync--filed-there-p record (techo-note-read file) node)))
-           (let* ((text (plist-get (techo-note-read file) :text))
+                (not (techo-sync--filed-there-p record (techo-sync--node-read record) node)))
+           (let* ((text (plist-get (techo-sync--node-read record) :text))
                   (moved (and text (techo-sync--parent-moved
-                                    record (plist-get (techo-note-project text) :value) node))))
+                                    record (plist-get (techo-sync--node-project record text)
+                                                      :value)
+                                    node))))
              (if moved
                  (format "%s changed on disk since its last agreement with the server, so the \
 server's version is not written into it, and a save of it is not sent: %s"
@@ -9285,7 +9432,7 @@ server's version is then merged into the file" (file-name-nondirectory file)))))
   "Return non-nil when RECORD's file READ is its agreement under a new parent.
 One the server holds the node under, past the base's: NODE's, the
 version to write, or with no NODE the one the feed last showed
-\(`techo-sync--newer-parent').  READ is the file as `techo-note-read'
+\(`techo-sync--newer-parent').  READ is the file as `techo-sync--node-read'
 gives it.  Its TECHO_PARENT names that parent; its ID and kind are its
 node's; and its content, body, title, TECHO_AT and tags, is the one
 last agreed (`:agreed'), as `techo-sync-pending-p' judges it.  The
@@ -9295,7 +9442,7 @@ server's version loses nothing of theirs, the line kept as they wrote
 it, and their local lines too (slice M3b3b).  Pure but for the
 projection."
   (let* ((text (plist-get read :text))
-         (value (and text (plist-get (techo-note-project text) :value)))
+         (value (and text (plist-get (techo-sync--node-project record text) :value)))
          (agreed (plist-get record :agreed))
          (there (techo-sync--newer-parent record node)))
     (and value agreed there
@@ -9461,7 +9608,7 @@ recovery decides it.  `refused' when it is no text of the contract's."
   (let ((file (plist-get record :file)))
     (and file (not (plist-get record :intent)) (file-readable-p file)
          (condition-case nil
-             (or (plist-get (techo-note-read file) :hash) 'refused)
+             (or (plist-get (techo-sync--node-read record) :hash) 'refused)
            (error nil)))))
 
 (defun techo-sync--settle (id record node mark generation)
@@ -9550,8 +9697,9 @@ buffers are judged once more just before the change, and Emacs must
 not be in the middle of a command (`techo-sync--busy-p').  Then, in
 one stretch (`techo-note-replace-and-write'): the buffer visiting the
 file, if any, takes the text in an open change group; the write intent
-commits alone: the file's hash as read, the hash of the bytes to be
-written, NODE and the mark it was read under; the worker's write
+commits alone: the node's hash as read, the hash of its bytes to be
+written (`techo-sync--node-hash'), NODE and the mark it was read
+under; the worker's write
 \(`techo-note-write'), checked against the file as read just before;
 the buffer's change accepted, and the buffer marked saved.  Only then
 is NODE the base and the written text's projection agreed, in a commit
@@ -9579,13 +9727,14 @@ left to the next poll.  The caller goes on with the feed."
          (hold (if took (techo-sync--own-hold record) (techo-sync-note-hold record)))
          (problem (or (techo-sync--file-problem record took node)
                       (techo-sync--write-problem id record)))
-         (read (and (not problem) (techo-note-read file)))
+         (read (and (not problem) (techo-sync--node-read record)))
          ;; A parent other than the file's goes in named by its title
          ;; when it is held here (slice M3b3b).
          (injected (and (plist-get read :text)
-                        (techo-note-inject (plist-get read :text)
-                                           (techo-sync--node-value node)
-                                           (techo-sync--held-title (plist-get node :parent))))))
+                        (techo-sync--node-inject record (plist-get read :text)
+                                                 (techo-sync--node-value node)
+                                                 (techo-sync--held-title
+                                                  (plist-get node :parent))))))
     (cond
      ((and (not took)
            (or (techo-sync-local-edit-p record)
@@ -9614,9 +9763,9 @@ merged into the file once the save goes to the server" (file-name-nondirectory f
      (t
       (techo-sync--check-lock)
       (let* ((text (plist-get injected :text))
+             ;; The node's hashes, as read and as to be written.
              (intent (list :before (plist-get read :hash)
-                           :after (secure-hash 'sha256 (encode-coding-string
-                                                        text 'utf-8-unix))
+                           :after (techo-sync--node-hash record text)
                            :node node
                            ;; The mark NODE was read under: a review's, or
                            ;; the one synced to for the feed's read.
@@ -9635,8 +9784,8 @@ merged into the file once the save goes to the server" (file-name-nondirectory f
             (techo-sync--fall-behind id (plist-get node :revision) why)
           (setq receipt
                 (condition-case problem
-                    (techo-note-replace-and-write
-                     (car buffers) file text (plist-get read :attributes)
+                    (techo-sync--node-write
+                     record file (car buffers) text read
                      (lambda ()
                        ;; The write intent, in a commit of its own before the write.
                        (techo-store-put-record techo-sync--store id
@@ -9681,7 +9830,7 @@ Note read again since the feed started again, in this same commit
 \(`techo-sync--review-ended'), whether the write is acknowledged now
 or by its recovery; a mark to settle stays.  A commit of its own,
 outside any transaction."
-  (let* ((agreed (plist-get (techo-note-project text) :value))
+  (let* ((agreed (plist-get (techo-sync--node-project record text) :value))
          (record (thread-first record
                                (plist-put :base (plist-get intent :node))
                                (techo-sync-behind-settled)
@@ -9744,7 +9893,7 @@ the next pump: an answer, a poll, a push."
 
 (defun techo-sync--merge-problem (record read local)
   "Return why RECORD's file cannot take a merge now, or nil.
-READ is the file as `techo-note-read' gives it, and LOCAL the Note
+READ is the file as `techo-sync--node-read' gives it, and LOCAL the Note
 value it projects to, nil when it projects to none.  The file is not
 valid text, is no Note this slice syncs, or names another ID.  Or it
 is a save the person was told is not taken: its kind is not its
@@ -9759,7 +9908,8 @@ type of an Org file is always sent as text/org."
                    (techo-sync--refusal-words read)))
           ((null local)
            (format "%s is not a Note this slice can sync (%s): fix it, then poll again" name
-                   (techo-sync--refusal-words (techo-note-project (plist-get read :text)))))
+                   (techo-sync--refusal-words
+                    (techo-sync--node-project record (plist-get read :text)))))
           ((not (equal (plist-get local :id) (plist-get record :id)))
            (format "%s holds another ID: put it back, then poll again" name))
           ((techo-sync--kind-clash record local)
@@ -9789,9 +9939,9 @@ cannot hold: the Note goes to review, in one event
          (problem (and (equal (plist-get record :base-mark) synced)
                        (or (techo-sync--file-problem record t)
                            (techo-sync--write-problem id record))))
-         (read (and (not problem) (techo-note-read (plist-get record :file))))
+         (read (and (not problem) (techo-sync--node-read record)))
          (local (and (plist-get read :text)
-                     (plist-get (techo-note-project (plist-get read :text)) :value)))
+                     (plist-get (techo-sync--node-project record (plist-get read :text)) :value)))
          (why (or problem (techo-sync--merge-problem record read local))))
     (cond
      ((not (equal (plist-get record :base-mark) synced))
@@ -9810,9 +9960,9 @@ written or sent.  Forget the Note, then enrol it again"))))
              ;; A head moved elsewhere names its parent by its title when
              ;; it is held here (slice M3b3b).
              (injected (and (memq (plist-get decision :fact) '(merge-kept merge-changes))
-                            (techo-note-inject (plist-get read :text) merged
-                                               (techo-sync--held-title
-                                                (plist-get merged :parent))))))
+                            (techo-sync--node-inject record (plist-get read :text) merged
+                                                     (techo-sync--held-title
+                                                      (plist-get merged :parent))))))
         (pcase (plist-get decision :fact)
           ('merge-conflict (techo-sync--apply-step id merging decision (plist-get read :hash)))
           ((guard (plist-get injected :refused))
@@ -9855,8 +10005,8 @@ the change, and Emacs must not be in the middle of a command
 \(`techo-sync--judge-buffers'): held, the merge waits.  Then, in one
 stretch (`techo-note-replace-and-write'): the buffer visiting the
 file, if any, takes TEXT; the write intent commits alone, (:apply t
-:before :after :node :merged :local :hunks :mark): the file's hash as
-read, TEXT's, the head, the merge, the file's projection before it,
+:before :after :node :merged :local :hunks :mark): the node's hash as
+read and in TEXT, the head, the merge, the file's projection before it,
 the body's hunks and the mark synced to; the worker's write; then the
 acknowledgement (`techo-sync--applied').  A write that fails before
 its rename leaves the file and the buffer as they were; a directory
@@ -9864,7 +10014,7 @@ sync that fails after it leaves the intent, and its recovery decides
 it (`techo-sync--recover-intent').  The scope's lock is checked first."
   (let* ((file (plist-get merging :file))
          (intent (list :apply t :before (plist-get read :hash)
-                       :after (techo-sync--text-hash text)
+                       :after (techo-sync--node-hash merging text)
                        :node (plist-get merging :head) :merged (plist-get decision :merged)
                        :local (plist-get merging :save) :hunks (plist-get decision :hunks)
                        :mark (plist-get (techo-store-sync techo-sync--store) :synced)))
@@ -9879,8 +10029,8 @@ it (`techo-sync--recover-intent').  The scope's lock is checked first."
       (techo-sync--check-lock)
       (let ((receipt
              (condition-case problem
-                 (techo-note-replace-and-write
-                  (car buffers) file text (plist-get read :attributes)
+                 (techo-sync--node-write
+                  merging file (car buffers) text read
                   (lambda ()
                     ;; The write intent, in a commit of its own before the write.
                     (techo-store-put-record techo-sync--store id
@@ -9951,7 +10101,7 @@ cleared: the file holds the merge, the record does not."
   (techo-sync--event
    (lambda ()
      (let* ((record (techo-sync-record id))
-            (value (plist-get (techo-note-project text) :value))
+            (value (plist-get (techo-sync--node-project record text) :value))
             (context (list :value value :text text
                            :decision (list :fact 'merge-changes :merged value
                                            :hunks (plist-get intent :hunks))))
@@ -10034,7 +10184,7 @@ taking the server's version writes the base into the file.  Pure."
 
 (defun techo-sync-undo-problem (record read &optional modified gone)
   "Return why the merge of RECORD's Note may not be undone now, or nil.
-READ is its file as `techo-note-read' gives it, nil when it cannot be
+READ is its file as `techo-sync--node-read' gives it, nil when it cannot be
 read; MODIFIED is non-nil when a buffer visiting the file has unsaved
 edits.  In words for the person, the first of: no merge to undo, its
 undo record (`:merge') gone or never made; the Note stopped, or its ID
@@ -10053,7 +10203,7 @@ Pure."
          (merge (plist-get record :merge))
          (hold (techo-sync--own-hold record))
          (text (plist-get read :text))
-         (value (and text (plist-get (techo-note-project text) :value))))
+         (value (and text (plist-get (techo-sync--node-project record text) :value))))
     (cond ((null merge) (format "%s has no merge to undo" name))
           (hold (format "%s's merge cannot be undone now: %s" name hold))
           ((plist-get record :gone)
@@ -10086,7 +10236,8 @@ in if the server refused the key: wait for its answer")))
           ((null read) (format "%s cannot be read: make it readable, then undo" name))
           ((not (equal value (plist-get merge :merged)))
            (format "%s changed since the merge, so there is nothing to undo safely" name))
-          (t (let* ((injected (techo-note-inject text (techo-sync--undone-value merge)))
+          (t (let* ((injected (techo-sync--node-inject record text
+                                                       (techo-sync--undone-value merge)))
                     (local (techo-sync--local-in-the-way-p injected text)))
                (cond ((null (plist-get injected :refused)) nil)
                      ;; Local text in the undo's way (M3c1's review).
@@ -10117,7 +10268,7 @@ told why.  When no store opens, return why (`techo-sync--command')."
      (techo-sync--open)
      ;; A Note in its local trash, named by its old name (slice M2d1).
      (setq file (techo-sync--note-file file))
-     (if (null (techo-sync--record-of-file file))
+     (if (null (techo-sync--node-at file))
          (techo-sync--log 'user "%s is not synced: there is no merge to undo"
                           (file-name-nondirectory file))
        (techo-sync--undo file)))))
@@ -10139,9 +10290,9 @@ refusals first (`techo-sync-undo-problem'), then what holds a
 person's take of the server's version (`techo-sync--file-problem',
 `techo-sync--write-problem'), in an undo's words
 \(`techo-sync--undo-hold-words')."
-  (let* ((record (techo-sync--conflict-settled (techo-sync--record-of-file file)))
+  (let* ((record (techo-sync--conflict-settled (techo-sync--node-at file)))
          (id (plist-get record :id))
-         (read (techo-sync--resolve-read file))
+         (read (techo-sync--resolve-read record file))
          (problem (techo-sync-undo-problem record read (techo-sync--modified-p file)
                                            (not (techo-sync--there-p file))))
          (held (and (not problem)
@@ -10160,7 +10311,7 @@ middle of a command but the undo itself (`techo-sync--judge-buffers',
 `techo-sync--busy-p'): held, nothing changes.  Then, in one stretch
 \(`techo-note-replace-and-write'): the buffer visiting the file, if
 any, takes the text; the write intent, (:undo t :before :after), the
-file's hash as read and the text's, commits with the review
+node's hash as read and in the text, commits with the review
 \(`techo-sync-undone-review'), so from then on nothing is sent till the
 person resolves, whatever cuts the undo short; the worker's write;
 then the acknowledgement (`techo-sync--undone').  A write that fails
@@ -10169,12 +10320,12 @@ at once (`techo-sync--recover-intent'): retired, with its review.  A
 directory sync that fails after it leaves the intent, and the next
 poll's recovery decides it.  The scope's lock is checked first."
   (let* ((file (plist-get record :file)) (name (techo-sync--name record))
-         (text (plist-get (techo-note-inject
-                           (plist-get read :text)
+         (text (plist-get (techo-sync--node-inject
+                           record (plist-get read :text)
                            (techo-sync--undone-value (plist-get record :merge)))
                           :text))
          (intent (list :undo t :before (plist-get read :hash)
-                       :after (techo-sync--text-hash text)))
+                       :after (techo-sync--node-hash record text)))
          (buffers (techo-note-buffers file))
          ;; The person's own undo under way is no command to wait for.
          (why (techo-sync--judge-buffers file buffers (plist-get read :text)
@@ -10189,8 +10340,8 @@ poll's recovery decides it.  The scope's lock is checked first."
       (techo-sync--check-lock)
       (let ((receipt
              (condition-case problem
-                 (techo-note-replace-and-write
-                  (car buffers) file text (plist-get read :attributes)
+                 (techo-sync--node-write
+                  record file (car buffers) text read
                   (lambda ()
                     ;; The intent and the review, in a commit of their own
                     ;; before the write.
@@ -10226,8 +10377,8 @@ hash, the write intent goes, and so does the merge's undo record: the
 merge is undone.  The review the intent committed with stays, and the
 person is told it, with its ways out (`techo-sync-resolve'); a Note
 whose review went meanwhile is told the undo is taken."
-  (let ((record (techo-sync-record id))
-        (value (plist-get (techo-note-project text) :value)))
+  (let* ((record (techo-sync-record id))
+         (value (plist-get (techo-sync--node-project record text) :value)))
     (techo-store-put-record
      techo-sync--store id
      (thread-first record
@@ -10290,10 +10441,12 @@ told once for node ID's Note while it fails (`techo-sync--say-once')."
            nil)))
 
 (defun techo-sync--recover-intent (id record)
-  "Decide the write intent of RECORD, node ID's, by its file's bytes now.
-Still those it held before the write: the write never happened, and
-the intent is retired (L4): a kill cut it, so the cursor did not move
-and the next page applies the item again; or it failed, so the Note
+  "Decide the write intent of RECORD, node ID's, by its node's bytes now.
+Read through the node seam (`techo-sync--node-read'): a file node's
+bytes are its file's.  Still those it held before the write: the
+write never happened, and the intent is retired (L4): a kill cut it,
+so the cursor did not move and the next page applies the item again;
+or it failed, so the Note
 is behind and the poll reads it again.  Those the write meant: the
 file a link names and its directory are synced, then the write is
 acknowledged as the feed does (`techo-sync--acknowledge'), and the
@@ -10323,7 +10476,8 @@ lock is checked before anything is synced or written."
   (let* ((non-essential t)
          (intent (plist-get record :intent))
          (file (plist-get record :file))
-         (read (and (file-exists-p file) (techo-note-read file)))
+         ;; The node, read through the seam: its hash is judged, not the file's.
+         (read (and (file-exists-p file) (techo-sync--node-read record)))
          (hash (plist-get read :hash))
          (name (techo-sync--name record))
          (held nil)
@@ -10782,12 +10936,15 @@ the Note itself: why (`techo-sync--kept-words')."
 (defun techo-sync--record-of-note (file)
   "Return the record of FILE's Note: by its file, or by the name it had.
 A Note whose text is in its local trash is found by either name
-\(`techo-sync--record-of-trashed'), for the commands that take a file."
+\(`techo-sync--record-of-trashed'), for a restore of FILE.  The
+commands that take a file find theirs at point (`techo-sync--node-at')."
+  ;; M3c4: one node per file
   (or (techo-sync--record-of-file file) (techo-sync--record-of-trashed file)))
 
 (defun techo-sync--note-file (file)
   "Return the file FILE's Note is in now: FILE, or its local trash.
 For the commands that take a file, named by the Note's old name."
+  ;; M3c4: one node per file
   (let ((record (and (not (techo-sync--record-of-file file))
                      (techo-sync--record-of-trashed file))))
     (if record (plist-get record :file) file)))
@@ -11624,7 +11781,9 @@ of its lines.  Pure."
   (let ((value (techo-sync--node-value node)))
     (when (equal (plist-get value :tags) [])
       (setq value (plist-put value :tags :keep)))
-    (techo-note-inject (techo-note-enrol-text "" id (plist-get node :kind)) value parent-title)))
+    ;; A new file, its one node a file node's.
+    (techo-sync--node-inject nil (techo-note-enrol-text "" id (plist-get node :kind)) value
+                             parent-title)))
 
 (defun techo-sync--unwritable-words (refusal)
   "Return why a version cannot go into a file, by REFUSAL, `techo-note-inject''s.
@@ -11750,8 +11909,10 @@ that is not the Note."
   (and id (with-current-buffer buffer
             (save-restriction
               (widen)
-              (equal (plist-get (plist-get (techo-note-project
-                                            (buffer-substring-no-properties (point-min) (point-max)))
+              ;; M3c4: one node per file
+              (equal (plist-get (plist-get (techo-sync--node-project
+                                            nil (buffer-substring-no-properties
+                                                 (point-min) (point-max)))
                                            :value)
                                 :id)
                      id)))))
@@ -11964,7 +12125,7 @@ transaction."
      (t
       (techo-sync--check-lock)
       (let* ((text (plist-get made :text))
-             (intent (list :before nil :after (techo-sync--text-hash text) :node node
+             (intent (list :before nil :after (techo-sync--node-hash record text) :node node
                            :mark (plist-get (techo-store-sync techo-sync--store) :synced)
                            :restore t))
              (receipt nil))
