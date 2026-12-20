@@ -3113,6 +3113,140 @@ for byte"
     (techo-sync-poll)
     (techo-e2e-wait)))
 
+;;;; Task files (slice M3c4)
+
+(defun techo-e2e-task-ids (file)
+  "Return the IDs of FILE's managed headings, in order, as its bytes hold them."
+  (mapcar (lambda (node) (plist-get node :id)) (techo-note-file-nodes (techo-e2e-bytes file))))
+
+(defun techo-e2e-task-agreed-p (file id)
+  "Return non-nil when Task ID's subtree in FILE is its agreement, nothing pending."
+  (let* ((text (techo-e2e-bytes file))
+         (node (seq-find (lambda (node) (equal (plist-get node :id) id))
+                         (techo-note-file-nodes text)))
+         (record (techo-sync-record id)))
+    (and node
+         (equal (plist-get record :agreed-hash)
+                (techo-note-node-hash text (plist-get node :start) (plist-get node :end)))
+         (not (techo-sync-pending-p record)) (null (plist-get record :stopped)))))
+
+(defun techo-e2e-enrol-tasks (file)
+  "Visit FILE and enrol it as a Task file, as enrolment with a prefix does.
+The kind asked is answered \"tasks\", and F9's question yes.  The
+buffer is saved and killed."
+  (with-current-buffer (find-file-noselect file)
+    (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "tasks"))
+              ((symbol-function 'y-or-n-p) (lambda (_) t)))
+      (let ((current-prefix-arg '(4)))
+        (call-interactively #'techo-sync-enrol)))
+    (save-buffer)
+    (kill-buffer)))
+
+(defun techo-e2e-in-tasks (file function)
+  "Visit FILE, call FUNCTION there, then save it and kill the buffer."
+  (with-current-buffer (find-file-noselect file)
+    (goto-char (point-min))
+    (funcall function)
+    (set-buffer-modified-p t)
+    (save-buffer)
+    (kill-buffer))
+  (techo-e2e-wait))
+
+(defun techo-e2e-enrol-heading (title)
+  "Enrol the heading TITLE names, in the current buffer, as a Task at point."
+  (goto-char (point-min))
+  (search-forward title)
+  (techo-sync-enrol nil (point)))
+
+(defun techo-e2e-tasks ()
+  "Check Task files (M3c4): Tasks made, edited and read by the other device.
+1. tasks.org, with no drawer, is enrolled as a Task file, F9's
+question answered yes: its #+TODO line takes CANCELLED, and nothing
+is sent.  2. Two headings enrolled at point and saved: two creates of
+kind `task', with their status; a deadline with a repeater is read as
+a plain date.  3. Each edited in turn: one PUT each, the other device
+reads it, and the sibling is untouched on the server and agreed here.
+4. A heading enrolled already DONE: the other device reads its
+`closed' as its CLOSED: time here.  Then each Task is forgotten at its
+heading."
+  (let* ((title (concat "Milk " techo-e2e-scripts))
+         (file (techo-e2e-write "tasks.org"
+                                (concat "#+title: Errands\n* TODO " title
+                                        "\nDEADLINE: <2026-12-04 Fri +1w>\nTwo litres.\n"
+                                        "* Notes\nplain text\n* TODO Bread\nA loaf.\n"
+                                        "* DONE Jam\nCLOSED: [2026-11-30 Mon 10:00]\nPlum.\n")))
+         (mark (techo-e2e-mark))
+         (ids nil))
+    ;; 1. A Task file, with CANCELLED.
+    (techo-e2e-enrol-tasks file)
+    (techo-e2e-wait)
+    (techo-e2e-check "tasks: a Task file is enrolled with CANCELLED, no drawer, nothing sent"
+      (and (string-prefix-p "#+title: Errands\n#+TODO: TODO | DONE CANCELLED\n* TODO Milk"
+                            (techo-e2e-bytes file))
+           (techo-sync--task-file-p file) (null (techo-e2e-since mark)))
+      (techo-e2e-bytes file) (techo-e2e-since mark))
+    ;; 2. Two headings enrolled and created.
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks file (lambda () (techo-e2e-enrol-heading title)
+                               (techo-e2e-enrol-heading "Bread")))
+    (setq ids (techo-e2e-task-ids file))
+    (let ((milk (techo-e2e-node (nth 0 ids))) (bread (techo-e2e-node (nth 1 ids))))
+      (techo-e2e-check "tasks: two headings enrolled are two Tasks, each created once"
+        (and (= 2 (length ids))
+             (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 201) ("PUT" "/v1/nodes/ID" 201)))
+             (equal (list (alist-get 'kind milk) (alist-get 'title milk) (alist-get 'body milk))
+                    (list "task" title "Two litres.\n"))
+             (equal (list (alist-get 'kind bread) (alist-get 'title bread) (alist-get 'body bread))
+                    '("task" "Bread" "A loaf.\n")))
+        (techo-e2e-since mark) milk bread)
+      (techo-e2e-check "tasks: a Task's status and its deadline, its repeater kept here"
+        (and (equal (alist-get 'status (alist-get 'props milk)) "TODO")
+             (equal (alist-get 'deadline (alist-get 'props milk)) "2026-12-04")
+             (null (alist-get 'closed (alist-get 'props milk)))
+             (string-search "<2026-12-04 Fri +1w>" (techo-e2e-bytes file)))
+        milk))
+    ;; 3. Each edited in turn; the sibling is untouched.
+    (dolist (edit (list (list (nth 0 ids) (nth 1 ids) "Two litres." "Three litres.")
+                        (list (nth 1 ids) (nth 0 ids) "A loaf." "Two loaves.")))
+      (pcase-let ((`(,id ,sibling ,old ,new) edit))
+        (let ((before (alist-get 'revision (techo-e2e-node sibling))))
+          (setq mark (techo-e2e-mark))
+          (techo-e2e-in-tasks file (lambda () (search-forward old) (replace-match new t t)))
+          (let ((node (techo-e2e-node id)))
+            (techo-e2e-check "tasks: a Task edited goes alone; the other device reads it"
+              (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 200)))
+                   (equal (alist-get 'body node) (concat new "\n"))
+                   (eql (alist-get 'revision (techo-e2e-node sibling)) before)
+                   ;; The sibling is agreed here, as it was.
+                   (techo-e2e-task-agreed-p file sibling)
+                   (techo-e2e-task-agreed-p file id))
+              (techo-e2e-since mark) node (techo-sync-record sibling))))))
+    ;; 4. A Task made finished: its closed is its CLOSED: time.
+    (setq mark (techo-e2e-mark))
+    (techo-e2e-in-tasks file (lambda () (techo-e2e-enrol-heading "Jam")))
+    (setq ids (techo-e2e-task-ids file))
+    (let ((jam (techo-e2e-node (nth 2 ids))))
+      (techo-e2e-check "tasks: a Task enrolled DONE is made with its CLOSED: time"
+        (and (equal (techo-e2e-since mark) '(("PUT" "/v1/nodes/ID" 201)))
+             (equal (alist-get 'status (alist-get 'props jam)) "DONE")
+             (eql (alist-get 'closed (alist-get 'props jam))
+                  (* 1000 (time-convert (encode-time '(0 0 10 30 11 2026 nil -1 nil)) 'integer))))
+        (techo-e2e-since mark) jam))
+    ;; The Tasks forgotten, each at its heading: nothing is sent.
+    (setq mark (techo-e2e-mark))
+    (with-current-buffer (find-file-noselect file)
+      (dolist (heading (list title "Bread" "Jam"))
+        (goto-char (point-min))
+        (search-forward heading)
+        (techo-sync-forget file nil (point)))
+      (save-buffer)
+      (kill-buffer))
+    (techo-e2e-wait)
+    (techo-e2e-check "tasks: each Task forgotten at its heading; nothing sent"
+      (and (null (techo-e2e-since mark)) (null (techo-e2e-task-ids file))
+           (cl-notany #'techo-sync-record ids))
+      (techo-e2e-since mark) (techo-e2e-bytes file))))
+
 ;;;; A move's 412 (slice M3b4b)
 
 (defun techo-e2e-refile (file parent)
@@ -4030,6 +4164,7 @@ No poll timer: the round trip polls by hand."
     (techo-e2e-move-met)
     (techo-e2e-trashed-folder)
     (techo-e2e-local-text)
+    (techo-e2e-tasks)
     (let ((buffer (techo-e2e-refusal id)))
       (techo-e2e-precondition-failed id buffer))
     (techo-e2e-expired)
@@ -4167,10 +4302,12 @@ FILE is kill.org unless given."
 (defun techo-e2e-kills-trip ()
   "The round trip of slice 0k, each step done again unless it is done.
 Log in; enrol kill.org and save it, which creates it; add a line and
-save, which replaces it; plant a slice-8 cursor, once (M2a2), and
-poll: the feed starts again, on the 410 this build gives such a cursor
-\(what this build does, not the guide's promise); the other device
-edits it, once; a poll."
+save, which replaces it; a Task file, ktasks.org, enrolled, its one
+heading enrolled and saved, which creates its Task, then a line added
+and saved, which replaces it (slice M3c4); plant a slice-8 cursor,
+once (M2a2), and poll: the feed starts again, on the 410 this build
+gives such a cursor (what this build does, not the guide's promise);
+the other device edits kill.org, once; a poll."
   (let ((file (techo-e2e-file "kill.org")) (id nil)
         (planted (expand-file-name "planted" (techo-e2e-getenv "DIR"))))
     (techo-e2e-check "kills: signed in"
@@ -4194,6 +4331,7 @@ edits it, once; a poll."
                              (unless (search-backward "* pears\n" nil t)
                                (insert "* pears\n"))))
     (techo-e2e-kills-wait)
+    (techo-e2e-kills-tasks)
     ;; Once: a kill right after the plant's commit plants it again.  Its
     ;; 410 is what this build does, not the guide's promise.
     (unless (file-exists-p planted)
@@ -4207,6 +4345,44 @@ edits it, once; a poll."
     (techo-sync-poll)
     (techo-e2e-kills-wait)))
 
+(defun techo-e2e-kills-tasks-file ()
+  "Return the path of the 0k trip's Task file."
+  (techo-e2e-file "ktasks.org"))
+
+(defun techo-e2e-kills-tasks ()
+  "The 0k trip's Task file (slice M3c4), each step done again unless it is done.
+ktasks.org is enrolled as a Task file, F9's question answered no; its
+heading Errand is enrolled at point and saved, which creates it; a
+line is added under it and saved, which replaces it."
+  (let ((file (techo-e2e-kills-tasks-file)))
+    (unless (file-exists-p file)
+      (let ((coding-system-for-write 'utf-8-unix))
+        (write-region (concat "#+title: Kill tasks\n* TODO Errand " techo-e2e-scripts "\nA line.\n")
+                      nil file nil 'silent)))
+    (unless (techo-sync--task-file-p file)
+      (techo-e2e-kills-visit
+       (lambda ()
+         (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) "tasks"))
+                   ((symbol-function 'y-or-n-p) (lambda (_) nil)))
+           (let ((current-prefix-arg '(4)))
+             (call-interactively #'techo-sync-enrol))))
+       file)
+      (techo-e2e-kills-wait))
+    (techo-e2e-kills-visit
+     (lambda ()
+       (unless (techo-note-file-nodes (buffer-string))
+         (goto-char (point-min))
+         (search-forward "Errand")
+         (techo-sync-enrol nil (point))))
+     file)
+    (techo-e2e-kills-wait)
+    (techo-e2e-kills-visit (lambda ()
+                             (goto-char (point-max))
+                             (unless (search-backward "Another line.\n" nil t)
+                               (insert "Another line.\n")))
+                           file)
+    (techo-e2e-kills-wait)))
+
 (defun techo-e2e-kills-end ()
   "Check the end: one node, its final text on the server and in the file.
 The remote edit is in the file, the record at rest, nothing stopped,
@@ -4214,6 +4390,8 @@ nothing still to settle since the feed started again, the cursor at
 the feed's end; and no write of this session met a 412."
   (let* ((id (techo-e2e-kills-id))
          (node (techo-e2e-node id))
+         (task-ids (techo-e2e-task-ids (techo-e2e-kills-tasks-file)))
+         (task-id (car task-ids))
          (items (append (alist-get 'items (techo-http-json
                                            (techo-e2e-other "GET" "/v1/changes?limit=100")))
                         nil))
@@ -4221,10 +4399,32 @@ the feed's end; and no write of this session met a 412."
          (value (plist-get (techo-note-project (techo-e2e-bytes (techo-e2e-file "kill.org")))
                            :value))
          (record (techo-sync-record id)))
-    (techo-e2e-check "kills: exactly one node on the server, created once"
-      (and (equal (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) (list id))
-           (= 1 (seq-count (lambda (i) (equal (alist-get 'op i) "create")) items)))
+    (techo-e2e-check "kills: exactly the Note and the Task on the server, each created once"
+      (and (equal (sort (seq-uniq (mapcar (lambda (i) (alist-get 'id i)) items)) #'string<)
+                  (sort (list id task-id) #'string<))
+           (= 1 (seq-count (lambda (i) (and (equal (alist-get 'op i) "create")
+                                            (equal (alist-get 'id i) id)))
+                           items))
+           (= 1 (seq-count (lambda (i) (and (equal (alist-get 'op i) "create")
+                                            (equal (alist-get 'id i) task-id)))
+                           items)))
       items)
+    ;; Slice M3c4: one Task for its one heading, made once and replaced once.
+    (let ((task (techo-e2e-node task-id)) (record (techo-sync-record task-id)))
+      (techo-e2e-check "kills: one Task for its heading, made once and replaced once"
+        (and (= 1 (length task-ids))
+             (equal (list (alist-get 'kind task) (alist-get 'body task) (alist-get 'revision task))
+                    '("task" "A line.\nAnother line.\n" 2)))
+        task-ids task)
+      (techo-e2e-check "kills: the Task's record is at rest, its heading agreed"
+        (and (eq (plist-get record :machine) 'upload) (eq (plist-get record :state) 'idle)
+             (eq (plist-get record :shape) 'heading)
+             (eql (plist-get (plist-get record :base) :revision) 2)
+             (techo-e2e-task-agreed-p (techo-e2e-kills-tasks-file) task-id)
+             (not (or (plist-get record :in-flight) (plist-get record :owed)
+                      (plist-get record :given-up) (plist-get record :stopped)
+                      (plist-get record :settle) (plist-get record :review))))
+        record))
     (techo-e2e-check "kills: the server holds the final text"
       (and (equal (alist-get 'title node) (car techo-e2e-kills-remote))
            (equal (alist-get 'body node) (cdr techo-e2e-kills-remote)))

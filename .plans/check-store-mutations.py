@@ -154,8 +154,9 @@ MUTANTS = (
      '       (when nil\n         (techo-store-put-sync', 'a-restart-ends-every-backoff'),
     (SYNC, 'resume-not-one-event', '(techo-sync--event (lambda () (techo-sync--resume-1 file)))',
      '(progn (techo-sync--open) (techo-sync--resume-1 file))', 'each-event-is-one-transaction-and-sends-after-it'),
-    (SYNC, 'forget-not-one-event', '(techo-sync--event (lambda () (techo-sync--forget-1 file anyway)))',
-     '(progn (techo-sync--open) (techo-sync--forget-1 file anyway))', 'each-event-is-one-transaction-and-sends-after-it'),
+    # M3c4: re-pointed; a Task file's forget has its own path.
+    (SYNC, 'forget-not-one-event', '(techo-sync--event (lambda () (techo-sync--forget-1 file anyway))))))) position))',
+     '(progn (techo-sync--open) (techo-sync--forget-1 file anyway)))))) position))', 'each-event-is-one-transaction-and-sends-after-it'),
     # M1a4: a waiting Note, kept in its record, waits in a later session till its facts change; it says so.
     (SYNC, 'waiting-not-shown', "(when (memq level '(stop wait refused user))",
      "(when (memq level '(stop refused user))", 'a-waiting-note-waits-in-a-later-session-till-a-step-ends-it'),

@@ -505,34 +505,61 @@ level form of the package is read and every symbol walked (0i's L1)."
 
 ;;;; Only the node seam reaches a node's text
 
-(defconst techo-store-test-shell
-  '("techo-machine.el" "techo-queue.el" "techo-store.el" "techo-http.el" "techo-sync.el")
-  "The package's Elisp but `techo-note.el', which reads and writes a node's text.")
+;; The package's files but `techo-note.el', which makes a node's text.
+(defun techo-store-test-shell ()
+  "Return the package's Elisp files but `techo-note.el', by name, sorted.
+Every `techo-*.el' file beside the tests' directory: one a later slice
+adds is held to the rule without a change here."
+  (remove "techo-note.el"
+          (directory-files (expand-file-name ".." techo-store-test-directory) nil
+                           "\\`techo-.*\\.el\\'")))
+
+(defun techo-store-test-seam ()
+  "Return the functions in the section \"The node seam\" of `techo-sync.el'.
+From its heading to the next section's, as the file holds them now."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "../techo-sync.el" techo-store-test-directory))
+    (goto-char (point-min))
+    (re-search-forward "^;;;; The node seam")
+    (let ((end (save-excursion (re-search-forward "^;;;; ") (point))) (names nil))
+      (while (re-search-forward "^(defun \\(\\(?:\\sw\\|\\s_\\)+\\)" end t)
+        (push (intern (match-string 1)) names))
+      (nreverse names))))
+
+(defconst techo-store-test-node-text
+  '(techo-note-read techo-note-project techo-note-inject techo-note-write
+    techo-note-replace-and-write techo-note-heading-project techo-note-heading-inject
+    techo-note-splice techo-note-node-hash techo-note-node-bytes techo-note-file-nodes
+    techo-note-file-context techo-note-enrol-text techo-note-heading-enrol-text
+    techo-note-heading-forget-text techo-note-heading-closed techo-note-heading-closed-line-p
+    techo-note-wontdo-text techo-note-new-id techo-note-create techo-note-local-text-p
+    techo-sync--text-hash secure-hash)
+  "What reads, hashes or writes a node's text: only the node seam may name them.
+`secure-hash' too, so no agreement is a hash made by hand; the local
+trash's whole-file hash (`techo-sync--bytes-hash') is its one other use.")
 
 (ert-deftest techo-store-test-only-the-node-seam-reaches-a-nodes-text ()
   "A node's text is read, projected, hashed and written only in the node seam.
-`techo-note-read', `techo-note-project', `techo-note-inject',
-`techo-note-write' and `techo-note-replace-and-write', and the hash of
-a text an agreement holds (`techo-sync--text-hash'), appear only
-inside the seam's own functions (slice M3c3), so a Task heading can
-later be taught to the seam in one place.  Called, quoted,
-sharp-quoted, through `funcall' or `apply': each top level form of the
-package but `techo-note.el', which makes them, is read and every symbol
-walked, as for SQLite."
-  (should (equal (cl-loop for file in techo-store-test-shell
-                          append (mapcar (lambda (use) (cons file use))
-                                         (techo-store-test-uses
-                                          file '(techo-note-read techo-note-project
-                                                                 techo-note-inject techo-note-write
-                                                                 techo-note-replace-and-write
-                                                                 techo-sync--text-hash))))
-                 '(("techo-sync.el" defun techo-sync--node-read techo-note-read)
-                   ("techo-sync.el" defun techo-sync--node-project techo-note-project)
-                   ("techo-sync.el" defun techo-sync--text-hash techo-sync--text-hash)
-                   ("techo-sync.el" defun techo-sync--node-hash techo-sync--text-hash)
-                   ("techo-sync.el" defun techo-sync--node-inject techo-note-inject)
-                   ("techo-sync.el" defun techo-sync--node-write
-                    techo-note-replace-and-write)))))
+Each of `techo-store-test-node-text' appears only inside the seam's own
+functions (slice M3c3; slice M3c4 named the heading's, enrolment's and
+restore's too, and `secure-hash', but in `techo-sync--bytes-hash', the
+local trash's), so a Task heading is reached in one place.  Called,
+quoted, sharp-quoted, through `funcall' or `apply': each top level
+form of every package file but `techo-note.el', which makes them, is
+read and every symbol walked, as for SQLite."
+  (should (equal (techo-store-test-shell)
+                 '("techo-http.el" "techo-machine.el" "techo-queue.el" "techo-store.el"
+                   "techo-sync.el")))
+  (let ((seam (techo-store-test-seam)))
+    (should (memq 'techo-sync--node-read seam))
+    (should (memq 'techo-sync--node-at seam))
+    (should (equal (cl-loop for file in (techo-store-test-shell)
+                            append (cl-loop for use in (techo-store-test-uses
+                                                        file techo-store-test-node-text)
+                                            unless (and (equal file "techo-sync.el")
+                                                        (memq (nth 1 use) seam))
+                                            collect (cons file use)))
+                   '(("techo-sync.el" defun techo-sync--bytes-hash secure-hash))))))
 
 ;;;; A fake Techo server
 

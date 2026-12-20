@@ -966,11 +966,84 @@ A refactor: nothing sent, written, agreed or said changed.
   (`techo-sync--node-at`): forget, cancel, retry, resume,
   resolve, undo-merge, behind. For a file it is the file's
   record.
-- **Still one node per file,** each marked `M3c4: one node per
-  file` in the source: the save, enrolment, the claim of an ID,
-  the lookups by a Note's file. Not in the seam: the local
-  trash, restore, and the whole-file test for local text
-  (M3c5's).
+- **Since M3c4** a record with `:shape heading` reads, projects,
+  hashes and is named through the seam; inject, write and create
+  for a heading still signal and no path reaches them (M3c5's).
+  The rule spec also names the heading, enrolment and restore
+  functions and a direct `secure-hash`, and reads the list of
+  shell files from the directory.
+
+## Task files (M3c4)
+
+One file, many nodes: each enrolled heading is a Task with its own
+record, hash, create and replace.
+
+- **Enrolment** (the owner's C3). `C-u M-x techo-sync-enrol` in a
+  file with no Techo drawer offers "tasks": the file becomes a
+  Task file and no drawer is written. In a Task file,
+  `techo-sync-enrol` in a heading enrols that heading. In a plain
+  file not enrolled, with point in a heading, it asks once: a
+  Task file with this heading, or a Note. The file's shape is in
+  the store (`:task-files`): a Note whose drawer is deleted is
+  never read as a Task file, and a Task file that gains a
+  file-level drawer is refused.
+- **`CANCELLED`** (C7): asked at a Task file's enrolment when no
+  done keyword is in `techo-wontdo-keywords`; yes writes the
+  `#+TODO:` line as the person's own edit; no enrols anyway.
+- **The save** of a Task file is one store event. The file's
+  context and nodes are read once; only the Tasks whose subtree
+  hash changed are projected, all of them when the context
+  changed. A Task's `:hash` and `:agreed-hash` are its subtree's:
+  a sibling's save, or text between Tasks, sends nothing for it.
+- **The requests.** A create sends `status`, `deadline`,
+  `scheduled`, and `closed` only for a finished Task: its
+  `CLOSED:` time in this zone, else the save's. A replace sets
+  the two dates, leaves `status` and `closed` out, and sends back
+  the members it does not know. Kind is data on the create and
+  upload tables; M3b3a's parent rules apply.
+- **Three stored marks hold a Task; nothing of it is sent.**
+  `techo-sync--may-step-p` asks them, and both hand-offs carry
+  them (`techo-sync--hand-off-keys`; a spec reads the source and
+  fails when a mark that holds a node is not carried).
+
+  | Mark | Set when | Cleared when |
+  |---|---|---|
+  | `:missing` | the heading is in no enrolled Task file at a save | it is back at a save, or the Task is forgotten |
+  | `:id-changed` | a Task went and a heading with another ID and the same value came, in one save | the old ID is put back, or the old Task is forgotten at the heading |
+  | `:held-context` | the file's keywords or drawer settings changed how the Task reads, its own bytes the same | the context is back, or the Task's own text is edited |
+
+  A request already out is not recalled; the words say so.
+- **Identity in a shared file.** An ID twice in a file blocks
+  both (J9). A heading cut into another enrolled Task file keeps
+  its record and is judged there in the same event.
+- **Forget in a Task file.** At a synced Task: forgotten; its
+  `TECHO_KIND` line goes, its `ID` stays. At a managed heading
+  with no record: the line goes. In the `identity` review: the
+  heading takes a new ID, as a Note does. Outside every Task:
+  Tasks no longer in the file are offered by title; with none
+  left and no managed heading, the file is un-enrolled. Forgetting
+  a heading never un-enrols the file.
+- **A buffer edit made for the person** (the drawer, the
+  `#+TODO:` line, a forget, a new ID) goes through
+  `techo-sync--change-buffer`: widened, the narrowing and point
+  kept, and only when the buffer holds exactly the text the
+  offsets came from. It is made before the store change that
+  depends on it, inside the event.
+- **Held for later slices,** each with words and never a write:
+  a keyword change that maps to another status (M3c6); anything
+  the feed would write into a Task, a Task's `412`, resolve,
+  undo-merge, cancel of a refused move, restore (M3c5). The local
+  trash never moves a Task file.
+- **For M3c5:** a keyword-only save makes no save event, so with
+  a write out its answer agrees the new bytes while `:agreed`
+  holds the old status. A write into that heading would put the
+  server's keyword over the person's.
+- **Known limits:** a change made to a Task file outside Emacs is
+  seen at its next save; an ID edited together with the body is a
+  new Task, the old one held as missing; file-node enrolment
+  inserts its drawer after the store event, as M1 decided.
+- **Cost,** byte-compiled, a 500-Task file: one Task changed,
+  25 ms; the context changed, 574 ms; 500 new Tasks, 768 ms.
 
 ## Pre-checks
 

@@ -2097,6 +2097,159 @@ none, Techo takes the time the Task is made.  Pure."
                                     'integer)))
         (and (>= seconds 0) (* 1000 seconds))))))
 
+(defun techo-note-heading-closed-line-p (text start end)
+  "Return non-nil when the Task from START to END of TEXT has a `CLOSED:' line.
+Its planning line names CLOSED, however its timestamp reads: one
+`techo-note-heading-closed' gives no time for, unreadable or before
+1970, is still a line, and a Task made finished with it is sent with
+no `closed' (A5).  Nil for bounds that are no heading's subtree.
+Pure."
+  (let ((lines (and (techo-note--subtree-level text start end)
+                    (techo-note--lines (substring text start end)))))
+    (and (cadr lines)
+         (techo-note--match techo-note--planning-re (techo-note--bare (cadr lines)) t)
+         (techo-note--match "\\(?:\\`\\|[ \t]\\)CLOSED:" (techo-note--bare (cadr lines)) t)
+         t)))
+
+(defun techo-note-heading-forget-text (text start)
+  "Return TEXT with the heading at START made plain Org: (:text NEW).
+Only the TECHO_KIND line of its property drawer goes; its ID, every
+other line of the drawer and of TEXT stay, so the heading holds the ID
+it had, and is no longer managed (decision C3: a Task forgotten or
+cancelled).  Or (:refused RULE :detail nil): START at no managed
+heading, `not-managed'; a heading still managed without that line, two
+TECHO_KIND lines, `unrepresentable'.  Pure."
+  (catch 'techo-note-refused
+    (let* ((lines (and (<= 0 start) (< start (length text))
+                       (or (= start 0) (eq (aref text (1- start)) ?\n))
+                       (techo-note--lines (substring text start))))
+           (pos (+ start (length (car lines))))
+           (rest (cdr lines)))
+      (unless (and lines (techo-note--heading-level (car lines)) (techo-note--managed lines))
+        (techo-note--refuse 'not-managed))
+      (when (techo-note--match techo-note--planning-re (techo-note--bare (car rest)) t)
+        (setq pos (+ pos (length (car rest))) rest (cdr rest)))
+      ;; Past `:PROPERTIES:' to the TECHO_KIND line, which a managed
+      ;; heading's drawer has before its `:END:'.
+      (setq pos (+ pos (length (car rest))) rest (cdr rest))
+      (while (not (and (techo-note--match techo-note--property-re (techo-note--bare (car rest)))
+                       (equal (upcase (match-string 2 (techo-note--bare (car rest)))) "TECHO_KIND")))
+        (setq pos (+ pos (length (car rest))) rest (cdr rest)))
+      (let ((new (concat (substring text 0 pos) (substring text (+ pos (length (car rest)))))))
+        (when (techo-note--managed (techo-note--lines (substring new start)))
+          (techo-note--refuse 'unrepresentable))
+        (list :text new)))))
+
+(defun techo-note-heading-new-id (text start id)
+  "Return TEXT with the managed heading at START holding ID: (:text NEW).
+Only the value of the `ID' line of its property drawer changes, the
+spacing Org aligned it with kept: the heading, its planning line, every
+other line of the drawer, the subtree and the rest of TEXT keep their
+bytes.  NEW's heading projects to the Task
+TEXT's did, with ID for its ID; anything else is refused,
+`unrepresentable' (`:changed'), as is START at no managed heading,
+`not-managed'.  The heading form of `techo-note-new-id': a Task whose ID
+is another node's takes a new one before it is forgotten (slice M3c4's
+review).  Pure."
+  (catch 'techo-note-refused
+    (let* ((lines (and (<= 0 start) (< start (length text))
+                       (or (= start 0) (eq (aref text (1- start)) ?\n))
+                       (techo-note--lines (substring text start))))
+           (pos (+ start (length (car lines))))
+           (rest (cdr lines)))
+      (unless (and lines (techo-note--heading-level (car lines)) (techo-note--managed lines))
+        (techo-note--refuse 'not-managed))
+      (when (techo-note--match techo-note--planning-re (techo-note--bare (car rest)) t)
+        (setq pos (+ pos (length (car rest))) rest (cdr rest)))
+      ;; Past `:PROPERTIES:' to the ID line: only its value's bytes change,
+      ;; the spacing Org aligned it with kept.
+      (setq pos (+ pos (length (car rest))) rest (cdr rest))
+      (while (and rest (not (and (techo-note--match techo-note--property-re
+                                                    (techo-note--bare (car rest)))
+                                 (equal (upcase (match-string 2 (techo-note--bare (car rest))))
+                                        "ID")
+                                 (match-beginning 4))))
+        (when (techo-note--match techo-note--end-re (techo-note--bare (car rest)) t)
+          (techo-note--refuse 'unrepresentable :changed))
+        (setq pos (+ pos (length (car rest))) rest (cdr rest)))
+      (unless rest (techo-note--refuse 'unrepresentable :changed))
+      (let* ((from (+ pos (match-beginning 4))) (to (+ pos (match-end 4)))
+             (new (concat (substring text 0 from) id (substring text to)))
+             (node-of (lambda (text)
+                        (seq-find (lambda (node) (= (plist-get node :start) start))
+                                  (techo-note-file-nodes text))))
+             (was (plist-get (techo-note-heading-project
+                              text start (plist-get (funcall node-of text) :end))
+                             :value))
+             (now (plist-get (techo-note-heading-project
+                              new start (plist-get (funcall node-of new) :end))
+                             :value)))
+        (if (and was now (equal (plist-get now :id) id)
+                 (equal (plist-put (copy-sequence now) :id nil)
+                        (plist-put (copy-sequence was) :id nil)))
+            (list :text new)
+          (techo-note--refuse 'unrepresentable :changed))))))
+
+(defun techo-note--first-sequence ()
+  "Return the words of the first sequence of `org-todo-keywords', by default.
+Its default value's, as `techo-note--keyword-sets' reads it, the old
+form, a list of words, too."
+  (let ((default (default-value 'org-todo-keywords)))
+    (if (stringp (car default)) default (cdr (car default)))))
+
+(defun techo-note-wontdo-text (text keyword)
+  "Return TEXT, an Org file's, with KEYWORD one of its done keywords: (:text NEW).
+For a Task marked won't-do on another device to have a keyword that
+shows it (F9, decision C7).  The file's first TODO keyword line,
+#+TODO:, #+SEQ_TODO: or #+TYP_TODO:, takes KEYWORD after its bar, a bar
+going in before its last word when it has none, so that word stays a
+done keyword; nothing else on it changes.  A file with no such line
+gets a #+TODO: line of the first sequence of the default value of
+`org-todo-keywords' and KEYWORD after its bar, after the lines at its
+top that start with #, and its file-level property drawer.  NEW reads
+KEYWORD as a done keyword, and every other keyword as TEXT does
+\(`techo-note-file-context'), or it is refused, `unrepresentable'.
+Pure."
+  (catch 'techo-note-refused
+    (let* ((was (techo-note-file-context text))
+           (case-fold-search t)
+           (line (string-match "^[ \t]*#\\+\\(?:SEQ_\\|TYP_\\)?TODO:[ \t]*\\(.*?\\)[ \t]*$" text))
+           (new
+            (if line
+                (let* ((from (match-beginning 1)) (to (match-end 1))
+                       (words (substring text from to))
+                       (last (and (not (string-match-p "\\(?:\\`\\|[ \t]\\)|\\(?:[ \t]\\|\\'\\)" words))
+                                  (string-match "[^ \t]+\\'" words))))
+                  (concat (substring text 0 from)
+                          (if last (concat (substring words 0 last) "| " (substring words last))
+                            words)
+                          (if (equal words "") "" " ") keyword (substring text to)))
+              (let* ((lines (techo-note--lines text))
+                     (at 0) (head t)
+                     (sequence (techo-note--first-sequence))
+                     (words (if (member "|" sequence) sequence
+                              (append (butlast sequence) (list "|") (last sequence)))))
+                (while (and head lines)
+                  (cond ((techo-note--match "\\`[ \t]*#" (techo-note--bare (car lines)))
+                         (setq at (+ at (length (car lines))) lines (cdr lines)))
+                        ((techo-note--match techo-note--properties-re (techo-note--bare (car lines)) t)
+                         (let ((end (techo-note--drawer-end lines)))
+                           (when end
+                             (setq at (+ at (apply #'+ (mapcar #'length (seq-take lines (1+ end)))))
+                                   lines (nthcdr (1+ end) lines)))
+                           (setq head nil)))
+                        (t (setq head nil))))
+                (concat (substring text 0 at)
+                        (if (and (> at 0) (not (eq (aref text (1- at)) ?\n))) "\n" "")
+                        "#+TODO: " (mapconcat #'identity words " ") " " keyword "\n"
+                        (substring text at)))))
+           (now (techo-note-file-context new)))
+      (unless (and (member keyword (plist-get now :done))
+                   (equal (plist-get now :todo) (plist-get was :todo))
+                   (equal (remove keyword (plist-get now :done)) (plist-get was :done)))
+        (techo-note--refuse 'unrepresentable :keywords))
+      (list :text new))))
+
 ;;;; The file's bytes
 
 (define-error 'techo-note-error "Techo Note file")

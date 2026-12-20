@@ -17,7 +17,7 @@ the store in memory, for the unit specs only (M1b3b).
 | Table | Rows |
 |---|---|
 | `meta` | `schema`, the schema's version (1); `sync`, the client's one sync record of the restore mark |
-| `fields` | the server's fields, by name: the cursor and `:seq`, `:account`, `:key-id`, the enrolled files, `:trashed-above` (what was told of nodes under a trashed folder) |
+| `fields` | the server's fields, by name: the cursor and `:seq`, `:account`, `:key-id`, the enrolled files, `:task-files` (those of them that are Task files, M3c4), `:trashed-above` (what was told of nodes under a trashed folder). A Task's record adds `:shape heading`, `:context` (the file's context it was last projected under) and the marks `:missing`, `:id-changed`, `:held-context` |
 | `records` | each Note's record, by node ID: base, agreement, frozen request, request ID, given-up IDs, tag acknowledgment, the hold, what is owed |
 
 **A client that holds no mark has a sync due.** A new store has no sync

@@ -3345,6 +3345,72 @@ As `techo-in-persons-save-after-a-racing-sync-is-questioned'."
                            (plist-get (techo-note-read "n.org") :text))
                      (list t theirs))))))
 
+;;;; A Task forgotten, F9's keyword, a CLOSED: line (slice M3c4)
+
+(ert-deftest techo-note-test-a-task-forgotten-keeps-its-id ()
+  "A heading forgotten loses its TECHO_KIND line alone: its ID and the rest stay.
+So it is plain Org again, holding the ID it had (decision C3).  A
+heading that is not managed is refused, `not-managed'."
+  (let* ((head "* TODO Milk\nDEADLINE: <2026-12-04 Fri>\n")
+         (drawer (concat ":PROPERTIES:\n:ID: 019ae000-0000-7000-8000-00000000000a\n"
+                         ":TECHO_KIND: task\n:TECHO_TAGS: []\n:END:\n"))
+         (text (concat "#+title: x\n" head drawer "Body.\n* Plain\n"))
+         (new (techo-note-heading-forget-text text (length "#+title: x\n"))))
+    (should (equal new (list :text (concat "#+title: x\n" head
+                                           (string-replace ":TECHO_KIND: task\n" "" drawer)
+                                           "Body.\n* Plain\n"))))
+    (should-not (techo-note-file-nodes (plist-get new :text)))
+    (should (eq (plist-get (techo-note-heading-forget-text text (string-search "* Plain" text))
+                           :refused)
+                'not-managed))))
+
+(ert-deftest techo-note-test-cancelled-joins-a-file-s-keywords ()
+  "F9's keyword goes after the bar of a file's first TODO keyword line.
+A bar goes before the last word of a line with none, so that word
+stays done.  A file with no such line gets one, after its lines that
+start with # and its file-level drawer, from the default sequence.
+Every keyword reads as it did, and the new one as done."
+  (should (equal (techo-note-wontdo-text "#+TODO: TODO NEXT | DONE\n* a\n" "CANCELLED")
+                 '(:text "#+TODO: TODO NEXT | DONE CANCELLED\n* a\n")))
+  (should (equal (techo-note-wontdo-text "#+SEQ_TODO: TODO DONE\n* a\n" "CANCELLED")
+                 '(:text "#+SEQ_TODO: TODO | DONE CANCELLED\n* a\n")))
+  (should (equal (techo-note-wontdo-text "# -*- mode: org -*-\n#+title: T\n* a\n" "CANCELLED")
+                 '(:text "# -*- mode: org -*-\n#+title: T\n#+TODO: TODO | DONE CANCELLED\n* a\n")))
+  (should (equal (techo-note-wontdo-text ":PROPERTIES:\n:LOGGING: nil\n:END:\n* a\n" "CANCELLED")
+                 '(:text ":PROPERTIES:\n:LOGGING: nil\n:END:\n#+TODO: TODO | DONE CANCELLED\n* a\n")))
+  (let ((context (techo-note-file-context
+                  (plist-get (techo-note-wontdo-text "#+TODO: TODO DONE\n" "CANCELLED") :text))))
+    (should (equal (list (plist-get context :todo) (plist-get context :done))
+                   '(("TODO") ("DONE" "CANCELLED"))))))
+
+(ert-deftest techo-note-test-a-closed-line-is-told-apart ()
+  "A Task's `CLOSED:' line is found however its timestamp reads.
+One before 1970 gives no time, yet is a line, so a Task made finished
+with it is sent with no `closed' (A5).  None for no line, or a
+planning line with none."
+  (let ((task (lambda (planning)
+                (concat "* DONE Milk\n" planning ":PROPERTIES:\n:ID: x\n:TECHO_KIND: task\n:END:\n"))))
+    (dolist (case '(("CLOSED: [1969-12-30 Tue 10:00]\n" t nil)
+                    ("DEADLINE: <2026-12-04 Fri> CLOSED: [2026-11-30 Mon 10:00]\n" t t)
+                    ("DEADLINE: <2026-12-04 Fri>\n" nil nil)
+                    ("" nil nil)))
+      (let ((text (funcall task (car case))))
+        (should (equal (list (car case)
+                             (techo-note-heading-closed-line-p text 0 (length text))
+                             (and (techo-note-heading-closed text 0 (length text) t) t))
+                       case))))))
+
+(ert-deftest techo-note-test-a-heading-s-new-id-changes-only-the-id-value ()
+  "A heading's new ID changes the ID's value and no other byte.
+Org aligns property values, as `org-id-get-create' writes `:ID:       UUID':
+the spacing stays."
+  (let* ((old "019ae000-0000-7000-8000-00000000000a")
+         (new "019ae000-0000-7000-8000-0000000000ff")
+         (text (concat "#+title: Errands\n* TODO Milk\n:PROPERTIES:\n:ID:       " old
+                       "\n:TECHO_KIND: task\n:END:\nTwo litres.\n")))
+    (should (equal (plist-get (techo-note-heading-new-id text 17 new) :text)
+                   (string-replace old new text)))))
+
 (provide 'techo-note-test)
 
 ;;; techo-note-test.el ends here
